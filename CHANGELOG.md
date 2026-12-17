@@ -9,7 +9,40 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.86.
+Version 0.3.88.
+
+- PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
+  with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
+  input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
+  ("a comment is never closed") so nothing after it goes unchecked in silence. The mock
+  check removes comments and `<style>` blocks with `check_backlog_mock.drop_between`, linear, with the two regexes'
+  output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
+  A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
+
+- RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
+  - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
+    log no longer drops an append made at the same time (3 processes appending 400 events each while a fourth amends
+    400 times: all 1,200 kept; main failed that test in 3 of 3 runs). A stale lock is cleared by one waiter at a time, which looks at the lock
+    again before it removes it, so it cannot remove the fresh lock the previous holder's successor just made. A lock's
+    timeout message names its own lock (`begin:`, `progress:`, `run log:`), not always `begin:`.
+  - Paths: a symbolic link in place of the spec folder's `.run/handoff` is refused, where save-findings followed it and
+    wrote outside the spec folder. `send-back` and `recheck` read findings only from that folder (they checked the file
+    name only). A save closes the start that named its file and takes that start's model and head, not those of the
+    latest start of the same stage, agent and task.
+  - Counts and text: `record question --count` takes one or more (a negative count was recorded and summed). A limit of
+    0 reads `0 of 0 agent runs`, not `0 of no limit`. `red-runs` shows an escape or a bidi mark as text. A ruled-out line
+    over 300 characters is one line after a rewrite, not two (its copy was cut as a whole line, the live line only by
+    its reason). `progress --state` is removed: it was checked and never written. The count line takes no backticks
+    (`save-findings` takes them off a reply and says so), as findings-format.md says. The Gate refusals line reads
+    `at most N`, since a session that began before the run is counted whole. verify/SKILL.md says what `save-evidence`
+    does with a missing reply (it refuses; an empty file saves `0 items listed`).
+  - The red record's `--stub` files must be modules the locked test imports and must define a function; a decorator
+    that is not a standard one (property, staticmethod, classmethod, dataclass, abstractmethod, overload, final, cache,
+    lru_cache, wraps, a property's accessor), and a default, an annotation or a base class that runs code on import, is
+    refused.
+  - A lock file records its holder (`pid host`): a lock whose holder is gone on this host is taken at once, not after
+    120 s. The agent pre-hook names the lock that stayed held (`run log` or `budget`). A count line in backticks in a
+    file saved before they were refused is read with them off by `recheck` and the close review.
 
 - GATE-FIX-4 (the tar hole, and three nits from the leftovers audit):
   - H-GATE-FIX-3-10.2 (security): `gate_trust_tar` listed `--anchored`, `--wildcards`, `--no-anchored`, `--ignore-case`
