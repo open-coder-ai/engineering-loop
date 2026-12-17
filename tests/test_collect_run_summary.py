@@ -207,15 +207,20 @@ class CollectRunSummary(unittest.TestCase):
         """Write the settings file beside the spec folder with one budget line."""
         write(os.path.dirname(self.spec_dir), "engineering-loop.md", line + "\n")
 
-    def test_a_finite_token_limit_with_a_run_that_reported_no_usage_is_reached(self):
+    def test_a_finite_token_limit_with_a_run_that_reported_no_usage_is_said_and_the_run_goes_on(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         code, out, _ = self.budget("--tokens", "1000")
+        self.assertEqual(code, 0)
+        self.assertIn("1 agent run(s) reported no token count: their tokens are unknown", out)
+        self.assertNotIn("REACHED", out)
+
+    def test_a_hard_stop_on_the_budget_line_makes_unknown_usage_a_stop_that_names_the_remedy(self):
+        self.settings("- Budget per run: [none] agent runs · [1,000] tokens · hard stop")
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        code, out, _ = self.budget()
         self.assertEqual(code, 1)
         self.assertIn("token budget cannot be checked: 1 run(s) reported no usage", out)
-
-    def test_the_unmeasured_refusal_names_the_remedy(self):
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
-        self.assertIn("set the token budget to none in the settings file", self.budget("--tokens", "1000")[1])
+        self.assertIn("remove `hard stop` from the settings file", out)
 
     def test_a_reported_zero_is_kept_and_does_not_block_a_token_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "0")

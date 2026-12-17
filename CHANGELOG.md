@@ -9,7 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.92.
+
+- BUDGET-FIX-2 (a false budget stop halted a run, from cloud S5):
+  - A background agent's tokens reach the run log. The completion notice's count is read from the text the harness
+    wrote (never from the agent's own summary or result), and when the notice arrives after the return was recorded
+    (the reply was saved first), the next Agent call's hook appends a `usage` event that the run log reader gives to
+    that return. The log stays append-only.
+  - A run whose usage is unknown is not a REACHED stop. `budget` and `begin` say how many returns reported no token
+    count, that their tokens are unknown and that the token limit is checked on the others only. A person who wants a
+    stop on unknown usage writes `· hard stop` after the tokens on the `Budget per run` line. The agent-run limit and
+    the token limit itself are unchanged.
+  - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
+    ran (`write m (chosen, none ran)`), not `not recorded`.
+  - Tests: `tests/test_budget_fix2.py`; three tests that held the old refusal now hold the new behaviour.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

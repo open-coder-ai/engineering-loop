@@ -74,10 +74,10 @@ def notices(lines):
         if body is None:
             continue
         usage, text = said[1], harness_text(body.group(1))
+        tokens = count(usage.get("totalTokens"), tag(text, "subagent_tokens"), tag(text, "total_tokens"))
         found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
                       "status": tag(text, "status").lower() or "completed",
-                      "trusted": count(usage.get("totalTokens")) is not None,  # the harness's own count, not the text's
-                      "tokens": count(usage.get("totalTokens"), tag(text, "subagent_tokens"),
-                                      tag(text, "total_tokens")),
+                      "trusted": tokens is not None,  # harness-written: the header, or text outside the agent's own
+                      "tokens": tokens,
                       "ms": count(usage.get("durationMs"), tag(text, "duration_ms"))})
     return found
