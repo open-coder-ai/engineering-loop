@@ -128,5 +128,19 @@ class Clipping(unittest.TestCase):
         self.assertIn("text wider than its box", code)
 
 
+class Readme(unittest.TestCase):
+    """The root README shows the picture once, with an alt text."""
+
+    def test_the_readme_shows_it_below_how_it_works_with_an_alt_text_that_counts_what_it_shows(self):
+        text = read(ROOT, "README.md")
+        found = re.findall(r'<img src="docs/assets/skills-and-agents.png"[^>]*alt="([^"]+)"', text)
+        self.assertEqual(len(found), 1)
+        counts = picture()["counts"]
+        self.assertIn(f'{counts["skills"]} skills', found[0])
+        self.assertIn(f'{counts["agents"]} agents', found[0])
+        self.assertLess(text.index("<!-- video: how-it-works -->"), text.index("skills-and-agents.png"))
+        self.assertLess(text.index("skills-and-agents.png"), text.index("## What you get"))
+
+
 if __name__ == "__main__":
     unittest.main()

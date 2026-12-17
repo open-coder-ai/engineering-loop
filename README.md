@@ -22,6 +22,8 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 
 More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
 
+<p><img src="docs/assets/skills-and-agents.png" width="100%" alt="The plugin's 13 skills in the order a person meets them, with its 15 agents under the skill that starts each. Agents are coloured by model group: explore, write or review. The lead runs every skill."></p>
+
 ## What you get
 
 - One question message at the start; after the plan is approved nothing waits for you but an Allow prompt or a merge.

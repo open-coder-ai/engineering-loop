@@ -205,7 +205,8 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertLess(self.text_lines(self.TEXT), 40)
         self.assertTrue(self.TEXT.splitlines()[2].startswith('<p><img src="docs/assets/hero.png"'))
         self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
-                         ["docs/assets/hero.png", "docs/assets/answer-once.png", "docs/videos/how-it-works.gif"])
+                         ["docs/assets/hero.png", "docs/assets/answer-once.png", "docs/videos/how-it-works.gif",
+                          "docs/assets/skills-and-agents.png"])
 
     def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
         for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):
@@ -228,7 +229,7 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
                          "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
-        for name in ("answer-once.png",):
+        for name in ("answer-once.png", "skills-and-agents.png"):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
 
 
