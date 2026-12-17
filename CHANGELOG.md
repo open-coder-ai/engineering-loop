@@ -11,17 +11,25 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.66.
 
+- SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
+  (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
+  Allow prompt names the address and the specs repo (read with the script's own parser), and the step runs in an agent's
+  shell only on that grant, once. It never changes or removes a remote, takes no path, `file:`, `ext::`, password,
+  non-ASCII-host or `..` address, and contacts nothing. The gate still refuses `git remote add` in a specs repo, so the
+  step is the only way. idea-to-pr names it when preflight check 3 fails for want of a remote (check 3's message names
+  it too), and the short folder form at project-lead step 1 and run is `[specs repo]/[project]/[split]`.
+
+- DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
+  - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to
+    `project_step.py start`; before, the lead's first step exited 2 on every run.
+  - A repeat run whose checks did not pass, or that stopped before them, is recorded as failed, so a plain `clean` keeps it.
+  - A case command that does not finish in 60 seconds is a failed check; `report` no longer crashes on it.
+  - "the branch " (the driver's) no longer counts as stage work, so a project run with no agent stage prints no
+    witness line. A layout-2-only case on `--layout 1` is refused with a line. `repeat --dry` and its report quote the
+    folders they print. The home-child clean test now fails when that check is removed.
 Version 0.3.58.
 Version 0.3.59.
 
-
-- SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
-  (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
-  Allow prompt names the address and the specs repo, and the step runs in an agent's shell only on that grant, once. It
-  never changes or removes a remote, takes no path, `file:`, `ext::` or password address, and contacts nothing. The gate
-  still refuses `git remote add` in a specs repo, so the step is the only way. idea-to-pr names it when preflight check 3
-  fails for want of a remote (check 3's message names it too), and the short folder form at project-lead step 1 and run
-  is `[specs repo]/[project]/[split]`.
 
 - GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
   what git, bash and the programs read.
