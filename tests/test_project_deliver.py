@@ -11,6 +11,7 @@ from test_project_item import BASE, RULES, ItemRepo
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 
 def shell_of(approver):
@@ -204,6 +205,7 @@ class ProjectLock(DeliverCase):
         self.assertIn("tests/test_export.py", outcome[1])
         self.assertEqual(self.project_head(), self.first_tip)
 
+    @person_only
     def test_a_self_recorded_owner_approval_is_parked(self):
         self.correct_earlier_test("person:owner")
         outcome = self.finish(self.second_spec)

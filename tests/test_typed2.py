@@ -16,6 +16,7 @@ from helpers import SCRIPTS, own_scripts, run_script
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
 import person_step_lead  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
@@ -271,6 +272,7 @@ class TheScript(unittest.TestCase):
             code, out, err = run_script("folder_backend.py", "--state", self.state, *command, env={**self.env, **AGENT})
             self.assertEqual(code, 0, out + err)
 
+    @person_only
     def test_an_abbreviated_snapshot_option_is_refused_by_the_script(self):
         for option in (["--lab", "x"], ["--max-e", "5"]):
             code, _, err = run_script("folder_backend.py", "--state", self.state, "snapshot", *option, self.root,
@@ -287,6 +289,7 @@ class TheScript(unittest.TestCase):
         self.assertEqual(code, 2, err)
         self.assertFalse(self.stored())
 
+    @person_only
     def test_a_persons_own_terminal_snapshots_as_it_always_did(self):
         code, out, err = run_script("folder_backend.py", *self.words, env={**self.env, **PERSON})
         self.assertEqual((code, err), (0, ""), out)

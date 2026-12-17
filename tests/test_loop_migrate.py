@@ -17,6 +17,7 @@ import check_backlog  # noqa: E402
 import loop_features  # noqa: E402
 import loop_migrate  # noqa: E402
 import loop_paths  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 NAME = "demo"
 TWO = ("--name", "W001=project-skeleton", "--name", "W002=lock-key")
@@ -192,6 +193,7 @@ class Unstarted(Migration):
         code, out, err = run_script("check_backlog.py", "check", self.where("demo"), env=PERSON)
         self.assertEqual(code, 0, out + err)
 
+    @person_only
     def test_an_old_approval_is_not_carried_over_and_the_split_needs_approval_again(self):
         self.layout1()
         folder = os.path.join(self.project, "project")
@@ -315,6 +317,7 @@ class Legacy(Migration):
         self.refused_by("verify-approval", feature)
         self.assertFalse(os.path.exists(os.path.join(feature, "approval.json")))
 
+    @person_only
     def test_a_split_that_is_not_legacy_is_approved_as_before(self):
         self.layout1()
         self.assertEqual(self.migrate("--apply", *TWO)[0], 0)

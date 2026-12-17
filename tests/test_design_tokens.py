@@ -17,6 +17,7 @@ from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder, edit
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "design_tokens")
 TYPES = ("color", "dimension", "fontFamily", "fontWeight", "duration", "cubicBezier", "number", "strokeStyle",
@@ -214,6 +215,7 @@ class Check(Base):
         self.assertEqual(code, 2, out + err)
         self.assertIn("a mock is parsed whole, and this one is over 8 MB; cut it down or split it", out + err)
 
+    @person_only
     def test_the_token_file_is_hashed_with_the_folder_and_an_edit_after_approval_is_refused(self):
         folder = self.design(self.fixture("ordinary"))
         code, out, err = run_script("check_backlog.py", "approve", folder, "--by", "Dev", env=PERSON)

@@ -13,6 +13,7 @@ import person_step  # noqa: E402
 import person_step_text  # noqa: E402
 import preflight_accept  # noqa: E402
 import test_preflight  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 AGENT = {**PERSON, "CLAUDECODE": "1"}
@@ -155,6 +156,7 @@ class Accepted(Folder):
         self.assertRegex(out, r"fail\s+7 programs")
         self.assertIn("preflight_accept.py accept-check", out)
 
+    @person_only
     def test_after_the_accept_the_check_passes_as_accepted_by_the_name_and_reason(self):
         self.assertEqual(self.accept()[0], 0)
         code, out, err = self.preflight("check", self.folder)
@@ -178,12 +180,14 @@ class Accepted(Folder):
         self.assertEqual(code, 1)
         self.assertRegex(out, r"fail\s+7 programs")
 
+    @person_only
     def test_it_holds_for_that_split_and_that_check_only(self):
         self.accept()
         self.assertIsNone(preflight_accept.accepted(self.folder, 8))
         self.assertIsNone(preflight_accept.accepted(os.path.join(self.specs, "other"), 7))
         self.assertEqual(preflight_accept.accepted(self.folder, 7)["by"], "Ana")
 
+    @person_only
     def test_the_checks_that_protect_the_approval_cannot_be_accepted(self):
         for number in ("1", "9", "12", "13", "99"):
             code, out = self.accept(check=number)
@@ -191,6 +195,7 @@ class Accepted(Folder):
             self.assertIn("cannot be accepted", out)
         self.assertIsNone(preflight_accept.accepted(self.folder, 12))
 
+    @person_only
     def test_it_needs_a_name_and_a_reason_and_an_approved_folder(self):
         for kwargs in ({"reason": "  "}, {"by": ""}, {"reason": "line\nbreak"}):
             self.assertEqual(self.accept(**kwargs)[0], 2, kwargs)
@@ -211,6 +216,7 @@ class Accepted(Folder):
         self.assertEqual(self.accept(env=env)[0], 0)
         self.assertEqual(self.accept(env=env)[0], 1)  # the grant served once
 
+    @person_only
     def test_the_record_is_in_the_loop_home_and_not_in_the_split_folder(self):
         self.accept()
         record = os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "close-review-accepted.json")

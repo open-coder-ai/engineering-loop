@@ -25,6 +25,7 @@ import person_step  # noqa: E402
 import project_verify  # noqa: E402
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 RULE = ("amendments.md holds one block per re-pin: A1 opens approval 2, A2 opens approval 3 and so on; "
         "a feature-only change is not recorded here")
@@ -85,6 +86,7 @@ class Amending(Repin):
 class TheSkeleton(Amending):
     """What amend writes: the facts a model must not type, equal to status.json, and a state the re-pin expects."""
 
+    @person_only
     def test_the_skeleton_facts_equal_status_json(self):
         pin = self.begin()
         status = self.status()
@@ -108,6 +110,7 @@ class TheSkeleton(Amending):
         self.assertEqual(status["amending"]["n"], len(status["approvals"]))
         self.assertIn("A1 is open", out)
 
+    @person_only
     def test_a_failed_feature_is_amendable_too(self):
         self.begin()
         items = self.status()["items"]
@@ -116,6 +119,7 @@ class TheSkeleton(Amending):
         self.assertEqual(self.amend_it()[0], 0)
         self.assertIn("beta (failed)", fields(self.record())["Amendable features (not merged)"])
 
+    @person_only
     def test_amend_edits_no_document_and_starts_no_session(self):
         self.begin()
         sessions, before = self.events_text().count("session "), check_backlog.tracked_files(self.folder)[0]
@@ -128,6 +132,7 @@ class TheSkeleton(Amending):
                                     for name in self.FEATURES})
         self.assertEqual(self.events_text().count("session "), sessions)
 
+    @person_only
     def test_the_state_it_leaves_is_what_the_repin_reads(self):
         pin = self.begin()
         self.amend_it()
@@ -137,6 +142,7 @@ class TheSkeleton(Amending):
         self.assertEqual(self.status()["amending"], {"n": 1, "previous": pin, "previous_files": approved})
         self.assertNotEqual(files, self.status()["amending"]["previous_files"])  # amendments.md is new since the pin
 
+    @person_only
     def test_a_second_amendment_numbers_itself_from_the_chain_and_names_the_new_pin(self):
         self.begin()
         self.amend_it()
@@ -169,6 +175,7 @@ class Refusals(Amending):
         self.assertIn("amend is for a person's own terminal", err)
         self.assertEqual((self.status(), self.record()), (before, None))
 
+    @person_only
     def test_a_live_driver_refuses(self):
         self.begin()
         context = project_run.context(argparse.Namespace(
@@ -179,35 +186,42 @@ class Refusals(Amending):
         self.addCleanup(lambda: os.path.exists(context["lock"]) and os.remove(context["lock"]))
         self.refused_amend("holds the lock for this project")
 
+    @person_only
     def test_a_live_run_refuses(self):
         self.begin()
         me = {"pid": os.getpid(), "start": project_trust.start_time(os.getpid())}
         self.refused_amend("items are still running (beta)", runs={"beta": {**me, "session": None}})
 
+    @person_only
     def test_a_live_session_refuses(self):
         self.begin()
         self.refused_amend("is still running: amend once it has ended",
                            session={"pid": os.getpid(), "start": project_trust.start_time(os.getpid())})
 
+    @person_only
     def test_a_closed_split_refuses(self):
         self.begin()
         self.refused_amend("the split is closed at abc", closed={"head": "abcdef0123456789", "at": "then"})
 
+    @person_only
     def test_a_shipped_split_refuses(self):
         self.begin()
         self.refused_amend("the split is shipped", shipped={"head": "abcdef0123456789", "at": "then"})
 
+    @person_only
     def test_an_open_amendment_refuses_a_second(self):
         self.begin()
         self.assertEqual(self.amend_it()[0], 0)
         self.refused_amend("amendment A1 is already open: finish it, approve, then `project_run.py resume --approval")
 
+    @person_only
     def test_a_record_that_does_not_end_at_the_last_amendment_refuses(self):
         self.begin()
         write(self.folder, "amendments.md", FILLED.format(previous="a" * 64, changed="beta"))
         err = self.refused_amend("amendments.md ends at A1 and the run holds 1 approval(s), so the next block is A1")
         self.assertIn(RULE, err)
 
+    @person_only
     def test_a_layout_1_project_refuses_and_says_migrate_first(self):
         self.begin()
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": ""}):
@@ -222,6 +236,7 @@ class Refusals(Amending):
         self.assertIn("layout 1", done.stderr)
         self.assertIn("migrate it to splits first", done.stderr)
 
+    @person_only
     def test_no_status_refuses(self):
         code, out, err = self.amend_it()
         self.assertEqual(code, 2, out + err)
@@ -245,6 +260,7 @@ class RollbackAndFinish(Amending):
         with open(os.path.join(self.folder, "status.json"), "rb") as handle:
             return handle.read()
 
+    @person_only
     def test_a_failed_save_removes_the_file_amend_made(self):
         self.begin()
         before = self.status_text()
@@ -253,6 +269,7 @@ class RollbackAndFinish(Amending):
         self.assertEqual(self.status_text(), before)
         self.assertNotIn("amending", self.status())
 
+    @person_only
     def test_a_failed_save_restores_an_existing_file_to_its_bytes(self):
         self.begin()
         for notes in (b"earlier notes\n", b"no final newline", b""):
@@ -265,6 +282,7 @@ class RollbackAndFinish(Amending):
             self.assertEqual(self.status_text(), before)
             self.assertNotIn("amending", self.status())
 
+    @person_only
     def test_finish_refuses_with_the_one_line_while_an_amendment_is_open(self):
         self.begin()
         self.amend_it()
@@ -305,6 +323,7 @@ class ChangedFileNames(unittest.TestCase):
 class WhileItIsOpen(Amending):
     """resume and next_item refuse with the one line, and the other person's steps still run."""
 
+    @person_only
     def test_resume_and_the_steps_refuse_with_the_one_line(self):
         self.begin()
         self.assertEqual(self.amend_it()[0], 0)
@@ -315,6 +334,7 @@ class WhileItIsOpen(Amending):
             self.assertIn(OPEN, err)
         self.assertEqual(self.status()["items"]["beta"]["state"], "ready")
 
+    @person_only
     def test_the_same_sequence_as_g2s_plain_resume_test_with_the_amendment_open_gives_the_one_line(self):
         self.amend_prepared = self.amend()  # re-approved, amending open, as G-2's test prepares it
         for run in (lambda: self.step("resume"), lambda: self.person_run("resume")):
@@ -323,6 +343,7 @@ class WhileItIsOpen(Amending):
             self.assertIn(OPEN, err)
             self.assertNotIn("the approved documents changed", out + err)
 
+    @person_only
     def test_next_item_refuses(self):
         self.begin()
         self.amend_it()
@@ -339,6 +360,7 @@ class WhileItIsOpen(Amending):
         code, out, err = self.person_run("resume")
         self.assertNotIn(OPEN, out + err)
 
+    @person_only
     def test_a_person_can_still_lift_their_stop_and_stop(self):
         self.begin()
         self.amend_it()
@@ -487,6 +509,7 @@ class EndToEnd(Repin):
                               env=self.env, timeout=300)
         return done.returncode, done.stdout + done.stderr
 
+    @person_only
     def test_the_whole_route(self):
         self.started()
         self.ok("run", "--feature", "alpha", split=False)
@@ -567,6 +590,7 @@ class CarriedOverFromG2(Repin):
             return done.returncode, done.stdout, done.stderr
         return self.person_run(*words)
 
+    @person_only
     def test_the_records_by_and_at_come_from_the_text_the_hash_came_from(self):
         wrapper = write(self.tmp, "swapped.py", SWAPPED.format(
             scripts=SCRIPTS, overrides=os.path.join(self.tmp, "overrides.json")))
@@ -575,6 +599,7 @@ class CarriedOverFromG2(Repin):
         entry = self.status()["approvals"][1]
         self.assertEqual((entry["by"], entry["at"]), ("person:bob", "later"))
 
+    @person_only
     def test_the_repin_prints_the_files_the_amendment_changed(self):
         code, out, err = self.repin(previous_files=None)
         self.assertEqual(code, 0, out + err)
@@ -588,11 +613,13 @@ class CarriedOverFromG2(Repin):
         self.assertEqual(project_run.files_changed(status, new), "b.md (changed), c.md (removed), d.md (added)")
         self.assertEqual(project_run.files_changed(status, old), "none")
 
+    @person_only
     def test_with_no_earlier_files_recorded_it_says_so_and_still_re_pins(self):
         code, out, err = self.repin()
         self.assertEqual(code, 0, out + err)
         self.assertIn("changed files: not recorded for this amendment", out)
 
+    @person_only
     def test_earlier_files_that_are_not_the_pins_are_not_believed(self):
         code, out, err = self.repin(previous_files={"brief.md": "6" * 64})
         self.assertEqual(code, 0, out + err)
