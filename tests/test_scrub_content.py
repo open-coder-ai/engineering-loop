@@ -10,7 +10,7 @@ import unicodedata
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, assert_linear
+from helpers import CPU, SCRIPTS, assert_linear
 
 SCRIPT = os.path.join(SCRIPTS, "scrub_content.py")
 
@@ -515,10 +515,11 @@ class FailClosed(unittest.TestCase):
                 "    text = '\\\\[' * n\n"
                 "    return min(timed(text) for _ in range(5))\n"
                 "def timed(text):\n"
-                "    started = time.process_time()\n"
+                "    clock = time.perf_counter if sys.platform == 'win32' else time.process_time\n"
+                "    started = clock()\n"
                 "    for _ in range(5):\n"
                 "        m.drop_definitions(text, [(0, 0, 'x')])\n"  # one definition: the labels in use are read
-                "    return time.process_time() - started\n"
+                "    return clock() - started\n"
                 "print(best(1 << 16) / best(1 << 14))\n")
         try:
             done = subprocess.run([sys.executable, "-c", code, SCRIPTS], capture_output=True, text=True, timeout=300,
@@ -534,9 +535,9 @@ class FailClosed(unittest.TestCase):
             text = "[a]: b\n" + "\\[" * pairs
             times = []
             for _ in range(3):
-                started = time.process_time()
+                started = CPU()
                 module.scrub(text)
-                times.append(time.process_time() - started)
+                times.append(CPU() - started)
             return min(times)
         self.assertLess(best(1 << 14) / best(1 << 12), 8)  # 4 times the input: about 4 times the CPU time, not 16
 
