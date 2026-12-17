@@ -76,6 +76,9 @@ ALLOWED = {
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
                                          "staged files in a temporary folder; no git, no repository folder",
+    ("dry_run_exec.py", "run_script"): "starts one of this plugin's own python scripts (no git itself) with the sandbox's "
+                                       "loop home, as the dry run's report and lead do",
+    ("dry_run_exec.py", "drive"): "starts this plugin's project_run.py (no git itself) with the sandbox's loop home",
     ("dry_run.py", "script"): "starts one of this plugin's own python scripts (no git itself) in a dry run's sandbox",
     ("dry_run.py", "cli_run"): "starts python on a case's own step in the sandbox's production folder",
     ("dry_run.py", "installed_version"): "claude --version names no repository and reads none; it only prints a number",

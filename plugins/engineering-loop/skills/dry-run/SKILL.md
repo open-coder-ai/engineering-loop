@@ -97,7 +97,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
      the approval, in place of the real one (that asks GitHub and probes a live agent), and with the sandbox's own loop
      home. Write no `--preflight` value yourself, and do not run `project_run.py` with one: the real driver command
      takes neither `--preflight` nor `--gate-check`. The driver makes the project branch; it moves the branch only by
-     fast-forwarding and never pushes to the default branch; in layout 2 it may merge the project branch into a
+     fast-forwarding and never pushes to the default branch. In layout 2 it may merge the project branch into a
      feature that finished after the branch moved (a catch-up merge, which `report` accepts as the feature's own).
    - Agent-led (`--lead agent`): `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" lead`. One agent session runs
      the `engineering-loop:project-lead` skill, which moves the project branch only through `project_step.py`

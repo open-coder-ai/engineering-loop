@@ -183,7 +183,7 @@ class Drive(Sandbox):
         bin_ = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_, True)
         claude = write(bin_, "claude", "#!/bin/sh\necho '{\"session_id\": \"x\"}'\nexit 1\n")
-        os.chmod(claude, 0o755)
+        os.chmod(claude, 0o700)
         env = {**self.person, **AGENT_SIGNAL, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
         code, out, err = run_script("dry_run.py", "drive", *MODELS, env=env)
         self.assertNotIn("no specs repo", out + err)
