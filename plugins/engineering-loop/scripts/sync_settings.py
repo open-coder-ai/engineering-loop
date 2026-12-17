@@ -37,6 +37,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("split", help="the split folder (its rules.md is read; the project's settings file is set)")
     args = parser.parse_args(argv)
+    if not os.path.isdir(args.split):
+        print(f"sync_settings: no folder {os.path.abspath(args.split)}; name the split folder in full, "
+              "[specs repo]/[project]/[split] (a path is read from here)", file=sys.stderr)
+        return 2
     settings = os.path.join(os.path.dirname(os.path.abspath(args.split)), SETTINGS)
     if not os.path.isfile(settings):
         print(f"sync_settings: no settings file at {settings}; run setup first", file=sys.stderr)

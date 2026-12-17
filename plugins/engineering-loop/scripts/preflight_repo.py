@@ -96,7 +96,8 @@ def check_specs(ctx):
     if not remotes and no_gh(ctx):
         return "skipped", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
     if not remotes:
-        return "fail", "the specs repo has no remote; a person must add one: git remote add origin <url>"
+        return "fail", ("the specs repo has no remote; no command of the loop adds one (setup makes the specs repo "
+                        "with its remote), so one is added outside this session before the split is approved")
     remote = "origin" if "origin" in remotes else remotes[0]
     branch = loop_paths.git(top, "symbolic-ref", "--short", "HEAD")
     if not branch:

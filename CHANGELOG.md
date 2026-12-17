@@ -19,10 +19,7 @@ Version 0.3.52.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. A step run under another name (a link to the
-  step script or a copy of it, through xargs) is still the step, so clearing the agent markers for it is refused. A commit or pull-request message, a search pattern or
-  an echo that mentions `ENGINEERING_LOOP_HOME` in prose is no longer refused. `test_gate_confread` now asserts the
-  block itself.
+  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
 - RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
   - Check 11 passes only on a mark the plugin's hook leaves: the gate's refusal text ("Engineering loop: refused") in
     the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
@@ -69,6 +66,18 @@ Version 0.3.52.
   - Not done, listed for the next part: rows 7 (commit rules read the index), 8, 10, 11 (option forms), 13 and 14
     (Windows), 17 (rebase todo) and the nits; rows 12 and 16 belong to GATE-FIX.
 
+- INTAKE-FIX (review C-S, S-I1 to S-I3, S-I7, S-I8): the commands the idea-to-pr and import-spec skills give run as
+  written. `accept-check` is written with the plugin scripts path, not `${CLAUDE_SKILL_DIR}`, so the hook asks the
+  person at an Allow prompt instead of refusing it (a live `$` word is refused before it asks). Each
+  `[project]/[split]` folder the intake skill passes to `preflight.py`, `sync_settings.py` and `check_backlog.py` is
+  written `[specs repo]/[project]/[split]`: the scripts read a path from the folder they run in, so the short form read
+  `<production repo>/<project>/<split>`, which is not there; `sync_settings.py` and `preflight.py` now name a missing
+  folder, where `sync_settings.py` said "run setup first". The skill no longer tells the agent to give the specs repo a
+  remote (no command of the loop does, and the gate refuses `git remote add`); check 3 says the remote is added outside
+  the session, not typed by a person at once. The import-spec skill and the draft's own comment no longer say
+  `check_backlog.py` or `publish` refuses a draft with `[to fill in]` marks: both pass it, and the person fills them in
+  before approving. The intake skill says `finish` writes no record while a blocking close finding is open, even on a
+  green branch. Named for GATE-FIX-2: `gh repo create --source . --push` in a specs repo is not refused by the gate.
 - LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
   A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
   refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
