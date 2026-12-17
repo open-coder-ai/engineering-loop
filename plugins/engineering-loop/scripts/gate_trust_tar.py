@@ -39,6 +39,7 @@ WITHOUT_VALUE = (
     "utc", "verbatim-files-from", "verbose", "verify", "version", "wildcards", "wildcards-match-slash",
     "xattrs", "xz", "zstd"
 )
+RUNS_PROGRAM = ("to-command", "use-compress-program", "info-script", "new-volume-script", "rsh-command", "rmt-command")
 SHORT_WITH_VALUE = "bCfFgHIKLNTVX"
 SHORT_FLAGS = "acdhijklmnoprstuvwxzABGJMOPRSUWZ01234567?"
 LONG_MODE = {"extract": "x", "get": "x", "delete": "r", "to-stdout": "O", "create": "c", "append": "r", "update": "u",
@@ -65,11 +66,13 @@ def tar_places(words):
     read as bundles with an attached or separate value (-C/dir, -xvCdir, -xfa=b); long ones by their unique prefix
     (--direc=dir, --dir dir). Only an option that asks for a value takes the next word (--anchored, --totals and
     --checkpoint do not); options may come after the archive name; everything after -- is a name; a first word with
-    no dash is a bundle.
+    no dash is a bundle. A program tar runs (-I, -F, --to-command, --use-compress-program, --info-script,
+    --new-volume-script, --rsh-command, --rmt-command, --checkpoint-action=exec) can write anywhere, so it gives
+    UNKNOWN in every mode.
     """
     found = {"C": [], "f": [], "top": [], "w": []}
     letters, base, index = "", "", 0
-    sure, listed, verbatim = True, False, False
+    sure, listed, verbatim, runs = True, False, False, False
     while index < len(words):
         word = words[index]
         index += 1
@@ -81,6 +84,7 @@ def tar_places(words):
             if name in WITH_VALUE and not equals and index < len(words):
                 value, index = words[index], index + 1
             sure = sure and name is not None
+            runs = runs or name in RUNS_PROGRAM or name == "checkpoint-action" and "exec" in value
             letters += LONG_MODE.get(name, "")
             kind = {"directory": "C", "file": "f", "one-top-level": "top", "listed-incremental": "w", "index-file": "w",
                     "volno-file": "w"}.get(name)
@@ -92,6 +96,7 @@ def tar_places(words):
             dashed, body, at = word.startswith("-"), word.lstrip("-"), 0
             while at < len(body):
                 letter, at = body[at], at + 1
+                runs = runs or letter in "IF"
                 sure = sure and (letter in SHORT_FLAGS or letter in SHORT_WITH_VALUE)
                 letters += letter if letter in SHORT_FLAGS + SHORT_WITH_VALUE else ""
                 if letter in SHORT_WITH_VALUE:
@@ -109,7 +114,7 @@ def tar_places(words):
         places += [HERE] if not found["C"] and not found["top"] else []
         if "P" in letters and extracts or listed and not verbatim and extracts or not sure and not other:
             places.append(UNKNOWN)
-    return places
+    return places + ([UNKNOWN] if runs and UNKNOWN not in places else [])
 
 
 def chain(found, kind, base, value):

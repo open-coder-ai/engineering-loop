@@ -38,7 +38,7 @@ class TarValueOptions(OnItemBranch):
 
     def test_an_option_that_asks_for_a_value_takes_the_next_word(self):
         scripts = os.path.join(self.root, "scripts")
-        for option in ("--pax", "--pax-option", "--exclude-tag-all", "--exclude", "--transform", "-I", "-N", "-K"):
+        for option in ("--pax", "--pax-option", "--exclude-tag-all", "--exclude", "--transform", "-N", "-K"):
             command = f"tar -x -f a.tar {option} -C {self.outside}"
             self.assertTrue(self.refused(command, scripts), command)
             self.assertFalse(self.refused(command, self.outside), command)
@@ -132,6 +132,26 @@ class TarSideFiles(OnItemBranch):
                         f"tar -cf {self.outside}/o.tar --index-file={self.outside}/i x",
                         f"tar -cf {self.outside}/o.tar --volno-file {self.outside}/v -M x"):
             self.assertFalse(self.refused(command, scripts), command)
+
+
+class TarRunsAProgram(OnItemBranch):
+    """An option that makes tar run a program can write anywhere, so it is refused in every mode."""
+
+    def test_each_option_that_runs_a_program_is_refused(self):
+        for option in ("--to-command=prog", "--to-command prog", "-I zstd", "-Izstd", "--use-compress-program=zstd",
+                       "--use=zstd", "-F s.sh", "--info-script=s.sh", "--new-volume-script=s.sh", "--rsh-command=ssh",
+                       "--rmt-command=rmt", "--checkpoint=1 --checkpoint-action=exec=sh",
+                       "--checkpoint-action exec=sh"):
+            for command in (f"tar -xf a.tar {option} -C {self.outside}", f"tar -tf a.tar {option}",
+                            f"tar -cf {self.outside}/o.tar {option} x"):
+                self.assertTrue(self.refused(command, self.outside), command)
+
+    def test_plain_compression_and_a_harmless_checkpoint_action_pass(self):
+        for command in (f"tar -xzf a.tgz -C {self.outside}", f"tar -xJf a.txz -C {self.outside}",
+                        f"tar -xjf a.tbz -C {self.outside}", f"tar -czf {self.outside}/o.tgz x",
+                        f"tar -xf a.tar --zstd -C {self.outside}",
+                        f"tar -cf {self.outside}/o.tar --checkpoint=1 --checkpoint-action=echo=x x"):
+            self.assertFalse(self.refused(command, self.outside), command)
 
 
 class TarTable(OnItemBranch):

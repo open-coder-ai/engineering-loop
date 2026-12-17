@@ -24,7 +24,10 @@ Version 0.3.86.
     `--files-from` unless `--verbatim-files-from` is the last word on it, as a list can hold `-C` lines), as is an
     extract with an option that is not in the table (tar may read the next word, or fail). The files tar writes for `-g`,
     `--listed-incremental`, `--index-file` and `--volno-file` (a snapshot, a listing, a volume number: measured, any file
-    it is told) count as written places in every mode. `gate_trust.plugin_words`
+    it is told) count as written places in every mode. A tar option that runs a program (`-I`, `-F`, `--to-command`,
+    `--use-compress-program`, `--info-script`, `--new-volume-script`, `--rsh-command`, `--rmt-command`,
+    `--checkpoint-action=exec`) can write anywhere, so it is refused in every mode (`-z`, `-j`, `-J`, `--zstd` pass). A
+    symbolic-link member that points into the plugin is named in `gate-layers.md` as not covered. `gate_trust.plugin_words`
     turns that into a refusal. Measured against GNU tar 1.35 on 950 made-up command lines: 36 wrote into the plugin
     folder and passed on main, none passes now.
   - C-G3-22: `git fetch -P` (prune tags) is refused in a specs repo, as `-p` and `--prune-tags` were.
