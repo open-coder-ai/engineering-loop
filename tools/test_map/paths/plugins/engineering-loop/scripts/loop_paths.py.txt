@@ -69,6 +69,8 @@ test_loop_migrate
 test_loop_paths
 test_loop_paths_folder
 test_loop_paths_init
+test_loop_paths_lock
+test_loop_paths_syncback
 test_loop_paths_windows
 test_names_convention
 test_no_git
