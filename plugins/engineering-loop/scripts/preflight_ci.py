@@ -64,9 +64,10 @@ def latest_run(key, branch, workflows=()):
     if not runs:
         return "none", f"no CI run found on {branch}"
     newest, seen = [], set()
-    for run in (one for one in runs if isinstance(one, dict)):  # newest first: the first run of each workflow
-        if run.get("name") not in seen:
-            seen.add(run.get("name"))
+    for run in (one for one in runs if isinstance(one, dict)):  # newest first: the first run of each workflow file
+        which = run.get("path") or run.get("name")  # two files may share one name
+        if which not in seen:
+            seen.add(which)
             if counts(gh, base, run, workflows, required):
                 newest.append(run)
     states = [judge(gh, base, run, branch) for run in newest]

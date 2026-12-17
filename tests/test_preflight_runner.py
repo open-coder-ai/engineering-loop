@@ -202,6 +202,11 @@ class WhichRunsCount(unittest.TestCase):
         self.assertEqual(state, "unknown")
         self.assertIn("no workflow named build ran on main", detail)
 
+    def test_two_workflow_files_sharing_a_name_are_each_judged(self):
+        newer = dict(self.run_of(9, "CI", "success"), path=".github/workflows/a.yml")
+        older = dict(self.run_of(8, "CI", "failure"), path=".github/workflows/b.yml")
+        self.assertEqual(self.ask([newer, older], workflows=("ci",))[0], "failure")
+
     def test_a_required_check_no_run_has_is_unknown(self):
         runs = [self.run_of(9, "docs", "success")]
         self.assertEqual(self.ask(runs, required=("external/ci",), jobs={9: ["docs"]})[0], "unknown")
