@@ -7754,6 +7754,7 @@
   "test_project_guard_merges.Merges.test_without_gits_own_merge_a_secret_the_item_added_on_its_side_is_found_on_its_own_commit": 2.938,
   "test_el_size.Classes.test_a_hyphenated_number_word_is_one_number_not_a_range": 0.0,
   "test_el_size.Script.test_a_size_line_it_cannot_read_exits_1_with_what_to_write_and_no_traceback": 0.202,
-  "test_project_trust_grok.OddName.test_an_unreadable_stat_of_the_drivers_own_user_still_keeps_the_sweep_unsettled": 0.003
+  "test_project_trust_grok.OddName.test_an_unreadable_stat_of_the_drivers_own_user_still_keeps_the_sweep_unsettled": 0.003,
+  "test_project_trust_grok.OddName.test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted": 0.002
  }
 }

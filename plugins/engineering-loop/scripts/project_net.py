@@ -17,7 +17,9 @@ BRIEF = re.compile(
     r"could not resolve host|temporary failure in name resolution|name or service not known|timed out|timeout|"
     r"connection (?:refused|reset)|connection was reset|couldn't connect|failed to connect|network is unreachable|"
     r"no route to host|(?:returned error|http(?: status)?|error):? ?5[0-9][0-9]\b|early eof|"
-    r"remote end hung up unexpectedly|rpc failed|unexpected disconnect", re.IGNORECASE)
+    r"remote end hung up unexpectedly|rpc failed|unexpected disconnect|"
+    r"(?:returned error|http(?: status)?|error):? ?429\b|"
+    r"\bresponse 5[0-9][0-9]\b|gnutls_handshake\(\) failed|ssl_error_syscall|\berrno 104\b", re.IGNORECASE)
 
 
 class Outage(NotNow):

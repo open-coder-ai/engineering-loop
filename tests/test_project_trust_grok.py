@@ -119,6 +119,13 @@ class OddName(unittest.TestCase):
             self.assertNotIn(999999, project_trust.processes())
             self.assertEqual(project_trust.ADOPTED["skipped"], [999999])
 
+    def test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted(self):
+        """CONFIG_PROC_CHILDREN off: no children file exists, so the tree cannot be read and nothing is skipped."""
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, mock.patch.object(project_trust_sweep.glob, "glob", return_value=[]):
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertEqual(project_trust.ADOPTED["skipped"], [])
+
     def test_a_process_in_the_drivers_own_tree_that_became_another_user_is_still_counted(self):
         first, second, third = self.hidden(os.getuid() + 1)
         with first, second, third, self.children_file("1234 999999"):

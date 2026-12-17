@@ -118,7 +118,12 @@ class Classes(unittest.TestCase):
              "fatal: unable to access 'https://h/x.git/': Recv failure: Connection reset by peer",
              "fatal: unable to access 'https://h/x.git/': The requested URL returned error: 503",
              "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502\nfatal: early EOF",
-             "fatal: unable to access 'x': Failed to connect to 127.0.0.1 port 1: Couldn't connect to server")
+             "fatal: unable to access 'x': Failed to connect to 127.0.0.1 port 1: Couldn't connect to server",
+             "fatal: unable to access 'https://h/x.git/': The requested URL returned error: 429",
+             "fatal: unable to access 'https://h/x.git/': CONNECT tunnel failed, response 502",
+             "fatal: unable to access 'https://h/x.git/': gnutls_handshake() failed: Error in the pull function.",
+             "fatal: unable to access 'https://h/x.git/': OpenSSL SSL_read: SSL_ERROR_SYSCALL, errno 104",
+             "fatal: unable to access 'https://h/x.git/': Recv failure: errno 104")
     PERMANENT = ("fatal: repository '/o/x.git' does not exist",
                  "fatal: '/o/x.git' does not appear to be a git repository\nfatal: Could not read from remote "
                  "repository.",

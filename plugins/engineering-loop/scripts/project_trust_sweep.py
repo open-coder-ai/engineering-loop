@@ -85,7 +85,11 @@ def ours(name):
 
 
 def in_tree(pid, table):
-    """Return True when the kernel lists pid as a child of the driver or of a process under it, or cannot say."""
+    """Return True when the kernel lists pid as a child of the driver or of a process under it, or cannot say.
+
+    Without the driver's own child lists (a kernel built without CONFIG_PROC_CHILDREN) it cannot say: True."""
+    if not glob.glob(f"/proc/{os.getpid()}/task/*/children"):
+        return True
     for root in [os.getpid(), *descendants(os.getpid(), table)]:
         try:
             for path in glob.glob(f"/proc/{root}/task/*/children"):

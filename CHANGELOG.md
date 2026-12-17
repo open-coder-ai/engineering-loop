@@ -27,7 +27,8 @@ Version 0.3.45.
   cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
   one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
   lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
-  without `--split`.
+  without `--split`. A 429, a proxy `response 5xx`, `gnutls_handshake() failed`, `SSL_ERROR_SYSCALL` and `errno 104`
+  are brief outages too; the sweep treats a kernel with no child lists as unable to tell, and counts the process.
 
 - ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
   failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
