@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.63.
+Version 0.3.66.
 
 - PATHS-FIX-A2 (review C-L 4, 5, 8, 14, 15, 16 and #634 nit 2): the rest of PATHS-FIX-A. Each item has a test that fails
   on main (run before the fix) and a control that the normal path still works.
@@ -32,8 +32,16 @@ Version 0.3.63.
     and a taker moves a stale lock aside and looks again before removing it, so a refresh landing between the check
     and the removal keeps the lock.
 
-Version 0.3.61.
+Version 0.3.65.
 
+- DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
+  - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to
+    `project_step.py start`; before, the lead's first step exited 2 on every run.
+  - A repeat run whose checks did not pass, or that stopped before them, is recorded as failed, so a plain `clean` keeps it.
+  - A case command that does not finish in 60 seconds is a failed check; `report` no longer crashes on it.
+  - "the branch " (the driver's) no longer counts as stage work, so a project run with no agent stage prints no
+    witness line. A layout-2-only case on `--layout 1` is refused with a line. `repeat --dry` and its report quote the
+    folders they print. The home-child clean test now fails when that check is removed.
 Version 0.3.58.
 Version 0.3.59.
 
