@@ -41,17 +41,32 @@ def stage_row(stage, events):
     return "|" + "".join(f" {cell} |" if cell else " |" for cell in cells)
 
 
-def models_line(events):
+def chosen_models(spec_dir):
+    """Return the models the run was given (run_models.py record: .run/models.json), or {} when none were recorded."""
+    if not spec_dir:
+        return {}
+    import run_models
+    return run_models.load(spec_dir)
+
+
+def models_line(events, spec_dir=None):
     """Return the Models line: the lead's model, then for each group the one model on its agents' start and agent
-    events, `mixed (a, b)` for several, `not recorded` for none."""
+    events, `mixed (a, b)` for several. A group with no such event shows the model the run was given for it
+    (`m (chosen, none ran)`), else `not recorded`."""
+    chosen = chosen_models(spec_dir)
+
+    def word(seen, group):
+        """Return what the line says of one group's models."""
+        if seen:
+            return seen[0] if len(seen) == 1 else f"mixed ({', '.join(seen)})"
+        return f"{chosen[group]} (chosen, none ran)" if chosen.get(group) else "not recorded"
+
     leads = list(dict.fromkeys(event["model"] for event in events if event["kind"] == "lead" and event.get("model")))
-    parts = ["lead " + ("not recorded" if not leads else leads[0] if len(leads) == 1
-                        else f"mixed ({', '.join(leads)})")]
+    parts = ["lead " + word(leads, "lead")]
     for group, names in MODEL_GROUPS.items():
         seen = list(dict.fromkeys(event["model"] for event in events if event["kind"] in ("start", "agent")
                                   and event.get("agent") in names and event.get("model")))
-        parts.append(f"{group} " + ("not recorded" if not seen else seen[0] if len(seen) == 1
-                                    else f"mixed ({', '.join(seen)})"))
+        parts.append(f"{group} " + word(seen, group))
     return "- Models: " + " · ".join(parts)
 
 
@@ -115,7 +130,7 @@ def fill_rows(text, events, spec_dir, result):
     count = sum(event.get("count") or 1 for event in events if event["kind"] == "question")
     decisions = decisions_text(spec_dir)
     first, last = (events[0]["time"], events[-1]["time"]) if events else ("unmeasured", "unmeasured")
-    counted = {"- Models:": models_line(events), "- Guardrails:": guardrails_line(events)}
+    counted = {"- Models:": models_line(events, spec_dir), "- Guardrails:": guardrails_line(events)}
     counted.update({line.split(":")[0] + ":": line for line in counted_lines(events)})
     out = []
     try:
