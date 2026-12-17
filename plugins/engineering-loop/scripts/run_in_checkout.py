@@ -206,8 +206,7 @@ def main(argv=None):
                  "different commits")
         head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
         if head != recorded:
-            stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): "
-                 "it is not what was verified")
+            stop(f"{checkout} is at {head}, not at the commit prepare recorded: it is not what was verified")
         if os.path.realpath(checkout) not in verify_checkout.read_record():
             stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
     commands = allowed_commands()
