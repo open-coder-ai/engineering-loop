@@ -6,7 +6,7 @@ import check_backlog
 import interpreter
 import loop_gate
 import loop_paths
-from preflight_base import HERE, approve_hint, no_gh, no_origin, plain, raw, read, run
+from preflight_base import HERE, approve_hint, no_gh, no_origin, plain, raw, read, run, unnamed
 
 
 REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
@@ -132,7 +132,9 @@ def check_ci(ctx):
     default = plain(raw(ctx["pre"], "Default branch")) or "main"
     key = loop_paths.project_key(ctx["root"])
     enforced, why = ctx["rules"](key, default)
-    state, detail = ctx["ci_runs"](key, default) if ctx.get("ci_runs") else ("unknown", "CI runs were not asked")
+    named = [plain(part) for part in (raw(ctx["pre"], "CI") or "").split(",")]
+    named = tuple(part for part in named if part and not unnamed(part) and part != "workflow names")
+    state, detail = ctx["ci_runs"](key, default, named) if ctx.get("ci_runs") else ("unknown", "CI runs were not asked")
     required = f"GitHub requires a status check on {default}" if enforced else why
     if state == "failure":
         return "fail", f"CI failed: {detail}; {required}; a person must get CI green on {default}"
