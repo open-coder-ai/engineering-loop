@@ -26,8 +26,9 @@ ALLOWED = {
                                 "the snapshot's own environment, hooks off and fsmonitor off: it undoes a stopped command",
     ("loop_paths.py", "undo_unmerged"): "git reset --merge in a snapshot's private git folder, with the snapshot's own "
                                         "environment, hooks off and fsmonitor off: it undoes a conflict that left no state file",
-    ("loop_paths.py", "rollback"): "git reset --keep in a snapshot's private git folder, with the snapshot's own environment, "
-                                   "hooks off and fsmonitor off: it puts the work tree back where HEAD was after a refusal",
+    ("loop_paths_restore.py", "git_out"): "git reset --keep, ls-files, ls-tree and checkout-index in a snapshot's private git "
+                                           "folder, with the snapshot's own environment, hooks off and fsmonitor off: they "
+                                           "put the work tree and the staged files back where they were after a refusal",
     ("loop_paths.py", "merged_config"): "git config --file <private copy> applies the settings a command wrote, already "
                                         "checked against the allow-list, to a copy of the real config: it runs nothing",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
