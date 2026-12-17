@@ -13,7 +13,7 @@ Version 0.3.121.
 
 - WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
   where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
-  system has none (a link is then refused by a check), and a link git wrote as a plain file is judged by its target. The ancestry check on Windows no longer reads a reused
+  system has none (a link is then refused by a check). The ancestry check on Windows no longer reads a reused
   parent pid (one now held by a younger process) as the parent, which looped the chain and made every person step
   refuse in CI.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a

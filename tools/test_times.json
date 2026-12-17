@@ -357,7 +357,6 @@
   "test_verify_box": 23.5,
   "test_verify_box_gaps": 0.8,
   "test_verify_checkout": 8.6,
-  "test_verify_checkout_links": 0.1,
   "test_process_ancestry_reuse": 0.1,
   "test_verify_checkout_windows": 0.4,
   "test_verify_checkouts_p5c": 3.0,

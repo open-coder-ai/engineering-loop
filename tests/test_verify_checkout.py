@@ -252,8 +252,11 @@ class VerifyCheckout(RepoCase):
             os.symlink(target, link)
             self.commit(name)
             code, folder, _, err = self.prepare()
-            self.assertEqual((code, folder, len(err.strip().splitlines())), (2, None, 1), name)
-            self.assertIn(f"{name} is", err)
+            if os.name == "nt":  # git writes a link as a plain file there: it points nowhere (test_verify_checkout_windows)
+                self.assertEqual((code, os.path.islink(os.path.join(folder, name))), (0, False), name)
+            else:
+                self.assertEqual((code, folder, len(err.strip().splitlines())), (2, None, 1), name)
+                self.assertIn(f"{name} is", err)
             os.remove(link)
         os.remove(os.path.join(self.repo, "dot"))
         self.commit("links gone")

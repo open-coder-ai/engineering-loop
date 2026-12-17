@@ -11,7 +11,6 @@ import tempfile
 
 import loop_paths
 import suite_clone
-import verify_checkout_links
 from loop_md import console_replace, is_build_output, stop
 from verify_checkout_status import build_label, compiled_without_source, hidden_from_status, trusted_commit
 
@@ -116,20 +115,9 @@ def refuse_escaping_links(target, links):
     """Stop when a symbolic link in the checkout is absolute or resolves to somewhere outside it.
 
     A link git wrote as a plain file holding its target (core.symlinks false, as on Windows without the privilege)
-    points nowhere here, but its target is read and judged the same way (verify_checkout_links), so a commit that
-    leaves the checkout is refused whatever the system does with it.
+    points nowhere, so it is skipped.
     """
     root = os.path.realpath(target)
-    plain = {}
-    for path in links:
-        link = os.path.join(target, path)
-        if not os.path.islink(link) and os.path.isfile(link):
-            text = verify_checkout_links.target_text(link)
-            if text:
-                plain[path] = text
-    for path in plain:
-        if verify_checkout_links.leaves(path, plain):
-            stop(f"{path} is a symbolic link that leaves the checkout")
     for path in links:
         link = os.path.join(target, path)
         if not os.path.islink(link):

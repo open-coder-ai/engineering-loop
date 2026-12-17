@@ -26,7 +26,9 @@ def looks_like_config(head):
 def look_at(path):
     """Return (st_dev, st_ino) when path is a plain pyvenv.cfg (plain_config, and it reads as one), else None. The
     file is opened without following a link and judged by the descriptor, so what is read is what was stat'ed."""
-    flags = os.O_RDONLY | sum(getattr(os, name, 0) for name in ("O_NONBLOCK", "O_NOFOLLOW", "O_CLOEXEC", "O_BINARY"))
+    flags = os.O_RDONLY
+    for name in ("O_NONBLOCK", "O_NOFOLLOW", "O_CLOEXEC", "O_BINARY"):  # a system without one has no such flag
+        flags |= os.__dict__.get(name, 0)
     try:
         if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):  # Windows has no O_NOFOLLOW: a link is refused here
             return None
