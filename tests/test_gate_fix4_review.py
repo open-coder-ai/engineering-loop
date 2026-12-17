@@ -177,7 +177,8 @@ class ReadOnlyLaunches(OnItemBranch):
         s = os.path.join(self.root, "scripts")
         for command in (f"busybox rm -rf {s}", f"busybox cp x {s}/f", f"find {s} -name '*.py' -exec rm {{}} +",
                         f"find {s} -type f -exec sed -i s/a/b/ {{}} \\;", f"find {s} -exec sh -c 'rm {{}}' ';'",
-                        f"find {s} -delete", f"find {self.outside} -exec cp {{}} {s}/ ';'"):
+                        f"find {s} -delete", f"find {self.outside} -exec cp {{}} {s}/ ';'",
+                        f"find {os.path.dirname(self.root)} -name '*.py' -exec rm {{}} +"):
             self.assertTrue(self.refused(command, self.outside), command)
 
 
