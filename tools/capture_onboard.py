@@ -23,7 +23,7 @@ def stand_in_gh(folder, rules):
     path = os.path.join(folder, "gh")
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(f"#!{sys.executable}\n" + GH % (list(rules),))
-    os.chmod(path, 0o755)
+    os.chmod(path, 0o700)
     if os.name == "nt":
         with open(path + ".cmd", "w", encoding="utf-8") as handle:
             handle.write(f'@"{sys.executable}" "{path}" %*\r\n')
