@@ -27,7 +27,8 @@ import project_run
 import scrub_content
 from collect_run_summary import STAGES
 from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox, inside_home, last_path,  # noqa: F401
-                          person_home, person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record)
+                          person_home, person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record,
+                          write_record)
 from guard_checks.report import esc
 from loop_md import console_replace, table_rows
 
@@ -1057,8 +1058,27 @@ def report_in_home(args, sandbox):
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'fail' if failed else 'pass'} ({len(results) - len(failed)} of {len(results)} checks passed)")
-    print(witness_line(args, sandbox, failed))
+    if stages_ran(results):
+        print(witness_line(args, sandbox, failed))
+    else:
+        print("no agent stage ran; nothing witnessed")
+    note_report(sandbox, bool(failed))
     return 1 if failed else 0
+
+
+STAGE_WORK = ("a loop/", "the branch ", "spec.md ", "plan.md ", "verify.md ", "run-summary.md ")
+
+
+def stages_ran(results):
+    """Say whether the checks show an agent stage ran: its branch, or a record only a stage writes, is there."""
+    return any(passed and what.startswith(STAGE_WORK) for what, passed, _ in results)
+
+
+def note_report(sandbox, failed):
+    """Keep the last report's result in the person's own record, which clean reads and a session cannot write."""
+    entry = person_record().get(sandbox)
+    if isinstance(entry, dict):
+        write_record(person_home(), sandbox, {**entry, "last_report": "fail" if failed else "pass"})
 
 
 def notes(args):
@@ -1088,11 +1108,19 @@ def clean(args):
     sandbox = sandbox_of(args.dir)
     with inside_home(sandbox):  # its record, grants and checkouts are in its own home, which goes with it
         refuse_unproven(sandbox)
+        refuse_failed(sandbox, args.failed_too)
         loop_paths.rmtree(sandbox)
     record_sandbox(sandbox, None)  # the person's record forgets it
     remember_gone(sandbox)
     print(f"dry run: removed {sandbox}")
     return 0
+
+
+def refuse_failed(sandbox, failed_too):
+    """Stop when the sandbox's last report failed, unless the person passed --failed-too: a failed run is evidence."""
+    if person_record().get(sandbox, {}).get("last_report") == "fail" and not failed_too:
+        raise Stop(f"{sandbox} has a failed dry run, which is evidence: left alone; a person removes it with "
+                   "clean --failed-too")
 
 
 def remember_gone(sandbox):
@@ -1151,6 +1179,8 @@ def main(argv=None):
     nts.set_defaults(run=notes)
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    cln.add_argument("--failed-too", action="store_true", help="also remove a sandbox whose last report failed "
+                     "(a person step: a failed run is evidence)")
     cln.set_defaults(run=clean)
     dry_run_repeat.add_parser(commands, sys.modules[__name__])
     args = parser.parse_args(argv)

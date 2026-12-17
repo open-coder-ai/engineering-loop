@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.31.
+Version 0.3.32.
 
 - `onboard.py doctor --fix` installs what the machine lacks, at one Allow (ES-11): for the failing lines only, one
   fix from the system's own package manager (`apt-get install -y` of python3, git and gh on Debian, Ubuntu and WSL,
@@ -18,6 +18,11 @@ Version 0.3.31.
   download piped to a shell, a third-party repository, a package for a passing line, or anything on a platform the
   table does not know (there the fixes stay printed). apt-get runs as root, or through `sudo -n` when `sudo -n true`
   succeeds; otherwise the one line is printed to run once, and a password is never stored, asked for or piped.
+
+- The dry run's report and clean keep to the rules (ES-10): `dry_run.py report` prints the `witness:` line only when
+  the checks show an agent stage ran, and otherwise says "no agent stage ran; nothing witnessed". `dry_run.py clean`
+  refuses a sandbox whose last report failed (a failed run is evidence) unless the person passes `--failed-too`; the
+  last result is kept in the person's own record, which a session in the sandbox cannot write.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
