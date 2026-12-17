@@ -100,6 +100,17 @@ def mode_and_blob_at(repo, revision, name):
     return found
 
 
+def digest_staged(repo, name):
+    """Return the sha256 of a regular file as the index holds it, or None when it has none there (a link is none)."""
+    result = git_run(repo, ["ls-files", "-s", "-z", "--", name], flags=["--literal-pathspecs"])
+    for entry in result.stdout.split(b"\0") if result.returncode == 0 else ():
+        fields = entry.partition(b"\t")[0].split()
+        if len(fields) == 3 and fields[2] == b"0" and fields[0].decode() in REGULAR_MODES:
+            read = git_run(repo, ["cat-file", "blob", fields[1].decode()])
+            return hashlib.sha256(read.stdout).hexdigest() if read.returncode == 0 else None
+    return None
+
+
 def digest_at(repo, revision, name):
     """Return the sha256 of a regular file as it is at a commit, or None when it has none there (a link is none)."""
     mode, blob = mode_and_blob_at(repo, revision, name)

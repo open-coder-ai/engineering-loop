@@ -9,6 +9,36 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.61.
+
+Version 0.3.58.
+Version 0.3.59.
+
+
+- GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
+  what git, bash and the programs read.
+  - A plain `git commit` and the git pre-commit hook judge the index: a staged edit of a locked test is caught though
+    the work tree was put back, and an unstaged edit no longer refuses a commit that leaves it out. `-a`, `-i`, `-o`,
+    a path, `--amend` and a command that stages first (`git add ... && git commit`) still judge the work tree.
+  - `git init <specs>/x -b main`, `git clone <o> <specs>/x --depth 1` and the other forms with an option after the
+    folder are read as a repository made inside a specs repo.
+  - `unzip -od`, `unzip -qd`, `tar -xvC`, `tar xvCf`, `--direc=` unpack targets, and `cp -rt`, `cp -at`,
+    `--target=`, `mv -ft` onto a verify checkout are read as cp, mv and the unpackers read them; `cp -t <verify> <src>`
+    no longer counts the verify folder as a source.
+  - A stopped rebase's `git-rebase-todo` is a file the gate protects (it runs `exec` and `update-ref` lines), and
+    `git rebase --continue` or `--skip` is refused over such a line in a repo with a `project/` branch.
+  - Windows: a UNC ref path keeps its two leading separators, and a glob at a drive's root starts at `C:\`.
+  - Nits: inline python `makedirs`, `mkdir`, `rmdir`, `removedirs`, `touch` and `extractall` into the plugin; a
+    non-UTF-8 file reads as none; `git config user.name`, `config get` and `git grep -eO` are no longer refused as
+    writes; `{001..003}` keeps its zeros; a tag named like a project branch no longer hides the branch; fetch's
+    `--refmap` counts as a refspec.
+  - New test modules for gate_folders and gate_session.
+  - Not done, listed for the next part: nits 19 (Windows, unmeasured), 22 (`git fetch -P`) and 27 (gate_step_env, the
+    GATE-FIX item's file); rows 12 and 16 belong to GATE-FIX.
+
+Version 0.3.51.
+
+
 Version 0.3.60.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct

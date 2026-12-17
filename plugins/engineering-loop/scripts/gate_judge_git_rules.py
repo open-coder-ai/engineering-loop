@@ -22,7 +22,7 @@ from gate_gitconfig import (
     skips_hooks, standalone, unquoted_expansions, widens_config, writes_config,
 )
 from gate_gitrepo import (
-    alias_of, commit_subject, item_branch_known, judges_config, known, refusable, remote_names, sweep,
+    alias_of, commit_subject, index_only, item_branch_known, judges_config, known, refusable, remote_names, sweep,
 )
 from gate_gitrefs import commit_event, fetched_onto, foreign_tree, reads_head, rewritten_ref
 from gate_judge_git_names import (
@@ -191,5 +191,6 @@ class JudgeGitRules:
             else []
         if event and word == "commit":  # the subject is read from wherever this commit takes its message
             subject = commit_subject(args, self.source, target)
-            return found + self.verdict("commit", target, subject or "", message_known=subject is not None)
+            return found + self.verdict("commit", target, subject or "", message_known=subject is not None,
+                                        staged=index_only(args, self.source))
         return found + (self.verdict("commit", target, text) if event else [])
