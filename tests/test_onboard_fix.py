@@ -19,6 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
 import onboard_doctor as doctor  # noqa: E402
 import onboard_fix as fixer  # noqa: E402
+import onboard_remote  # noqa: E402
 import person_step  # noqa: E402
 import person_step_text  # noqa: E402
 
@@ -27,6 +28,20 @@ FEDORA = 'ID=fedora\nID_LIKE="rhel centos"\n'
 SESSION = "s-es11"
 AGENT = {**test_project_unpark.AGENT, person_step.SESSION_ENV: SESSION}
 ARGV = ["doctor", "--fix", "--repo", "."]
+
+
+PATCHES = []
+
+
+def setUpModule():
+    """The machine's git config is not read: unless a test says otherwise, git already has gh's credential helper."""
+    PATCHES.append(mock.patch.object(onboard_remote, "gh_helper_missing", return_value=False))
+    PATCHES[0].start()
+
+
+def tearDownModule():
+    """Put the real check back."""
+    PATCHES.pop().stop()
 
 
 def host(system="Linux", os_release=DEBIAN, have=("apt-get", "gh", "git"), root=False):
@@ -486,6 +501,55 @@ class Cli(unittest.TestCase):
         self.assertEqual((code, self.calls()), (1, ["sudo -n true"]))
         self.assertIn("sudo needs your password", out)
         self.assertIn("    sudo apt-get install -y git gh", out)
+
+class GitAuth(unittest.TestCase):
+    """`gh auth setup-git` is the same one Allow as the installs, never a typed command: it runs when gh is signed in
+    and git has no gh credential helper, and for nothing else."""
+
+    def run_fix(self, results, missing=True, have=("apt-get", "gh", "git"), root=True):
+        """Run fix() with fake checks and a recording runner; return (exit code, what it said, the commands run)."""
+        said, run = [], Recorder()
+        with mock.patch.object(onboard_remote, "gh_helper_missing", return_value=missing), \
+                mock.patch.object(doctor, "checks", return_value=results), shown(io.StringIO()), \
+                mock.patch.object(fixer, "agent_signal", return_value=None):
+            code = fixer.fix(SimpleNamespace(repo="."), ARGV, host=host(have=have, root=root), run=run,
+                             ask=lambda question: True, say=said.append)
+        return code, said, run.calls
+
+    def test_a_signed_in_gh_and_no_helper_runs_setup_git_at_the_allow(self):
+        _, said, calls = self.run_fix(lines(interpreter=True, git=True, gh=True))
+        self.assertIn(["gh", "auth", "setup-git"], calls)
+        self.assertIn("gh auth setup-git", " ".join(said))
+        self.assertNotIn("sudo", " ".join(" ".join(call) for call in calls))
+
+    def test_no_allow_runs_nothing(self):
+        said = []
+        with mock.patch.object(onboard_remote, "gh_helper_missing", return_value=True), \
+                mock.patch.object(doctor, "checks", return_value=lines(gh=True)), shown(io.StringIO()), \
+                mock.patch.object(fixer, "agent_signal", return_value=None):
+            run = Recorder()
+            code = fixer.fix(SimpleNamespace(repo="."), ARGV, host=host(root=True), run=run,
+                             ask=lambda question: False, say=said.append)
+        self.assertEqual((code, run.calls), (1, []))
+
+    def test_the_helper_already_there_runs_nothing(self):
+        code, _, calls = self.run_fix(lines(gh=True), missing=False)
+        self.assertEqual((code, calls), (0, []))
+
+    def test_a_gh_that_is_not_signed_in_runs_nothing(self):
+        _, _, calls = self.run_fix(lines(gh=False))
+        self.assertNotIn(["gh", "auth", "setup-git"], calls)
+
+    def test_it_comes_after_an_install_and_a_non_root_user_gets_sudo_only_on_the_install(self):
+        _, _, calls = self.run_fix(lines(git=False, gh=True), root=False)
+        self.assertEqual(calls[-1], ["gh", "auth", "setup-git"])
+        self.assertIn(["sudo", "-n", "apt-get", "install", "-y", "git"], calls)
+
+    def test_the_prompt_names_it(self):
+        with mock.patch.object(onboard_remote, "gh_helper_missing", return_value=True):
+            self.assertIn("gh auth setup-git", fixer.preview(host()))
+            self.assertIn("only when gh is signed in", fixer.preview(host()))
+        self.assertNotIn("setup-git", fixer.preview(host()))
 
 
 if __name__ == "__main__":

@@ -69,7 +69,11 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 
 # The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
 # the one command it lets through, to its prompt.
-ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
+_WORD = r"""(?:"[^"$`\\\n]*"|'[^'\n]*'|[^\s"'$`\\;&|<>()]+)"""
+_SCRIPT = r"""(?:"[^"$`\\\n]*loop_gate\.py"|'[^'\n]*loop_gate\.py'|[^\s"'$`\\;&|<>()]*loop_gate\.py)"""
+# The refusal prints the command with the script's path and the repo in double quotes, so the quoted form is read too.
+ACCEPT_CONFIG = re.compile(
+    rf"\s*(?:(?:python[\d.]*|py\s+-3)\s+)?{_SCRIPT}\s+accept-config(?:\s+--repo\s+{_WORD})?\s*\Z")
 
 
 def person_steps(command, repo):

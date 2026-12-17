@@ -26,6 +26,7 @@ from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_confread_read  # noqa: E402
 import gate_base_files  # noqa: E402
 import gate_confread_lock  # noqa: E402
 import interpreter  # noqa: E402
@@ -616,6 +617,27 @@ class OnTheHook(ReadBack):
         self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
         self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status",
         self.repo) or "").lower())
+
+    def test_the_command_the_refusal_prints_reaches_the_prompt_while_the_block_holds(self):
+        """The accept-config line the block prints (script and repo in double quotes) is asked, not refused."""
+        self.start()
+        self.config("core.hooksPath", "/x")
+        printed = gate_confread_read.accept_command(self.repo)
+        self.assertIn("refused", self.hook("git status", self.repo) or "")
+        answer = self.hook(printed, self.repo) or ""
+        self.assertIn('"ask"', answer)
+        self.assertNotIn("Engineering loop: refused", answer)
+        self.assertIn("core.hookspath", answer.lower())
+
+    def test_every_other_command_is_still_refused_while_the_block_holds(self):
+        """Only the one printed step is let through: more words, another repo's flags or a shell trick are refused."""
+        self.start()
+        self.config("core.hooksPath", "/x")
+        printed = gate_confread_read.accept_command(self.repo)
+        for command in (f"{printed}; git status", f"{printed} && ls", f"{printed} extra", f"{printed} $(id)",
+                        f'{printed[:printed.rindex(" ")]} "$(id)"', "git status", "make test", "ls"):
+            with self.subTest(command=command):
+                self.assertIn("refused", self.hook(command, self.repo) or "allowed")
 
     def test_correct_git_commands_are_not_refused_after_ordinary_changes(self):
         """The ordinary changes of ORDINARY: the hook lets `git status` through after each."""

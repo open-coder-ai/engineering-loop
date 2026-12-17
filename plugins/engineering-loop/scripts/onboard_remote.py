@@ -1,14 +1,16 @@
 """Where the specs go, for onboarding: a private GitHub repository `<owner>/<project>-specs` made with gh, an existing
 clone's remote, or (a labelled last choice) a local repository with no remote."""
+import os
 import re
 import shutil
 import subprocess
 
 import loop_paths
+import loop_paths_gh
 
 FIX = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh key "
-       "added to GitHub), or let a person sign git in to GitHub: `gh auth setup-git` is that person's own step, "
-       "which the loop never takes for them (docs/quick-start.md, \"What you type\"); then run this again")
+       "added to GitHub), or give git gh's credential helper: `onboard.py doctor --fix` does it at one Allow prompt "
+       "(a person's step, which runs `gh auth setup-git` for a signed-in gh); then run this again")
 FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `file` transport is off): "
             "`--remote local` is the offline choice ({local}), or use an ssh remote")
 LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
@@ -73,15 +75,36 @@ def make_github(plan, name=None):
 
 
 def readable(folder, address):
-    """Say whether the loop's own git, run in the folder, can read the repository at the address (ssh never asks)."""
+    """Say whether the loop's own git, run in the folder, can read the repository at the address (ssh never asks).
+
+    It is read the way the driver reads it later: in a specs repo or a verify checkout through run_in, anywhere else
+    with the same hardened git (no account config, only the credential helpers the loop passes on: a bare built-in or
+    gh's own), never with the person's whole git config, which can name a helper the driver drops."""
+    extra = {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15", "GIT_TERMINAL_PROMPT": "0"}
+    options = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "check": False,
+               "timeout": 60}
     try:
-        done = loop_paths.run_in(folder, ["ls-remote", address], capture_output=True, text=True, encoding="utf-8",
-                                 errors="replace", check=False, timeout=60,
-                                 extra={"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
-                                        "GIT_TERMINAL_PROMPT": "0"})
+        if loop_paths.specs_top(folder) or loop_paths.driver_checkout(folder):
+            return loop_paths.run_in(folder, ["ls-remote", address], extra=extra, **options).returncode == 0
+        lead = [*loop_paths.FSMONITOR_OFF, *loop_paths.UNSIGNED, *loop_paths.account_args(folder)]
+        argv = ["git", *lead, "-C", folder, "ls-remote", address]
+        env = {**loop_paths.specs_env(), "XDG_CONFIG_HOME": os.devnull, **extra,
+               **loop_paths.git_transports(argv, folder)}
+        return subprocess.run(argv, env=env, **options).returncode == 0
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return False
-    return done.returncode == 0
+
+
+def gh_helper_missing():
+    """Say whether the account's git config names no credential helper that is gh's (`gh auth setup-git` writes it):
+    the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote needs it."""
+    try:
+        done = subprocess.run(["git", "config", "--global", "--includes", "--get-regexp",
+                               r"^credential\.(.+\.)?helper$"], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return not any(loop_paths_gh.is_gh_helper(row.partition(" ")[2]) for row in done.stdout.splitlines())
 
 
 def form(folder, url):

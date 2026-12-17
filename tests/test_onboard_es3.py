@@ -234,5 +234,48 @@ class ProjectRepo(Doctor):
         self.assertEqual(onboard_remote.form("x", "/some/bare.git"), ("/some/bare.git", "as given"))
 
 
+
+class DriverForm(unittest.TestCase):
+    """The form is tested the way the driver reads it later: with the hardened git, not the person's whole config."""
+
+    def probe(self, config):
+        """Run readable() in a new repo under a HOME whose git config is `config`; return (argv, env) of the git run."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as top:
+            home, repo = os.path.join(top, "home"), os.path.join(top, "repo")
+            os.makedirs(home)
+            os.makedirs(repo)
+            with open(os.path.join(home, ".gitconfig"), "w", encoding="utf-8") as handle:
+                handle.write(config)
+            subprocess.run(["git", "init", "-q", repo], check=True, env={**os.environ, "HOME": home})
+            seen = {}
+
+            def fake(argv, **kwargs):
+                """Record the call; answer that the address is read."""
+                seen.update(argv=list(argv), env=kwargs["env"])
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            with mock.patch.dict(os.environ, {"HOME": home}), \
+                    mock.patch.object(onboard_remote.subprocess, "run", side_effect=fake):
+                self.assertTrue(onboard_remote.readable(repo, "https://github.com/octo/proj.git"))
+        return seen["argv"], seen["env"]
+
+    def test_a_helper_that_is_a_program_is_not_passed_on_so_it_is_not_what_decides_the_form(self):
+        """The fresh run's cause: a path helper (a Git Credential Manager on WSL) reads https for the person, and the
+        driver drops it; the probe must drop it too."""
+        argv, env = self.probe("[credential]\n\thelper = /mnt/c/tools/git-credential-manager.exe\n")
+        self.assertFalse([word for word in argv if "credential" in word], argv)
+        self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertEqual(argv[-2:], ["ls-remote", "https://github.com/octo/proj.git"])
+
+    def test_a_built_in_helper_is_passed_on_as_it_is_to_the_driver(self):
+        argv, _ = self.probe("[credential]\n\thelper = store\n")
+        self.assertIn("credential.helper=store", argv)
+
+    def test_a_probe_never_asks_for_a_password(self):
+        _, env = self.probe("")
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertIn("BatchMode=yes", env["GIT_SSH_COMMAND"])
+
+
 if __name__ == "__main__":
     unittest.main()

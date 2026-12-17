@@ -82,8 +82,9 @@ passes, setup runs, but the Windows test suite and strict mode are not green yet
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
 
 - `gh auth login`, once, before the start: GitHub's own sign-in (the line at the top of this page).
-- `gh auth setup-git`, only if setup stops because the loop's own git cannot read a GitHub remote over https and you keep
-  https instead of an ssh remote: it changes your git's credential helper, which the loop never sets.
+- Not `gh auth setup-git`: when gh is signed in and your git has no gh credential helper, `onboard.py doctor --fix`
+  runs it for you at one Allow prompt (it changes your git's credential helper, so you read it first); setup then
+  checks that the loop's own git reads the remote it makes, over https or, if only ssh works, over ssh.
 - The block of Chock guardrails at the repo level, only if you choose that answer (the recommended one is none to
   start): only a person changes what is enforced.
 - The two `/plugin` lines of step 1, which you type in Claude Code, not in a terminal.

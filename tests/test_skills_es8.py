@@ -131,6 +131,8 @@ class NoTypedCommands(unittest.TestCase):
                      "The two `/plugin` lines"):
             self.assertIn(line, section)
         self.assertIn("only a person changes what is enforced", section)
+        self.assertIn("Not `gh auth setup-git`", section)
+        self.assertIn("at one Allow prompt", section)
         self.assertIn("what you type is listed in 7 below", text)
         self.assertIn("they are Allow prompts too", text)
         self.assertIn("`amend --cancel`", text)
@@ -177,8 +179,8 @@ class TheOfflinePath(unittest.TestCase):
             said = onboard_remote.fix("<specs>", address)
             self.assertIn("ssh remote", said, address)
             self.assertNotIn("--remote local", said, address)
-            self.assertIn("that person's own step, which the loop never takes for them", said, address)
-            self.assertNotRegex(said, r"(?i)run `gh auth setup-git`|in your own terminal", address)
+            self.assertIn("`onboard.py doctor --fix` does it at one Allow prompt", said, address)
+            self.assertNotRegex(said, r"(?i)\brun `gh auth setup-git`|in your own terminal", address)
 
 
 class OneInterpreterRule(unittest.TestCase):

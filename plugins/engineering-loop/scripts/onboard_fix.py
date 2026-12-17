@@ -16,6 +16,7 @@ import sys
 from dataclasses import dataclass, field
 
 import onboard_doctor as doctor
+import onboard_remote
 import person_step
 from check_backlog_scope import agent_signal
 
@@ -33,6 +34,9 @@ OFFICIAL = {"apt": "apt-get (the system's own repositories)", "brew": "brew (its
             "winget": "winget (its own source)"}
 DEBIAN = ("debian", "ubuntu")
 SECONDS = 1800
+AUTH = ["gh", "auth", "setup-git"]  # gh writes its credential helper for github.com into the person's git config
+AUTH_WHAT = ("run `gh auth setup-git` (gh's own credential helper for github.com in your git config, so the loop's "
+             "git can read an https GitHub remote)")
 
 
 @dataclass
@@ -90,13 +94,16 @@ def plan(results, host):
     if kind is None:
         covered = []
     packages = [PACKAGES[kind][name] for name in covered] if kind else []
+    signed = any(one["name"] == "gh" and one["state"] == "pass" for one in results)
     return {"manager": kind, "covered": covered, "packages": packages, "commands": commands(kind, packages),
-            "left": [name for name in failing if name not in covered], "sudo": kind == "apt" and not host.is_root}
+            "left": [name for name in failing if name not in covered], "sudo": kind == "apt" and not host.is_root,
+            "auth": signed and host.which("gh") is not None and onboard_remote.gh_helper_missing()}
 
 
 def text(todo, sudo=False):
     """Return the one fix as the person reads it: the commands joined, each with `sudo -n` when it needs it."""
-    return "; ".join(" ".join((["sudo", "-n"] if sudo else []) + argv) for argv in todo["commands"])
+    return "; ".join([" ".join((["sudo", "-n"] if sudo else []) + argv) for argv in todo["commands"]]
+                     + ([" ".join(AUTH)] if todo.get("auth") else []))
 
 
 def preview(host=None):
@@ -107,12 +114,16 @@ def preview(host=None):
     if host.which("gh") is None:
         results.append(doctor.line("gh", "fix", "gh is not installed", doctor.GITHUB))
     todo = plan(results, host)
-    if not todo["commands"]:
+    auth = host.which("gh") is not None and onboard_remote.gh_helper_missing()  # signed in is read at the run
+    if not todo["commands"] and not auth:
         return "nothing: no package is installed (no failing line here has a known safe fix; each stays printed)"
+    if not todo["commands"]:
+        return AUTH_WHAT + ", only when gh is signed in; nothing is installed"
     how = ("through `sudo -n`, only when sudo needs no password (else the line is printed for you to run once)"
            if todo["sudo"] else "as it is")
     return (f"install {', '.join(todo['packages'])} with {OFFICIAL[todo['manager']]} and nothing else, run {how}: "
-            f"{text(todo, todo['sudo'])}. No download is piped to a shell, no third-party repository is added, and "
+            f"{text(todo, todo['sudo'])}" + (f"; then, only when gh is signed in, {AUTH_WHAT}" if auth else "")
+            + f". No download is piped to a shell, no third-party repository is added, and "
             "no password is stored, asked for or piped")
 
 
@@ -128,14 +139,14 @@ def sudo_works(run):
 def execute(todo, run, say):
     """Run the one fix; return True when every command succeeded. Without root and without a passwordless sudo, print
     the line for the person and run nothing."""
-    sudo = todo["sudo"]
+    sudo = todo["sudo"] and bool(todo["commands"])
     if sudo and not sudo_works(run):
         say("doctor --fix: nothing was installed: sudo needs your password, which this never stores, asks for or "
             "pipes. Run this once in your own terminal, then run doctor again:")
         say("    " + " ".join(["sudo"] + todo["commands"][0]))
         return False
-    for argv in todo["commands"]:
-        line = (["sudo", "-n"] if sudo else []) + argv
+    for argv in todo["commands"] + ([AUTH] if todo.get("auth") else []):
+        line = (["sudo", "-n"] if sudo and argv is not AUTH else []) + argv
         say("doctor --fix: running: " + " ".join(line))
         try:
             done = run(line, capture_output=True, text=True, timeout=SECONDS, check=False, input="")
@@ -174,7 +185,7 @@ def fix(args, argv, stop=None, host=None, run=subprocess.run, ask=terminal_allow
     results = doctor.checks(args.repo, stop)
     doctor.show(results)
     todo = plan(results, host)
-    if not todo["commands"]:
+    if not todo["commands"] and not todo["auth"]:
         say("doctor --fix: nothing was installed: " + (
             "no failing line has a known safe fix on this machine; the fixes above stay yours" if todo["left"] else
             "no line needs a fix"))
@@ -182,16 +193,17 @@ def fix(args, argv, stop=None, host=None, run=subprocess.run, ask=terminal_allow
     if todo["left"]:
         say("doctor --fix: these stay printed fixes (no safe automatic form): " + ", ".join(todo["left"]))
     if not signal:
-        say("doctor --fix: the one fix: " + text(todo, todo["sudo"]) + " (installs " + ", ".join(todo["packages"])
-            + ")")
+        say("doctor --fix: the one fix: " + text(todo, todo["sudo"] and bool(todo["commands"]))
+            + (" (installs " + ", ".join(todo["packages"]) + ")" if todo["packages"] else ""))
         if not ask("Allow it? [y/N] "):
             say("doctor --fix: nothing was installed: no Allow (this needs a terminal to answer at, or run the line "
                 "above yourself)")
             return 1
     if not execute(todo, run, say):
         return 1
-    say("doctor --fix: installed " + ", ".join(todo["packages"]) + "; a tool may need a new terminal to be found. "
-        "Checking again:")
+    say("doctor --fix: " + ("installed " + ", ".join(todo["packages"]) if todo["packages"] else "done")
+        + (", ran `gh auth setup-git`" if todo["auth"] else "")
+        + "; a tool may need a new terminal to be found. Checking again:")
     again = doctor.checks(args.repo, stop)
     doctor.show(again)
     return 1 if any(one["state"] == "fix" for one in again) else 0
