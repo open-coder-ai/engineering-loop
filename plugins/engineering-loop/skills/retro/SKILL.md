@@ -53,7 +53,9 @@ with or without a run log, and print:
 f) `deny: [session id] | [rule label] | [n]` for each label with a count of 1 or more in each session's `denies`
    (sessions in file order, labels sorted); a session with no `denies`, or an empty one, prints nothing: it counts as zero.
 g) `deny zero: [label]` for each label with no count in any session, taken from the labels the gate counts under: the
-   `LABELS` tuple of `scripts/gate_seen.py` read from the file (never from memory), and `other`. Sorted.
+   `LABELS` tuple of `scripts/gate_seen.py` read from the file (never from memory), `other`, and the four ids the hook
+   records itself, with no label: `moved-top`, `powershell`, `gate-refusal` and `timeout` (`scripts/loop_gate_hook.py`).
+   Sorted.
 h) With no file, a file that is not JSON, no entry for this repo, a `sessions` that is not an object, or a `denies`
    that is not an object of whole numbers (a text, fraction or negative count), print `deny not read: [reason]` (for no entry: `this repo is not in the record`) and no
    `deny:` or `deny zero:` line. Never fill in a number or a zero; the record is not read.

@@ -79,7 +79,7 @@ smaller n is safe, a larger one is the person's to name. The cap keeps the sessi
 spend its per-session limit, so the budget still holds and `run` still refuses when the sessions running now hold
 what is left of it. Never put two features through one
 session, never start a second `run` of a feature while its claim is live, never touch another feature's folder or
-checkout, and run nothing else in the production or specs repo while a `run` is going. When a run ends, read its
+checkout, and run nothing else in the production or specs repo while a `run` is going, except the overlap check's `git fetch origin` below (it changes no branch or file the run reads; whether it can collide with a fetch of the run's own is unmeasured). When a run ends, read its
 output and `status.json`:
 - exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then start every newly ready feature the cap allows, without asking. When `tip` names a repair item for a red project branch, run it the same way
   before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N); a second red is its stop.
@@ -132,7 +132,7 @@ production main are the person's. When no feature is left to start and none is r
 When a background `run` ended without its own exit (its time limit, or the tool ended it), or this is a new session
 on a started split, run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" resume`. It reconciles
 `status.json` with git (a feature whose run died is put back to ready and named), refuses while an earlier feature session still runs (wait for it, then run `resume` again) and
-names what is left. If `status.json` was deleted, the stop names `project_run.py accept`, which restores the specs repo's last copy: a person's step, passed on as below. Then run `tip` and carry on at step 2 from `status.json`; every step refuses out of order, so a
+names what is left. If `status.json` was deleted, the refusal ("no status file") names `project_run.py accept`, which restores the specs repo's last copy: a person's step, passed on as below. It is a refusal, not a recorded stop. Then run `tip` and carry on at step 2 from `status.json`; every step refuses out of order, so a
 refusal tells you the state, not a fault to work around. A refusal that names `clear-session` means a killed `run`
 left a session launch on record, and only the person clears it: say which feature, then run
 `python [plugin scripts path]/project_run.py clear-session --item [W00N] --repo [production repo]` (layout 1 only;

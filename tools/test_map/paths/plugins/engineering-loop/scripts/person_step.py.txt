@@ -21,5 +21,6 @@ test_quick_start
 test_run_trace
 test_skill_commands
 test_skills_es8
+test_skills_text_2
 test_specs_remote
 test_typed2

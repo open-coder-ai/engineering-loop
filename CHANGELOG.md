@@ -9,6 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.89.
+
+- SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
+  question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
+  judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
+  person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
+  `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
+  `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
+  writes the named models. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
+  skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
+  reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
+  script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
+  works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
+
 Version 0.3.80.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal

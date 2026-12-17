@@ -23,13 +23,15 @@ For each group the person's answer is, in this order: a flag on this run (`--mod
 flag beats `--model-agents`), else the group's value
 in the settings file's "Models" line, else the run's recorded answer (`run_models.py show`, or a project's `status.json`; a resumed run). A flag counts as the person's
 explicit answer. A value is whatever the tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full
-model id); pass it through and never check it against a list. `inherit`, `unset` and an empty value are no answer.
+model id); pass it through and never check it against a list. `inherit`, `unset`, `none`, `n/a`, `default`, `null` and an empty value are no answer.
 - **At intake** (idea-to-pr, and run when started by hand with no answer on a flag or in the settings file) ask the
   person once, in one batch of four questions (in Claude Code, `AskUserQuestion`; record it, `question` in `run-log.md`): the model for explore/design,
   for write/code, for review and for the lead. Do not start the first agent, the first stage or the first session before the answers
   are in. Record them: for a direct run with `python "${CLAUDE_SKILL_DIR}/../../scripts/run_models.py" record [spec folder]
   --model-explore [x] --model-write [y] --model-review [z] --model-lead [w]`, which writes the run's own
-  `.run/models.json` (a resumed run reads it with `show`), and for a project on the `project_step.py start` command
+  `.run/models.json` (a resumed run reads it with `show`; `record` checks that each value is a model name, not that the
+  person gave it, so record only what they answered in the question above, never a guess: this is an instruction, not
+  something the plugin enforces), and for a project on the `project_step.py start` command
   (below), which records them in the run's `status.json`. The settings file's "Models" line (`explore [x] · write [y] ·
   review [z] · lead [w]`) is the person's own to edit: an agent never writes it, and a refusal to commit or revert
   it is the gate keeping it so.
