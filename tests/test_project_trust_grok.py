@@ -184,7 +184,8 @@ class OddName(unittest.TestCase):
         said = io.StringIO()
         with mock.patch.dict(project_trust.ADOPTED, {"on": True}), contextlib.redirect_stderr(said):
             self.assertTrue(project_trust.sweep_orphans())
-        self.assertEqual((project_trust.ADOPTED["skipped"], said.getvalue()), ([], ""))
+            skipped = project_trust.ADOPTED["skipped"]
+        self.assertEqual((skipped, said.getvalue()), ([], ""))
 
 
 class Anchor(unittest.TestCase):
