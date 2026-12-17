@@ -9071,6 +9071,7 @@
   "test_tip_cause.Suite.test_the_suite_still_gets_the_other_variables_the_step_sets": 0.026,
   "test_project_retry_own_spec.RetryKeepsOwnSpec.test_a_retry_and_the_next_run_need_no_person_though_the_session_wrote_spec_md": 6.814,
   "test_project_retry_own_spec.RetryKeepsOwnSpec.test_an_approved_file_edited_after_the_retry_still_stops_the_run": 3.729,
-  "test_project_retry_own_spec.RetryKeepsOwnSpec.test_another_file_added_beside_the_spec_still_stops_the_run": 3.558
+  "test_project_retry_own_spec.RetryKeepsOwnSpec.test_another_file_added_beside_the_spec_still_stops_the_run": 3.558,
+  "test_skills_text_2.SetupWritesTheModels.test_models_md_names_onboard_as_the_one_writer_of_the_line_so_it_agrees_with_setup": 0.001
  }
 }
