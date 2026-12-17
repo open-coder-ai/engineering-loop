@@ -30,6 +30,15 @@ Version 0.3.86.
     symbolic-link member that points into the plugin is named in `gate-layers.md` as not covered. `gate_trust.plugin_words`
     turns that into a refusal. Measured against GNU tar 1.35 on 950 made-up command lines: 36 wrote into the plugin
     folder and passed on main, none passes now.
+  - Security review of the first push, each measured with real tar and fixed with a test and its correct form:
+    a shell word or `git` anywhere later in a command (`tar -cf <plugin>/x y sh`, `chmod 000 <plugin>/x bash`) turned
+    off the judging of the command's own words (the judge treated it as a wrapper); only a program that itself runs
+    another command (a wrapper, a shell, git, a launcher) now keeps that. `--verbatim-files-from` turns off `-C` lines
+    only for a `-T` after it, so each `-T` is judged where it stands. `TAR_OPTIONS` (in the command's text, through
+    `env` or `export`, or in the hook's environment) is read as options first, and an unreadable value is refused.
+    `--remove-files` deletes what a create archives, so the operands and `-C` folders of such a create count as
+    written. `cpio -i/-p`, `pax -r` (and `pax -s`, which rewrites names) and `7z x/e -o<dir>` count as writing
+    where they extract.
   - C-G3-22: `git fetch -P` (prune tags) is refused in a specs repo, as `-p` and `--prune-tags` were.
   - C-G3-19: a plugin script word with backslashes is a plugin script on Windows, where they are the separator (it
     stays not one elsewhere, where bash reads a backslash as an escape). Tested with an ntpath stand-in; a real Windows

@@ -407,7 +407,8 @@
   "test_gate_fix2_g1_g4": 31.3,
   "test_check6_write": 10.1,
   "test_perf_text": 3.7,
-  "test_dry_run_running": 4.7
+  "test_dry_run_running": 4.7,
+  "test_gate_fix4_review": 2.0
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -893,6 +894,16 @@
   "test_gate_fix4_nits.WindowsScriptWord.test_a_backslash_elsewhere_is_still_not_a_plugin_script": 0.0,
   "test_gate_fix4_nits.WindowsScriptWord.test_a_script_word_with_backslashes_is_a_plugin_script_on_windows": 0.0,
   "test_gate_fix4_nits.WindowsScriptWord.test_a_windows_word_that_is_not_a_plugin_script_is_not_one": 0.0,
+  "test_gate_fix4_review.OtherExtractors.test_an_extract_into_the_plugin_is_refused": 0.316,
+  "test_gate_fix4_review.OtherExtractors.test_the_same_forms_elsewhere_pass": 0.246,
+  "test_gate_fix4_review.RemoveFiles.test_a_create_that_removes_what_it_archives_writes_it": 0.262,
+  "test_gate_fix4_review.RemoveFiles.test_the_same_create_elsewhere_and_a_plain_read_pass": 0.246,
+  "test_gate_fix4_review.ShellWordAfterTheWords.test_a_trailing_shell_or_git_word_does_not_hide_a_write_into_the_plugin": 1.152,
+  "test_gate_fix4_review.ShellWordAfterTheWords.test_the_same_commands_elsewhere_and_harmless_ones_pass": 0.348,
+  "test_gate_fix4_review.TarOptionsVariable.test_harmless_options_in_the_variable_pass": 0.234,
+  "test_gate_fix4_review.TarOptionsVariable.test_options_in_the_variable_are_read": 0.296,
+  "test_gate_fix4_review.VerbatimPerList.test_a_list_read_after_it_passes": 0.223,
+  "test_gate_fix4_review.VerbatimPerList.test_a_list_read_before_the_verbatim_option_is_refused": 0.217,
   "test_gate_folder_mode.BrokenRecord.test_a_numbered_spec_folder_is_still_refused_while_the_record_is_broken": 0.178,
   "test_gate_folder_mode.BrokenRecord.test_unreadable_file": 0.867,
   "test_gate_folder_mode.RecordedFolder.test_must_allow_the_production_code_that_has_a_project_folder": 2.034,

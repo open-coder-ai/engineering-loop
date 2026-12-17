@@ -41,8 +41,9 @@ class JudgeCoreSimple:
         """
         program = program_name(tokens[0])
         git_word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else None
-        reach = [] if outer or not self.feeds and gate_trust.reads_only(program, tokens[1:], git_word) else \
-            gate_trust.plugin_words(program, tokens[1:], folder)
+        launches = outer and gate_wrappers.launches(tokens, program_name)  # its own words are the other command's
+        reach = [] if launches or not self.feeds and gate_trust.reads_only(program, tokens[1:], git_word) else \
+            gate_trust.plugin_words(program, tokens[1:], folder, source)
         return list(dict.fromkeys(reach + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def simple_rules(self, tokens, folder, text, depth, hops, source):

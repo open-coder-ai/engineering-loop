@@ -1,6 +1,7 @@
 """The places a tar command writes, read from its words (for gate_trust)."""
 import os
 import re
+import shlex
 
 HERE = "\0here"
 UNKNOWN = "\0unknown"
@@ -53,26 +54,29 @@ def long_name(name):
     return found[0] if len(found) == 1 else None
 
 
-def tar_places(words):
+def tar_places(words, env=()):
     """Return what a tar command writes: the folders it extracts into, the archive it writes, and what it cannot say.
 
     -C and --directory count only when it extracts, each one joined onto the one before (a relative -C goes on from
     the last), and --one-top-level=DIR joined onto the last; an extract with no -C goes into the cwd (HERE). -f and
     --file count only when it writes an archive; -g, --listed-incremental, --index-file and --volno-file always
     count, as tar writes a snapshot, a listing or a volume number there. UNKNOWN is returned when the archive's own
-    text decides where files go: an extract with -P (absolute names), or with -T or --files-from unless
-    --verbatim-files-from is the last word on the matter (a list can hold -C lines), or any option that is not in
+    text decides where files go: an extract with -P (absolute names), or with -T or --files-from unless a
+    --verbatim-files-from stands before it (a list can hold -C lines), or any option that is not in
     GNU tar's table (so that tar cannot be read: it may take the next word, or write elsewhere). Short options are
     read as bundles with an attached or separate value (-C/dir, -xvCdir, -xfa=b); long ones by their unique prefix
     (--direc=dir, --dir dir). Only an option that asks for a value takes the next word (--anchored, --totals and
     --checkpoint do not); options may come after the archive name; everything after -- is a name; a first word with
     no dash is a bundle. A program tar runs (-I, -F, --to-command, --use-compress-program, --info-script,
     --new-volume-script, --rsh-command, --rmt-command, --checkpoint-action=exec) can write anywhere, so it gives
-    UNKNOWN in every mode.
+    UNKNOWN in every mode. A -T list read before a --verbatim-files-from can hold -C lines whatever follows, so each
+    -T is judged where it stands. --remove-files deletes what it archives: with it, what a create names (the
+    operands, each -C folder) counts as written. env holds the words of TAR_OPTIONS, which tar reads first.
     """
     found = {"C": [], "f": [], "top": [], "w": []}
-    letters, base, index = "", "", 0
-    sure, listed, verbatim, runs = True, False, False, False
+    letters, base, index, operands = "", "", 0, []
+    sure, listed, verbatim, runs, remove = True, False, False, False, False
+    first, words = len(env) + 1, [*env, *words]
     while index < len(words):
         word = words[index]
         index += 1
@@ -88,11 +92,12 @@ def tar_places(words):
             letters += LONG_MODE.get(name, "")
             kind = {"directory": "C", "file": "f", "one-top-level": "top", "listed-incremental": "w", "index-file": "w",
                     "volno-file": "w"}.get(name)
-            listed = listed or name == "files-from"
+            listed = listed or name == "files-from" and not verbatim
             verbatim = name == "verbatim-files-from" or verbatim and name != "no-verbatim-files-from"
+            remove = remove or name == "remove-files"
             if kind and value:
                 base = chain(found, kind, base, value)
-        elif len(word) > 1 and word.startswith("-") or index == 1 and re.fullmatch(r"[A-Za-z0-9?]+", word):
+        elif len(word) > 1 and word.startswith("-") or index == first and re.fullmatch(r"[A-Za-z0-9?]+", word):
             dashed, body, at = word.startswith("-"), word.lstrip("-"), 0
             while at < len(body):
                 letter, at = body[at], at + 1
@@ -103,16 +108,21 @@ def tar_places(words):
                     value, at = (body[at:], len(body)) if dashed else ("", at)
                     if not value and index < len(words):
                         value, index = words[index], index + 1
-                    listed = listed or letter == "T"
+                    listed = listed or letter == "T" and not verbatim
                     if letter in "Cfg" and value:
                         base = chain(found, "w" if letter == "g" else letter, base, value)
+        else:
+            operands.append(os.path.join(base, word))
+    operands += [os.path.join(base, word) for word in words[index:]]
     extracts = "x" in letters and "O" not in letters
     other = bool(set(letters) & set("ctdruA"))
     places = (list(found["f"]) if set(letters) & set("cruA") else []) + found["w"]
+    if remove and set(letters) & set("cruA"):
+        places += found["C"] + operands + ([UNKNOWN] if listed else [])
     if extracts or not sure and not other:
         places += found["C"] + found["top"]
         places += [HERE] if not found["C"] and not found["top"] else []
-        if "P" in letters and extracts or listed and not verbatim and extracts or not sure and not other:
+        if "P" in letters and extracts or listed and extracts or not sure and not other:
             places.append(UNKNOWN)
     return places + ([UNKNOWN] if runs and UNKNOWN not in places else [])
 
@@ -125,3 +135,78 @@ def chain(found, kind, base, value):
     else:
         found[kind].append(os.path.join(base, value) if kind == "top" else value)
     return base
+
+
+def tar_env(text):
+    """Return the words of TAR_OPTIONS that tar reads before its own: the hook's environment's, and each
+    TAR_OPTIONS=value in the command's text (a prefix, `env`, `export`); a value that cannot be read (a $ or a
+    backtick in it, an open quote) gives an option that runs a program, so that the command is refused."""
+    values = [os.environ.get("TAR_OPTIONS", "")]
+    values += [found.group(1) for found in re.finditer(r"""TAR_OPTIONS=("[^"]*"|'[^']*'|[^\s;&|]*)""", text)]
+    words = []
+    for value in values:
+        value = value[1:-1] if value[:1] in "\"'" and value[-1:] == value[:1] and len(value) > 1 else value
+        try:
+            if re.search(r"[$`]", value) or value.count('"') % 2 or value.count("'") % 2:
+                raise ValueError(value)
+            words += shlex.split(value)
+        except ValueError:
+            words.append("--rmt-command=unreadable-TAR_OPTIONS")
+    return words
+
+
+def split_words(words, with_value):
+    """Return (letters, values, operands) of a command whose short options are with_value (they take a value, attached
+    or the next word) or flags: letters are the flags in order, values {letter: [value]}, operands what is left."""
+    letters, values, operands, index = "", {}, [], 0
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if word == "--":
+            operands += words[index:]
+            break
+        if word.startswith("-") and len(word) > 1 and not word.startswith("--"):
+            body, at = word[1:], 0
+            while at < len(body):
+                letter, at = body[at], at + 1
+                letters += letter
+                if letter in with_value:
+                    value, at = body[at:], len(body)
+                    if not value and index < len(words):
+                        value, index = words[index], index + 1
+                    values.setdefault(letter, []).append(value)
+        elif word.startswith("--"):
+            letters += "\0" + word.partition("=")[0] + "\0"
+            if "=" in word:
+                values.setdefault(word.partition("=")[0], []).append(word.partition("=")[2])
+        else:
+            operands.append(word)
+    return letters, values, operands
+
+
+def other_places(program, words):
+    """Return the places cpio, pax and 7z write, as tar_places does (HERE, UNKNOWN or a word), or None for another
+    program. cpio -i extracts into the cwd or -D/--directory, cpio -p into its operand, cpio -o writes -O; pax -r
+    extracts into the cwd (or the last operand with -w), and pax -s rewrites the names it extracts, so where is
+    unknown; 7z x and 7z e extract into the cwd or -o<dir>, and a, d, u and rn change the archive they name."""
+    name = os.path.basename(program).lower()
+    if name == "cpio":
+        letters, values, operands = split_words(words, "CDEFHIMOR")
+        found = [HERE] if "i" in letters and "D" not in values and "\0--directory\0" not in letters else []
+        found += values.get("D", []) + values.get("--directory", []) + values.get("O", []) + values.get("--file", [])
+        return found + (operands if "p" in letters or "\0--pass-through\0" in letters else [])
+    if name == "pax":
+        letters, values, operands = split_words(words, "bfpsxoETGUD")
+        found = values.get("f", []) if "w" in letters and "r" not in letters else []
+        if "r" in letters:
+            found += operands[-1:] if "w" in letters else [HERE]
+            found += [UNKNOWN] if "s" in letters else []
+        return found
+    if re.fullmatch(r"(?:p?7z[a-z]?|7-zip)", name):
+        letters, values, operands = split_words(words, "")
+        command = operands[0] if operands else ""
+        targets = [word[2:] for word in words if word.startswith("-o") and not word.startswith("-ao") and len(word) > 2]
+        if command in ("x", "e"):
+            return targets or [HERE]
+        return operands[1:2] if command in ("a", "d", "u", "rn", "h") else targets
+    return None

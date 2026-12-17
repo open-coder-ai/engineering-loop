@@ -10,7 +10,7 @@ import gate_sed
 import loop_paths
 from gate_trust_scripts import without_plugin_scripts
 from gate_trust_pathspec import landings
-from gate_trust_tar import HERE, UNKNOWN, tar_places
+from gate_trust_tar import HERE, UNKNOWN, other_places, tar_env, tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -462,23 +462,25 @@ def missing_script(args, folder):
         and not os.path.lexists(script)
 
 
-def plugin_words(program, args, folder):
+def plugin_words(program, args, folder, text=""):
     """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
 
     A word (an option's value too, braces expanded; a glob or a built word from its literal folder) that resolves to
-    the root, a path under it, or exactly a folder above it counts as writing it, with these readings: tar counts
-    only the folder it extracts into and the archive it writes; an interpreter or shell only reads its script; a
-    copy (cp, ln, install, scp, rsync without --remove or --del) only reads its sources; the destination of a copy
-    or a move counts as a folder above the root only when what it copies would land on the way to the root (a
-    source of that name, the source's contents with a trailing /. or /, or -T); / counts only for removers.
+    the root, a path under it, or exactly a folder above it counts as writing it, with these readings: tar,
+    cpio, pax and 7z count only where they extract and the archive they write; an interpreter or shell only reads
+    its script; a copy (cp, ln, install, scp, rsync without --remove or --del) only reads its sources; the
+    destination of a copy or a move counts as a folder above the root only when what it copies would land on the
+    way to the root (a source of that name, the source's contents with a trailing /. or /, or -T); / counts only
+    for removers.
     """
     words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
-    if program == "tar":
-        places = tar_places(words)
+    places = tar_places(words, tar_env(text)) if program in ("tar", "gtar") else other_places(program, words)
+    if places is not None:
         here = HERE in places and in_plugin(os.path.realpath(folder))
         words = [word for word in places if word not in (HERE, UNKNOWN)] + (["."] if here else [])
         if UNKNOWN in places:  # the archive or a list decides where it extracts: it could be the plugin
-            return plugin_refusal([PLUGIN_ROOT], folder, "tar, which extracts to names the archive or a list picks")
+            how = f"{program}, which writes where the archive, a list or a program it runs says"
+            return plugin_refusal([PLUGIN_ROOT], folder, how)
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
