@@ -2,7 +2,6 @@
 import os
 import re
 
-from approver_paths import SILENT
 
 Problem = tuple  # (rule name, why)
 READ_ONLY_GIT = {"status", "log", "diff", "show", "ls-files", "ls-remote", "ls-tree", "rev-parse", "rev-list",
@@ -11,8 +10,6 @@ READ_ONLY_GIT = {"status", "log", "diff", "show", "ls-files", "ls-remote", "ls-t
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
 CLONE_VALUE = {"-b", "--branch", "--depth", "-o", "--origin", "--reference", "--separate-git-dir", "-c", "--config",
                "-j", "--jobs", "--filter", "--template", "-u", "--upload-pack", "--server-option", "--shallow-since"}
-ALL_PATHS = {"rm", "rmdir", "mkdir", "touch", "chmod", "chown", "chgrp", "truncate", "tee", "unlink", "shred", "mv"}
-DEST_LAST = {"cp", "ln", "install", "rsync"}
 FORCE_LONG = ("--force", "--force-with-lease", "--force-if-includes")
 PUSH_KEY = re.compile(r"^remote\.[^=]*\.(?:push|mirror)$", re.I)
 UNREADABLE_KEY = re.compile(r"^(?:alias\..*|url\..*|remote\.[^=]*\.(?:pushurl|url|proxy)|core\.(?:sshcommand|hookspath|"
@@ -225,42 +222,4 @@ def http_rules(words, cfg):
         why = cfg.writable(value) if value else None
         if why:
             return "write-outside-root", f"{os.path.basename(words[0])}: {why}"
-    return None
-
-
-def write_targets(cmd, words):
-    """Return the paths a file-writing command changes, or None when the command is not one."""
-    rest = words[1:]
-    if cmd in ALL_PATHS:
-        return positionals(rest)
-    if cmd in DEST_LAST:
-        for index, word in enumerate(rest):
-            if word in ("-t", "--target-directory") and index + 1 < len(rest):
-                return [rest[index + 1]]
-        found = positionals(rest)
-        return found[-1:]
-    if cmd == "mktemp":
-        given = [rest[i + 1] for i, w in enumerate(rest[:-1]) if w in ("-p", "--tmpdir")]
-        return given + [w for w in positionals(rest, {"-p", "--tmpdir", "-t"}) if "/" in w] or ["/tmp"]
-    if cmd == "sed" and any(w.startswith("-i") or w == "--in-place" for w in rest):
-        found = positionals(rest, {"-e", "-f", "--expression", "--file"})
-        return found if any(w in ("-e", "-f", "--expression", "--file") for w in rest) else found[1:]
-    if cmd == "sort":
-        return [rest[i + 1] for i, w in enumerate(rest[:-1]) if w in ("-o", "--output")] + [
-            w[2:] for w in rest if w.startswith("-o") and len(w) > 2] + [
-            w.split("=", 1)[1] for w in rest if w.startswith("--output=")]
-    if cmd in ("gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz"):
-        return positionals(rest)
-    if cmd == "zip":
-        return positionals(rest)[:1]
-    if cmd == "dd":
-        return [w[3:] for w in rest if w.startswith("of=") and w[3:] not in SILENT]
-    if cmd == "unzip":
-        return [rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "-d"]
-    if cmd == "tar":
-        found = [rest[i + 1] for i, w in enumerate(rest[:-1]) if w in ("-C", "--directory")]
-        found += [w.split("=", 1)[1] for w in rest if w.startswith("--directory=")]
-        if any(re.match(r"^-?[A-Za-z]*c[A-Za-z]*$", w) for w in rest[:1]):
-            found += [rest[i + 1] for i, w in enumerate(rest[:-1]) if w in ("-f", "--file")]
-        return found
     return None
