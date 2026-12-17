@@ -1,5 +1,7 @@
 // Records docs/videos/<name>.mp4, .gif and .png from docs/videos/src/<name>.json and writes the source hashes to
-// docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here.
+// docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here: a line
+// with `gate` runs the gate; a line with `capture` ("doctor", "status" or "run") takes that output of onboard.py from
+// tools/capture_onboard.py, and the text is kept in docs/videos/captured.json, which the source hash covers.
 // Usage: node tools/make_videos.mjs [name ...]   (default: every name in docs/videos/src; needs `playwright` and ffmpeg;
 // CHROMIUM=/path uses a preinstalled Chromium)
 import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
@@ -25,6 +27,7 @@ const NAMES = [gitName, userInfo().username].filter((n) => n && n.length > 2 && 
 const NAME_RE = NAMES.length ? new RegExp(NAMES.join('|'), 'i') : null;
 const W = 1280, H = 541, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
 
+const CAPTURED = path.join(VIDEOS, 'captured.json');
 const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
 
 // The real refusal of the gate for one command, run in an empty sandbox repo.
@@ -35,7 +38,22 @@ function gateRefusal(command, sandbox) {
   return reason.split(sandbox).join('project');
 }
 
-function capture(scenes) {
+// The real output of onboard.py for the `capture` lines of these scenes, kept in docs/videos/captured.json.
+function captured(scenes) {
+  const keys = [...new Set(scenes.flatMap((s) => (s.lines || []).map((l) => l.capture).filter(Boolean)))].sort();
+  const kept = existsSync(CAPTURED) ? JSON.parse(readFileSync(CAPTURED, 'utf8')) : {};
+  if (!keys.length) return { keys, kept };
+  const made = JSON.parse(execFileSync('python3', [path.join(ROOT, 'tools', 'capture_onboard.py')], { encoding: 'utf8' }));
+  for (const k of keys) {
+    if (!(k in made)) throw new Error(`not a capture: ${k}`);
+    kept[k] = made[k];
+  }
+  writeFileSync(CAPTURED, JSON.stringify(kept, null, 1) + '\n');
+  return { keys, kept };
+}
+
+function capture(scenes, kept) {
+  for (const s of scenes) for (const l of s.lines || []) if (l.capture) l.out = kept[l.capture];
   const sandbox = mkdtempSync(path.join(tmpdir(), 'video-'));
   try {
     execFileSync('git', ['init', '-q', '-b', 'main', sandbox]);
@@ -67,7 +85,8 @@ function ffmpeg(...args) { execFileSync('ffmpeg', ['-y', '-loglevel', 'error', .
 async function make(name) {
   const src = path.join('docs', 'videos', 'src', `${name}.json`);
   const scenes = JSON.parse(readFileSync(path.join(ROOT, src), 'utf8')).scenes;
-  capture(scenes);
+  const { keys, kept } = captured(scenes);
+  capture(scenes, kept);
   const text = JSON.stringify(scenes);
   if (NAME_RE && NAME_RE.test(text)) throw new Error(`${name}: a personal name is on screen`);
   if (FORBIDDEN.test(text)) throw new Error(`${name}: a forbidden word is on screen: ${text.match(FORBIDDEN)[0]}`);
@@ -81,7 +100,8 @@ async function make(name) {
     ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
-  return { source: sha(src, ...KIT) };
+  const base = sha(src, ...KIT);
+  return { source: keys.length ? createHash('sha256').update([base, ...keys.map((k) => kept[k])].join('\0')).digest('hex') : base };
 }
 
 const file = path.join(VIDEOS, 'hashes.json');

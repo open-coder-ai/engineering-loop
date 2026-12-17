@@ -1,0 +1,81 @@
+"""Capture the real output of `onboard.py` for the video kit: doctor, status and the one-command setup, run in a
+throwaway folder with a stand-in gh that answers as a demo account. Prints the captures as JSON.
+Usage: python3 tools/capture_onboard.py   (tools/make_videos.mjs calls it; tests/test_videos.py compares it)"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "plugins", "engineering-loop", "scripts")
+MODELS = ["--model-explore", "m-1", "--model-write", "m-2", "--model-review", "m-3", "--model-lead", "m-4"]
+GH = ("import sys\nargs = ' '.join(sys.argv[1:])\nfor prefix, text in %r:\n    if args.startswith(prefix):\n"
+      "        if text is None:\n            sys.exit(1)\n        print(text)\n        sys.exit(0)\nsys.exit(1)\n")
+VERSION = re.compile(r"\d+(\.\d+)+")
+
+
+def stand_in_gh(folder, rules):
+    """Write a gh that answers by the first rule whose prefix starts its arguments, or exits 1; return nothing."""
+    os.makedirs(folder)
+    path = os.path.join(folder, "gh")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"#!{sys.executable}\n" + GH % (list(rules),))
+    os.chmod(path, 0o755)
+    if os.name == "nt":
+        with open(path + ".cmd", "w", encoding="utf-8") as handle:
+            handle.write(f'@"{sys.executable}" "{path}" %*\r\n')
+
+
+def bare(top, name, env):
+    """Make an empty bare repository the loop's git may use as a remote, and return its path."""
+    path = os.path.join(top, name)
+    subprocess.run(["git", "init", "-q", "--bare", path], check=True, env=env)
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import loop_paths; loop_paths.allow_local_remote(sys.argv[2])"
+    subprocess.run([sys.executable, "-c", code, SCRIPTS, path], check=True, env=env)
+    return path
+
+
+def onboard(project, env, *args):
+    """Run onboard.py in the project folder and return its output, stdout then stderr."""
+    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "onboard.py"), *args], cwd=project, env=env,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    return (done.stdout + done.stderr).strip()
+
+
+def capture():
+    """Return {"doctor": text, "status": text, "run": text}: the real output, the folder shown as ~."""
+    top = os.path.realpath(tempfile.mkdtemp(prefix="capture-"))
+    try:
+        home = os.path.join(top, "home")
+        project = os.path.join(home, "my-app")
+        os.makedirs(project)
+        config = os.path.join(home, ".gitconfig")
+        with open(config, "w", encoding="utf-8") as handle:
+            handle.write("[user]\n\tname = Demo\n\temail = demo@example.com\n")
+        env = {**os.environ, "HOME": home, "USERPROFILE": home, "GIT_CONFIG_GLOBAL": config,
+               "ENGINEERING_LOOP_HOME": os.path.join(top, "loop-home"), "ENGINEERING_LOOP_MARKETPLACE_URL":
+               "file://" + os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")}
+        specs, remote = bare(top, "specs.git", env), bare(top, "project.git", env)
+        stand_in_gh(os.path.join(top, "bin"), [("api user", "demo"), ("api repos/", None),
+                    ("api -X POST user/repos -f name=my-app-specs", specs),
+                    ("api -X POST user/repos -f name=my-app ", remote)])
+        env["PATH"] = os.path.join(top, "bin") + os.pathsep + env["PATH"]
+        out = {"doctor": onboard(project, env, "doctor"), "status": onboard(project, env, "status")}
+        out["run"] = onboard(project, env, "run", "--git-init", "--remote", "github", "--project-remote", "github",
+                             *MODELS)
+        return {key: text.replace(home, "~").replace(top, "~") for key, text in out.items()}
+    finally:
+        shutil.rmtree(top, ignore_errors=True)
+
+
+def masked(text):
+    """Return text with version numbers and the platform name blanked: the parts that differ between machines."""
+    return re.sub(r"platform: \w+ runs it", "platform: P runs it", VERSION.sub("N", text))
+
+
+if __name__ == "__main__":
+    json.dump(capture(), sys.stdout, indent=1)
+    print()
