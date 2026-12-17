@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, own_scripts, run_script
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
@@ -181,7 +181,7 @@ class TheHook(unittest.TestCase):
     def answer(self, command, mode):
         """Send a pre-tool hook event and return its parsed answer, or None when the hook is silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.work, "session_id": "s-1",
-                   "tool_use_id": "toolu_1", "tool_input": {"command": command}}
+                   "tool_use_id": "toolu_1", "tool_input": {"command": own_scripts(command)}}
         if mode is not None:
             payload["permission_mode"] = mode
         env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""}

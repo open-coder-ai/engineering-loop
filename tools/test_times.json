@@ -7723,6 +7723,24 @@
   "test_onboard_all_or_nothing.GhHelper.test_a_helper_for_github_com_counts": 0.003,
   "test_onboard_all_or_nothing.GitHubName.test_the_names_github_takes_are_accepted": 0.001,
   "test_onboard_all_or_nothing.IdentityFailure.test_the_rerun_after_the_fix_the_message_names_goes_through": 1.188,
-  "test_onboard_all_or_nothing.SpecsPushFails.test_when_both_pushes_fail_the_message_names_both_repositories_and_both_commands": 0.237
+  "test_onboard_all_or_nothing.SpecsPushFails.test_when_both_pushes_fail_the_message_names_both_repositories_and_both_commands": 0.237,
+  "test_gate_fix_l1.AMentionOfTheHomeInDataIsNotACommand.test_a_real_export_in_any_form_is_still_refused": 2.066,
+  "test_gate_fix_l1.AMentionOfTheHomeInDataIsNotACommand.test_prose_in_a_heredoc_fed_to_a_file_or_python_passes": 1.295,
+  "test_gate_fix_l1.ANestedHeredocDoesNotHideTheHome.test_a_data_heredoc_at_the_top_level_is_still_data": 0.909,
+  "test_gate_fix_l1.ANestedHeredocDoesNotHideTheHome.test_the_nested_forms_are_refused": 1.264,
+  "test_gate_fix_l1.AStepIsTheLoopsOwnScript.test_a_look_alike_script_is_refused_and_not_sent_to_the_prompt": 1.511,
+  "test_gate_fix_l1.AStepIsTheLoopsOwnScript.test_own_script_resolves_a_word_against_the_folder_and_names_the_module_form_foreign": 0.212,
+  "test_gate_fix_l1.AStepIsTheLoopsOwnScript.test_the_plugins_own_script_by_a_relative_or_dotted_path_still_reaches_the_prompt": 1.007,
+  "test_gate_fix_l1.AStepIsTheLoopsOwnScript.test_the_prompt_shows_the_full_path_of_the_script": 0.415,
+  "test_gate_fix_l1.AcceptConfigIsOneCommand.test_a_newline_between_the_script_and_accept_config_is_refused": 0.398,
+  "test_gate_fix_l1.AcceptConfigIsOneCommand.test_a_script_that_is_not_the_plugins_own_is_refused": 0.319,
+  "test_gate_fix_l1.AcceptConfigIsOneCommand.test_an_assignment_that_ends_in_the_script_name_is_refused": 0.29,
+  "test_gate_fix_l1.AcceptConfigIsOneCommand.test_the_correct_forms_still_reach_the_prompt": 0.273,
+  "test_gate_fix_l1.EnvOptionsAreRead.test_an_env_that_clears_nothing_is_not_refused": 0.206,
+  "test_gate_fix_l1.EnvOptionsAreRead.test_each_clearing_form_is_refused_with_xargs_and_with_the_step_itself": 0.213,
+  "test_gate_fix_l1.EnvOptionsAreRead.test_the_hook_refuses_the_records_command": 0.435,
+  "test_gate_fix_l1.ThePushIsOneSimpleCommand.test_a_newline_in_the_push_is_not_the_push": 1.481,
+  "test_gate_fix_l1.ThePushIsOneSimpleCommand.test_the_one_line_push_with_spaces_or_tabs_still_reaches_the_prompt": 1.321,
+  "test_person_step.Hook.test_the_module_form_is_no_way_to_the_prompt": 0.173
  }
 }

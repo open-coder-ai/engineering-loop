@@ -141,7 +141,7 @@ def own_scripts(command):
 
 
 STEP_SCRIPTS = ("check_backlog.py", "project_run.py", "loop_features.py", "project_step.py", "loop_gate.py",
-                "close_review.py", "preflight_accept.py", "dry_run.py", "onboard.py")
+                "close_review.py", "preflight_accept.py", "dry_run.py", "onboard.py", "folder_backend.py")
 
 
 def accept_config(repo, env=None):
