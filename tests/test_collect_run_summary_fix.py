@@ -286,6 +286,8 @@ class FindingsFiles(Case):
         old = "blocking: [behaviour] a row is dropped\n`findings: 1 blocking, 0 non-blocking`\n"
         self.assertEqual(found.check_findings(old, "f")[0], None)
         self.assertEqual(found.check_findings(found.plain_count_line(old), "f")[0], (1, 0))
+        import close_review  # reads findings through the collect_run_summary facade, which must carry the helper
+        self.assertIs(close_review.crs.plain_count_line, found.plain_count_line)
         plain = "blocking: [behaviour] a row is dropped\nfindings: 1 blocking, 0 non-blocking\n"
         self.assertEqual(found.plain_count_line(plain), plain)
 

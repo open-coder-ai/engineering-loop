@@ -6,7 +6,7 @@ from loop_md import console_replace
 from collect_run_summary_agent import begin, end, save_evidence, save_findings
 from collect_run_summary_budget import budget, budget_lock, commit_id, positive, whole  # noqa: F401
 from collect_run_summary_findings import (  # noqa: F401
-    blocking_lines, check_findings, digest, findings, findings_rel, findings_target, round_number,
+    blocking_lines, check_findings, digest, findings, findings_rel, findings_target, plain_count_line, round_number,
 )
 from collect_run_summary_log import (  # noqa: F401
     MODEL_GROUPS, PLUGIN_DIR, REQUIRED, REVIEWERS, STAGES, load_or_empty, repair,
