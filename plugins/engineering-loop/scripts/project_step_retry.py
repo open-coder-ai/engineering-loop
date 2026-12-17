@@ -7,7 +7,7 @@ from project_step_stale import left_checkout
 from project_step_steps import load
 
 RETRIES = project_status_rebuild.RETRIES  # the most times one item may be retried: a third failure is a person's
-CLEARED = ("moved", "catch_up", "own_spec", "session_ids", "delivering", "guard_scan", "driver_merge")
+CLEARED = ("moved", "catch_up", "session_ids", "delivering", "guard_scan", "driver_merge")
 
 
 def retry(ctx, backlog, args):

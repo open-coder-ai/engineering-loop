@@ -34,6 +34,7 @@ test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe
 test_preflight_layout2
+test_preflight_missing_lines
 test_preflight_rules
 test_preflight_runner
 test_preflight_separation
@@ -78,6 +79,7 @@ test_skills_followable
 test_special_git_files
 test_specs_routing
 test_suite_clone
+test_tip_cause
 test_toolchain
 test_typed2
 test_verify_folder
