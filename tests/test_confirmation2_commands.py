@@ -45,7 +45,7 @@ class RunAsJudged(unittest.TestCase):
             argv = self.popen_argv(command)
             self.assertEqual(argv[:len(boxed(tree))], boxed(tree), command)  # through the box where there is one
             words = argv[len(boxed(tree)):]
-            self.assertEqual((os.path.basename(words[0]), words[1:]), ("bash", ["-c", command]), command)
+            self.assertEqual((os.path.splitext(os.path.basename(words[0]))[0], words[1:]), ("bash", ["-c", command]), command)
 
     def test_a_bash_only_command_and_a_normal_command_pass_in_the_suite(self):
         tree = tempfile.mkdtemp()

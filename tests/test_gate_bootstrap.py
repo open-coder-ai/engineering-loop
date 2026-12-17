@@ -189,7 +189,7 @@ class AcceptConfig(Case):
     def test_the_refusal_prints_the_machines_interpreter_and_the_script_path(self):
         self.change()
         text = self.refused("git status")
-        self.assertIn(f'`{interpreter.command()} "{os.path.join(SCRIPTS, "loop_gate.py")}" accept-config', text)
+        self.assertIn(f'`{interpreter.command()} "{bashed(os.path.join(SCRIPTS, "loop_gate.py"))}" accept-config', text)
         self.assertNotIn("`python loop_gate.py", text)
         self.assertIn("chooses Allow", text)
 

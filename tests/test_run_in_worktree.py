@@ -118,6 +118,7 @@ class Session(unittest.TestCase):
         self.assertEqual(code, 2, err)
         self.assertIn("inside the checkout", err)
 
+    @unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")  # the box is what refuses the write
     def test_a_write_outside_the_work_checkout_fails_in_the_box(self):
         inside = os.path.join(self.work, "x")
         code, err = self.run_it(EXE, "-c", f"open({inside!r}, 'w').close()")

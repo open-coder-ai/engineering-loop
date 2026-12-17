@@ -132,7 +132,7 @@ class Patches(unittest.TestCase):
             self.assertEqual(loop_gate.head_branch("/nowhere"), "loop/x")
         self.assertTrue(fake.called)
         with patch_gate("drive_path", side_effect=lambda value: "mapped") as fake:
-            self.assertEqual(loop_gate.git_folder("/work", ["-C", "/c/x"])[0], "/work/mapped")
+            self.assertEqual(loop_gate.git_folder("/work", ["-C", "/c/x"])[0], os.path.join("/work", "mapped"))
         self.assertTrue(fake.called)
 
     def test_the_modules_that_hold_a_name_include_its_owner(self):

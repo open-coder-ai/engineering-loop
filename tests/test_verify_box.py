@@ -1247,7 +1247,7 @@ class Policy(unittest.TestCase):
 
     def test_writes_are_granted_only_to_the_checkout_the_temp_folder_dev_and_the_listed_caches(self):
         policy = verify_box.load_policy()
-        here = tempfile.gettempdir()  # on one drive with the temp folder, which Windows needs of every path it compares
+        here = os.path.dirname(tempfile.gettempdir())  # beside the temp folder: on its drive, not holding it or in it
         rules = verify_box.grants(os.path.join(here, "nonexistent-checkout"), policy,
                                   os.path.join(here, "nonexistent-home"), 7)
         writable = [path for path, rights in rules if rights & verify_box.WRITE_FILE]
