@@ -18,7 +18,8 @@ Version 0.3.66.
   - Another process writing an allowed config key (`branch.x.description`) while a command runs no longer locks the
     specs repo out ("a config of the repository was replaced", "a program may have run"): a change whose settings all
     pass the allow-list is taken as the new base, and the command's own settings merge into it. A key outside the list,
-    a changed hook or a config that cannot be read still refuses, as before.
+    a changed hook or a config that cannot be read still refuses, as before. When the command wrote the config too (`branch -m`, `config`, `remote`), the other write is not merged
+    silently: the command is refused with "run it again".
   - Reflogs (`logs/HEAD`, `logs/refs/**`), `FETCH_HEAD` and `ORIG_HEAD` are carried into the command's private git folder
     and back (new `loop_paths_keep.py`), so `HEAD@{1}`, `merge FETCH_HEAD` and `reset ORIG_HEAD` work and a commit the
     loop makes is in the reflog plain git reads.

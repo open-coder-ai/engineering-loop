@@ -3,8 +3,8 @@ import os
 import re
 
 import loop_paths_below as below
-from loop_paths_files import anchor_of
-from loop_paths_snapfiles import open_below
+from loop_paths_files import anchor_of, NotSet
+from loop_paths_snapfiles import CONFIG_FILE_WORDS, open_below
 
 KEPT = ("ORIG_HEAD", "FETCH_HEAD")  # files of the git folder that git writes and later reads (`reset ORIG_HEAD`)
 HEX_ID = re.compile(r"^[0-9a-f]{40,64}\n?$")
@@ -88,7 +88,9 @@ def replaced(snap):
     except (loop_paths.NotSet, OSError):
         return True
     if written == snap.config:
-        return True  # a file swapped in with nothing written to it is the swap this check exists for
+        return True  # kept as it was: a file replaced with the same text is still refused (conservative; git runs
+        # on the private copy, so this guards nothing the allow-list check above does not)
+    snap.first = getattr(snap, "first", snap.config)  # what the private copy was filled with
     snap.config = written
     snap.signature = loop_paths.config_signature(snap.top)
     return False
@@ -111,3 +113,16 @@ def moved(top, first, anchors):
         return True
     anchors[top] = first
     return False
+
+
+def base(snap, written):
+    """Return the config bytes the private copy started from (what a command's own change is measured against). When
+    another process changed the real config meanwhile and the command changed the file too, refuse: writing the
+    command's whole file back would lose the other write."""
+    if snap.word not in CONFIG_FILE_WORDS:
+        return snap.skeleton()
+    first = getattr(snap, "first", snap.config)
+    if written.strip() and written != first and snap.config != first:
+        raise NotSet(f"the config of {snap.top} changed while git {snap.word} ran, and the command changed it too; "
+                     "nothing was applied: run it again.")
+    return first

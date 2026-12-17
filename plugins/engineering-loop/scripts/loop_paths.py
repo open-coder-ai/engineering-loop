@@ -1320,7 +1320,7 @@ class Snapshot:
         config first (refused when its settings are outside the allow-list)."""
         found = []
         written = self.private_config() or b""
-        base = self.config if self.word in CONFIG_FILE_WORDS else self.skeleton()
+        base = keep.base(self, written)
         if written.strip() and written != base:
             if self.word in CONFIG_FILE_WORDS:
                 planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)

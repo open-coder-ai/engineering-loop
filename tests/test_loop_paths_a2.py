@@ -73,13 +73,14 @@ class RenameKeepsUpstream(Specs):
 class ConcurrentConfigWrite(Specs):
     """Item 5: another process writes an allowed config key while a read-only command runs."""
 
-    def run_with_write(self, key, value, *args):
+    def run_with_write(self, key, value, *args, word="status"):
         """Run a loop command; between the snapshot and the sync-back another process sets `key`."""
-        real = subprocess.run
+        real, written = subprocess.run, []
 
         def interfere(argv, *rest, **options):
-            """Write the key with plain git just before the command's git process starts."""
-            if isinstance(argv, list) and "status" in argv and argv[0] == "git":
+            """Write the key with plain git just before the command's git process starts (once)."""
+            if isinstance(argv, list) and word in argv and argv[0] == "git" and not written:
+                written.append(True)
                 self.plain("config", key, value)
             return real(argv, *rest, **options)
         with mock.patch.object(loop_paths.subprocess, "run", interfere):
@@ -96,6 +97,27 @@ class ConcurrentConfigWrite(Specs):
             self.run_with_write("core.fsmonitor", "touch /nope", "status", "--short")
         with self.assertRaises(loop_paths.NotSet):
             self.loop("status", "--short")
+
+    def test_a_write_beside_a_command_that_writes_the_config_too_is_refused_never_lost(self):
+        """The command's whole private file would replace the other process's key: refuse, and keep both as they were."""
+        self.branch_with_upstream()
+        for word, args in (("branch", ("branch", "-m", "feat", "feat2")),
+                           ("config", ("config", "branch.feat.description", "mine")),
+                           ("remote", ("remote", "set-url", "up", self.specs))):
+            with self.subTest(word):
+                with self.assertRaises(loop_paths.NotSet) as caught:
+                    self.run_with_write("branch.main.description", f"notes-{word}", *args, word=word)
+                self.assertIn("run it again", str(caught.exception))
+                self.assertEqual(self.config("branch.main.description"), f"notes-{word}")
+                self.assertEqual(self.config("branch.feat.remote"), "up")
+                self.assertIsNone(self.config("branch.feat2.remote"))
+
+    def test_a_write_beside_a_branch_listing_is_kept(self):
+        self.branch_with_upstream()
+        done = self.run_with_write("branch.main.description", "kept", "branch", "--list", word="branch")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.config("branch.main.description"), "kept")
+        self.assertEqual(self.config("branch.feat.remote"), "up")
 
     def test_a_command_with_no_concurrent_write_is_unchanged(self):
         self.assertEqual(self.loop("status", "--short").returncode, 0)
