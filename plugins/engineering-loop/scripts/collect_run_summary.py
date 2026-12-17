@@ -24,7 +24,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    special = {"fingerprint", "triage", "recheck", "send-back", "repair"}
+    special = {"fingerprint", "triage", "recheck", "send-back", "repair", "usage"}
     rec.add_argument("kind", choices=sorted(set(REQUIRED) - special),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)

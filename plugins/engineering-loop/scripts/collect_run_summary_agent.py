@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from collect_run_summary_budget import budget_lock, budget_state
+from collect_run_summary_budget import HOOK_LOCK_WAIT, LOCK_BUSY, budget_lock, budget_state  # noqa: F401
 from collect_run_summary_findings import (
     check_findings,
     file_lines,
@@ -22,9 +22,9 @@ from collect_run_summary_log import (
     load_or_empty,
     log_path,
 )
-from collect_run_summary_close import close_saved
+from collect_run_summary_close import close_saved, usage_tokens
 from collect_run_summary_plan import plan_template_version
-from collect_run_summary_record import open_runs, refuse_second_start, return_refusal
+from collect_run_summary_record import named_file_refusal, open_runs, refuse_second_start, return_refusal
 from collect_run_summary_reply import reply_text
 from loop_md import read_text, shown, stop, write_atomic
 
@@ -47,7 +47,7 @@ def begin(args):
     refusal = agent_name_refusal(args.agent)
     if refusal:
         stop(refusal)
-    with budget_lock(args.spec_dir):
+    with budget_lock(args.spec_dir, wait=HOOK_LOCK_WAIT if getattr(args, "from_hook", False) else None):
         return begin_locked(args)
 
 
@@ -135,6 +135,9 @@ def end(args):
     second = return_refusal(load_or_empty(args.spec_dir), args, "end")  # a damaged log stops here
     if second and not args.findings_file:
         return print(second) or 1
+    refusal = "" if args.findings_file else named_file_refusal(load_or_empty(args.spec_dir), args, "end")
+    if refusal:
+        return print(refusal) or 1
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
@@ -144,6 +147,8 @@ def end(args):
                  + ("; its return is already recorded, and no start of it is open" if second else ""))
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
+        if args.tokens is None:
+            args.tokens = usage_tokens(load_or_empty(args.spec_dir), args.stage, args.agent, given_file)
         file_text = read_text(args.findings_file)
         counts, message = check_findings(file_text, args.findings_file)
         if counts is None:
