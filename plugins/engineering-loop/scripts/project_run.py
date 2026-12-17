@@ -2937,7 +2937,7 @@ def main(argv=None):
         ("clear-session", clear_session, "close, as a person, the session launch a killed run left for an item, "
                                          "once the run and its session have ended"),
         ("stop", stop, "ask the running driver to stop after the current item"),
-        ("finish", final, "write the final record; the finish report names the pull request command; no session"),
+        ("finish", final, "write the final record (the finish report names the PR command); starts no session"),
         ("reopen", reopen, "reverse a finish of a layout-2 split, as a person, so it takes runs again"),
         ("ship", ship, "record, as a person, that a layout-2 split's final pull request merged"),
     ):

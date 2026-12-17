@@ -191,7 +191,7 @@ def main(argv=None):
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
         ("retry", retry, "put a failed item (--item) or feature (--feature) back to ready, as its own run: same "
                          "lock and claim checks, at most 2 retries each; the project's stop rules still count"),
-        ("finish", finish, "write the final record; the finish report names the pull request command; no session"),
+        ("finish", finish, "write the final record (the finish report names the PR command); starts no session"),
         ("reopen", reopen, "a person's step: reverse a finish of a layout-2 split so it takes runs again"),
     ):
         sub = commands.add_parser(name, help=text, epilog=EXITS, allow_abbrev=False)
