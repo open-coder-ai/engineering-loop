@@ -403,7 +403,8 @@
   "test_loop_migrate_a2": 4.3,
   "test_loop_paths_a2": 0.8,
   "test_gate_fix2_g1_g4": 31.3,
-  "test_check6_write": 10.1
+  "test_check6_write": 10.1,
+  "test_approver": 0.1
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
