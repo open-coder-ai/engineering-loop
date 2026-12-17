@@ -23,7 +23,7 @@ def holds(lock):
     """True when the lock file still holds this holder's token."""
     try:
         with open(lock, encoding="utf-8") as handle:
-            return handle.read(64) == lock.token
+            return handle.read(96).split(" ")[0] == lock.token
     except (OSError, ValueError):
         return False
 
@@ -39,9 +39,35 @@ def keep_fresh(lock, stop):
             return
 
 
-def take_over(path):
-    """Remove a lock nobody has refreshed for LOCK_STALE seconds, if it is still the file that was seen stale."""
+def alive(pid):
+    """Say whether a process is running (a stopped one is)."""
+    if os.name == "nt":
+        from project_run_job import alive_windows
+        return alive_windows(pid)
     try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # not ours to signal, but there
+    return True
+
+
+def holder_alive(path):
+    """True when the lock file names a running process (a holder stopped with Ctrl-Z still holds its lock)."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return alive(int(handle.read(96).split(" ")[1]))
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def take_over(path):
+    """Remove a lock nobody has refreshed for LOCK_STALE seconds and whose holder is gone, if it is still the file
+    that was seen stale."""
+    try:
+        if holder_alive(path):
+            return
         seen = os.stat(path)
         if time.time() - seen.st_mtime > LOCK_STALE:
             now = os.stat(path)
@@ -67,7 +93,7 @@ def locked(folder):
             time.sleep(0.05)
             continue
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(token)
+            out.write(f"{token} {os.getpid()}")
         held = Held(path)
         held.token, held.stop = token, threading.Event()
         threading.Thread(target=keep_fresh, args=(held, held.stop), daemon=True).start()

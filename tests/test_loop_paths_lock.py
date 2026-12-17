@@ -1,5 +1,6 @@
 """The reservation lock stays with its holder and is released only by its holder (review C-L 12)."""
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -29,6 +30,24 @@ class ReservationLock(unittest.TestCase):
         then = time.time() - seconds
         os.utime(path, (then, then))
 
+    def gone(self, lock):
+        """Make the lock file name a process that has ended, as a crashed holder leaves it."""
+        with open(lock, encoding="utf-8") as handle:
+            token = handle.read().split(" ")[0]
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        with open(lock, "w", encoding="utf-8") as handle:
+            handle.write(f"{token} {child.pid}")
+
+    def test_a_stale_lock_whose_holder_is_stopped_but_alive_is_kept(self):
+        with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 3600):  # no refresh: as if stopped with Ctrl-Z
+            first = loop_paths.locked(self.folder)
+            self.age(first, 121)
+            with self.assertRaises(loop_paths.Failed):
+                loop_paths.locked(self.folder)
+            self.assertTrue(loop_paths_lock.holds(first))
+            loop_paths.unlock(first)
+
     def test_a_held_lock_older_than_the_stale_time_is_not_taken_over_while_its_holder_is_alive(self):
         with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 0.05):
             first = loop_paths.locked(self.folder)
@@ -45,6 +64,7 @@ class ReservationLock(unittest.TestCase):
     def test_a_lock_whose_holder_is_gone_is_taken_over_once_stale(self):
         with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 3600):
             first = loop_paths.locked(self.folder)
+            self.gone(first)
             self.age(first, 121)
             second = loop_paths.locked(self.folder)
             self.assertEqual(str(second), str(first))
@@ -55,6 +75,7 @@ class ReservationLock(unittest.TestCase):
     def test_the_first_holder_does_not_delete_the_lock_of_the_one_who_took_over(self):
         with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 3600):
             first = loop_paths.locked(self.folder)
+            self.gone(first)
             self.age(first, 121)
             second = loop_paths.locked(self.folder)
             loop_paths.unlock(first)

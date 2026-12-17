@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.46.
+Version 0.3.48.
 
 - PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
   state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
@@ -19,9 +19,22 @@ Version 0.3.46.
     written are written back, the work tree is reset, and the error names the time the call had, not "0 seconds".
     What could not be put back is named in the refusal.
   - The reservation lock holds its holder's token and is refreshed while held (`loop_paths.locked` and `unlock`), so
-    it is taken over only when its holder is gone, and the first holder no longer deletes the new holder's lock.
+    it is taken over only when it is stale and the process that wrote its pid is gone (a holder stopped with Ctrl-Z keeps it), and the first holder no longer deletes the new holder's lock.
   - A reservation whose commit fails leaves nothing staged: `loop_features_reserve.reserve` resets the claim and
     feature.md it staged, so a later plain commit cannot publish it.
+
+- GATE-FIX-3 part 1: the plugin guard and the record deletes read what bash reads (review C-G3 rows 1-6, 9 and 15).
+  - tar: `-C<dir>`, `--direc=`, `--dir <dir>`, `--extr`, `-xvC <dir>` and an extract into the cwd are read as the
+    folder tar writes into; `tar -xOf`, a listing, and an extract into a folder outside the plugin still pass.
+  - A shell -c argument holding a `"` is escaped (or the script is read as unmodelled), and `"x$@"` is no longer one
+    word, so the judged script is the one bash runs.
+  - `git rm`, `restore` and the like read magic pathspecs (`:/`, `:(top)`, `:!`, globs) and `--pathspec-from-file`.
+  - A Windows device prefix and a name's case or trailing dots are read as the file system reads them.
+  - `$'...\0...'` ends at the NUL, so `xargs rm` no longer deletes a protected record unseen, and an extglob
+    (`@(project)`) is one word that names the loop's folder.
+    A `!(cmd)` at a command's start (after `;`, `&&`, `if`, `while` ...) stays a negated subshell, read as commands.
+  - Not done, listed for the next part: rows 7 (commit rules read the index), 8, 10, 11 (option forms), 13 and 14
+    (Windows), 17 (rebase todo) and the nits; rows 12 and 16 belong to GATE-FIX.
 
 - LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
   A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
