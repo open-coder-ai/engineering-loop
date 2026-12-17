@@ -22,6 +22,7 @@ def decide(tool, tool_input, cfg):
     """Return (allow, rule, reason) for one permission request."""
     if not isinstance(tool, str) or not tool or not isinstance(tool_input, dict):
         return False, "bad-request", "the request names no tool or has no input object"
+    cfg.base, cfg.track_cd = cfg.workdir, False  # every request starts where the session started
     if tool not in ALLOWED_TOOLS:
         return False, "tool-not-allowed", f"{tool} is not on the short list this approver answers for"
     try:
@@ -140,9 +141,11 @@ def main(argv=None):
     parser.add_argument("--test-root", help="the folder the test may write in (required)")
     parser.add_argument("--repo", action="append", help="owner/name the test may touch; repeat or comma-separate")
     parser.add_argument("--log", help="JSONL log, outside the test root (default: beside it)")
+    parser.add_argument("--workdir", help="the folder the session starts in, inside the test root (default: this "
+                        "process's own folder, which Claude Code sets to the session's)")
     args = parser.parse_args(argv)
     try:
-        cfg = Config(args.test_root, args.repo, args.log)
+        cfg = Config(args.test_root, args.repo, args.log, args.workdir)
     except StartError as error:
         sys.stderr.write(f"approver: refusing to start: {error}\n")
         return 2

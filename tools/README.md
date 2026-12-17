@@ -39,6 +39,13 @@ behind `xargs`, `curl -K` and `wget -e`, a write to a file named `config` in a f
 and `git init|clone --template` (a template can install hooks). An address is judged
 as the shell joins it, with its quotes gone.
 
+Relative paths are taken from the folder the session started in (`--workdir`, default the approver's own folder, which
+Claude Code sets to the session's; measured on 2.1.351: a `cd` that leaves that folder is undone by the next call, so
+the real shell is never above it). Within one command a `cd` in a plain list (`;`, `&&`, newlines) moves it, so
+`cd ../sibling && echo x > f` and `git -C ../sibling add .` pass when the sibling is inside the test root. A `cd` in a
+subshell, pipe, `||` or loop makes paths come from the test root instead, which is safe but refuses `../sibling`
+there. A path that climbs out of the root is refused wherever it starts.
+
 Known Bash limits, not judged:
 - a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and any script does once it runs
   (`bash script.sh` runs a file the approver never reads);

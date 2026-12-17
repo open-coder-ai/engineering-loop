@@ -596,6 +596,55 @@ class SixthRound(Base):
             self.passes(command)
 
 
+class WorkingFolder(Base):
+    """Relative paths are taken from the folder the session started in, not from the test root."""
+
+    def setUp(self):
+        super().setUp()
+        self.project, self.sibling = os.path.join(self.root, "p"), os.path.join(self.root, "q")
+        os.makedirs(self.project)
+        os.makedirs(self.sibling)
+        self.cfg = Config(self.root, REPOS, workdir=self.project)
+
+    def test_a_path_that_climbs_to_a_sibling_inside_the_root_passes(self):
+        for command in ["sed -i s/a/b/ ../q/x.txt", "git -C ../q add .", "echo x > ../q/f", "cp a ../q/", "cat ../q/x",
+                        "rm ../q/x", "cd ../q && echo x > f", "cd ../q; git add -A", "cd .. && rm q/x && echo ok",
+                        "git -C ../q commit -m x", "cd ../q && cd ../p && echo x > y", "cd ../q\necho x > f"]:
+            self.passes(command)
+        self.assertEqual(self.tool("Write", file_path="../q/b.txt")[0], True)
+
+    def test_a_path_that_climbs_out_of_the_root_is_still_refused(self):
+        for command in ["echo x > ../../outside", "sed -i s/a/b/ ../../x", "git -C ../.. add .", "cp a ../../x",
+                        "cd .. && rm ../x", "cd ../q && rm ../../x", "rm ../../x", "cd ../..", "echo x >> ../q/../../y",
+                        "git -C ../q/../.. add ."]:
+            self.refused(command, "write-outside-root")
+        self.assertEqual(self.tool("Write", file_path="../../b.txt"), (False, "write-outside-root"))
+
+    def test_a_cd_in_a_subshell_pipe_or_loop_makes_paths_come_from_the_root(self):
+        for command in ["(cd ../q); rm ../../x", "for i in 1 2; do rm ../x; cd ..; done", "(cd ../q; rm ../x)",
+                        "cd ../q | cat; rm ../x", "cd ../q || true; rm ../../x", "bash -c 'cd ..; rm ../x'",
+                        "cd .. ; popd; rm ../x"]:
+            self.refused(command, "write-outside-root")
+        self.refused("(cd ../q; rm x)", "write-outside-root")  # a false refusal, the price of the safe reading
+        for command in ["rm ../q/x", "bash -c 'cd ../q; rm x'"]:
+            self.passes(command)
+
+    def test_the_folder_is_the_approvers_own_unless_given_or_outside_the_root(self):
+        from unittest import mock
+        with mock.patch("os.getcwd", return_value=self.project):
+            cfg = Config(self.root, REPOS)
+        self.assertEqual(cfg.workdir, self.project)
+        with mock.patch("os.getcwd", return_value="/etc"):
+            cfg = Config(self.root, REPOS)
+        self.assertEqual(cfg.workdir, self.root)  # a session started outside the root: paths come from the root
+        for bad in ["/etc", os.path.dirname(self.root)]:
+            with self.assertRaises(StartError):
+                Config(self.root, REPOS, workdir=bad)
+
+    def tool(self, name, **tool_input):
+        return approver.decide(name, tool_input, self.cfg)[:2]
+
+
 class Log(Base):
     def run_one(self, tool, tool_input, tool_use_id="toolu_1"):
         return approver.handle({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id}, self.cfg)

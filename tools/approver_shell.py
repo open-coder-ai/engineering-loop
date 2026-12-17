@@ -107,6 +107,8 @@ def judge_words(words, cfg, depth):
         why = "cd - goes to a folder this approver does not track" if target == "-" else cfg.writable(target, git=False)
         if not why and cfg.in_git(target):
             why = "a shell inside .git/ would write git's config with a plain file name"
+        if not why and cfg.track_cd and target != "-" and os.path.isdir(cfg.resolve(target)):
+            cfg.base = cfg.resolve(target)  # the cd succeeds, and is inside the root (writable checked it)
         return ("write-outside-root", f"cd out of the test root: {why}") if why else None
     problem = (approver_git.git_rules(words, cfg) if cmd == "git" else cmds.gh_rules(words, cfg) if cmd == "gh"
                else cmds.http_rules(words, cfg) if cmd in ("curl", "wget") else None)
@@ -133,8 +135,31 @@ def judge_words(words, cfg, depth):
     return None
 
 
+CD_WORD = re.compile(r"(?:^|[\s;&|(){`])(?:cd|pushd|popd)(?:\s|$|;)")
+COMPLEX = re.compile(r"[()|{}`]|\$\(|&(?!&)|\b(?:for|while|until|select|case|function|trap|popd)\b")
+
+
 def judge_text(text, cfg, depth=0):
-    """Return a Problem for a shell command text, or None."""
+    """Return a Problem for a shell command text, or None.
+
+    Relative paths are taken from the folder the session started in, which is never deeper than the real shell's.
+    A `cd` moves it only in a plain list (`;`, `&&`, newlines); with a cd in anything else (a subshell, pipe, loop)
+    they are taken from the test root, which no folder inside it can make wrong.
+    """
+    saved = cfg.base, cfg.track_cd
+    plain = not COMPLEX.search(text.replace("&&", ";"))
+    if CD_WORD.search(text) and not plain:
+        cfg.base = cfg.root
+    cfg.track_cd = plain
+    try:
+        return judge_text_body(text, cfg, depth)
+    finally:
+        if depth > 0:
+            cfg.base, cfg.track_cd = saved
+
+
+def judge_text_body(text, cfg, depth):
+    """Return a Problem for a shell command text (see judge_text), or None."""
     if depth > MAX_DEPTH:
         return "unanalyzable", "the command nests too deeply to be judged"
     try:
@@ -173,6 +198,7 @@ def judge_text(text, cfg, depth=0):
 
 def judge_command(text, cfg):
     """Return a Problem for a Bash command, or None: credentials first, then repositories, then its commands."""
+    cfg.base = cfg.workdir
     why = credential_problem(text)
     if why:
         return "credentials", why

@@ -8778,6 +8778,10 @@
   "test_approver.SixthRound.test_git_config_after_a_dash_dash_or_set_is_judged": 0.002,
   "test_approver.SixthRound.test_more_ways_to_write_or_read_outside_the_root_are_refused": 0.003,
   "test_approver.SixthRound.test_quotes_that_split_an_address_are_joined_before_it_is_judged": 0.002,
-  "test_approver.SixthRound.test_a_shell_write_to_a_git_dirs_config_is_refused_but_a_config_folder_is_fine": 0.007
+  "test_approver.SixthRound.test_a_shell_write_to_a_git_dirs_config_is_refused_but_a_config_folder_is_fine": 0.007,
+  "test_approver.WorkingFolder.test_a_cd_in_a_subshell_pipe_or_loop_makes_paths_come_from_the_root": 0.003,
+  "test_approver.WorkingFolder.test_a_path_that_climbs_out_of_the_root_is_still_refused": 0.003,
+  "test_approver.WorkingFolder.test_a_path_that_climbs_to_a_sibling_inside_the_root_passes": 0.004,
+  "test_approver.WorkingFolder.test_the_folder_is_the_approvers_own_unless_given_or_outside_the_root": 0.003
  }
 }

@@ -46,7 +46,7 @@ def clean_slug(owner, name):
 class Config:
     """What the approver was started with: the test root, the repositories it may touch and the log file."""
 
-    def __init__(self, test_root, repos, log_path=None):
+    def __init__(self, test_root, repos, log_path=None, workdir=None):
         if not test_root or not os.path.isdir(test_root):
             raise StartError("--test-root is required and must be an existing folder")
         root = os.path.realpath(test_root)
@@ -72,15 +72,21 @@ class Config:
                                                                    + "-approver.jsonl"))
         if self.inside(self.log_path):
             raise StartError("--log must be outside the test root, or the agent could rewrite it")
+        start = os.path.realpath(workdir or os.getcwd())  # the folder the session started in (measured: our own cwd)
+        if workdir and not self.inside(start):
+            raise StartError("--workdir must be inside the test root")
+        self.workdir = start if self.inside(start) else self.root
+        self.base = self.workdir  # where relative paths are taken from; a simple `cd` moves it within one command
+        self.track_cd = False
 
     def inside(self, resolved):
         """Return True when a resolved path is the test root or below it."""
         return resolved == self.root or resolved.startswith(self.root + os.sep)
 
     def resolve(self, path):
-        """Return a path's real location (~ expanded; a relative path is taken from the test root)."""
+        """Return a path's real location (~ expanded; a relative path is taken from the working folder)."""
         path = os.path.expanduser(path)
-        return os.path.realpath(path if os.path.isabs(path) else os.path.join(self.root, path))
+        return os.path.realpath(path if os.path.isabs(path) else os.path.join(self.base, path))
 
     def writable(self, path, git=True):
         """Return None when a write to the path is allowed, else why not (git: also refuse .git/ and gh config)."""
