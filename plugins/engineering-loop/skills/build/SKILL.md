@@ -142,7 +142,7 @@ builder and reviewer agents included).
    neither reviewer the other's findings. Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
    line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`, `findings-security.md` for the security
    reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
-   save its reply unchanged and in full, never retyped: Write it with the Write tool to a file of its own in `.run` and run
+   save its reply unchanged and in full, never retyped (the branch review's reply is the one cut, below): Write it with the Write tool to a file of its own in `.run` and run
    `save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`. The script refuses any
    other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
    correct) and records nothing. Read the file
@@ -223,9 +223,12 @@ outside spec step 6, and never build against it as written.
   branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each returns its findings as its reply, which you save to `[spec-folder]/.run/handoff/branch/findings-review.md` (the
-  security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`), as above; the branch
-  reviewer's reply ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review): save the lines
-  after it, not the heading, as the triage file below.
+  security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`) as above, except for the branch
+  reviewer's reply: it ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review), and the
+  save refuses a file whose last line is not the count line. Write the whole reply with the Write tool to
+  `reply-whole-findings-review.md` in `.run` (the record), write the lines before the `## Verdicts` line, ending with the
+  count line, none changed, to `reply-findings-review.md` and save that file; the lines after the heading, not the heading,
+  are the triage file below.
 - The full suite runs at the start of verify. Go straight on to verify in the same turn: asking whether to continue is a stop the rules do not allow.
   If any task is failed, stop and report. Where a fix round ends with blocking findings, the rules (Autonomy) say what
   follows: one more round, then the finding is listed as open; build asks the person nothing.

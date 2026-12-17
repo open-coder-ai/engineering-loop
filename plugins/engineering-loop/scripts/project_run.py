@@ -90,7 +90,7 @@ from project_run_recover import (
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
-    STREAK_WORDS, lift_streak, stop_requested, streak_stop, unpark_accepts)
+    STREAK_WORDS, approval_hold, lift_streak, stop_requested, streak_stop, unpark_accepts)
 from project_run_amend import (
     AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings, cancel_texts, changed_names,
     files_changed, read_exact, shown_name)
@@ -2128,7 +2128,7 @@ def person_stop(ctx, status, doing):
     In a person's own terminal the driver goes on, and the person who runs it has lifted the stop by doing so.
     """
     if not status.get(PERSON_STOP):
-        return
+        return approval_hold(ctx, status, doing)
     if ctx.get("sync") or check_backlog.agent_signal():
         raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
                       f"project_run.py resume --lift-stop {WHERE}, which the agent runs at the app's "
@@ -2468,7 +2468,7 @@ def unpark(args):
         for one in approved:
             print(f"- {one['file']}: {one['from'][:12]} -> {one['to'][:12]}, approved by {one['approved_by']}: "
                   f"{one['reason']}")
-        entry.update(tests_accepted=digest, state="running", reason=None)  # the acceptance tests_lock_park reads
+        entry.update(tests_accepted=digest, state="running", reason=None, approval=None)  # tests_lock_park reads
         save(ctx, status)
         publish(ctx, f"{item} unparked by a person")
     finally:

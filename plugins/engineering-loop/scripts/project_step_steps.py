@@ -37,7 +37,7 @@ def load(ctx, backlog):
     ctx["sync_base"] = copy.deepcopy(status)
     if status.get("stopped"):
         if status["stopped"]["reason"].startswith(run.STREAK_WORDS):  # the person's brake, one line
-            raise NotNow(f"{status['stopped']['reason']}; a person runs project_step.py resume to go on")
+            raise NotNow(f"{status['stopped']['reason']}; a person runs project_step.py resume --lift-stop to go on")
         raise NotNow(f"the project is stopped ({status['stopped']['reason']}); needed: "
                      f"{status['stopped']['needs']}; then project_step.py resume")
     if status["streak"]:  # the brake holds before any step records it: one line, whoever asks
@@ -45,7 +45,7 @@ def load(ctx, backlog):
         try:
             run.streak_stop(ctx, status)
         except run.Stopped as halt:
-            raise NotNow(f"{halt.reason}; a person runs project_step.py resume to go on")
+            raise NotNow(f"{halt.reason}; a person runs project_step.py resume --lift-stop to go on")
     return status
 
 

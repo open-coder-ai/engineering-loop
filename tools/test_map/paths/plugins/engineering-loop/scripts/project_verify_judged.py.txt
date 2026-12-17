@@ -10,6 +10,7 @@ test_lazy_fetch_direct
 test_project_final
 test_project_final_hidden
 test_project_final_records
+test_project_judged_time
 test_project_lead
 test_project_permissions
 test_project_review_at_merge

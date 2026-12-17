@@ -87,7 +87,7 @@ class Hook(unittest.TestCase):
         said = self.answer("python3 project_run.py clear-session --item W007 --repo prod")
         self.assertIn("left for item W007 in repo prod", said["permissionDecisionReason"])
         said = self.answer("python3 project_run.py resume --lift-stop --repo prod")
-        self.assertIn("lift the stop you made in repo prod", said["permissionDecisionReason"])
+        self.assertIn("lift the stop that waits on you in repo prod", said["permissionDecisionReason"])
         said = self.answer("python3 project_run.py resume --approval abcdef123456 --repo prod")
         self.assertIn("re-pin the run of repo prod", said["permissionDecisionReason"])
         self.assertNotIn("lift the stop", said["permissionDecisionReason"])
@@ -138,7 +138,7 @@ class Hook(unittest.TestCase):
     def test_what_is_no_step_is_left_alone(self):
         for command in ("python3 project_run.py status", "python3 check_backlog.py check demo", "echo unpark",
                         "python3 project_run.py resume --repo .", "python3 project_run.py resume",
-                        "python3 project_step.py resume --lift-stop",
+                        "python3 project_step.py resume --repo .",
                         "python3 project_step.py resume --approval abcdef123456 --repo .",
                         "python3 -c 'print(1)' project_run.py unpark", "grep project_run.py unpark notes.md"):
             self.assertIsNone(self.answer(command), command)
