@@ -19,6 +19,15 @@ Version 0.3.84.
   output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
   A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
 
+- CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
+  that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
+  stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
+  `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
+  suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
+  pyvenv.cfg, no link, one name (no hard link), small, owned by this user or root, reading as `key = value` lines
+  with a `home` key and no key a venv, virtualenv or uv does not write (a `.env` is refused), no listed secret; never the folder around it, so never the home folder. `restrict` opens every
+  rule path with O_NOFOLLOW and refuses a granted file that is no longer the one looked at (same device and inode). Measured on Linux
+  (Landlock ABI 7); macOS runs no box (unmeasured there).
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
   filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two
