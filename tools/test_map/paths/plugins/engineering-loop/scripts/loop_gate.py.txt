@@ -36,6 +36,8 @@ test_gate_deny_count
 test_gate_dry_run_record
 test_gate_fail_closed
 test_gate_fix2_g1_g4
+test_gate_fix4_nits
+test_gate_fix4_review
 test_gate_fix_l1
 test_gate_folder_mode
 test_gate_gh_writes

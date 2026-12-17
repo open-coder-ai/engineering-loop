@@ -39,9 +39,9 @@ def plugin_script(word, text, held=None):
     """Return the real path of the plugin script a python command's script word names, else None.
 
     The word must be absolute once ${CLAUDE_SKILL_DIR} or ${CLAUDE_PLUGIN_ROOT} is filled from the hook's own
-    environment (no other variable, no glob, no substitution, a name the command never sets), and must resolve to an
-    existing file under the scripts folder of the plugin this gate runs from. A name that is unset, or that leads
-    anywhere else, is not a plugin script: it stays a word as before.
+    environment (no other variable, no glob, no substitution, no backslash off Windows, a name the command never
+    sets), and must resolve to an existing file under the scripts folder of the plugin this gate runs from. A name
+    that is unset, or that leads anywhere else, is not a plugin script: it stays a word as before.
     """
     t = trust()
     word = word[1:-1] if word[:1] in "\"'" and word[-1:] == word[:1] else word
@@ -54,8 +54,8 @@ def plugin_script(word, text, held=None):
             return None
     word = t.VARIABLE_USE.sub(lambda found: held.get(found.group(1) or found.group(2)) or os.environ.get(
         found.group(1) or found.group(2), ""), word)
-    if not os.path.isabs(word) or re.search(r"[$`*?\[\]{}~\\]", word):
-        return None
+    if not os.path.isabs(word) or re.search(r"[$`*?\[\]{}~]", word) or "\\" in word and os.path.sep != "\\":
+        return None  # a backslash is an escape to bash, so it is a path only where it is the separator (Windows)
     path, scripts = os.path.realpath(word), t.folded(os.path.join(t.PLUGIN_ROOT, "scripts")) + os.sep
     return path if os.path.isfile(path) and t.folded(path).startswith(scripts) else None
 
