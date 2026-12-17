@@ -19,7 +19,7 @@ class Verdict(unittest.TestCase):
                              else "run", "run")
 
     def test_under_an_agent_it_is_skipped_and_in_ci_it_fails(self):
-        self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci=None), "skip")
+        self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci=""), "skip")
         self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci="false"), "skip")
         self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci="true"), "fail")
 
