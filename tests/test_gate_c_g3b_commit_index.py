@@ -5,6 +5,7 @@ work tree, as before."""
 import os
 
 from helpers import RepoCase, write
+import test_gate_lock_catch_up
 from test_e2e_run import Run
 
 SOURCE = "def export(rows):\n    return 'x'\n"
@@ -96,3 +97,32 @@ class CommitReadsTheIndex(RepoCase):
         self.git("add", "src/reports/export.py")
         self.assertEqual(self.hook_check()[0], 0)
         self.assertIsNone(self.hook_says('git commit -m "[001] T01: export rows"'))
+
+    def test_a_git_command_that_may_stage_before_the_commit_makes_it_read_the_work_tree(self):
+        write(self.repo, "tests/test_export.py", "assert True\n")  # unstaged locked-test edit
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        for staging in ("git stage -A", "git stage tests/test_export.py", "git -c alias.a=add a -A",
+                        "git -calias.a=add a -A", "git unknown-subcommand", "git a -A"):
+            with self.subTest(staging=staging):
+                self.assertIn("tests locked", self.hook_says(f'{staging} && git commit -m "[001] T01: rows"') or "")
+        self.assertIn("tests locked", self.hook_says('git stage tests/test_export.py; git commit -m "[001] T01: rows"')
+                      or "")
+        for harmless in ("git status", "git diff --stat", "git log -1", "git -C . status"):
+            with self.subTest(harmless=harmless):
+                self.assertIsNone(self.hook_says(f'{harmless} && git commit -m "[001] T01: rows"'))
+
+
+class MergeDropsALockedTest(test_gate_lock_catch_up.CatchUp):
+    """A merge brings a locked test; taking it out of the index and committing is refused (the check reads MERGE_HEAD)."""
+
+    def test_a_merge_commit_that_drops_the_locked_test_the_merge_brings_is_refused_and_one_that_keeps_it_passes(self):
+        self.conflicted_merge()
+        self.assertEqual(self.hook(test_gate_lock_catch_up.COMMIT), "")
+        self.git("rm", "-q", "--cached", test_gate_lock_catch_up.LOCKED, repo=self.mine)
+        self.assertIn(test_gate_lock_catch_up.EDITS, self.hook(test_gate_lock_catch_up.COMMIT))
+
+
+for _name in dir(test_gate_lock_catch_up.CatchUp):
+    if _name.startswith("test_"):
+        setattr(MergeDropsALockedTest, _name, None) if _name not in vars(MergeDropsALockedTest) else None

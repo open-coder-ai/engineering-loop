@@ -30,25 +30,34 @@ PLAIN_LONG = ("--message", "--file", "--signoff", "--no-signoff", "--quiet", "--
               "--no-post-rewrite", "--gpg-sign", "--no-gpg-sign", "--status", "--no-status", "--trailer",
               "--template", "--dry-run", "--short", "--porcelain", "--long")
 PLAIN_SHORT = "sqvnem" + COMMIT_VALUES.replace("c", "").replace("C", "").replace("t", "")
-STAGERS = frozenset({"add", "rm", "mv", "apply", "checkout", "restore", "reset", "stash", "merge", "cherry-pick",
-                     "revert", "pull", "rebase", "switch", "am", "update-index", "read-tree", "clean"})
+# git subcommands that leave the index as it is. Any other git command before the commit (an alias, `stage`, which is
+# `add`, a script's own name) may stage, so the commit is read from the work tree.
+KEEPS_INDEX = frozenset({"commit", "status", "log", "diff", "show", "branch", "fetch", "push", "tag", "remote",
+                         "rev-parse", "ls-files", "ls-tree", "cat-file", "describe", "blame", "grep", "config",
+                         "version", "help", "show-ref", "for-each-ref", "rev-list", "shortlog", "diff-tree",
+                         "name-rev", "merge-base", "ls-remote", "var"})
+STAGERS = frozenset({"add", "stage", "rm", "mv", "apply", "checkout", "restore", "reset", "stash", "merge",
+                     "cherry-pick", "revert", "pull", "rebase", "switch", "am", "update-index", "read-tree", "clean"})
 INSIDE_STAGER = re.compile(r"\bgit\b(?:[^;&|\n]|\\\n)*?\b(?:" + "|".join(sorted(STAGERS)) + r")\b")
 GIT_WITH_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source")
 
 
 def stages_first(source):
-    """Say whether a simple command of the line is a git command that may write the index (read from its words, so a
-    commit message that says "add" is no such command)."""
+    """Say whether a simple command of the line is a git command that may write the index: one the gate does not know
+    to leave it alone (an alias, `stage`), or any word of a non-git command that names one (a shell -c). Read from the
+    words, so a commit message that says "add" is no such command."""
     from gate_gitrepo import programs_flat  # noqa: PLC0415 - gate_gitrepo imports this module
     for tokens, _, text in programs_flat(source or ""):
         if os.path.basename(tokens[0]).removesuffix(".exe") != "git":
             if INSIDE_STAGER.search(text):  # a shell -c, xargs or env runs a git line the words do not show
                 return True
             continue
+        if any(token.startswith(("alias.", "-calias.")) for token in tokens):
+            return True  # git -c alias.a=add a
         index = 1
         while index < len(tokens) and tokens[index].startswith("-"):
             index += 2 if tokens[index] in GIT_WITH_VALUE else 1
-        if index < len(tokens) and tokens[index] in STAGERS:
+        if index >= len(tokens) or tokens[index] not in KEEPS_INDEX:
             return True
     return False
 
