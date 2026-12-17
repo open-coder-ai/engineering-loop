@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.73.
+Version 0.3.81.
 
 - STEP-ANCESTRY (review L1's ceiling of text reading, C-R R9, C-G4 G4-4):
   - A person's step run in an agent's process tree runs only with the hook's one-use grant, whatever the environment
@@ -28,6 +28,33 @@ Version 0.3.73.
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
   - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
     "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
+- TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
+  retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
+  filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two
+  tests that counted the system temp folder count only their own. The test selector's map now refreshes its hook,
+  skill and template entries as well as the scripts' (a hooks change selected 4 of the 17 modules that name it), five
+  test modules no longer leave temp folders behind, and `tools/test_times.json` holds the times of the tests it lacked.
+
+- PERF-TEXT (no quadratic text reading at verify, from LEAD-FIX-3's measure):
+  - `project_verify_judged.human_problems` removed comments with `COMMENT.sub`, and `loop_md_text._uncommented` (which
+    every `section` read goes through) matched a code span with a backtracking pattern. On one 320 KB line of growing
+    backtick runs the check took 7.6 s; on one run of 8 KB of backticks `_uncommented` took 8.8 s (cubic). Both are
+    linear now: `hidden_text.drop_comments` reads the comments with the `spans` scan `strip_code` already uses, and
+    `_uncommented` reads each line's runs of ticks once. Each returns what the pattern returned (a test compares them
+    on 20000 made-up lines, and on the shapes a record has). `tests/test_perf_text.py` bounds the time: under 1.0 s at
+    320 KB, and 4 times the input in under 6 times the time.
+  - A dry run records `last_report: running` when `start` builds the sandbox, and `report` overwrites it with its
+    result. A run cut off by Ctrl-C or a kill, or a `start` and lead that never report, is kept by a plain `clean`
+    like a failed one (`clean --failed-too` is a person's step, as before).
+- WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
+  with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
+  no longer lstats the root, so a spec folder that is a link or junction is read on the by-path walk. The runner probe
+  looks for `Scripts/python.exe` where the separator is a backslash and probes every runner. `within` takes a drive
+  root, `extended` takes a device path as written, and the 8.3 claim in `loop_paths_win` says what the code does.
+  `select_checks_diff` reads the 32 MB diff line by line (an `io.StringIO` held it again at four bytes a character).
+  `loop_md_git.git` and `select_checks_diff` read a git pipe 1 MB at a time: one read of the 256 MB cap committed 256 MB
+  on Windows for a list of file names (a 272 MB peak, measured by a sampler in the launcher; the bound stays 200 MB).
+  The hash-cap test makes its huge file sparse on Windows.
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
     resume` and then `retry` (a park records a stop, so `retry` alone exits 2), and a park stop is the lead's to resume

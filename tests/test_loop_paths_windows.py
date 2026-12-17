@@ -17,6 +17,7 @@ import test_loop_paths as base
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
 import loop_paths_below  # noqa: E402
+import loop_paths_files  # noqa: E402
 import loop_paths_win as win  # noqa: E402
 
 WINDOWS = unittest.skipUnless(os.name == "nt", "real Windows calls run only on Windows")
@@ -58,6 +59,22 @@ class Names(unittest.TestCase):
             self.assertTrue(win.extended(deep).startswith("\\\\?\\C:\\"))
             self.assertTrue(win.extended("\\\\server\\share\\x").startswith("\\\\?\\UNC\\server\\share"))
         self.assertEqual(win.extended("\\\\?\\C:\\a"), "\\\\?\\C:\\a")
+
+    def test_a_device_namespace_path_is_returned_as_written_not_made_a_share_on_a_server_named_dot(self):
+        self.assertEqual(win.extended("\\\\.\\C:\\work\\specs"), "\\\\.\\C:\\work\\specs")
+
+    def test_a_specs_repo_at_a_drive_root_contains_its_own_git_folder(self):
+        """L4 finding 6: the root already ends in the separator, so a second one is not added before comparing."""
+        with mock.patch.object(loop_paths_files.os, "sep", "\\"):
+            self.assertTrue(loop_paths_files.within("D:\\.git", "D:\\", windows=False))
+            self.assertTrue(loop_paths_files.within("D:\\", "D:\\", windows=False))
+            self.assertTrue(loop_paths_files.within("D:\\specs\\.git", "D:\\specs", windows=False))
+            self.assertFalse(loop_paths_files.within("D:\\specs-other\\.git", "D:\\specs", windows=False))
+            self.assertFalse(loop_paths_files.within("E:\\.git", "D:\\", windows=False))
+
+    def test_a_filesystem_root_contains_what_is_below_it(self):
+        self.assertTrue(loop_paths_files.within("/specs/.git", "/", windows=False))
+        self.assertFalse(loop_paths_files.within("/specs-other/.git", "/specs", windows=False))
 
 
 @POSIX
@@ -382,12 +399,32 @@ class RealWindows(unittest.TestCase):
         with self.assertRaises(OSError):
             self.impl.open_file(self.folder, "index", os.O_RDONLY)
 
+    def short_name_of(self, path):
+        """Return the 8.3 name the volume gave this file, or None when it has none (8.3 names are off there)."""
+        import ctypes
+        size = ctypes.windll.kernel32.GetShortPathNameW(path, None, 0)
+        if not size:
+            return None
+        buffer = ctypes.create_unicode_buffer(size)
+        ctypes.windll.kernel32.GetShortPathNameW(path, buffer, size)
+        short = os.path.basename(buffer.value)
+        return short if short.lower() != os.path.basename(path).lower() else None
+
     def test_a_short_name_and_a_stream_are_refused(self):
-        write(self.top, "A long file name.txt", "x\n")
-        with self.assertRaises(OSError):
-            self.impl.open_file(self.folder, "ALONGF~1.TXT", os.O_RDONLY)
-        with self.assertRaises(OSError):
+        """The refusal must be the one for a name that reaches another place, not a file that does not exist."""
+        import errno
+        path = write(self.top, "A long file name.txt", "x\n")
+        short = self.short_name_of(path)
+        if short is None:
+            self.skipTest("this volume makes no 8.3 names, so there is no short name to open")
+        self.assertTrue(os.path.exists(os.path.join(self.top, short)), short)
+        with self.assertRaises(OSError) as refused:
+            self.impl.open_file(self.folder, short, os.O_RDONLY)
+        self.assertEqual((refused.exception.errno, refused.exception.strerror),
+                         (errno.EACCES, "the name reaches another place"))
+        with self.assertRaises(OSError) as refused:
             self.impl.open_file(self.folder, "A long file name.txt:stream", os.O_RDONLY)
+        self.assertNotEqual(refused.exception.errno, errno.ENOENT)
 
     def test_a_path_over_the_old_limit_opens_and_reads(self):
         deep = self.top

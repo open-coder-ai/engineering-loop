@@ -151,9 +151,11 @@ if [ ! -f "$GATE" ]; then
   if on_loop_branch || on_project_branch; then exit 1; fi
   exit 0
 fi
-for PY in python3 python; do
-  if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "" >/dev/null 2>&1; then
-    OUT=$("$PY" "$GATE" __ARGS__ 2>&1)
+for PY in python3 python py; do
+  ARG=
+  [ "$PY" = py ] && ARG=-3
+  if command -v "$PY" >/dev/null 2>&1 && "$PY" $ARG -c "" >/dev/null 2>&1; then
+    OUT=$("$PY" $ARG "$GATE" __ARGS__ 2>&1)
     CODE=$?
     [ "$CODE" -eq 0 ] || printf '%s\\n' "$OUT" >&2
     exit "$CODE"

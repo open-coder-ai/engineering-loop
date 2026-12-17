@@ -5,7 +5,11 @@ the folder and every folder above it keep their place. A name below it is opened
 name, as the reparse point itself (FILE_FLAG_OPEN_REPARSE_POINT: a symlink or a junction is never followed), and the
 open handle is then checked, not the path: it is no reparse point, it is a disk file or a folder, and its final path
 (GetFinalPathNameByHandleW) is the folder's final path plus the very name asked for. A name that reaches another file
-(a short 8.3 name, a trailing dot or space, an alternate data stream, a device name) is refused before and after."""
+(a short 8.3 name, a trailing dot or space, an alternate data stream, a device name) is refused: a name with a stream,
+a device name or a trailing dot or space by `plain_name` before the open, and any name that reaches another place,
+a short 8.3 name among them, by the final-path comparison after it. `plain_name` alone does not refuse a short name;
+`lstat`, `mkdir`, `rmdir`, `rename` and the unlink of a reparse point act on the path with no after-check, so a caller
+gives them names that its own grammar has already kept free of `~`."""
 import errno
 import os
 import re
@@ -23,7 +27,8 @@ FORBIDDEN_CHARS = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
 
 def plain_name(name):
     """Return whether a name below a folder is one Windows opens as itself: no separator, no stream (a colon), no
-    device name, no trailing dot or space (Windows drops both), not `.` or `..`, no wildcard."""
+    device name, no trailing dot or space (Windows drops both), not `.` or `..`, no wildcard. A short 8.3 name (a
+    `~` and a digit) passes here and is refused by the final-path check after the open."""
     return bool(name) and name not in (".", "..") and not FORBIDDEN_CHARS.search(name) \
         and not name.endswith((".", " ")) and not DEVICE_NAME.match(name)
 
