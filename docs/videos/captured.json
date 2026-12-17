@@ -1,4 +1,5 @@
 {
  "doctor": "doctor: pass: platform: Linux runs it\ndoctor: pass: interpreter: `python3` (this is python 3.13.18)\ndoctor: pass: git: git version 2.43.0\ndoctor: pass: gh: gh is signed in as demo\ndoctor: pass: network: api.github.com answered gh\ndoctor: pass: plugin: version 0.3.34 is the marketplace's latest\ndoctor: pass: fetch: no remotes yet: each one made is checked as it is made",
- "run": "onboard: done: specs repo ~/my-app-specs, settings file ~/my-app-specs/my-app/engineering-loop.md\nonboard: specs remote: pushed to origin over as given\nonboard: project repo: demo/my-app (private, pushed over as given)\nonboard: next: the session fills the 7 commands marked [to detect] in the settings file (it runs each once), then goes on; you edit nothing"
+ "run": "onboard: done: specs repo ~/my-app-specs, settings file ~/my-app-specs/my-app/engineering-loop.md\nonboard: specs remote: pushed to origin over as given\nonboard: project repo: demo/my-app (private, pushed over as given)\nonboard: next: the session fills the 7 commands marked [to detect] in the settings file (it runs each once), then goes on; you edit nothing",
+ "gate: gh pr review 7 --approve": "Engineering loop: refused.\n- gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request. Only a person reviews and approves it."
 }

@@ -1,7 +1,7 @@
 // Records docs/videos/<name>.mp4, .gif and .png from docs/videos/src/<name>.json and writes the source hashes to
 // docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here: a line
-// with `gate` runs the gate; a line with `capture` ("doctor", "status" or "run") takes that output of onboard.py from
-// tools/capture_onboard.py, and the text is kept in docs/videos/captured.json, which the source hash covers.
+// with `gate` runs the gate hook on that command; a line with `capture` ("doctor", "status" or "run") takes that output of onboard.py from
+// tools/capture_onboard.py; both texts are kept in docs/videos/captured.json, which the source hash covers.
 // Usage: node tools/make_videos.mjs [name ...]   (default: every name in docs/videos/src; needs `playwright` and ffmpeg;
 // CHROMIUM=/path uses a preinstalled Chromium)
 import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
@@ -16,7 +16,6 @@ import { buildHtml } from './make_video_templates.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VIDEOS = path.join(ROOT, 'docs', 'videos');
-const GATE = path.join(ROOT, 'plugins', 'engineering-loop', 'scripts', 'loop_gate.py');
 const C = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'assets', 'palette.json'), 'utf8'));
 const KIT = ['tools/make_videos.mjs', 'tools/make_video_templates.mjs', 'docs/assets/palette.json'];
 const FORBIDDEN = /\/home|\/tmp|opus|sonnet|haiku|fable|session_|claude-/i;
@@ -30,21 +29,20 @@ const W = 1280, H = 541, LEAD = 0.6;  // LEAD: seconds of blank page at the star
 const CAPTURED = path.join(VIDEOS, 'captured.json');
 const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
 
-// The real refusal of the gate for one command, run in an empty sandbox repo.
-function gateRefusal(command, sandbox) {
-  const event = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: sandbox });
-  const run = spawnSync('python3', [GATE, 'hook'], { input: event, encoding: 'utf8', cwd: sandbox });
-  const reason = JSON.parse(run.stdout.trim().split('\n')[0]).hookSpecificOutput.permissionDecisionReason;
-  return reason.split(sandbox).join('project');
-}
+// The real output for the `capture` and `gate` lines of these scenes, kept in docs/videos/captured.json (a gate line
+// under the key "gate: <command>"). tools/capture_onboard.py makes it.
+const gateKey = (l) => `gate: ${l.gate}`;
+const keysOf = (scenes) => [...new Set(scenes.flatMap((s) => (s.lines || []).map((l) => l.capture || (l.gate && gateKey(l))))
+  .filter(Boolean))].sort();
+const py = (...args) => execFileSync('python3', [path.join(ROOT, 'tools', 'capture_onboard.py'), ...args], { encoding: 'utf8' });
 
-// The real output of onboard.py for the `capture` lines of these scenes, kept in docs/videos/captured.json.
 function captured(scenes) {
-  const keys = [...new Set(scenes.flatMap((s) => (s.lines || []).map((l) => l.capture).filter(Boolean)))].sort();
+  const keys = keysOf(scenes);
   const kept = existsSync(CAPTURED) ? JSON.parse(readFileSync(CAPTURED, 'utf8')) : {};
   if (!keys.length) return { keys, kept };
-  const made = JSON.parse(execFileSync('python3', [path.join(ROOT, 'tools', 'capture_onboard.py')], { encoding: 'utf8' }));
+  const made = keys.some((k) => !k.startsWith('gate: ')) ? JSON.parse(py()) : {};
   for (const k of keys) {
+    if (k.startsWith('gate: ')) made[k] = py('gate', k.slice(6));
     if (!(k in made)) throw new Error(`not a capture: ${k}`);
     kept[k] = made[k];
   }
@@ -53,12 +51,7 @@ function captured(scenes) {
 }
 
 function capture(scenes, kept) {
-  for (const s of scenes) for (const l of s.lines || []) if (l.capture) l.out = kept[l.capture];
-  const sandbox = mkdtempSync(path.join(tmpdir(), 'video-'));
-  try {
-    execFileSync('git', ['init', '-q', '-b', 'main', sandbox]);
-    for (const s of scenes) for (const l of s.lines || []) if (l.gate) l.out = gateRefusal(l.gate, sandbox);
-  } finally { rmSync(sandbox, { recursive: true, force: true }); }
+  for (const s of scenes) for (const l of s.lines || []) if (l.capture || l.gate) l.out = kept[l.capture || gateKey(l)];
 }
 
 async function record(name, scenes, dir) {

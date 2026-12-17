@@ -1,6 +1,8 @@
-"""Capture the real output of `onboard.py` for the video kit: doctor, status and the one-command setup, run in a
-throwaway folder with a stand-in gh that answers as a demo account. Prints the captures as JSON.
-Usage: python3 tools/capture_onboard.py   (tools/make_videos.mjs calls it; tests/test_videos.py compares it)"""
+"""Capture real output for the video kit: `onboard.py` doctor, status and the one-command setup, run in a throwaway
+folder with a stand-in gh that answers as a demo account, and the gate's refusal of a command.
+Usage: python3 tools/capture_onboard.py            prints the onboard captures as JSON
+       python3 tools/capture_onboard.py gate CMD   prints the gate's refusal of the command CMD
+(tools/make_videos.mjs calls it; tests/test_videos.py compares it)"""
 import json
 import os
 import re
@@ -80,11 +82,28 @@ def capture():
         remove(top)
 
 
+def gate_refusal(command):
+    """Return the real refusal of the gate hook for one Bash command, run in an empty git folder shown as `project`."""
+    sandbox = os.path.realpath(tempfile.mkdtemp(prefix="gate-"))
+    try:
+        subprocess.run(["git", "init", "-q", "-b", "main", sandbox], check=True)
+        event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": sandbox})
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "hook"], input=event, cwd=sandbox,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        reason = json.loads(done.stdout.strip().splitlines()[0])["hookSpecificOutput"]["permissionDecisionReason"]
+        return reason.replace(sandbox, "project")
+    finally:
+        remove(sandbox)
+
+
 def masked(text):
     """Return text with version numbers and the platform name blanked: the parts that differ between machines."""
     return re.sub(r"platform: \w+ runs it", "platform: P runs it", VERSION.sub("N", text))
 
 
 if __name__ == "__main__":
-    json.dump(capture(), sys.stdout, indent=1)
-    print()
+    if sys.argv[1:2] == ["gate"]:
+        sys.stdout.write(gate_refusal(sys.argv[2]))
+    else:
+        json.dump(capture(), sys.stdout, indent=1)
+        print()

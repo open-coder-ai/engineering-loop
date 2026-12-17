@@ -22,14 +22,17 @@ def read_json(path):
 
 
 def captures_used(name):
-    """Return the sorted names of the onboard captures a video's lines show."""
+    """Return the sorted keys of the captured outputs a video's lines show: an onboard capture's name, or
+    "gate: <command>" for a line the gate refuses."""
     scenes = read_json(f"docs/videos/src/{name}.json")["scenes"]
-    return sorted({line["capture"] for scene in scenes for line in scene.get("lines", []) if "capture" in line})
+    lines = [line for scene in scenes for line in scene.get("lines", [])]
+    return sorted({line["capture"] if "capture" in line else f"gate: {line['gate']}"
+                   for line in lines if "capture" in line or "gate" in line})
 
 
 def source_hash(name):
     """Return the hash tools/make_videos.mjs records for a video: its source file, then the kit's files, then the
-    captured output of each onboard command its lines show (docs/videos/captured.json)."""
+    captured output of each onboard command and gate refusal its lines show (docs/videos/captured.json)."""
     files = [f"docs/videos/src/{name}.json", *KIT]
     data = []
     for path in files:
@@ -142,24 +145,26 @@ class VideoTests(unittest.TestCase):
             self.assertEqual(recorded[name]["source"], source_hash(name),
                              f"{name}.json or the kit changed: run node tools/make_videos.mjs {name}")
 
-    def test_a_capture_line_names_a_real_capture_and_has_no_typed_output(self):
+    def test_a_captured_line_names_a_real_capture_and_has_no_typed_output(self):
         for name in names():
             for scene in read_json(f"docs/videos/src/{name}.json")["scenes"]:
                 for line in scene.get("lines", []):
                     if "capture" in line:
                         self.assertIn(line["capture"], capture_onboard.capture.__doc__, f"{name}: {line['capture']}")
-                        self.assertNotIn("out", line, f"{name}: a capture line carries typed output")
                         self.assertNotIn("gate", line, f"{name}: a capture line is also a gate line")
+                    if "capture" in line or "gate" in line:
+                        self.assertNotIn("out", line, f"{name}: a captured line carries typed output")
 
-    def test_the_kept_capture_is_what_onboard_prints_now(self):
+    def test_the_kept_capture_is_what_the_commands_print_now(self):
         """A changed doctor or setup message fails here until `node tools/make_videos.mjs` records it again."""
         kept = read_json("docs/videos/captured.json")
         used = {key for name in names() for key in captures_used(name)}
         self.assertEqual(used - set(kept), set(), "a video shows an output that captured.json lacks")
         live = capture_onboard.capture()
         for key in sorted(used):
-            self.assertEqual(capture_onboard.masked(kept[key]), capture_onboard.masked(live[key]),
-                             f"onboard.py {key} prints something else now: run node tools/make_videos.mjs")
+            now = capture_onboard.gate_refusal(key[6:]) if key.startswith("gate: ") else live[key]
+            self.assertEqual(capture_onboard.masked(kept[key]), capture_onboard.masked(now),
+                             f"{key} prints something else now: run node tools/make_videos.mjs")
 
     def test_each_video_is_at_most_45_seconds(self):
         for name in names():
