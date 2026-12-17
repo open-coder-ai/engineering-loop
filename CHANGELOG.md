@@ -9,7 +9,21 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.110.
+Version 0.3.115.
+
+- ONBOARD-FIX-2 and LOCAL-EARLY (setup finishes its pushes and tells the truth; a local-remote choice is caught early):
+  - A rerun of `onboard.py run` after "committed, not pushed" now pushes what is left (the specs repo, and the project
+    with `--project-remote github`) and makes nothing twice; a finished or local-only setup is still refused (H-ONB-9.1).
+  - A commit that fails in an existing specs clone unstages the paths it staged (H-ONB-9.2).
+  - `onboard.py status` says folder mode is recorded instead of asking about git again, and says when the settings
+    file still has commands marked `[to detect]`; `check_settings.py check` prints the same note and still exits 0.
+    The setup skill gives the exits the scripts give in folder mode (C-S-n1, C-S-n2).
+  - `preflight.py remotes` prints one line when a project run lacks a remote on the specs repo or the production
+    repo (or has a local-path one), with the fix; intake runs it first, and `check` and `draft` print it before
+    their summary.
+    `specs_remote.py add` refuses a local path or `file://` address by naming the reason. Check 6 in `repo` mode
+    says "not run" for a local-path origin the loop's git cannot read, as check mode does, and still fails a readable
+    origin that is behind HEAD.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
   - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S

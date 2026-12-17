@@ -1,0 +1,48 @@
+"""What `onboard.py status` says: the folder-mode line, the ready lines, and what a run would make."""
+import os
+
+import check_settings
+import loop_paths
+import onboard_remote as remote
+
+
+def folder_mode(repo):
+    """Return the line for a plain folder that has folder mode recorded (git setup does not apply to it), else None."""
+    try:
+        real = os.path.realpath(repo)
+        entry = loop_paths.folder_records().get(real)
+    except loop_paths.CannotCheck:
+        return None
+    if entry is None:
+        return None
+    return (f"onboard: folder mode is recorded for {real}: the specs repo, the settings file and the git hooks are "
+            "for a git repository and are not set up for a plain folder; nothing more to ask")
+
+
+def ready(paths):
+    """Return the ready line, and a second line when settings commands are still [to detect] (ready to go on, not yet
+    ready to run)."""
+    line = f"onboard: ready (specs for {paths['key']} go to {paths['folder']})"
+    left = check_settings.undetected(check_settings.read(paths["settings"]))
+    if left:
+        line += (f"\nonboard: {left} command line{'s' if left != 1 else ''} still {check_settings.TO_DETECT}: the "
+                 "session fills them in, so a run cannot use them yet")
+    return line
+
+
+def needed(plan):
+    """Print what a run would make and what the person must answer."""
+    print("onboard: setup needed")
+    print(f"project: {plan['name']}")
+    print(f"git: {'repository' if plan['is_repo'] else 'not a repository (ask once: git init, recommended)'}")
+    print(f"specs repo: {plan['specs']} ({'exists' if os.path.isdir(plan['specs']) else 'a new local repository'})")
+    login = remote.owner()
+    print("remote: " + (f"github, a private {login}/{plan['name']}-specs made with gh (recommended)" if login else
+                        "gh is not signed in: use an ssh remote (--specs <clone>); --remote local is the last choice, "
+                        + remote.LOCAL_NOTE))
+    print("project remote: " + ("kept: the folder has an origin" if plan["origin"] else
+          (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
+           "recommended)") if login else "none: gh is not signed in"))
+    print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
+          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes); when idea-to-pr "
+          "started setup, the split name too (recommended: release-1)")

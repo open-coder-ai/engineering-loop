@@ -93,6 +93,6 @@ def stopped(kept, project_line):
         print(f"onboard: committed, not pushed: {line}", file=sys.stderr)
     if project_line:
         print(f"onboard: {project_line}", file=sys.stderr)
-    print("onboard: stopped with the pushes above left: the settings file is made and committed, so do not run "
-          "setup again; run the commands named above", file=sys.stderr)
+    print("onboard: stopped with the pushes above left: the settings file is made and committed; run the commands "
+          "named above, or run setup again with the same answers and it finishes the pushes", file=sys.stderr)
     return 1

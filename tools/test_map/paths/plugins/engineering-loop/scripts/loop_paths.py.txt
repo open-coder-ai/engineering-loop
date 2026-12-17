@@ -86,6 +86,7 @@ test_no_git
 test_onboard
 test_onboard_all_or_nothing
 test_onboard_es3
+test_onboard_fix_2
 test_preflight
 test_preflight_rules
 test_preflight_token

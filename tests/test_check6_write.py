@@ -64,7 +64,7 @@ class OneInstruction(Base):
         code, said = self.main(*self.both, fail_push=[specs, self.project])
         self.assertEqual(code, 1, said)
         self.assertNotIn("run this again", said)
-        self.assertIn("do not run setup again", said)
+        self.assertIn("run setup again with the same answers and it finishes the pushes", said)
         self.assertIn(f"git -C {specs} push -u origin HEAD", said)
 
     def test_the_doctor_fix_still_says_to_run_again(self):

@@ -14,6 +14,7 @@ import sys
 
 import loop_md
 import loop_paths
+import onboard_remote
 import person_step
 from check_backlog_scope import agent_signal
 from loop_md import console_replace
@@ -31,6 +32,9 @@ def url_problem(url):
     password, no path or file address and no helper (`ext::`), and no leading dash git would read as an option."""
     if not url or len(url) > LIMIT or url.startswith("-"):
         return "the address is empty, too long or starts with a dash"
+    if onboard_remote.is_path(url):
+        return (f"{url!r} is a local path or file address: the loop's own git has its file transport off, so a "
+                "specs repo takes only an https or ssh remote (a project run needs one)")
     if not (URL.fullmatch(url) or SCP.fullmatch(url)) or "::" in url or url.lower().startswith("file:") \
             or ".." in re.split(r"[/:]", url):
         return f"{url!r} is not an https:// or ssh:// address, or an scp-style git@host:owner/name address"

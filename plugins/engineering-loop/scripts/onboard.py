@@ -40,6 +40,8 @@ import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
 import onboard_remote as remote
+import onboard_resume
+import onboard_status
 from loop_md import console_replace
 from onboard_undo import Undo
 
@@ -84,10 +86,13 @@ def status(args):
     if (stop := platform_stop()):
         print(f"onboard: stopped: {stop}", file=sys.stderr)
         return 2
+    if (line := onboard_status.folder_mode(args.repo)):
+        print(line)
+        return 0
     try:
         paths = loop_paths.resolve(args.repo)
         if check_settings.problems(check_settings.read(paths["settings"]), paths["settings"]) == []:
-            print(f"onboard: ready (specs for {paths['key']} go to {paths['folder']})")
+            print(onboard_status.ready(paths))
             return 0
     except loop_paths.NotSet:
         pass
@@ -96,20 +101,7 @@ def status(args):
     except make.StepFailed as error:
         print(f"onboard: stopped: {error}", file=sys.stderr)
         return 2
-    print("onboard: setup needed")
-    print(f"project: {plan['name']}")
-    print(f"git: {'repository' if plan['is_repo'] else 'not a repository (ask once: git init, recommended)'}")
-    print(f"specs repo: {plan['specs']} ({'exists' if os.path.isdir(plan['specs']) else 'a new local repository'})")
-    login = remote.owner()
-    print("remote: " + (f"github, a private {login}/{plan['name']}-specs made with gh (recommended)" if login else
-                        "gh is not signed in: use an ssh remote (--specs <clone>); --remote local is the last choice, "
-                        + remote.LOCAL_NOTE))
-    print("project remote: " + ("kept: the folder has an origin" if plan["origin"] else
-          (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
-           "recommended)") if login else "none: gh is not signed in"))
-    print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
-          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes); when idea-to-pr "
-          "started setup, the split name too (recommended: release-1)")
+    onboard_status.needed(plan)
     return 1
 
 
@@ -167,6 +159,8 @@ def run(args):
         print("onboard: failed: a check of this machine needs its fix first. Nothing was made.", file=sys.stderr)
         return 1
     doctor.show([one for one in results if one["state"] == "fix"])  # a fix that stops nothing is still said once
+    if (code := onboard_resume.finish(args)) is not None:  # a rerun after "committed, not pushed"
+        return code
     undo, plan = Undo(), {}
     try:
         plan = checked(args)

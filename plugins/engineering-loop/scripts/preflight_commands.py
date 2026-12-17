@@ -8,6 +8,7 @@ import project_run
 import suite_box
 import suite_clone
 import toolchain
+from onboard_remote import is_path
 from preflight_base import no_gh, no_origin, plain, raw, run, unnamed
 from preflight_commands_why import cause, tail
 from preflight_repo import remote_heads
@@ -64,7 +65,12 @@ def check_commands(ctx):
     elif ctx.get("repo_only"):
         default = plain(raw(ctx["pre"], "Default branch")) or "main"
         _, branches, why = remote_heads(ctx["root"], default)
-        if branches.get(default) != head.strip():
+        origin = loop_paths.git(ctx["root"], "remote", "get-url", "origin") or ""
+        if why and is_path(origin):  # as in check mode, which never reads origin: a path the loop's git cannot read
+            ctx["after"] = ("skipped", f"origin compare: not run: origin {origin} is a local path git cannot read "
+                            f"({why}), so HEAD was not compared with origin's default branch; a project run needs "
+                            "an https or ssh origin")
+        elif branches.get(default) != head.strip():
             return "fail", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
                             f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
                             f"{default} (the bootstrap included) and check it out, then run this again")

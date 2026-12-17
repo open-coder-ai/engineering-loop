@@ -33,6 +33,11 @@ If the input is `finish [split]`, run only this. It starts no session, opens not
    pull request (the gate refuses the pull request without a current record). Only a person opens and merges the final pull request; you run neither.
 
 ## Intake
+Before anything else, run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" remotes` from the production repo. A project run
+needs a specs repo and a production repo each with a remote (https or ssh); a person who chose `--remote local` or
+a local-path origin has neither, and intake would run to its end before preflight refused. If it prints `needs:`, say
+that line, word for word, and stop: the fix is the one it names (a person's step), then run it again. Exit 0: go on.
+
 The split this work belongs to is already named: step 0 asked it inside setup's one message (never again here, and
 never guessed when several open splits exist). Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
 followed by `--name [split]`. Write into `[specs repo]/[project]/[split]/` from the split templates in
