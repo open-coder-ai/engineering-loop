@@ -81,11 +81,11 @@ def best(function, text):
 
 def ratio(function, small, large):
     """Return how many times longer function takes on large than on small (4 times the input), the two timed in turn
-    by helpers.growth(), five runs each, so a slow patch of the machine lands on both; no garbage collection."""
+    by helpers.growth(), nine runs each, so a slow patch of the machine lands on both; no garbage collection."""
     texts = {1: small, 4: large}
     gc.disable()
     try:
-        return growth(lambda size: function(texts[size]), 1, runs=5)
+        return growth(lambda size: function(texts[size]), 1, runs=9)
     finally:
         gc.enable()
 
@@ -128,6 +128,17 @@ class LinearTime(unittest.TestCase):
     def test_section_reads_a_long_line_in_linear_time(self):
         text = HEAD + ROW + FAMILIES["one unclosed run"](320_000) + "\n"
         self.assertLess(best(lambda one: loop_md.section(one, "Human checks still to do"), text), 1.0)
+
+
+class RatioControl(unittest.TestCase):
+    """The ratio check tells growth from a flake: work that grows with the square of its input fails the bound of 6,
+    work that grows with the input passes it (a control that passed both, or failed both, would check nothing)."""
+
+    def test_work_that_grows_with_the_square_of_its_input_is_over_the_bound(self):
+        self.assertGreater(growth(lambda size: sum(1 for _ in range(size * size)), 300, runs=5), 6)
+
+    def test_work_that_grows_with_its_input_is_under_the_bound(self):
+        self.assertLess(growth(lambda size: sum(1 for _ in range(size)), 100_000, runs=5), 6)
 
 
 class SameReading(unittest.TestCase):

@@ -2,7 +2,8 @@
 import html
 import re
 
-NOTICE = re.compile(r"<task-notification>(.*?)</task-notification>", re.DOTALL)
+NOTICE = re.compile(r"<task-notification>(.*)</task-notification>", re.DOTALL)  # greedy: a forged close is no end
+MOST = 10 ** 12  # a count above this is not one a host reports: it reads as unknown
 
 
 def blocks(line):
@@ -42,9 +43,9 @@ def harness_notices(line):
 def count(*values):
     """Return the first value that is a whole non-negative number, or a digit string as a number, else None."""
     for value in values:
-        if type(value) is int and value >= 0:
+        if type(value) is int and 0 <= value <= MOST:
             return value
-        if isinstance(value, str) and value.isdigit():
+        if isinstance(value, str) and value.isdigit() and int(value) <= MOST:
             return int(value)
     return None
 
@@ -60,10 +61,20 @@ def harness_text(text):
     return text[:min(opens)] + text[max(closes):]
 
 
+def unknown_notice(part):
+    """Return the notice entry for one part of a line that holds several notices: its ids, the status `completed` (a
+    part of such a line never cancels a start: a forged one would lower the run count) and no count."""
+    text = harness_text(part.rsplit("</task-notification>", 1)[0])
+    return {"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
+            "status": "completed", "trusted": False, "tokens": None, "ms": None}
+
+
 def notices(lines):
-    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; only the
-    first notice of a line counts. The tokens are the usage the line carries, else the notice's subagent_tokens. The
-    notice is read as the harness wrote it, never through html.unescape, so a subagent's escaped tags stay text."""
+    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; a line is
+    one notice, from its first open tag to its last close tag, so a close a subagent writes ends nothing. The tokens
+    are the usage the line carries, else the one subagent_tokens (or total_tokens) the harness's own part holds (two
+    candidates: none). The notice is read as the harness wrote it, never through html.unescape, so a subagent's
+    escaped tags stay text."""
     found = []
     for line in lines:
         said = harness_notices(line)
@@ -73,11 +84,16 @@ def notices(lines):
         body = NOTICE.search(text) if said else None
         if body is None:
             continue
+        if text.count("<task-notification>") > 1:  # two notices (or a forged open tag): no count for any of them
+            found.extend(unknown_notice(part) for part in text.split("<task-notification>")[1:])
+            continue
         usage, text = said[1], harness_text(body.group(1))
+        once = len(re.findall(r"<(?:subagent_tokens|total_tokens)>", text)) <= 1  # two candidates: the text names none
+        tokens = count(usage.get("totalTokens"), *((tag(text, "subagent_tokens"), tag(text, "total_tokens")) if once
+                                                    else ()))
         found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
                       "status": tag(text, "status").lower() or "completed",
-                      "trusted": count(usage.get("totalTokens")) is not None,  # the harness's own count, not the text's
-                      "tokens": count(usage.get("totalTokens"), tag(text, "subagent_tokens"),
-                                      tag(text, "total_tokens")),
+                      "trusted": tokens is not None,  # harness-written: the header, or text outside the agent's own
+                      "tokens": tokens,
                       "ms": count(usage.get("durationMs"), tag(text, "duration_ms"))})
     return found

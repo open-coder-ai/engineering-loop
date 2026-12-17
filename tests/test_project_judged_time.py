@@ -1,10 +1,11 @@
 """LEAD-FIX-3: project_verify_judged reads a record's human-check section in linear time (TOOLS-FIX's C-O-14 case)."""
+import gc
 import sys
 import tempfile
 import time
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, growth, write
 
 sys.path.insert(0, SCRIPTS)
 import project_verify_judged  # noqa: E402
@@ -29,20 +30,18 @@ class HumanSectionTime(unittest.TestCase):
         self.inner = tempfile.mkdtemp(prefix="el-judged-")
         write(self.inner, "human-checks.md", HEAD + "| H1 | Open the export | W001 |\n")
 
-    def best(self, size):
-        """Return the least process time of three readings of the HTML check on one such line."""
-        lines = ticks(size).split("\n")
-        times = []
-        for _ in range(3):
-            started = time.process_time()
-            project_verify_judged.html_hides(lines)
-            times.append(time.process_time() - started)
-        return min(times)
-
     def test_a_line_of_backtick_runs_of_growing_length_takes_linear_time(self):
-        small, large = self.best(80_000), self.best(320_000)
+        lines = {1: ticks(80_000).split("\n"), 4: ticks(320_000).split("\n")}
+        gc.disable()
+        try:
+            ratio = growth(lambda size: project_verify_judged.html_hides(lines[size]), 1, runs=5)
+            started = time.process_time()
+            project_verify_judged.html_hides(lines[4])
+            large = time.process_time() - started
+        finally:
+            gc.enable()
         self.assertLess(large, 1.0)
-        self.assertLess(large / max(small, 1e-3), 6)  # 4 times the input: about 4 times the time, not 8
+        self.assertLess(ratio, 6)  # 4 times the input: about 4 times the time, not 8; the two sizes timed in turn
 
     def test_a_tag_in_a_code_span_still_passes_and_a_bare_tag_still_hides(self):
         """The correct path: `<title>` in code is no HTML; the same tag outside code is."""
