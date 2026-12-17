@@ -50,7 +50,7 @@ class PyLauncher(unittest.TestCase):
             path = os.path.join(bin_folder, name)
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         script = os.path.join(self.folder, "hook.sh")
         with open(script, "w", encoding="utf-8") as handle:
             handle.write(hook_text(self.gate))

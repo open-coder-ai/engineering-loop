@@ -108,7 +108,7 @@ class Runner(Case):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("#!/bin/sh\nexit 0\n")
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         return path
 
     def test_a_windows_venv_has_its_interpreter_in_scripts_not_bin(self):
