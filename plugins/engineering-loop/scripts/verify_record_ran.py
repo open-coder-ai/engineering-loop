@@ -1,15 +1,34 @@
 """Why a 'Ran and passed' cell is not evidence of a pass: the runner summaries it is read against."""
 import re
+import unicodedata
 
 from verify_record_summaries import (
     BUN_RAN, BUN_ZERO_FAIL, CARGO, COUNT_AFTER, COUNT_BEFORE, EXIT, FAILURE_TOKEN, FAILURE_WORD, GO_OK, GRADLE_BUILD,
-    GRADLE_TEST, MAVEN, NEGATED, OK_WORD, PASSED_COUNT, RAN_COUNT, RUN_COUNT, SKIPPED_COUNT, SUITES, UNEXPECTED, WRONG,
-    ZERO_FAILURE, ZERO_TESTS, cargo_total, case_passes, maven_total, numbers, unittest_passes, unittest_total,
+    GRADLE_TEST, MAVEN, NEGATED, OK_WORD, OUT_OF, PASSED_COUNT, RAN_COUNT, RUN_COUNT, SKIPPED_COUNT, SUITES, UNEXPECTED,
+    WRONG, ZERO_FAILURE, ZERO_TESTS, cargo_total, case_passes, maven_total, numbers, unittest_passes, unittest_total,
 )
+
+
+def plain(cell):
+    """Return the cell as a person reads it: invisible characters and accents dropped; None if a word mixes alphabets.
+
+    So 'fai<zero-width space>led' reads as 'failed'. A word with Latin and other letters together ('fаiled' with a
+    Cyrillic 'а') is a spoofed word, so the cell is not read as a pass (the caller refuses it).
+    """
+    kept = "".join(char for char in unicodedata.normalize("NFKD", cell)
+                   if unicodedata.category(char) not in ("Cf", "Mn", "Me", "Cc", "Co", "Cn") or char in "\t\n\r")
+    for word in kept.split():
+        letters = [char for char in word if char.isalpha()]
+        if any(char.isascii() for char in letters) and not all(char.isascii() for char in letters):
+            return None
+    return kept
 
 
 def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
+    cell = plain(cell)
+    if cell is None:
+        return "a word in it mixes letters of two alphabets, so it may not say what it seems to"
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
     gradle = 1 if GRADLE_BUILD.search(text) and GRADLE_TEST.search(text) and not ZERO_TESTS.search(text) else 0
@@ -32,6 +51,8 @@ def ran_verdict(cell):
                ("0" in text and "pass" in text))
     if negated and NEGATED.search(text):
         return "it says nothing passed or that the run did not pass"
+    if any(int(found) < int(whole) for pattern in OUT_OF for found, whole in pattern.findall(text)):
+        return "it says fewer tests passed than ran"
     exits = [int(code) for code in EXIT.findall(text)] if any(
         mark in text for mark in ("exit", "return", "rc", "status")) else []
     if any(code != 0 for code in exits):

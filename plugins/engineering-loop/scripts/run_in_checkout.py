@@ -199,7 +199,10 @@ def main(argv=None):
         if refused is not None:
             return refused
     else:
-        recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        recorded, why = verify_checkout.trusted_commit(checkout)
+        if why:
+            stop(f"{checkout} is not what prepare recorded: {why}")
         head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
         if head != recorded:
             stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): "

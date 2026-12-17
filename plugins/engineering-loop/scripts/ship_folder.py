@@ -249,16 +249,25 @@ def spec_rel(spec_dir, folder):
     return None if rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel
 
 
-def scrub(pairs, copied, before, where):
+def scrub(pairs, copied, before, where, baseline_text=None):
     """Refuse when the repo's secret checks find a secret-named file added, or a secret-shaped value that the change
-    adds (as guard_scan reports it: what the baseline text already held is not new)."""
+    adds (as guard_scan reports it: what the baseline text already held is not new).
+
+    A copied file the baseline already held is compared with its baseline text (baseline_text(rel) -> bytes or None),
+    so only the lines it adds count; when that text cannot be read the whole file is read as new, never skipped.
+    """
     from guard_checks import secrets
     from guard_checks.base import ChangedFile
     change = [ChangedFile(rel, old, new, "added" if old is None else "deleted" if new is None else "modified")
               for rel, old, new in pairs]
     prefix = f"{where}/" if where else f"{NAME}/"
-    change += [ChangedFile(prefix + name, None, data.decode("utf-8", "replace"), "added")
-               for name, data in copied.items() if where is None or prefix + name not in before]
+    for name, data in copied.items():
+        rel, new = prefix + name, data.decode("utf-8", "replace")
+        old = baseline_text(rel) if baseline_text and where is not None and rel in before else None
+        if old is None:
+            change.append(ChangedFile(rel, None, new, "added"))
+        else:
+            change.append(ChangedFile(rel, old.decode("utf-8", "replace"), new, "modified"))
     found = secrets.secret_file_name(change)
     found += guard_scan.added_findings(secrets.secret_pattern, change, guard_scan.baseline(change))
     if found:
@@ -373,7 +382,13 @@ def handoff(spec_dir, folder, anchor, base):
     number = verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
     diff, pairs, notes, before, copies = diff_of(real, base, number)
-    scrub(pairs, copied, before, spec_rel(spec_dir, real))
+    root, state, numbers = loop_folder.sides(real, base, str(number))[:3]
+
+    def baseline_text(rel):
+        """Return the bytes the baseline held for a file, or None when they cannot be read."""
+        return loop_folder.text_of_side(root, state, numbers, before[rel], rel, False)
+
+    scrub(pairs, copied, before, spec_rel(spec_dir, real), baseline_text)
     return write(spec_dir, diff, copied, copies), notes
 
 

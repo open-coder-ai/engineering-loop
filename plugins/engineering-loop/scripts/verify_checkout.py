@@ -90,6 +90,30 @@ def recorded_commit(checkout):
     return lines[0], lines[1] if len(lines) > 1 else ""
 
 
+def trusted_commit(checkout):
+    """Return (the commit prepare recorded, why the checkout's own marker cannot be believed or None).
+
+    The commit is the one in the record in the loop's home, which an edit of the checkout cannot reach; the marker
+    inside the checkout must say the same, or it was rewritten. A checkout prepared before the record kept the
+    commit is read from its marker alone.
+    """
+    marker, token = recorded_commit(checkout)
+    entry = read_record().get(os.path.realpath(checkout))
+    kept = entry.get("commit") if isinstance(entry, dict) else None
+    if not isinstance(kept, str):
+        return marker, None
+    if marker != kept or entry.get("token") != token:
+        return kept, f"the checkout's marker names {marker}, but the record in the loop's home names {kept}"
+    return kept, None
+
+
+def hidden_from_status(checkout):
+    """Return the tracked files git is told not to look at (skip-worktree: S, assume-unchanged: a lowercase tag), or
+    marks any other way than the plain H of a file it checked out; whatever they hold."""
+    entries = run_git(checkout, "ls-files", "-v", "-z").split("\0")
+    return [entry[2:] for entry in entries if entry and entry[:1] != "H"]
+
+
 def inside(folder, parent):
     """Say whether a folder is the parent or below it; folders on different drives never are."""
     folder, parent = os.path.realpath(folder), os.path.realpath(parent)
@@ -180,15 +204,15 @@ def prepare(repo, commit, into):
             suite_clone.cut(target)  # the tests run here too: no route back to the production clone or its remote
         except suite_clone.Failed as error:
             stop(str(error))
+        with open(marker_path(target), "w", encoding="utf-8") as handle:
+            handle.write(f"{sha}\n{token}\n")
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise
-    with open(marker_path(target), "w", encoding="utf-8") as handle:
-        handle.write(f"{sha}\n{token}\n")
     try:
         with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
             checkouts = read_record()
-            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
+            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top), "commit": sha}
             write_record(checkouts)
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
@@ -246,11 +270,14 @@ def changes(checkout):
 
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
-    recorded, _ = recorded_commit(checkout)
+    recorded_commit(checkout)  # stops when the folder has no marker
     loop_paths.trust_checkout(checkout)  # it has prepare's marker: guarded as a checkout before any git
+    recorded, why = trusted_commit(checkout)
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
+    found += [f"checkout record rewritten: {why}"] if why else []
     more, built = changes(checkout)
+    more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
         print(line)
     return 1 if found + more else 0
