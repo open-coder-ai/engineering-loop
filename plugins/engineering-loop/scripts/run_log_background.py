@@ -120,10 +120,14 @@ def sweep(lines, read_fields, make, give_back, cancel):
     for notice in notices(lines):
         for use_id, launch in held.items():
             spec = launch["fields"].get("spec")
-            if not spec or not matches(use_id, launch, notice) or not os.path.isdir(spec) or use_id in closed_ids(spec):
+            if not spec or not matches(use_id, launch, notice) or not os.path.isdir(spec):
+                continue
+            if use_id in closed_ids(spec) and not (notice["trusted"] and notice["tokens"] is not None):
                 continue
             with budget.budget_lock(spec, "background.lock"):
-                if use_id in closed_ids(spec):
+                if use_id in closed_ids(spec):  # the first return wins: a later notice adds only its trusted tokens
+                    keep_late_tokens(spec, make({"tool_input": {"model": launch["model"]}}, launch["fields"]),
+                                     notice["tokens"] if notice["trusted"] else None)
                     continue
                 args = make({"tool_input": {"model": launch["model"]}}, launch["fields"])
                 args.tokens, args.tokens_trusted = notice["tokens"], notice["trusted"]

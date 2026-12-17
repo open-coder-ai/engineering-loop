@@ -62,10 +62,11 @@ def harness_text(text):
 
 
 def unknown_notice(part):
-    """Return the notice entry for one part of a line that holds several notices: its ids and status, and no count."""
+    """Return the notice entry for one part of a line that holds several notices: its ids, the status `completed` (a
+    part of such a line never cancels a start: a forged one would lower the run count) and no count."""
     text = harness_text(part.rsplit("</task-notification>", 1)[0])
     return {"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
-            "status": tag(text, "status").lower() or "completed", "trusted": False, "tokens": None, "ms": None}
+            "status": "completed", "trusted": False, "tokens": None, "ms": None}
 
 
 def notices(lines):
