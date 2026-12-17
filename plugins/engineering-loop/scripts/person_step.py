@@ -1,8 +1,9 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Sixteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py` `reopen` and `resume --lift-stop`,
-`loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop` and
-`resume --approval`, `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean
+Sixteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py` `reopen`
+and `resume --lift-stop`, `loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`,
+`clear-session`, `resume --lift-stop` and `resume --approval`, `close_review.py accept-finding`,
+`preflight_accept.py accept-check`, `dry_run.py clean
 --failed-too`, `onboard.py doctor --fix` and `folder_backend.py snapshot`; `amend --cancel` is `amend` too. In a
 person's own terminal they run as they always have. (The bootstrap push, `git push origin <default>`, is the same
 prompt, no grant.)
@@ -27,6 +28,15 @@ import loop_paths
 import person_step_lock
 from person_step_lead import LEADING, lead_words  # noqa: F401
 from person_step_lock import LOCK_NAME, LOCK_STALE, LOCK_TRIES, LOCK_WAIT, GrantError, stale, take_over  # noqa: F401
+from person_step_script import (  # noqa: F401
+    LIVE,
+    PYTHON,
+    PYTHON_VALUE_FLAGS,
+    locate_script,
+    own_script,
+    script_call,
+    script_word,
+)
 from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
@@ -34,6 +44,7 @@ STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend",
          "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check",), "dry_run.py": ("clean",),
          "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",)}
 FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",)}  # + a word
+FLAGGED_FOR = {("project_step.py", "resume"): ("--lift-stop",)}  # one script's own flags, where they differ
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)
@@ -41,9 +52,6 @@ GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line
 LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
-PYTHON = re.compile(r"python[\d.]*w?|py|pypy[\d.]*")
-PYTHON_VALUE_FLAGS = ("-W", "-X", "--check-hash-based-pycs")
-LIVE = re.compile(r"[$`]")  # a word the shell would still change: the prompt would not show what runs
 
 
 def home():
@@ -73,42 +81,8 @@ def step_of(tokens):
     words = lead_words(*called) if called else None
     if not words or words[0] not in STEPS[called[0]]:
         return None
-    flags = FLAGGED.get(words[0])
+    flags = FLAGGED_FOR.get((called[0], words[0]), FLAGGED.get(words[0]))
     return (called[0], words) if flags is None or any(word.split("=")[0] in flags for word in words[1:]) else None
-
-
-def script_call(tokens, names):
-    """Return (script, its words after the script) when a simple command runs one of the named scripts, else None.
-
-    A python interpreter with its options, then the script's path; or the script itself as the program; or -m and
-    the module's name.
-    """
-    def named(word):
-        """Return the script a word names among the names, else None."""
-        base = re.split(r"[/\\]", word)[-1]
-        return next((script for script in names if base.casefold() == script.casefold()), None)
-
-    program = re.split(r"[/\\]", tokens[0])[-1].lower()
-    program = re.sub(r"\.exe$", "", program)
-    script, rest = named(tokens[0]), tokens[1:]
-    if not script and PYTHON.fullmatch(program):
-        index, module = 1, False
-        while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
-            flag = tokens[index]
-            if flag == "--":
-                index += 1
-                break
-            if flag == "-m" or flag.startswith("-") and not flag.startswith("--") and flag.endswith("m"):
-                module = True
-                index += 1
-                break
-            if re.fullmatch(r"-[A-Za-z]*c.*", flag):
-                return None  # code given inline is not a script call
-            index += 2 if flag in PYTHON_VALUE_FLAGS else 1
-        if index < len(tokens):
-            script = named(tokens[index] + ".py" if module else tokens[index])
-            rest = tokens[index + 1:]
-    return (script, list(rest)) if script else None
 
 
 def line_digest(script, words, folder):

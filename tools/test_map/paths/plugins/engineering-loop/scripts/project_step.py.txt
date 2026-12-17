@@ -18,6 +18,7 @@ test_gate_project_round4
 test_gate_project_round5
 test_gate_project_wired
 test_gate_records_env
+test_gate_step_env
 test_git_routing
 test_lead_fix_3_skills
 test_loop_features_p3c
@@ -40,6 +41,7 @@ test_project_step
 test_project_step_clone_restore
 test_project_step_layout2
 test_project_step_parallel
+test_project_step_person_hold
 test_project_step_record
 test_project_step_retry
 test_project_unpark

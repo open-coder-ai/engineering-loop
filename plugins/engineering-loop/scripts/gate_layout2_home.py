@@ -4,6 +4,7 @@ import re
 
 import person_step
 
+from gate_heredoc_data import without_data_heredocs
 from gate_layout2_base import BUILT
 
 
@@ -54,38 +55,38 @@ EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
 # a read of any loop variable: $NAME, ${NAME}, ${#NAME}, ${NAME+x}, ${NAME:+x}, ${NAME-x}, ${NAME:-x} (a default that
 # holds no $ or backtick); ${NAME=x}, ${NAME:=x} assign and are not matched (HOME_DEFAULT judges the home's)
 READ_OF_LOOP = re.compile(r"\$\{#?ENGINEERING_LOOP\w*(?::?[-+][^}$`]*)?\}|\$ENGINEERING_LOOP\w*")
-DATA_READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "diff", "cmp", "grep", "egrep",
-                "fgrep", "base64", "md5sum", "sha1sum", "sha256sum")
-DATA_HEREDOC = re.compile(r"^\s*(?:" + "|".join(DATA_READERS) + r")\b[^;|&()`$<]*<<-?\s*(['\"])(\w+)\1[^;|&()`$<]*$")
 
 
-def without_data_heredocs(command):
-    """Return the command with the body of each quoted heredoc removed that a plain data reader (cat, tee...) takes
-    alone on its line: the text of such a body is data, never commands. A heredoc fed to a shell, an interpreter or
-    anything else, an unquoted one, and a line with a pipe, a list, a substitution or a variable stay as they are."""
-    kept, waiting = [], None
-    for line in command.split("\n"):
-        if waiting is not None:
-            waiting = None if line.strip() == waiting else waiting
-            continue
-        kept.append(line)
-        found = DATA_HEREDOC.match(line)
-        waiting = found.group(2) if found and line.count("<<") == 1 else None
-    return "\n".join(kept)
+MESSAGE_TEXT = re.compile(r"""(\s(?:-m|--message|--body|-b|--title|-t|--notes)(?:=|\s+))(?:"[^"$`\\]*"|'[^']*')""")
+
+
+SEARCH_TEXT = re.compile(
+    r"""(?<![\w-])((?:grep|egrep|fgrep|rg|ag|ack|echo|printf)(?:\s+-[-\w=]+)*\s+|--grep(?:=|\s+))"""
+    r"""(?:"[^"$`\\]*"|'[^']*')""")
+RUNS_TEXT = re.compile(r"\b(?:eval|bash|sh|zsh|dash|ksh|source|exec|xargs|python[\d.]*|perl|ruby|node|ssh|su|sudo)\b|"
+                       r"(?:^|\s)\.\s")
+
+
+def without_messages(command):
+    """Return the command with each quoted message that follows -m, --message, --body, --title or --notes (a commit's
+    or a pull request's text, with no $ or backtick) and each quoted pattern or text a search or echo takes emptied:
+    its words are prose, not commands. A command that also runs text (a shell, eval, xargs...) keeps its strings."""
+    command = MESSAGE_TEXT.sub(lambda found: found.group(1) + '""', command)
+    return command if RUNS_TEXT.search(command) else SEARCH_TEXT.sub(lambda found: found.group(1) + '""', command)
 
 
 def home_override(command, how="a command"):
     """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
     unsets it, or builds its name (export $E=, ENGINEERING_LOOP_${X}HOME=, eval, declare, printf -v, env), or sets HOME
     or USERPROFILE in a command that mentions a person's step script."""
-    command = without_data_heredocs(command)
+    command, prose = without_data_heredocs(command), without_messages(without_data_heredocs(command, python=True))
     own = os.path.realpath(person_step.home())
     found = []
     for value in HOME_ASSIGN.findall(command) + HOME_DEFAULT.findall(command):
         value = value.strip("\"'")
         if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
             found.append(value)
-    bare = READ_OF_LOOP.sub("", EXPANSION_OF_HOME.sub("", command))
+    bare = READ_OF_LOOP.sub("", EXPANSION_OF_HOME.sub("", prose))  # a mention in python's data is no command
     if found or HOME_UNSET.search(command) or COMPUTED_NAME.search(command) \
             or LOOP_NAME.search(bare) and NAME_VERBS.search(bare) and not (HOME_ASSIGN.search(command) and not found) \
             or HOME_VARIABLE.search(command) and STEP_SCRIPT.search(command):

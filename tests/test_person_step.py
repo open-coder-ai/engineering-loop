@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, own_scripts, run_script
 import test_check_backlog
 import test_project_unpark
 
@@ -43,7 +43,7 @@ class Hook(unittest.TestCase):
     def answer(self, command, mode="auto", tool="Bash", tool_input=None, session="s-1"):
         """Send a pre-tool hook event and return the parsed answer, or None when the hook is silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.work, "session_id": session,
-                   "tool_use_id": "toolu_1", "tool_input": tool_input or {"command": command}}
+                   "tool_use_id": "toolu_1", "tool_input": tool_input or {"command": own_scripts(command)}}
         if mode is not None:
             payload["permission_mode"] = mode
         code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
@@ -68,8 +68,7 @@ class Hook(unittest.TestCase):
                               ("python3 project_run.py resume --lift-stop --repo .", "resume"),
                               ("python3 project_run.py resume --repo . --lift-stop", "resume"),
                               ("python3 project_run.py resume --approval abcdef123456 --repo .", "resume"),
-                              ("python3 project_run.py resume --repo . --approval=abcdef123456", "resume"),
-                              ("python3 -m check_backlog approve demo --by Dev", "approve")):
+                              ("python3 project_run.py resume --repo . --approval=abcdef123456", "resume")):
             for mode in MODES_THAT_ASK:
                 said = self.answer(command, mode)
                 self.assertEqual(said and said["hookSpecificOutput"]["permissionDecision"], "ask", (command, mode))
@@ -88,7 +87,7 @@ class Hook(unittest.TestCase):
         said = self.answer("python3 project_run.py clear-session --item W007 --repo prod")
         self.assertIn("left for item W007 in repo prod", said["permissionDecisionReason"])
         said = self.answer("python3 project_run.py resume --lift-stop --repo prod")
-        self.assertIn("lift the stop you made in repo prod", said["permissionDecisionReason"])
+        self.assertIn("lift the stop that waits on you in repo prod", said["permissionDecisionReason"])
         said = self.answer("python3 project_run.py resume --approval abcdef123456 --repo prod")
         self.assertIn("re-pin the run of repo prod", said["permissionDecisionReason"])
         self.assertNotIn("lift the stop", said["permissionDecisionReason"])
@@ -129,10 +128,17 @@ class Hook(unittest.TestCase):
                 self.assertNotEqual(said.get("permissionDecision"), "allow", (command, mode))
                 self.assertNotEqual((said.get("hookSpecificOutput") or {}).get("permissionDecision"), "allow")
 
+    def test_the_module_form_is_no_way_to_the_prompt(self):
+        """`-m name` runs whatever module of that name the folder holds: not the plugin's own file, so it is refused."""
+        said = self.answer("python3 -m check_backlog approve demo --by Dev")
+        self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("look-alike", said["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(self.grant())
+
     def test_what_is_no_step_is_left_alone(self):
         for command in ("python3 project_run.py status", "python3 check_backlog.py check demo", "echo unpark",
                         "python3 project_run.py resume --repo .", "python3 project_run.py resume",
-                        "python3 project_step.py resume --lift-stop",
+                        "python3 project_step.py resume --repo .",
                         "python3 project_step.py resume --approval abcdef123456 --repo .",
                         "python3 -c 'print(1)' project_run.py unpark", "grep project_run.py unpark notes.md"):
             self.assertIsNone(self.answer(command), command)
