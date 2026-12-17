@@ -1,4 +1,5 @@
 test_check6_cause
+test_check6_tmpdir
 test_figure
 test_git_routing
 test_git_routing_main

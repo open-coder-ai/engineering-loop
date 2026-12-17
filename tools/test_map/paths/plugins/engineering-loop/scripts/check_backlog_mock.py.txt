@@ -16,6 +16,7 @@ test_git_routing
 test_guard_packs_choice
 test_headless_rules
 test_loop_migrate
+test_perf_text_2
 test_person_step
 test_preflight
 test_project_final

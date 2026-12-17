@@ -196,6 +196,8 @@ def working_folder(name, words):
             found = value if equals else word[2:]
         elif name == "direnv" and word == "exec":
             found = following
+        elif name == "systemd-run" and re.search(r"WorkingDirectory=", word):  # -p, --property, attached or apart
+            found = word.partition("WorkingDirectory=")[2]
         elif name == "systemd-run" and word == "--working-directory":
             found = following
         elif name == "systemd-run" and flag == "--working-directory" and equals:

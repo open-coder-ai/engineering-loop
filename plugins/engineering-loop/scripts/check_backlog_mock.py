@@ -3,6 +3,8 @@ import os
 import re
 from html.parser import HTMLParser
 
+import hidden_text
+
 
 DESIGN_DIR = "design"
 MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
@@ -15,6 +17,38 @@ MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset
 MOCK_COMMENT = re.compile(r"<!--(?:[^<>!-]|-(?!-))*-->")
 MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
 MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
+
+
+def drop_between(text, opener, closer):
+    """Return the text with each opener-to-closer stretch removed, as re.sub(opener.*?closer, flags=DOTALL) did, linear.
+
+    An opener with no closer after it stays, and so does everything after it (the regex tried each later opener and
+    failed the same way, from every one of them).
+    """
+    out, pos = [], 0
+    while True:
+        start = opener.search(text, pos)
+        end = start and closer.search(text, start.end())
+        if not end:
+            return "".join(out) + text[pos:]
+        out.append(text[pos:start.start()])
+        pos = end.end()
+
+
+def design_text(raw, name):
+    """Return (the text with its comments dropped, [a finding when a comment is never closed]).
+
+    A comment opened at the start of a line (up to 3 spaces in) hides the rest of the file on GitHub; opened mid-line,
+    GitHub still shows what follows, but the check does not read it, and the finding says which.
+    """
+    text, found = hidden_text.drop_comments(raw), []
+    for start, end, is_code, even in hidden_text.spans(raw):
+        if not is_code and end == len(raw) and raw[-3:] != "-->":
+            at = start + even
+            lead = raw[raw.rfind("\n", 0, at) + 1:at]
+            hidden = "is hidden and " if len(lead) <= 3 and not lead.strip(" ") else ""
+            found.append(f"{name}: a comment is never closed, so everything after it {hidden}is not checked: close it")
+    return text, found
 
 
 def screen_sections(lines):
@@ -132,8 +166,8 @@ def mock_problems(text, siblings):
         scan.close()
     except Exception:  # the parser cannot make sense of it: refuse, never pass
         return ["cannot be read as HTML"]
-    bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
-    bare = re.sub(r"<style\b.*?</style\s*>", "", bare, flags=re.DOTALL | re.IGNORECASE)
+    bare = drop_between(text, re.compile(r"<!--"), re.compile(r"--!?>"))
+    bare = drop_between(bare, re.compile(r"<style\b", re.IGNORECASE), re.compile(r"</style\s*>", re.IGNORECASE))
     if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
         scan.note("holds markup the parser could not read")
     if re.search(r"<\s*script", text, re.IGNORECASE):

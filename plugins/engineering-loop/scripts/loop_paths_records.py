@@ -48,6 +48,7 @@ def origin_key(url):
     url = re.sub(r"^[\w+.-]+::", "", url.strip())
     scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
     url = url[scheme.end():] if scheme else url
+    url = url.replace("\\", "/") if url.startswith("\\\\") else url  # a UNC path reads as git reads //server/share
     if url[:1] in ("/", "."):
         found = url  # a local path has no userinfo to read
     else:

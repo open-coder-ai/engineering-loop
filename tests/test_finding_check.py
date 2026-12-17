@@ -91,6 +91,15 @@ class FindingCheck(unittest.TestCase):
         event = self.rechecks()[-1]
         self.assertEqual((event["withdrawn"], event["stood"], event["sent_back"]), (1, 1, 2))
 
+    def test_a_reply_saved_with_backticks_on_its_count_line_is_read_with_them_off(self):
+        text = ("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n")
+        reply = self.answered(text + "findings: 1 blocking, 0 non-blocking\n")
+        write(self.handoff, "findings-review-recheck.md", text + "`findings: 1 blocking, 0 non-blocking`\n")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.rechecks()[-1]["withdrawn"], self.rechecks()[-1]["stood"]), (1, 1))
+
     def test_orchestrator_cannot_drop_a_finding_with_a_made_up_reply(self):
         reply = self.answered("withdrawn: blocking: src/zzz.py:1 never raised\nfindings: 0 blocking, 0 non-blocking\n")
         code, out = self.recheck(reply)

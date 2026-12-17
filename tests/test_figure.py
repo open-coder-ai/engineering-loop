@@ -160,7 +160,7 @@ LIBRARIES = (
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
-    "collect_run_summary_ci.py", "collect_run_summary_reply.py",
+    "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
@@ -191,7 +191,7 @@ LIBRARIES = (
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
-    "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
+    "verify_box_cfg.py", "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and word order; imported, no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
@@ -315,11 +315,12 @@ class ProjectFigure(unittest.TestCase):
         self.assertIn({"from": "delivery", "to": "lead"},
                       [{"from": arrow["from"], "to": arrow["to"]} for arrow in self.figure["arrows"]])
 
-    def test_the_persons_three_steps_are_drawn(self):
+    def test_the_persons_steps_are_drawn(self):
         text = {card["id"]: card["line"] for card in self.cards}
         self.assertIn("Your first step", text["folder"])
         self.assertIn("Your second step", text["parked"])
-        self.assertIn("Your third step", text["merge"])
+        self.assertIn("Your last step", text["merge"])
+        self.assertIn("steps are four", text["merge"])
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
@@ -422,9 +423,9 @@ class GuardrailsFigure(unittest.TestCase):
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
 
-    def test_the_run_step_and_the_persons_three_steps_are_drawn(self):
+    def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
         names = {box["id"]: box["name"] for box in self.figure["boxes"]}
-        self.assertEqual([names[one][0] for one in ("approve", "unpark", "merge")], ["1", "2", "3"])
+        self.assertEqual([names[one][0] for one in ("approve", "unpark", "allow", "merge")], ["1", "2", "3", "4"])
         self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
         gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
         self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])

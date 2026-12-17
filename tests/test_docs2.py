@@ -115,23 +115,37 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
         self.assertNotIn("the only way into your default branch", text)
         self.assertIn("except the first push of commits you Allow, before any plan is approved", text)
 
-    def test_the_pictures_count_the_allow_among_a_persons_steps_and_do_not_call_a_merge_the_way_in(self):
-        for path in ("docs/assets/answer-once.json", "docs/assets/hero.json", "docs/assets/overview.json",
-                     "README.md", "docs/overview.md", "docs/architecture.md"):
-            text = read(path)
-            self.assertNotIn("steps are three: approve the folder, lift a park, open", text.lower(), path)
-            self.assertNotIn("a person's merge is the way in", text, path)
+    def test_no_page_or_picture_counts_a_persons_steps_as_three_or_calls_a_merge_the_way_in(self):
+        # the phrases are built from parts so that a search of the tree for them finds only text that is wrong
+        counted = "steps are " + "three"
+        way_in = "merge is the " + "way in"
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md", "*.json"], cwd=ROOT, capture_output=True,
+                                text=True, check=True).stdout.split("\0")
+        found = []
+        for path in filter(None, listed):
+            if path.startswith("tests/") or path == "CHANGELOG.md" or not os.path.isfile(os.path.join(ROOT, path)):
+                continue
+            text = read(path).lower()
+            found += [path for phrase in (counted, way_in) if phrase in text]
+        self.assertEqual(found, [])
         for path in ("docs/assets/answer-once.json", "docs/assets/hero.json", "docs/assets/overview.json"):
             self.assertIn("steps are four", read(path).lower(), path)
 
-    def test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt(self):
+    def test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt_and_no_other(self):
         import person_step
-        text = " ".join(read("docs/reference.md").split())
-        for script, words in person_step.STEPS.items():
-            for word in words:
-                if word == "resume":
-                    continue  # named with its flags: resume --lift-stop and resume --approval
-                self.assertRegex(text, rf"`(?:{re.escape(script)} )?{re.escape(word)}[ `]", f"{script} {word}")
+        text = read("docs/reference.md")
+        start = text.index("These commands are a person's:")
+        listing = text[start:text.index("In your own terminal", start)]
+        named, script = set(), None
+        for token in re.findall(r"`([^`]+)`", listing):
+            call = re.match(r"(\w+\.py) (\S+)", token)
+            if call:
+                script = call.group(1)
+                named.add((script, call.group(2)))
+            elif script and not token.startswith("-"):
+                named.add((script, token.split()[0]))
+        want = {(script, word) for script, words in person_step.STEPS.items() for word in words}
+        self.assertEqual(named, want)
 
     def test_the_bootstrap_push_is_a_prompt_in_the_gate_and_in_the_quick_start(self):
         self.assertIn("a person may allow at the permission prompt", read("plugins/engineering-loop/scripts/gate_bootstrap.py"))

@@ -87,7 +87,7 @@ def open_rows(spec_dir, head):
         return [], f"no close security review is recorded for head {head}"
     taken, rows = accepted_rows(spec_dir), {}
     for text, path, recorded in found:
-        counts, message = crs.check_findings(text, path)
+        counts, message = crs.check_findings(crs.plain_count_line(text), path)
         if counts is None:
             stop(message)
         if counts != recorded:
