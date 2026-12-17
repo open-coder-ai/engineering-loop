@@ -38,10 +38,12 @@ def tests_locks(repo, base, head="HEAD"):
     return locks
 
 
-def rule_lock_file(repo, folder, against_head, head="HEAD"):
-    """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
+def rule_lock_file(repo, folder, against_head, head="HEAD", staged=False):
+    """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content.
+
+    At a commit, staged says the commit holds the index (a plain git commit): the index is read, not the work tree."""
     try:
-        _, changed = check_tests_locked.lock_problems(repo, folder, head if against_head else None)
+        _, changed = check_tests_locked.lock_problems(repo, folder, head if against_head else None, staged=staged)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
@@ -107,8 +109,10 @@ def edited_by_run(repo, commit, head, name, tip):
     return False
 
 
-def rule_tests_locked(repo, base, against_head, head="HEAD", tip=None, merge=()):
+def rule_tests_locked(repo, base, against_head, head="HEAD", tip=None, merge=(), staged=False):
     """Without a tests lock: a file from a tests commit must still match that commit.
+
+    With staged (a commit that takes the index) the index is read, not the work tree.
 
     With merge (the commits of a merge of the base branch in progress), a file counts only if the work tree holds a
     version of it that no parent has and git's own merge does not make."""
@@ -117,10 +121,13 @@ def rule_tests_locked(repo, base, against_head, head="HEAD", tip=None, merge=())
         revisions = [commit, head] if against_head else [commit]
         if against_head and not edited_by_run(repo, commit, head, name, tip):
             continue  # only a merge of the base branch changed it
-        if merge and not hand_edited(repo, name, (git(repo, "hash-object", "--", name, check=False) or "").strip(),
-                                     ["HEAD", *merge]):
+        mine = blob_of(repo, f":0:{name}") if staged else (
+            git(repo, "hash-object", "--", name, check=False) or "").strip()
+        if merge and not hand_edited(repo, name, mine, ["HEAD", *merge]):
             continue  # the merge in progress brings it in
-        if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
+        cached = ["--cached"] if staged and not against_head else []
+        diff = git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")
+        if names(diff):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
                 "Restore it; a test changes only in a new 'test: [nnn] T[nn] tests: ...' commit."
@@ -165,6 +172,9 @@ def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
     held = check_tests_locked.locked_files(data)
     if head is None:  # a commit: the index is committed, whatever the working tree says now (git add, then restore)
         changed = set(changed) | set(names(git(repo, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD")))
+        if git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False):  # a merge's commit also drops what
+            changed |= set(names(git(repo, "diff", "--cached", "--name-only", "--no-renames", "-z", "MERGE_HEAD",
+                                     check=False) or ""))  # the other parent holds, which HEAD may not
     edits = [name for name in sorted(changed) if name in held]
     try:  # a file whose content is one the project lock holds for it was not edited: a conflicted catch-up merge
         same = check_tests_locked.content_as_locked(repo, data, edits, head)

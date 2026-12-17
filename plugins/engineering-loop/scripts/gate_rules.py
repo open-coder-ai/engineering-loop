@@ -26,13 +26,14 @@ from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 
 
 def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
-          target=None, agent=False):
+          target=None, agent=False, staged=False):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
 
     A push check may judge any commit (head) as the named branch, so what is pushed is judged, not what is checked out.
     In project mode (an item.json in the spec folder) the base is the project branch and a pull request or merge is
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
+    With staged, a commit event judges the index (what a plain git commit commits), not the work tree.
     """
     read_back = gate_confread.findings(repo, known, tree=True)
     if read_back:
@@ -63,8 +64,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)
     tip, base = base_ref(repo, paths, head, item)
     if event == "commit":
-        pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
-        pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
+        cached = ["--cached"] if staged else []
+        pending = names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", "HEAD"))
+        pending += [] if staged else names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
@@ -72,9 +74,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
             findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
-            findings += rule_lock_file(repo, folder, against_head=False)
+            findings += rule_lock_file(repo, folder, against_head=False, staged=staged)
         elif message_known and not (tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])):
-            findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip))
+            findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip), staged=staged)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))
     findings = fixed + rule_lock_kept(folder, history, repo=repo)

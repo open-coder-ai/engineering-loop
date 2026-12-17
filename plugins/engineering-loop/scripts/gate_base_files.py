@@ -6,11 +6,11 @@ import time
 
 
 def read(path):
-    """Return a file's text, or None when it is absent."""
+    """Return a file's text, or None when it is absent or not UTF-8 text."""
     try:
         with open(path, encoding="utf-8") as handle:
             return handle.read()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 

@@ -31,8 +31,9 @@ def state_of(repo, run=None):
                 rebasing = HEADS.sub("", handle.read().strip()) if code == 0 else rebasing
         except OSError:
             pass
-    code, listed = git("for-each-ref", "--format=%(refname:short)", "refs/heads/project/")
-    projects = tuple(listed.split()) if code == 0 else ("a branch the gate cannot list",)
+    code, listed = git("for-each-ref", "--format=%(refname)", "refs/heads/project/")  # :short says heads/x beside a tag
+    projects = tuple(HEADS.sub("", name) for name in listed.split()) if code == 0 else (
+        "a branch the gate cannot list",)
     code, links = git("for-each-ref", "--format=%(refname) %(symref)", "refs/heads/")
     aliases = tuple(HEADS.sub("", line.split()[0]) for line in links.splitlines()
                     if len(line.split()) > 1 and is_project(line.split()[1])) if code == 0 else ("*",)
@@ -62,7 +63,24 @@ def state_of(repo, run=None):
         return git("rev-parse", "--verify", "--quiet", "--end-of-options", word)[0] == 0
 
     return State(current, rebasing, projects, bare_of(conf, current), fetched, updates[1] == "true" or updates[0] > 1,
-                 aliases, commit, conf, merges, where, template, read_stored(git))
+                 aliases, commit, conf, merges, where, template, read_stored(git), read_todo(repo, git, rebasing))
+
+
+def read_todo(repo, git, rebasing):
+    """Return the command words of the lines a stopped rebase has left to run; () when none stopped, None unread."""
+    if rebasing is None:
+        return ()
+    code, path = git("rev-parse", "--git-path", "rebase-merge/git-rebase-todo")
+    if code != 0:
+        return None
+    try:
+        with open(os.path.join(repo, path), encoding="utf-8", errors="replace") as handle:  # a join keeps an absolute
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return ()  # a rebase of the apply kind keeps no todo list
+    except OSError:
+        return None
+    return tuple(line.split()[0] for line in lines if line.strip() and not line.lstrip().startswith("#"))
 
 
 def read_stored(git):

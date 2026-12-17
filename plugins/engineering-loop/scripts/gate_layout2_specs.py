@@ -2,6 +2,7 @@
 import os
 import re
 
+import gate_option_words
 import loop_paths
 
 from gate_layout2_base import same, inside, program_of, work_folder
@@ -40,11 +41,33 @@ CONFIG_WRITES = ("--add", "--unset", "--unset-all", "--replace-all", "--edit", "
                  "--remove-section")
 
 
+def letters_hold(flag, letters, takes=""):
+    """Say whether a short option, or a cluster of them, holds one of the letters before one that takes a value."""
+    if not re.match(r"-[A-Za-z0-9]", flag):
+        return False
+    for letter in flag[1:]:
+        if letter in letters:
+            return True
+        if letter in takes:
+            return False
+    return False
+
+
 def reads_config(args):
     """Say whether git config args are a read: a read flag first, after any flags that only change how it shows."""
     shown = [token for token in args if token not in CONFIG_SHOWS]
-    return bool(shown) and shown[0] in CONFIG_READS and not any(token in CONFIG_WRITES for token in args)
+    if any(token in CONFIG_WRITES or token.startswith("-") and token not in CONFIG_READS + CONFIG_SHOWS
+           for token in args):
+        return False
+    return bool(shown) and (shown[0] in CONFIG_READS or len(shown) == 1 or shown[0] == "get" and len(shown) <= 3)
 INIT_WORDS = ("init", "clone")
+MAKES_VALUES = {
+    "init": ("initial-branch", "template", "separate-git-dir", "object-format", "ref-format"),
+    "clone": ("branch", "origin", "config", "depth", "reference", "reference-if-able", "template", "separate-git-dir",
+              "jobs", "filter", "shallow-since", "shallow-exclude", "upload-pack", "server-option", "bundle-uri",
+              "revision", "ref-format", "object-format"),
+}
+MAKES_SHORT = {"init": "b", "clone": "boc" + "ju"}
 
 
 def in_specs(path, specs):
@@ -59,7 +82,7 @@ def specs_command_refusal(word, args, target, specs):
     session included, a feature session too): config, remote, gc, maintenance, hook, submodule, worktree (other than
     list) and a repository created inside a specs repo (init, clone). The reads of config and remote stay allowed."""
     if word in INIT_WORDS:
-        plain = [token for token in args if not token.startswith("-")]
+        plain = gate_option_words.operands_of(args, MAKES_VALUES[word], MAKES_SHORT[word])
         place = plain[-1] if plain and (word == "init" or len(plain) > 1) else "."
         if in_specs(os.path.join(target, place), specs) or (word == "clone" and in_specs(target, specs)):
             return [SPECS_COMMAND_REFUSAL.format(word=word, does="would create a repository (a .git folder)")]
@@ -74,7 +97,7 @@ def specs_command_refusal(word, args, target, specs):
     if word == "worktree" and plain[:1] == ["list"]:
         return []
     if word == "grep" and any(token == "--open-files-in-pager" or token.startswith(("-O", "--open-files-in-pager="))
-                              or re.match(r"^-[A-Za-z]*O", token) for token in args if token != "--"):
+                              or letters_hold(token, "O", "ABCefm") for token in args if token != "--"):
         return [SPECS_COMMAND_REFUSAL.format(word=word, does="-O runs a program on the matches")]
     if word in ("config", "remote", "gc", "maintenance", "hook", "submodule", "worktree"):
         return [SPECS_COMMAND_REFUSAL.format(word=word, does="changes the config, the remote or the hooks, or runs a "

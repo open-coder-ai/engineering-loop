@@ -42,8 +42,11 @@ class Blind(RepoCase):
         self.commit("[001] T01: export")
 
     def dirty(self):
-        """Leave a change in the production repo that a commit would take, so a commit is judged and refused."""
+        """Leave a change in the production repo that a commit would take, so a commit is judged and refused.
+
+        It is staged: a plain `git commit` holds the index, and an unstaged change is no part of it."""
         write(self.repo, "src/other.py", "x = 1\n")
+        self.git("add", "src/other.py")
         os.remove(os.path.join(self.spec, "spec.md"))
 
     def hook(self, command, cwd=None, env=None):
@@ -449,6 +452,7 @@ class GitHooks(Blind):
     def test_the_pre_commit_hook_refuses_a_commit_that_breaks_a_rule(self):
         self.install("install")
         write(self.repo, "src/other.py", "x = 1\n")
+        self.git("add", "src/other.py")  # -a takes tracked files only: the code is in the commit once it is staged
         os.remove(os.path.join(self.spec, "plan.md"))
         code, text = self.commit_with_hooks("wip", "-a", "--allow-empty")
         self.assertNotEqual(code, 0)
