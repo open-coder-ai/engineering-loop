@@ -84,17 +84,15 @@ def _writable(path):
 
 
 def _open_up(path):
-    """Make every real folder under path enterable and listable, without following symlinks (no recursion: a tree
-    deeper than the interpreter's limit is opened as well)."""
+    """Make every real folder under path enterable and listable, without following symlinks (no recursion)."""
     pending = [path]
     while pending:
         here = pending.pop()
         try:
-            if not stat.S_ISDIR(os.lstat(here).st_mode):
-                continue
-            _writable(here)
-            with os.scandir(here) as entries:
-                pending += [entry.path for entry in entries]
+            if stat.S_ISDIR(os.lstat(here).st_mode):
+                _writable(here)
+                with os.scandir(here) as entries:
+                    pending += [entry.path for entry in entries]
         except OSError:
             continue
 

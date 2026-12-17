@@ -163,8 +163,7 @@ def differences(checkout):
     except folder_backend.Stop as error:
         raise Cannot(str(error)) from error
     if unreadable:  # a file that cannot be opened is not a removed one: say it cannot be checked
-        shown = ", ".join(unreadable[:10]) + (" ..." if len(unreadable) > 10 else "")
-        raise Cannot(f"cannot check: {len(unreadable)} files in {checkout} could not be read: {shown}")
+        raise Cannot(f"cannot check: {len(unreadable)} files could not be read: {', '.join(unreadable[:10])}")
     have.pop(MARKER, None)
     added, removed, modified = folder_backend.compare(want, have)
     lines = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed]
@@ -215,8 +214,7 @@ def clean(checkout):
                      "current folder: left alone")
     loop_paths.rmtree(real)
     with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):  # read again: another record may be new
-        registry = read_registry()
-        registry.pop(real, None)
+        registry = {key: value for key, value in read_registry().items() if key != real}
         loop_paths.write_atomic(registry_path(), json.dumps(registry, indent=1, sort_keys=True))
     print(f"removed: {checkout}")
     return 0
