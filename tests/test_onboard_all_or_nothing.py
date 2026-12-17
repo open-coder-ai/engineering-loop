@@ -8,8 +8,8 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, run_script
-from test_onboard import MODELS, Onboard
-from test_onboard_es3 import Doctor
+import test_onboard
+import test_onboard_es3
 
 sys.path.insert(0, SCRIPTS)
 import onboard
@@ -20,7 +20,8 @@ import onboard_remote
 class Base(unittest.TestCase):
     """The harness of test_onboard and test_onboard_es3, without their tests."""
 
-    setUp, onboard, git, fake_gh = Onboard.setUp, Onboard.onboard, Onboard.git, Doctor.fake_gh
+    setUp, onboard, git = test_onboard.Onboard.setUp, test_onboard.Onboard.onboard, test_onboard.Onboard.git
+    fake_gh = test_onboard_es3.Doctor.fake_gh
 
     def main(self, *words, fail_push=()):
         """Run onboard.main in this process; a push in a folder named in fail_push fails. Return (code, stderr)."""
@@ -34,7 +35,7 @@ class Base(unittest.TestCase):
             return real(folder, *args)
         with mock.patch.dict(os.environ, self.env), mock.patch.object(onboard_remote.loop_paths, "run_git", run_git), \
                 mock.patch("sys.stderr", io.StringIO()) as said, mock.patch("sys.stdout", io.StringIO()):
-            code = onboard.main(["run", "--repo", self.project, *words, *MODELS])
+            code = onboard.main(["run", "--repo", self.project, *words, *test_onboard.MODELS])
         return code, said.getvalue()
 
 
