@@ -195,7 +195,8 @@ def main(argv=None):
     """Run the command and exit 0 (pass or report mode), 1 (an enforce-mode blocker) or 2 (could not run, any error)."""
     console_replace()
     given = argv or sys.argv
-    fmt = "json" if "--format" in given and "json" in given else None
+    fmt = "json" if "--format=json" in given or any(a == "--format" and b == "json" for a, b in zip(given, given[1:])
+                                                   ) else None
     try:
         args = build_parser().parse_args(argv)
         code = command_scan(args)

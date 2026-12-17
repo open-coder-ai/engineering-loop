@@ -121,7 +121,8 @@ class Patches(unittest.TestCase):
     def test_the_patched_name_is_what_the_moved_function_calls(self):
         with patch_gate("WINDOWS", True):
             self.assertEqual(loop_gate.program_name("MAKE"), "make")
-        self.assertEqual(loop_gate.program_name("MAKE"), "MAKE")
+        with patch_gate("WINDOWS", False):
+            self.assertEqual(loop_gate.program_name("MAKE"), "MAKE")
         self.assertEqual(loop_gate.program_name("GIT"), "git")  # git and gh are folded on every platform
         calls = []
         with patch_gate("RUN_PROCESS", lambda *args, **kwargs: calls.append(args) or "done"):
@@ -131,7 +132,7 @@ class Patches(unittest.TestCase):
             self.assertEqual(loop_gate.head_branch("/nowhere"), "loop/x")
         self.assertTrue(fake.called)
         with patch_gate("drive_path", side_effect=lambda value: "mapped") as fake:
-            self.assertEqual(loop_gate.git_folder("/work", ["-C", "/c/x"])[0], "/work/mapped")
+            self.assertEqual(loop_gate.git_folder("/work", ["-C", "/c/x"])[0], os.path.join("/work", "mapped"))
         self.assertTrue(fake.called)
 
     def test_the_modules_that_hold_a_name_include_its_owner(self):

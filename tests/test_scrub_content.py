@@ -10,7 +10,7 @@ import unicodedata
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, assert_linear
+from helpers import CPU, SCRIPTS, assert_linear
 
 SCRIPT = os.path.join(SCRIPTS, "scrub_content.py")
 
@@ -164,7 +164,7 @@ class Markup(unittest.TestCase):
 
     def test_comment_rebuilt_by_removing_another_is_removed_too(self):
         self.assertEqual(cleaned("a<!-\u200b-<i hidden>x</i> hid -->b"), "ab")
-        self.assertEqual(cleaned("a<!<!-- x -->-- seen -->b"), "a-- seen -->b")
+        self.assertEqual(cleaned("a<!<!-- x -->-- seen -->b"), "ab")  # `<!<` is no declaration: the rebuilt one goes
 
     def test_comment_split_by_a_hidden_character_is_removed(self):
         self.assertEqual(cleaned("a<!​-- hid -->b"), "ab")
@@ -172,6 +172,21 @@ class Markup(unittest.TestCase):
 
     def test_declarations_and_bogus_comments_are_removed(self):
         self.assertEqual(cleaned("a<!DOCTYPE hid>b</ hid>c<?php hid ?>d<![CDATA[hid]]>e"), "abcde")
+
+    def test_an_opener_that_is_not_a_declaration_leaves_the_text_alone(self):
+        """C-O-6: `<!` or `<?` inside code or a generic is not a declaration, and nothing after it goes."""
+        fence = '```python\nPAT = re.compile(r"(?<!\\\\)x")\n```\nafter\n'
+        for text in (fence, "List<? extends Number> xs\n", "Use `a<!b` and `c<?d` here\n", "a < b <! c\nmore\n",
+                     "x <!y with no end\nmore text\n"):
+            code, out, err = scrub(text)
+            self.assertEqual((code, out.decode(), err), (0, text, "scrub: removed 0 item(s)\n"), text)
+
+    def test_a_real_declaration_a_processing_instruction_and_an_unclosed_comment_are_still_removed(self):
+        """C-O-6 control: only what is not a declaration is kept."""
+        self.assertEqual(cleaned("a<!DOCTYPE x>b<?xml version='1'?>c<![CDATA[x]]>d"), "abcd")
+        code, out, err = scrub("keep `a<!b` then <!doctype hid> and <!-- never closed\nhid")
+        self.assertEqual((code, out.decode().strip()), (0, "keep `a<!b` then  and"))
+        self.assertIn("html_comment=2", err)
 
     def test_details_without_open_is_hidden_and_with_open_is_kept(self):
         self.assertEqual(cleaned("a<details><summary>s</summary>hid</details>b"), "ab")
@@ -515,10 +530,11 @@ class FailClosed(unittest.TestCase):
                 "    text = '\\\\[' * n\n"
                 "    return min(timed(text) for _ in range(5))\n"
                 "def timed(text):\n"
-                "    started = time.process_time()\n"
+                "    clock = time.perf_counter if sys.platform == 'win32' else time.process_time\n"
+                "    started = clock()\n"
                 "    for _ in range(5):\n"
                 "        m.drop_definitions(text, [(0, 0, 'x')])\n"  # one definition: the labels in use are read
-                "    return time.process_time() - started\n"
+                "    return clock() - started\n"
                 "print(best(1 << 16) / best(1 << 14))\n")
         try:
             done = subprocess.run([sys.executable, "-c", code, SCRIPTS], capture_output=True, text=True, timeout=300,
@@ -534,9 +550,9 @@ class FailClosed(unittest.TestCase):
             text = "[a]: b\n" + "\\[" * pairs
             times = []
             for _ in range(3):
-                started = time.process_time()
+                started = CPU()
                 module.scrub(text)
-                times.append(time.process_time() - started)
+                times.append(CPU() - started)
             return min(times)
         self.assertLess(best(1 << 14) / best(1 << 12), 8)  # 4 times the input: about 4 times the CPU time, not 16
 
