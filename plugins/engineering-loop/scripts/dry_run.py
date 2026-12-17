@@ -68,6 +68,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
+CLI_SECONDS = 60  # the longest one command of a case's "cli" expectations may run
 SCRIPT_SECONDS = 900  # the longest one loop script or one case test command may run (project_run.COMMAND_SECONDS)
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
 
@@ -124,6 +125,8 @@ def layered(case, layout):
 def case_layout(case, asked=None):
     """Return the layout a case starts on: the one asked for, else the case's own, else 1 (P9 changes the default)."""
     layout = asked or case.get("layout") or 1
+    if layout == 1 and case.get("layout") == 2:
+        raise Stop(f"{case['name']} has no layout-1 form")
     if layout == 2 and not (case.get("layout") == 2 or case.get("layout2") or case.get("kind") != "project"):
         raise Stop(f"{case['name']} has no layout-2 form")
     return layout
@@ -472,9 +475,11 @@ def cli_run(production, step):
             with open(os.path.join(folder, name), "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         env = {**os.environ, "PYTHONPATH": production, "PYTHONDONTWRITEBYTECODE": "1"}
-        ran = subprocess.run([sys.executable, *step["args"]], cwd=folder, env=env, capture_output=True, text=True,
-                             encoding="utf-8", errors="replace",
-                             check=False, timeout=60)
+        try:
+            ran = subprocess.run([sys.executable, *step["args"]], cwd=folder, env=env, capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", check=False, timeout=CLI_SECONDS)
+        except subprocess.TimeoutExpired:
+            return f"the command did not finish in {CLI_SECONDS} seconds and was stopped"
     wrong = []
     if ran.returncode != step["exit"]:
         wrong.append(f"exit status {ran.returncode}, expected {step['exit']}")
@@ -1066,12 +1071,14 @@ def report_in_home(args, sandbox):
     return 1 if failed else 0
 
 
-STAGE_WORK = ("a loop/", "the branch ", "spec.md ", "plan.md ", "verify.md ", "run-summary.md ")
+STAGE_WORK = ("a loop/", "spec.md ", "plan.md ", "verify.md ", "run-summary.md ")
+# a project run's own branch is the driver's, so only an item session's branch shows a stage ran
+ITEM_WORK = "'s item branch holds the same commit"
 
 
 def stages_ran(results):
     """Say whether the checks show an agent stage ran: its branch, or a record only a stage writes, is there."""
-    return any(passed and what.startswith(STAGE_WORK) for what, passed, _ in results)
+    return any(passed and (what.startswith(STAGE_WORK) or ITEM_WORK in what) for what, passed, _ in results)
 
 
 def note_report(sandbox, failed):

@@ -8164,6 +8164,20 @@
   "test_videos.VideoPageTests.test_the_videos_are_the_five_in_the_page_order": 0.0,
   "test_videos.VideoTests.test_each_gif_on_the_pages_links_to_its_own_mp4_with_a_caption": 0.0,
   "test_videos.VideoTests.test_each_video_is_at_most_45_seconds": 0.0,
-  "test_videos.VideoTests.test_the_kept_captures_hold_no_path_model_session_or_personal_name": 0.0
+  "test_videos.VideoTests.test_the_kept_captures_hold_no_path_model_session_or_personal_name": 0.0,
+  "test_dry_run_fix.FailedRepeatRun.test_a_run_whose_checks_all_passed_is_cleaned_by_a_plain_clean": 0.519,
+  "test_dry_run_fix.LayoutOneOfALayoutTwoCase.test_start_refuses_it_with_exit_2_and_builds_nothing": 0.408,
+  "test_dry_run_fix.RepeatModels.test_dry_shows_the_answers_in_each_leads_command_and_needs_none": 0.017,
+  "test_dry_run_project.ProjectDryRun.test_a_delivered_run_still_prints_the_witness_line": 24.585,
+  "test_dry_run_fix.FailedRepeatRun.test_a_run_that_failed_its_checks_is_kept_by_a_plain_clean": 0.916,
+  "test_dry_run_fix.HungCaseCommand.test_a_command_that_times_out_is_a_failure_that_names_it": 0.377,
+  "test_dry_run_fix.RepeatModels.test_a_repeat_with_no_model_answer_is_refused_before_any_run": 0.005,
+  "test_dry_run_fix.HungCaseCommand.test_a_command_that_finishes_is_judged_as_before": 0.452,
+  "test_dry_run_fix.LayoutOneOfALayoutTwoCase.test_the_layout_a_case_has_is_still_started": 0.412,
+  "test_dry_run_fix.RepeatModels.test_the_lead_of_a_run_starts_the_project_with_the_models_the_person_named": 2.826,
+  "test_dry_run_project.ProjectDryRun.test_a_driver_made_branch_with_no_session_work_prints_no_witness": 10.019,
+  "test_dry_run_fix.FailedRepeatRun.test_a_run_that_stopped_before_its_checks_is_kept_too": 0.479,
+  "test_dry_run_fix.HungCaseCommand.test_report_ends_with_its_verdict_and_the_failed_sandbox_is_kept": 0.732,
+  "test_dry_run_fix.RepeatModels.test_dry_quotes_every_folder_it_prints_so_a_pasted_line_runs_one_command": 0.009
  }
 }
