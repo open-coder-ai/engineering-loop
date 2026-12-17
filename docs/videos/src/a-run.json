@@ -16,7 +16,7 @@
    "card": {"label": "In the pull request", "lines": ["Assumed while you were away", "one line per choice taken"]},
    "seconds": 5.5},
   {"kind": "step", "head": "What stops it",
-   "card": {"label": "The run stops for", "lines": ["1  An Allow prompt", "2  A merge", "3  A blocking security finding", "4  A task whose tests still fail"]},
+   "card": {"label": "The run stops for", "lines": ["An Allow prompt", "A merge", "A budget reached or unmeasurable", "Failed or parked items in a row", "A red branch after a repair", "A blocking security finding", "A check or approval that no longer holds", "A change outside the driver", "A network outage that lasts", "Your own stop"]},
    "seconds": 7.5},
   {"kind": "step", "head": "One pull request comes back. You merge it.",
    "flow": [{"text": "Pull request", "fill": "ship"}, {"text": "You merge", "fill": "you"}], "seconds": 4.5}

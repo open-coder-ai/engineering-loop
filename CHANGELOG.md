@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.57.
+Version 0.3.58.
 
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
@@ -65,6 +65,17 @@ Version 0.3.57.
   - New tests: `test_loop_paths_untrusted`, `test_loop_md_location_env`, `test_loop_paths_alternates`,
     `test_loop_paths_sparse`, `test_loop_paths_nits`, and `test_loop_folder` (the module had none). Not in this change:
     nits 20, 25-29 and 31-33 (34 is TESTINFRA-FIX's), and the items 4, 5, 8, 14, 15 and 16 of PATHS-FIX-A.
+
+- DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
+  installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing
+  else", and when only gh's credential helper is missing it says no package is installed. `idea-to-pr` says the split
+  is one of setup's questions (setup lists it last) instead of the first. The setup skill tells the session to say
+  why gh's own sign-in report and `doctor` can disagree. The README, quick start, videos page, picture and four
+  videos no longer promise one message of questions, name the stops that wait for a person after approval (a budget
+  reached or unmeasurable, failed or parked items in a row, a red branch after a repair, a blocking security finding, a
+  check or approval that no longer holds, a change outside the driver, a network outage that lasts, the person's own
+  stop) and the one push into the default branch a person may Allow, and the check-and-merge scene is labelled as the
+  separate session-verdict plugin.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real
