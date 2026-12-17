@@ -27,6 +27,8 @@ import project_guard
 import project_run
 import scrub_content
 from collect_run_summary import STAGES
+from dry_run_state import (BUILT, catch_up_merges, finished_sessions, keep_built, keep_lead,  # noqa: F401
+                           NOTE_CALL, lead_ids, note_row, untouched)
 from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox,  # noqa: F401
                           inside_home, last_path, person_home, person_record, read_last, record_sandbox,
                           refuse_failed, remember, remember_gone, sandbox_home, sandbox_record, step_refused,
@@ -38,7 +40,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = dry_run_agent.MARKER
 OWN_SPEC_FINDING = "spec.md was added after approval"  # the one finding a feature's own spec stage makes
-BUILT = ("origin.git", "production", "specs")
 IDENTITY = ("-c", "user.name=Engineering Loop dry run", "-c", "user.email=dry-run@example.invalid",
             "-c", "commit.gpgsign=false")
 SETTINGS = """# engineering-loop.md: settings for __NAME__
@@ -748,23 +749,6 @@ def project_checks(sandbox, case, lead="driver"):
     return results
 
 
-def catch_up_merges(origin, merged, owned, base):
-    """Return {merge commit: item} for each merged item whose own commit is a catch-up merge of the project branch.
-
-    A feature that finished after the project branch moved gets the branch merged into it, by the driver (its commit
-    is that merge; the item branch keeps the session's tip, status.json's driver_merge) or by a catch-up session (the
-    item branch is at the merge). Each has exactly two parents, the item branch's tip and a project commit: the base
-    or another merged item's commit. Any other merge commit on the branch is not an item's, and is not accepted."""
-    found, earlier = {}, {base, *merged.values()}
-    for name, commit in merged.items():
-        own, held = owned.get(name, (commit, None))
-        parents = (probe(origin, "rev-list", "--parents", "-n", "1", commit) or "").split()[1:]
-        if len(parents) == 2 and held == own and (own in parents or own == commit) \
-                and any(one in earlier - {commit} for one in parents):
-            found[commit] = name
-    return found
-
-
 def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=None, guard="report"):
     """Layout 2: add the checks of one split's delivery, as project_facts does for the one project of layout 1.
 
@@ -801,7 +785,7 @@ def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=
     last = next((one for one in merged.values() if all(is_ancestor(origin, other, one) for other in merged.values())),
                 None)
     joins = (probe(origin, "rev-list", "--merges", f"{base}..{tip}") or "").split() if tip and base else []
-    catch_ups = catch_up_merges(origin, merged, owned, base)
+    catch_ups = catch_up_merges(probe, origin, merged, owned, base)
     strange = [one for one in joins if one not in catch_ups]
     line = bool(tip and base) and is_ancestor(origin, base, tip) and not strange and tip == last
     add("the project branch only moved forward, item by item (no merge commit but an item's own catch-up, ends at "
@@ -977,23 +961,6 @@ def hook_marks(add, production, led=None, paths=None):
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
-def finished_sessions(sandbox, splits=None):
-    """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold);
-    layout 2: of each split's sessions."""
-    found = set()
-    for split in splits or [None]:
-        args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
-                                  agent_command=None, backlog_check=None, preflight=None, gate_check=None, split=split)
-        try:
-            folder = project_run.context(args)["sessions_dir"]
-            names = [name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)]
-        except (project_run.Refused, OSError):
-            continue
-        results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
-        found |= {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
-    return found
-
-
 def positive(text):
     """Return a limit given on the command line as a number above zero."""
     value = float(text)
@@ -1032,21 +999,6 @@ def lead_in_home(args, sandbox):
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
-
-
-def keep_lead(sandbox, session_id):
-    """Keep a lead session's id in the person's own record (outside the sandbox, which a session can write)."""
-    entry = person_record().get(sandbox)
-    if isinstance(entry, dict):
-        held = [one for one in entry.get("lead_sessions") or [] if isinstance(one, str)]
-        write_record(person_home(), sandbox, {**entry, "lead_sessions": [*held, session_id]})
-
-
-def lead_ids(sandbox):
-    """Return the lead session ids the person's own record holds for the sandbox: the only ones the report trusts."""
-    entry = person_record().get(sandbox)
-    held = entry.get("lead_sessions") if isinstance(entry, dict) else None
-    return [one for one in held or [] if isinstance(one, str)]
 
 
 def print_lead(sandbox, paths, mode, args):
@@ -1138,15 +1090,6 @@ def note_report(sandbox, failed):
         write_record(person_home(), sandbox, {**entry, "last_report": "fail" if failed else "pass"})
 
 
-NOTE_ROW, NOTE_CALL = 120, 300  # the longest a NOTE line's row or one denied call is shown, in characters
-
-
-def note_row(key, row, limit=NOTE_ROW):
-    """Print one row of the notes as a NOTE line, every control and format character escaped, cut at the limit."""
-    text = json.dumps(row, sort_keys=True, ensure_ascii=False)
-    print(f"NOTE  {key}: {esc(text[:limit])}{' ...' if len(text) > limit else ''}")
-
-
 def notes(args):
     """Print the notes sub-agent's lead/notes.json as NOTE lines, every string escaped; stop when it is malformed."""
     path = os.path.join(sandbox_of(args.dir), dry_run_agent.FOLDER, "notes.json")
@@ -1168,35 +1111,6 @@ def notes(args):
                 note_row(f"{key} denied", call, NOTE_CALL)
     print(f"NOTE  denied calls listed: {data['denied_total']}")
     return 0
-
-
-def state_of(sandbox):
-    """Return what start built, as the sandbox shows it now: every ref of its three repositories with its commit, what
-    each working tree holds that no commit does, and the names in the sandbox and in its loop home (a run writes its
-    sessions, checkouts, records and the lead's output there)."""
-    state = {name: git(os.path.join(sandbox, name), "for-each-ref", "--format=%(refname) %(objectname)").splitlines()
-             for name in BUILT}
-    state["changes"] = [git(os.path.join(sandbox, name), "status", "--porcelain") for name in ("production", "specs")]
-    state["names"] = [sorted(os.listdir(folder)) for folder in (sandbox, sandbox_home(sandbox))]
-    return state
-
-
-def keep_built(sandbox):
-    """Keep what start built (state_of) in the person's own record, which a session cannot write."""
-    entry = person_record().get(sandbox)
-    if isinstance(entry, dict):
-        write_record(person_home(), sandbox, {**entry, "built": state_of(sandbox)})
-
-
-def untouched(sandbox):
-    """Say whether nothing in the sandbox differs from what start built, as the person's own record holds it: a run
-    that started and never reported, and was never worked in (built, then run another way, say), is no evidence, and a
-    plain clean removes it. A sandbox with no such record, or whose state cannot be read, is not untouched."""
-    entry = person_record().get(sandbox)
-    try:
-        return isinstance(entry, dict) and isinstance(entry.get("built"), dict) and entry["built"] == state_of(sandbox)
-    except (Stop, OSError):
-        return False
 
 
 def clean(args):

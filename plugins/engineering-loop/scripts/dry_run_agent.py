@@ -206,10 +206,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, mod
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
-    group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
-    started(session_id) is called before the session starts: the caller keeps the id outside the sandbox, where a
-    session cannot write it (the record in the sandbox is a session's to rewrite, so the report does not trust it).
-    """
+    group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'."""
     production = os.path.join(sandbox, "production")
     argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model, request)
     record = load_record(sandbox)
@@ -219,8 +216,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, mod
              "started_at": loop_paths.utc_now()}
     record["sessions"].append(entry)
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
-    if started:
-        started(session_id)
+    (started or str)(session_id)  # the caller keeps the id outside the sandbox, which a session can write
     env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
     env[loop_paths.ENV_SPECS] = paths["specs"]
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
