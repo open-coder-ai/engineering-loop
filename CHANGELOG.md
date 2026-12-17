@@ -9,7 +9,26 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.43.
+Version 0.3.46.
+
+- RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
+  - Check 11 passes only when the session's output carries the gate's own refusal text ("Engineering loop: refused").
+    A denial of the probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's
+    hook may not be installed (it passed on any listed denial before).
+  - A background notice closes its own launch's start (its task and findings file), not any open start of the same
+    stage and agent, so a late notice no longer closes another task's start and loses its return. A completion notice
+    is read only where the harness wrote it: a subagent's `<result>` or `<summary>` text sets no token count, no
+    duration and no tool-use id (it is no longer passed through `html.unescape`), and the notice reader moved to
+    `run_log_notice.py`.
+  - SubagentStop is not wired in `hooks/claude-hooks.json` (a hook config is the owner's edit). The tests that call
+    the hook's `stop` branch say so, and `StopIsNotWired` fails when the wiring is added, so they are then replaced.
+  - `run_models.py show` checks the names it prints (it printed a hand-edited value as flags the agent passes on), and
+    `default` and `null` are no answer. `--log` refuses a link in `.run` or `handoff` and a hard link, and no longer
+    truncates the file before it has checked it. A hang-up of `run_in_checkout.py` ends the boxed command. The
+    transcript lookup (`project_run_find.py`) enters no linked folder, so a loop cannot hang it. `run_trace` reads a
+    transcript that opens with an `attachment` or `derived-from` row given with `--file`, a Devin export with a list
+    id, and counts a skipped long line toward the file size and time limits. The agent files say "the gate may
+    refuse these", and the builder, implementer and test author read a notes file first.
 
 - CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
   line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all

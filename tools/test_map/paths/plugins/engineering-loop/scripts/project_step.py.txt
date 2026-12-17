@@ -39,6 +39,7 @@ test_project_step_parallel
 test_project_step_record
 test_project_step_retry
 test_run_trace
+test_runlog_fix
 test_skill_commands
 test_tip_box
 test_typed2

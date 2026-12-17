@@ -254,9 +254,9 @@ class Helper(RepoCase):
         self.assertLess(time.monotonic() - started, 5)
 
     @unittest.skipIf(os.name == "nt", "signals reach a console process differently on Windows")
-    def test_an_interrupt_or_terminate_of_the_helper_ends_the_command_too(self):
-        """Review of W1-02: the command sat in its own session and outlived a signalled helper."""
-        for signum in (signal.SIGINT, signal.SIGTERM):
+    def test_an_interrupt_terminate_or_hangup_of_the_helper_ends_the_command_too(self):
+        """Review of W1-02: the command sat in its own session and outlived a signalled helper. R8: a HUP too."""
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             pidfile = os.path.join(self.checkout, f"pid{int(signum)}")
             code = f"import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(60)"
             helper = subprocess.Popen([sys.executable, os.path.join(project_run.HERE, "run_in_checkout.py"),

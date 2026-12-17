@@ -1,5 +1,6 @@
 """The --log FILE of run_in_checkout.py and run_in_worktree.py: the whole output in a file, only its tail printed."""
 import os
+import stat
 
 import verify_checkout
 from loop_md import stop
@@ -20,13 +21,23 @@ def open_log(path, checkout):
         stop(f"--log {path} is not under a .run/handoff folder: name a file in the spec folder's .run/handoff")
     if verify_checkout.inside(path, checkout):
         stop(f"--log {path} is inside the checkout the command runs in: name a file in the spec folder")
-    if os.path.islink(path):
-        stop(f"--log {path} is a link: name a plain file")
+    start = next(n for n in range(len(parts)) if parts[n:n + 2] == [".run", "handoff"])
+    walked = path.replace("\\", "/").split("/")
+    for end in range(start + 1, len(walked) + 1):  # .run, .run/handoff, ... down to the file: none may be a link
+        if os.path.islink("/".join(walked[:end]) or "/"):
+            stop(f"--log {path} goes through a link ({'/'.join(walked[start:end])}): name a plain file in a plain folder")
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        return open(path, "wb")
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        descriptor = os.open(path, flags, 0o644)  # not truncated yet: it may be a name for a file elsewhere
     except OSError as error:
         stop(f"--log {path} cannot be written: {error.strerror}")
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink > 1:
+        os.close(descriptor)
+        stop(f"--log {path} is a link or not a plain file: name a file that has no other name")
+    os.ftruncate(descriptor, 0)
+    return os.fdopen(descriptor, "wb")
 
 
 def tail(path, lines=TAIL_LINES):
