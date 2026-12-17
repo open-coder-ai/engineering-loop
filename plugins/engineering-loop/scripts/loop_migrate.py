@@ -453,7 +453,7 @@ def apply(paths, plan, args):
                              "and git log show where it stopped") from error
             done.append(label)
     finally:
-        os.remove(lock)
+        loop_paths.unlock(lock)
     if loop_features.in_git(paths) and loop_features.has_upstream(paths):
         loop_features.push(paths, "the layout 2 migration")
         done.append("pushed")

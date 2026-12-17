@@ -44,6 +44,8 @@ from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
 )
+import loop_paths_restore as restore
+from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
 from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
@@ -54,7 +56,6 @@ ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
-LOCK = ".reserve.lock"
 RECORD_LOCK = ".record.lock"
 RECORD_LOCK_TRIES = 1200
 
@@ -1203,17 +1204,9 @@ class Snapshot:
         return None
 
     def rollback(self):
-        """Undo what git did to the work tree when its result cannot be applied: where the command moved HEAD, put the
-        work tree and the (private) index back to the commit HEAD was at, keeping any local change (`reset --keep`)."""
-        try:
-            before, after = self.resolve(self.originals), self.resolve(self.private_now())
-            if before and before != after:
-                env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
-                RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top,
-                         "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
-        except (NotSet, OSError, subprocess.SubprocessError):
-            pass  # nothing more can be done: the refusal that follows names what was left
-        self.restore_modes()
+        """Undo what git did to the work tree when its result cannot be applied (see loop_paths_restore); return
+        what is left that could not be put back."""
+        return restore.rolled_back(self)
 
     def undone(self):
         """Return what can be said after an undo: checked against the state before the command, never assumed."""
@@ -1279,6 +1272,7 @@ class Snapshot:
                                  f"included); `reset --merge` was run in the loop's private copy and {self.undone()}")
             real, common = below.open_dir(self.real), below.open_dir(self.common)
             try:
+                applied = []
                 try:
                     self.objects(common)
                     changes = self.changes(real, common)
@@ -1286,10 +1280,10 @@ class Snapshot:
                     for rel, data, descriptor in changes:
                         self.sync(rel, data, descriptor, apply=False)
                     for rel, data, descriptor in changes:
+                        applied.append(rel)  # a write that fails half way is put back too
                         self.sync(rel, data, descriptor)
-                except (NotSet, OSError):
-                    self.rollback()
-                    raise
+                except (NotSet, OSError, subprocess.TimeoutExpired) as error:
+                    raise restore.failed(self, error, applied, real, common)
             finally:
                 below.close(real)
                 below.close(common)
@@ -1407,6 +1401,8 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
             raise
         end(True)
         return done
+    except subprocess.TimeoutExpired as error:  # say the time the call was given, not the 0 or the rest it ran out at
+        raise subprocess.TimeoutExpired(error.cmd, round(until - started, 3), error.output, error.stderr) from None
     finally:
         DEADLINE.pop()
 
@@ -1747,27 +1743,6 @@ def save(args):
     return 0
 
 
-def locked(folder):
-    """Take the project folder's reservation lock, so two runs on one machine cannot pick the same number."""
-    path, last = os.path.join(folder, LOCK), None
-    for _ in range(1200):
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            return path
-        except OSError as error:
-            if not lock_busy(error):
-                raise
-            last = error
-            try:
-                if time.time() - os.path.getmtime(path) > 120:
-                    os.remove(path)
-            except OSError:
-                pass
-            time.sleep(0.05)
-    raise Failed(lock_message(path, last, f"another reservation holds {path}; remove it if no run is reserving a "
-                                          "number"))
-
-
 @contextlib.contextmanager
 def exclusive(folder, what):
     """Hold a record lock in the folder; wait ~60 s, then stop (never take over); release only our own lock."""
@@ -1893,7 +1868,7 @@ def claim(paths, slug, token, taken=(), item=None):
             rmtree(created, ignore_errors=True)
         raise
     finally:
-        os.remove(lock)
+        unlock(lock)
     return number, name
 
 
@@ -1924,7 +1899,7 @@ def renumber(paths, number, name, slug, token, taken, item=None):
         message = subject("reserved_again", project=paths["project"], name=f"{free:03d}", was=f"{number:03d}")
         must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))
     finally:
-        os.remove(lock)
+        unlock(lock)
     return free, renamed
 
 

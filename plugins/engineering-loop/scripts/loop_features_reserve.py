@@ -82,7 +82,7 @@ def recover(paths, strict=True):
             if reservations(paths):
                 push(paths, "the reservations", undo_losses)
         finally:
-            os.remove(lock)
+            loop_paths.unlock(lock)
         return notes
     except (NotSet, Failed) as error:
         if strict:
@@ -152,6 +152,16 @@ def open_split(paths, wanted):
     return new_release(paths), True
 
 
+def unstage(paths, files):
+    """Take the reservation's files out of the index after a refused commit, so a later plain commit cannot publish
+    the reservation that was rolled back; say on stderr what stays staged when git cannot."""
+    if in_git(paths):
+        code, _, err = run_git(paths["specs"], "reset", "-q", "--", *files)
+        if code != 0:
+            print(f"warning: the rolled-back reservation's files are still staged in {paths['specs']}: "
+                  f"{', '.join(files)} ({err.strip()}); run `git reset -q -- <file>` on them", file=sys.stderr)
+
+
 def reserve(paths, name, wanted):
     """Reserve the feature under the reservation lock: check, create, commit, push; return (split, folder)."""
     lock = lock_folder(paths)
@@ -173,12 +183,13 @@ def reserve(paths, name, wanted):
             settle(paths, files, loop_paths.subject("reserved", project=paths["project"],
                                                     name=f"{shown(split)}/{shown(name)}"))
         except BaseException:
+            unstage(paths, files)
             loop_paths.rmtree(folder, ignore_errors=True)
             raise
         if in_git(paths) and has_upstream(paths):
             publish(paths, split, name, token)
     finally:
-        os.remove(lock)
+        loop_paths.unlock(lock)
     return split, folder
 
 
