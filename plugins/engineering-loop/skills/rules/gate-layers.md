@@ -683,8 +683,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `git-<name>` from `PATH` for it, and that program run by its own name is refused too;
   - a write, delete or move, by a file tool or a shell command (as the state files below), of a file git keeps refs
     in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's, and a stopped rebase's
-    `git-rebase-todo` (its `exec` and `update-ref` lines run when the rebase goes on); a read passes. `git rebase
-    --continue` or `--skip` is refused while that list holds an `exec`, `x` or `update-ref` line, or cannot be read;
+    `git-rebase-todo` (its `exec` and `update-ref` lines run when the rebase goes on); a read passes. A rebase's
+    continue or skip is refused while that list holds an `exec`, `x` or `update-ref` line, or cannot be read;
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
     which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
     `push.default`, `rebase.updateRefs`, `rebase.instructionFormat`, `core.hooksPath`, `init.templateDir`,

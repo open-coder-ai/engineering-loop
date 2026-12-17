@@ -1111,6 +1111,7 @@ class LoopGate(RepoCase):
 
     def test_a_redirection_target_that_names_a_command_is_data_and_a_quoted_arrow_is_text(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.git("add", "src/export.py")  # a plain commit holds the index
         self.assertIsNone(self.hook("echo hi > 'git commit -am wip'"))
         self.assertIsNotNone(self.hook('git commit -m "a > b; c" 2>&1'))
 
