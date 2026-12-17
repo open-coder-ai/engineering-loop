@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.68.
+Version 0.3.69.
 
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
@@ -29,6 +29,18 @@ Version 0.3.68.
     grant is one use), and a person's own terminal is unchanged. `status.json` records such a stop with `person`.
   - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
     leaves the feature's entry restored.
+
+- CHECK6-CAUSE (cloud test S1a, B2): preflight check 6 failed every start on a correct project, and showed no cause.
+  - Cause, measured: check 6 puts the loop's python venv (under `~/.engineering-loop/venvs`) first on PATH, and the
+    verify box read only that venv's `bin/`. Its python died at start (`PermissionError ... pyvenv.cfg`), exit 1, so
+    `python3 -m pytest -q` failed with pytest installed and the network not involved. The box now also reads the venv
+    folder beside a PATH `bin/` (a `pyvenv.cfg` and only the names a venv makes, never the home folder itself).
+  - A failed command's last 8 lines (160 characters each) now follow the check-6 fail line, on the console and in
+    `preflight-output.txt`, never in the published stop reason.
+  - The fail line names a plain cause when the output shows one: a module only the user site holds (and the venv
+    fix), a module nobody has, a command that needs the network, a python that cannot start in the box.
+
+Version 0.3.67.
 
 - PATHS-FIX-A2 (review C-L 4, 5, 8, 14, 15, 16 and #634 nit 2): the rest of PATHS-FIX-A. Each item has a test that fails
   on main (run before the fix) and a control that the normal path still works.
