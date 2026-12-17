@@ -124,6 +124,8 @@ HELPERS = {
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
     "dry_run_repeat_report.py",  # the report of dry_run.py repeat (imported by dry_run_repeat.py)
     "dry_run_home.py",  # a dry run's loop-home and record helpers (DR-ISO-1)
+    "dry_run_state.py",  # what a dry run keeps of itself, imported by dry_run.py (no command line of its own)
+    "dry_run_exec.py",  # dry_run.py's exec and drive commands, imported by dry_run.py (it has no command line of its own)
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
     "verify_record_summaries.py",

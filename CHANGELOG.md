@@ -20,7 +20,52 @@ Version 0.3.123.
   cache folders. `--log` must sit in a spec folder's `.run/handoff`; a failed tail no longer hides the command's exit
   code; a command killed by a signal exits 128 plus the signal.
 
-Version 0.3.113.
+Version 0.3.114.
+
+- DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
+  C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
+  `ENGINEERING_LOOP_HOME`. The gate still refuses any command that sets it to another folder than the session's own
+  (the sandbox's loop home, a real home, any folder, an unset), and is not changed.
+  - B1, B2: new `dry_run.py exec [script.py] [words]` runs one script of the plugin's scripts folder with the sandbox's own
+    loop home, and new `dry_run.py drive` runs the project driver of a driver-led project case with the sandbox's own
+    preflight and loop home (layout 2: `--split`; the four model flags, as for `start`; `--dry` prints the command). Both
+    work only on a sandbox `start` made: the marker's token must match the record in the person's own loop home, and
+    the sandbox's loop home must be a real folder in it. Neither runs in an item session. `exec` runs only a script in the
+    plugin's scripts folder that is not a dry_run script, and refuses (security review): every person's step
+    (`person_step.STEPS`, the words checked; a grant forged in the sandbox's loop home changes nothing), a current
+    folder or a path word that is not in the sandbox (links resolved), an option that hands a step a command
+    (`--agent-command`, `--preflight`, `--gate-check`, `--backlog-check`), and a sandbox whose specs repo record points
+    outside it. The gate is unchanged. The skill says to use them and never
+    to set the variable or write a `--preflight` value (a quoted `--preflight "python .../dry_run.py ..."` followed by a
+    redirect was refused: "dry_run.py is in the engineering-loop plugin this gate runs from").
+  - B3: on layout 2 a feature that finishes after the project branch moved gets the branch merged into it, by the driver
+    (`driver_merge` in status.json: the item branch keeps the session's tip) or by a catch-up session. The report called
+    that a merge commit on a forward-only branch, and failed the item-branch and held-commit checks behind it. It now
+    accepts a merge commit that is a merged feature's own commit, with two parents, one the item branch's tip and one the
+    base or another merged feature's commit; any other merge commit still fails. Layout 1 is unchanged. The second
+    failure of S2c (a missing Guard scan block in line-report's run summary) did not reproduce with stand-in sessions,
+    driver merge or catch-up session: both pass `project_verify.py check` (the guard block is rewritten at each end of
+    the item); its cause in the real run is unmeasured.
+  - B4: a plain `clean` removes a sandbox that never reported and that nothing was done in: the person's own record
+    keeps what `start` built (every ref of the three repositories, the changes in the two working trees, the names in the
+    sandbox and in its loop home), and a sandbox that still equals it is no evidence. A failed report, a cut-off run
+    and any sandbox a run worked in stay kept; only `clean --failed-too` (a person's step) removes them.
+  - C-D-s2: the report read the lead's session ids from `lead/lead.json` in the sandbox, which a session can write, so
+    a session could name itself the lead and have its unmarked hook calls accepted. They are now kept in the person's
+    own record when the lead starts, and only those are trusted.
+  - C-D-s3: `stages_ran` matched a stage's words with `startswith`, so a line of a project with more than one split
+    (which begins with the split's name) never showed a stage ran, and no witness line was printed. It reads past the
+    split's name.
+  - C-S-n13: `dry_run.py notes` cut each row at 120 characters, so a long row hid denied calls. Each denied call is now a
+    `NOTE` line of its own (300 characters), escaped as before.
+  - C-D-s1 (a later passing report overwrites a failed one): reproduces, and is the tested design
+    (`test_the_last_report_counts_not_an_earlier_one`); left as it is, and asked of the orchestrator.
+  - Tests: `tests/test_dry_run_fix2.py` (34 tests; each reproduced case failed on main and the correct case passes) and
+    `tests/test_dry_run_every_case.py` (all 7 built-in cases from start to a passing report and a plain clean, in a
+    shell with the agent's markers set and no grant). `test_dry_run_running.py`'s cut-off test now does some work first:
+    a sandbox with none is B4's unused one.
+
+
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
@@ -35,6 +80,7 @@ Version 0.3.113.
   works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
 
 Version 0.3.101.
+
 Version 0.3.110.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):

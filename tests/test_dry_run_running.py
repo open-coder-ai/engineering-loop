@@ -26,6 +26,7 @@ class RunningRun(Sandbox):
         self.assertEqual(self.last_report(), "running")
 
     def test_a_run_cut_off_before_any_report_is_kept_by_a_plain_clean(self):
+        self.git(self.production, "checkout", "-q", "-b", "loop/001-top-words")  # a run that worked, then was cut off
         code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 2, err)
         self.assertIn("never reported", err)

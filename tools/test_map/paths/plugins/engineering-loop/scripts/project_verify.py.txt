@@ -2,6 +2,7 @@ test_approval_chain_layout2
 test_command_census
 test_dependency_gaps
 test_dry_run_agent
+test_dry_run_fix2
 test_dry_run_layout2
 test_dry_run_project
 test_figure
