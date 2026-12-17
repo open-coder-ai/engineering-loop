@@ -79,8 +79,8 @@ class Outcomes(Project):
 
     def test_user_site_only_gets_the_plain_cause(self):
         """A module only the user site holds: the line says so, names the fix, and shows the real output."""
-        site = os.path.join(self.top, "user", "lib", f"python{sys.version_info[0]}.{sys.version_info[1]}",
-                            "site-packages")
+        site = subprocess.run([sys.executable, "-c", "import site; print(site.getusersitepackages())"],
+                              capture_output=True, text=True, check=True).stdout.strip()  # under PYTHONUSERBASE
         write(site, "usersiteonly.py", "VALUE = 1\n")
         os.remove(os.path.join(self.root, "requirements.txt"))  # no python files to provision: no venv, system python
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
@@ -115,6 +115,7 @@ class Outcomes(Project):
         self.assertIn("not installed for the python this command runs", text.splitlines()[0])
         self.assertNotIn("user site", text.splitlines()[0])
 
+    @unittest.skipUnless(BOX, "the verify box is not available here: without it the Install reaches the network")
     def test_install_that_needs_the_network_names_the_network(self):
         """An Install that downloads fails in the box, as the driver's run does: the line says why."""
         fetch = "import socket; socket.getaddrinfo('pypi.org', 443)"

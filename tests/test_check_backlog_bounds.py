@@ -632,6 +632,17 @@ class Edges(Runs):
             write(folder, name, "{}\n")
         self.assertEqual(self.script("verify-approval", folder)[0], 0)
 
+    def test_verify_approval_walks_and_hashes_the_folder_once(self):
+        """A pass is counted from the walk that compared it; a second walk hashed every file again (on Windows the
+        20 s the real-cap folder is given went on opening each file twice)."""
+        folder = self.build()
+        self.assertEqual(self.script("approve", folder, "--by", "Ann")[0], 0)
+        with mock.patch.object(check_backlog, "tracked_files", wraps=check_backlog.tracked_files) as walked, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check_backlog.verify(folder), 0)
+        self.assertEqual(walked.call_count, 1)
+        self.assertRegex(out.getvalue(), r"pass \(\d+ file\(s\) match")
+
     def test_approve_never_writes_a_record_verify_cannot_read(self):
         folder = self.build()
         for number in range(CAP - 20):

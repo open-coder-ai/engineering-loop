@@ -895,7 +895,9 @@ class SharedIndexAndSparse(RepoCase):
 
     def test_an_oversize_shared_index_is_refused(self):
         name = self.split()
-        limit = os.path.getsize(os.path.join(self.folder, "index")) + 1
+        sizes = [os.path.getsize(os.path.join(root, each)) for root, _, files in os.walk(self.folder)
+                 for each in files if each != name]
+        limit = max(sizes) + 1  # over every other file the snapshot copies (a log of HEAD is longer on Windows)
         with open(os.path.join(self.folder, name), "ab") as handle:
             handle.write(b"\0" * (limit + 1))  # a shared index over the cap, an index under it
         with mock.patch.object(loop_paths, "COPY_LIMIT", limit):
