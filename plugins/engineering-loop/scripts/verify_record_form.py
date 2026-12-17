@@ -3,21 +3,19 @@ import collections
 import os
 import re
 
+import check_sizing
 import check_tests_locked
 import loop_paths
 from loop_md import copies_wording, requirement_rows, section, table_rows
-from verify_record_base import COMMAND, FILE, MAX_ROWS, RESULTS, TEST_FOLDERS, TooManyRows, header, quoted, read
+from verify_record_base import COMMAND, FILE, MAX_ROWS, RESULTS, TooManyRows, header, quoted, read
 from verify_record_git import tracked_index
 from verify_record_ran import ran_verdict
 from verify_record_table import rows
 
 
 def looks_like_test(path):
-    """Say whether a tracked path is named like a test: a test folder, or test or spec in the file's name."""
-    path = path.lower().replace("\\", "/")
-    base = path.rsplit("/", 1)[-1]
-    return (any(part in TEST_FOLDERS for part in path.split("/")[:-1])
-            or bool(re.search(r"^tests?[_.-]|[_.-]tests?\.|\.spec\.|[_.-]spec\.|tests?\.\w+$|^spec\.", base)))
+    """Say whether a tracked path is a test: the plugin's one classifier, check_sizing.is_test."""
+    return check_sizing.is_test(path)
 
 
 def locked_names(spec_dir):
