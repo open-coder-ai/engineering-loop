@@ -4,6 +4,7 @@ meaning of the doctor --fix prompt."""
 import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -110,10 +111,10 @@ class SessionVerdictIsAnotherPlugin(unittest.TestCase):
     """Finding 2: the check-and-merge video shows session-verdict's output; this plugin ships no such command."""
 
     def test_no_file_of_this_plugin_names_session_verdict(self):
-        for folder, _, files in os.walk(PLUGIN):
-            for name in files:
-                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
-                    self.assertNotIn("session-verdict", handle.read(), os.path.join(folder, name))
+        found = subprocess.run(["git", "grep", "-l", "session-verdict", "--", "plugins/engineering-loop"], cwd=ROOT,
+                               capture_output=True, text=True, check=False)
+        self.assertIn(found.returncode, (0, 1), found.stderr)
+        self.assertEqual(found.stdout.split(), [])
 
     def test_the_scene_that_runs_it_says_it_is_a_separate_plugin(self):
         scenes = [s for s in video("check-and-merge") if s["kind"] == "terminal"]
