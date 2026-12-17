@@ -4,4 +4,5 @@ test_figure
 test_headless_rules
 test_run_models
 test_runlog_fix
+test_skills_text_2
 test_typed2

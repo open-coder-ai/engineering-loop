@@ -1,5 +1,7 @@
 # Spec [feature]: [title]
 
+Read: [each repo file you opened in step 1 of the spec skill, or "none"]
+
 - Source: [the user's request, or issue #n] · Date: [date]
 - Production repo: [owner/name] · Branch: loop/[feature]
 
