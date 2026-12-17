@@ -24,7 +24,8 @@ MODELS = {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fabl
 
 # Run by a person, never by an item session: the driver adds no rule for them.
 PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py",
-                  "check_settings.py", "run_models.py"}  # step 0 of a standalone run, never of a project item (an item
+                  "check_settings.py", "run_models.py",
+                  "folder_backend.py"}  # TYPED-2: its snapshot is a person's step; an item session is not given it  # step 0 of a standalone run, never of a project item (an item
 # session is launched with its models on flags)
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (

@@ -145,16 +145,6 @@ def log_refusal(args):
     return f"{'; '.join(lines) or 'the run log cannot be read'}; run collect_run_summary.py repair {args.spec_dir}"
 
 
-def launched_in_background(call):
-    """Say whether the Agent call only launched the agent: it has not run yet, so its return is not this call's."""
-    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
-    reply = call.get("tool_response")
-    if isinstance(reply, dict) and whole(reply.get("totalDurationMs")) is not None:
-        return False
-    text = json.dumps(reply).lower() if reply is not None else ""
-    return tool.get("run_in_background") is True or "async_launched" in text or "async agent launched" in text
-
-
 def pre(args):
     """Record the start. Return (message, exit code): exit 2 when the call names no model, the run log cannot be
     read, or the budget is reached; any other refusal prints a line and lets the call through."""
@@ -168,6 +158,8 @@ def pre(args):
     reason = "; ".join(lines) or f"begin exited {code}"
     if code == 1:
         return f"budget reached, start no agent ({reason})", 2
+    if code == agent.LOCK_BUSY:
+        return f"budget lock busy, start no agent; try again once the other start is done ({reason})", 2
     return f"start not recorded ({reason})", 0
 
 
@@ -177,11 +169,13 @@ def returned(args, ran, events):
     import collect_run_summary_agent as agent
     import collect_run_summary_findings as findings
     import collect_run_summary_record as record
+    from collect_run_summary_close import keep_tokens
     took = f" {taken(ran)}" if ran is not None else ""
     open_starts = record.open_runs(events).get((args.stage, args.agent), [])
     if not open_starts:
         return f"done{took}; no start was recorded for it, so its return is not recorded", False
     if args.findings_file and not os.path.isfile(findings.findings_target(args.spec_dir, args.findings_file)):
+        quiet(keep_tokens, args)  # the save that records the return comes later: keep what the tool said
         return f"done{took}; reply not saved yet: save it, then run end --findings-file {args.findings_file}", False
     if not args.findings_file and any(file for task, file in open_starts if task == args.task):
         return f"done{took}; its start named a findings file: add findings= to the RUN-LOG line", False
@@ -196,13 +190,13 @@ def post(call, args):
     Return (message, 0)."""
     import collect_run_summary_log as log
     events = log.load_or_empty(args.spec_dir)
-    if launched_in_background(call):
+    if back.launched_in_background(call):
         return (f"launched in the background; its end is recorded when its completion notice arrives (if it is not, "
                 f"run collect_run_summary.py end {args.spec_dir} --stage {args.stage} --agent {args.agent}"
                 f"{f' --task {args.task}' if args.task else ''}"
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
-    args.tokens = whole(reply.get("totalTokens"))
+    args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
     return returned(args, duration(call, args, events), events)[0], 0
 
 

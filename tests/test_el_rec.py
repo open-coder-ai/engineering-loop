@@ -63,7 +63,8 @@ class Case(unittest.TestCase):
     def gate_record(self, **sessions):
         """Write the gate's record the way gate_hooks does: refusals by rule id, per session, for the repo."""
         root = os.path.realpath(self.repo)
-        held = {name: {"calls": 3, "denies": denies} for name, denies in sessions.items()}
+        held = {name: {"calls": 3, "seen": "2999-01-01T00:00:00Z", "denies": denies}  # active in any run
+                for name, denies in sessions.items()}
         with open(os.path.join(self.home, "hook-seen.json"), "w", encoding="utf-8") as handle:
             json.dump({"repos": {root: {"calls": 9, "sessions": held}}}, handle)
 

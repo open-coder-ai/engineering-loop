@@ -2,3 +2,4 @@ test_command_census
 test_figure
 test_headless_rules
 test_run_models
+test_typed2

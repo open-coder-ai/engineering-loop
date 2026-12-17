@@ -7,4 +7,5 @@ test_onboard_fix
 test_quick_start
 test_skill_commands
 test_skills_es8
+test_typed2
 test_videos

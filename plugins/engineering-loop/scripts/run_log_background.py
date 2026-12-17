@@ -114,6 +114,7 @@ def notices(lines):
         usage, text = said[1], body.group(1)
         found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
                       "status": tag(text, "status").lower() or "completed",
+                      "trusted": count(usage.get("totalTokens")) is not None,  # the harness's own count, not the text's
                       "tokens": count(usage.get("totalTokens"), tag(text, "subagent_tokens"),
                                       tag(text, "total_tokens")),
                       "ms": count(usage.get("durationMs"), tag(text, "duration_ms"))})
@@ -166,7 +167,7 @@ def sweep(lines, read_fields, make, give_back, cancel):
                 if use_id in closed_ids(spec):
                     continue
                 args = make({"tool_input": {"model": launch["model"]}}, launch["fields"])
-                args.tokens = notice["tokens"]
+                args.tokens, args.tokens_trusted = notice["tokens"], notice["trusted"]
                 label = f"[{args.stage}] {args.agent.removesuffix('-agent')}"
                 if not record.open_runs(log.load_or_empty(spec)).get((args.stage, args.agent)):
                     mark_closed(spec, use_id)  # recorded by hand or by save-findings already
@@ -180,6 +181,16 @@ def sweep(lines, read_fields, make, give_back, cancel):
                 if closed:
                     mark_closed(spec, use_id)
     return said
+
+
+def launched_in_background(call):
+    """Say whether the Agent call only launched the agent: it has not run yet, so its return is not this call's."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    reply = call.get("tool_response")
+    if isinstance(reply, dict) and type(ms := reply.get("totalDurationMs")) is int and 0 <= ms <= 999_999_999:
+        return False
+    text = json.dumps(reply).lower() if reply is not None else ""
+    return tool.get("run_in_background") is True or "async_launched" in text or "async agent launched" in text
 
 
 def close_finished(call, hook):
