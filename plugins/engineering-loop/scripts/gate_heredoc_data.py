@@ -61,7 +61,8 @@ def body(lines, start, heredoc):
 
 def without_data_heredocs(command, python=False):
     """Return the command with the body of each heredoc removed that a plain reader (cat, tee...) takes alone on a
-    top-level line, and with python=True those python, `git commit` and `gh <noun> <verb>` take (a program or a message): the text of such a body is data. A quoted delimiter's body
+    top-level line, and with python=True those python, `git commit` and `gh <noun> <verb>` take (a program or a
+    message): the text of such a body is data. A quoted delimiter's body
     goes; an unquoted one's goes only when it holds no $ or backtick (the shell would expand it). A heredoc fed to
     a shell or anything else, one that is not at the top level, a line with a pipe, a list, a substitution or a
     variable, and every line after an unreadable delimiter stay as they are."""
