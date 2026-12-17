@@ -11,4 +11,5 @@ test_review3_driver
 test_run_in_checkout
 test_run_in_worktree
 test_skill_commands
+test_verify_fix_checkout
 test_verify_folder
