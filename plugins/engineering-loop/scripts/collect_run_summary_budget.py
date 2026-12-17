@@ -3,11 +3,17 @@ import argparse
 import contextlib
 import os
 import re
+import sys
 import time
 
 import loop_paths
 from collect_run_summary_log import load, log_path
+from collect_run_summary_record import open_runs
 from loop_md import stop
+
+LOCK_WAIT = 60  # seconds a by-hand begin waits for the budget lock
+HOOK_LOCK_WAIT = 5  # the agent pre-hook waits less: the hook config kills it at 10 s, with nothing recorded
+LOCK_BUSY = 3  # the exit code of a begin that gave up waiting for the lock (a refusal that start recorded nothing)
 
 
 def limit_value(text, what, path):
@@ -80,9 +86,8 @@ def budget_state(spec_dir, runs, tokens, settings):
     """Return (what is over its limit, the usage line) for the run so far."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
     done = [event for event in events if event["kind"] == "agent"]
-    started = sum(1 for event in events if event["kind"] == "start") - sum(
-        1 for event in events if event["kind"] == "cancelled")
-    used_runs = max(started, len(done))
+    in_flight = sum(len(runs) for runs in open_runs(events).values())
+    used_runs = len(done) + in_flight  # every return is a run that ran, and each open start is one running now
     used_tokens = sum(run.get("tokens", 0) for run in done)
     unmeasured = sum(1 for run in done if "tokens" not in run)
     max_runs, max_tokens = limits(spec_dir, settings)
@@ -118,12 +123,14 @@ def budget(args):
 
 
 @contextlib.contextmanager
-def budget_lock(spec_dir, name="budget.lock"):
-    """Hold a lock of the run, so two parallel callers cannot both take the last slot or lose each other's write."""
+def budget_lock(spec_dir, name="budget.lock", wait=None):
+    """Hold a lock of the run, so two parallel callers cannot both take the last slot or lose each other's write.
+    Wait at most `wait` seconds (LOCK_WAIT when none): a caller with a time limit of its own gives a shorter one, and a
+    wait that ends exits LOCK_BUSY with the reason, so the caller can refuse where the run sees it."""
     path = os.path.join(os.path.dirname(log_path(spec_dir)), name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     last = None
-    for _ in range(1200):
+    for _ in range(max(1, int((LOCK_WAIT if wait is None else wait) / 0.05))):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             break
@@ -136,8 +143,9 @@ def budget_lock(spec_dir, name="budget.lock"):
                     os.remove(path)
             time.sleep(0.05)
     else:
-        stop("begin: " + loop_paths.lock_message(path, last, f"another begin holds {path}; remove it if no run is "
-                                                              "starting an agent"))
+        print("error: begin: " + loop_paths.lock_message(
+            path, last, f"another begin holds {path}; remove it if no run is starting an agent"), file=sys.stderr)
+        sys.exit(LOCK_BUSY)
     try:
         yield
     finally:

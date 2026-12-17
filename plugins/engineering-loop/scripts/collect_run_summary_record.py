@@ -125,6 +125,18 @@ def return_refusal(events, args, command):
             f"{returns[-1]['time']}) and no start of it is open; record a start (begin) before a second return")
 
 
+def named_file_refusal(events, args, command):
+    """Return why a return with no findings file is refused, or '': every open start of this stage, agent and task
+    named one, so its counts are the saved file's and a typed count (or none) cannot close it."""
+    named = [file for task, file in open_runs(events).get((str(args.stage), str(args.agent)), [])
+             if task == args.task]
+    if not named or not all(named):
+        return ""
+    name = " ".join(part for part in (args.stage, args.agent, args.task) if part)
+    return (f"{command}: REFUSED, nothing recorded; the start of {name} named a findings file, so its return is "
+            "recorded from that file, never from typed counts: save the reply, then end --findings-file [that file]")
+
+
 def pack_item_refusal(args):
     """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
     items = getattr(args, "pack_item", None) or []
@@ -189,7 +201,11 @@ def record(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
     if args.kind in ("agent", "task"):
-        load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
+        events = load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
+        refusal = args.kind == "agent" and (return_refusal(events, args, "record") or
+                                            named_file_refusal(events, args, "record"))
+        if refusal:
+            stop(refusal)
     add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     if args.kind == "plan-gap":
