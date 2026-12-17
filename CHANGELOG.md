@@ -9,7 +9,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.82.
+Version 0.3.93.
+
+- CHECK6-NEW-TESTS: preflight check 6 no longer fails a command for a test folder that the backlog says a feature
+  will make. After approval the split's commands (`tests/invariants`, `tests/e2e`) name folders that do not exist
+  yet, both exited 4 and the fix needed a new approval. A command whose every missing path is named in backlog.md
+  (the path, a file inside it, or a folder of two or more segments around it) is now not run, and the line names the
+  path and the item (W002); a command that ran nothing (pytest exit 5, "no tests ran") in folders the backlog names
+  reads the same. A path the backlog does not name, a command whose paths exist and that fails, and any other exit
+  still fail. When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
+  `ci`, `yarn` or `pnpm` install that fails in the box with a network error or npm's "Exit handler never called" gets a
+  plain cause: the box cuts the network, it passes only when package-lock.json and the npm cache hold every package,
+  and the "Ignoring extra certs ... Permission denied" warning is the box hiding the CA file. Measured: the box does
+  deny the CA file named by NODE_EXTRA_CA_CERTS, SSL_CERT_FILE and REQUESTS_CA_BUNDLE (it is under the home folder
+  here); the box has no network, so granting it would add nothing and widen the box, and it is not granted. A pass
+  line says "node: on PATH; the loop does not install it, and the commands passed" when node and npm are on PATH,
+  instead of "not provisioned ... run npm ci"; a missing tool keeps its not-provisioned line and fix.
 
 - CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
   that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box

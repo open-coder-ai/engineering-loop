@@ -141,7 +141,8 @@ def check_findings(text, name):
                           f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
                           f"{line[:80]!r})")
     if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
-        return None, f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings)"
+        return None, (f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings; "
+                      "delete that line, or save the reply with save-findings, which drops it)")
     found = {label: rows.count(label) for label in said}
     if found != said:
         return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "

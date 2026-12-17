@@ -12,6 +12,9 @@ NETWORK = re.compile(r"name resolution|resolve|connection (?:refused|reset|error
                      r"timed out|max retries|no matching distribution|could not find a version", re.IGNORECASE)
 WRITE = re.compile(r"Errno 13\]? Permission denied.*site-packages|PermissionError.*site-packages|"
                    r"could not install packages due to an oserror.*permission denied", re.IGNORECASE | re.DOTALL)
+NODE_INSTALL = re.compile(r"(?:^|[\s;&|(])(?:npm|yarn|pnpm)\s+(?:install|i|ci|add)\b")
+NODE_FAIL = re.compile(r"exit handler never called|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
+                       r"ENETUNREACH|EHOSTUNREACH)\b|npm (?:error|ERR!) network", re.IGNORECASE)
 NO_START = re.compile(r"failed to import the site module|init_import_site|pyvenv\.cfg", re.IGNORECASE)
 
 
@@ -53,6 +56,12 @@ def cause(command, output, env, tree):
         return ("the command writes into the loop's python environment, which the box only reads (it writes in the "
                 "clone and the temp folder alone), so a cached install fails there as a downloading one does; put "
                 "what it installs in requirements.txt or pyproject.toml, which the loop installs before the box")
+    if NODE_INSTALL.search(command) and NODE_FAIL.search(text):
+        return ("the install needs the network, which the box cuts off while it runs (Install included, as the driver "
+                "runs it), so it passes only when package-lock.json and the npm cache already hold every package; "
+                "the loop installs no node packages, so run `npm ci` where the loop runs, or name a command that "
+                "needs none. A warning that extra certs failed to load (Permission denied) is the box hiding the CA "
+                "file: with no network it changes nothing")
     found = MISSING.search(text)
     if found:
         module = found.group(1)

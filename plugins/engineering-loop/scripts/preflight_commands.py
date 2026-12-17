@@ -3,6 +3,7 @@ import re
 import tempfile
 
 import loop_paths
+import preflight_commands_new as new
 import project_run
 import suite_box
 import suite_clone
@@ -67,7 +68,7 @@ def check_commands(ctx):
             return "fail", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
                             f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
                             f"{default} (the bootstrap included) and check it out, then run this again")
-    failed, shown = [], []
+    failed, shown, unrun = [], [], []
     with tempfile.TemporaryDirectory() as where:
         try:
             tree = suite_clone.checkout(ctx["root"], where, head)
@@ -78,8 +79,12 @@ def check_commands(ctx):
         env = {**toolchain.with_venv(suite_clone.environment(tree=tree), ctx["root"]), **NO_USER_SITE}
         env.pop("PYTHONPYCACHEPREFIX", None)  # a driver-private folder, which a hand run cannot have
         for command in commands:
-            code, why = suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
-            if code is None:
+            wait = new.waits(ctx, command, tree)
+            code, why = (0, "") if wait else suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
+            wait = wait or (new.waits(ctx, command, tree, code, why) if code else "")
+            if wait:
+                unrun.append(f"`{command}`: {wait}")
+            elif code is None:
                 failed.append(f"`{command}` could not run ({why})")
             elif code != 0:
                 reason = cause(command, why, env, tree)
@@ -92,4 +97,8 @@ def check_commands(ctx):
                         f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
                         "(a test that needs a credential cannot be an approved command), or correct preflight.md"
                         + "".join("\n" + line for line in shown))
-    return "pass", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
+    later_on = "; not run, a feature makes what they test: " + "; ".join(unrun) if unrun else ""
+    if len(unrun) == len(commands):
+        return "skipped", f"no command ran{later_on}" + waiting
+    return "pass", (f"{len(commands) - len(unrun)} command(s) ran and passed in a fresh clone of {head[:12]}"
+                    f"{later_on}" + new.settle(waiting, ctx["root"]))
