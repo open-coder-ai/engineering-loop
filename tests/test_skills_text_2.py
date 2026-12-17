@@ -85,6 +85,7 @@ class NoTypedCommandsForThePerson(unittest.TestCase):
         text = read("rules", "folder-mode.md")
         self.assertNotIn("ask the person for the diff", text)
         self.assertNotIn("the person saves into the spec folder", text)
+        self.assertIn("with `diff [base snapshot] [latest snapshot]` in place of `snapshot [project folder]`", text)
         for word in ("diff", "changed"):
             args = folder_backend.parser().parse_args(["--state", "store", word, "1", "2"])
             self.assertEqual((args.a, args.b), ("1", "2"))
