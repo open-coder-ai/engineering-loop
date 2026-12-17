@@ -13,7 +13,6 @@ from helpers import SCRIPTS, run_script, write
 from test_check_coverage import SPEC
 
 sys.path.insert(0, SCRIPTS)
-import run_log_hook
 
 PLUGIN = os.path.dirname(SCRIPTS)
 HOOKS_JSON = os.path.join(PLUGIN, "hooks", "claude-hooks.json")
@@ -237,7 +236,8 @@ class HookLockWait(Case):
         return json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool})
 
     def test_the_wait_is_shorter_than_the_hooks_own_timeout(self):
-        self.assertLess(run_log_hook.LOCK_WAIT, self.hook_timeout())
+        import collect_run_summary_budget as budget
+        self.assertLess(budget.HOOK_LOCK_WAIT, self.hook_timeout())
 
     def test_a_held_budget_lock_ends_the_hook_inside_its_timeout_with_a_refusal_the_run_sees(self):
         write(self.spec, ".run/budget.lock", "")

@@ -182,6 +182,16 @@ def sweep(lines, read_fields, make, give_back, cancel):
     return said
 
 
+def launched_in_background(call):
+    """Say whether the Agent call only launched the agent: it has not run yet, so its return is not this call's."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    reply = call.get("tool_response")
+    if isinstance(reply, dict) and type(ms := reply.get("totalDurationMs")) is int and 0 <= ms <= 999_999_999:
+        return False
+    text = json.dumps(reply).lower() if reply is not None else ""
+    return tool.get("run_in_background") is True or "async_launched" in text or "async agent launched" in text
+
+
 def close_finished(call, hook):
     """Close the starts of background agents whose completion notice is in the session transcript, as the hook module
     `hook` records a foreground return; return the lines to print. A fault is one line, and nothing else changes."""

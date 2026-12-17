@@ -1,4 +1,5 @@
 """Close the run-log return of an agent whose reply the orchestrator saves, when it is saved."""
+from collect_run_summary_findings import findings_rel, findings_target
 from collect_run_summary_log import add_event, load_or_empty
 from collect_run_summary_record import open_runs
 
@@ -16,10 +17,14 @@ def usage_tokens(events, stage, agent, rel):
     return seen[-1] if seen else None
 
 
-def note_usage(spec_dir, args, rel):
-    """Keep the tokens of an agent whose reply is not saved yet, for the save or the `end` that records its return."""
-    add_event(spec_dir, "usage", {"stage": args.stage, "agent": args.agent, "task": args.task, "tokens": args.tokens,
-                                  "findings_file": rel})
+def keep_tokens(args):
+    """Keep the tokens of an agent whose reply is not saved yet (a `usage` event), for the save or the `end` that
+    records its return; nothing when the tool reported none."""
+    if args.tokens is None:
+        return
+    rel = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
+    add_event(args.spec_dir, "usage", {"stage": args.stage, "agent": args.agent, "task": args.task,
+                                       "tokens": args.tokens, "findings_file": rel})
 
 
 def close_saved(spec_dir, rel, counts):

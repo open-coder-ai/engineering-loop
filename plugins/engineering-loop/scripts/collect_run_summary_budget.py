@@ -11,7 +11,8 @@ from collect_run_summary_log import load, log_path
 from collect_run_summary_record import open_runs
 from loop_md import stop
 
-LOCK_WAIT = 60  # seconds a by-hand begin waits for the budget lock; the agent pre-hook passes its own, shorter wait
+LOCK_WAIT = 60  # seconds a by-hand begin waits for the budget lock
+HOOK_LOCK_WAIT = 5  # the agent pre-hook waits less: the hook config kills it at 10 s, with nothing recorded
 LOCK_BUSY = 3  # the exit code of a begin that gave up waiting for the lock (a refusal that start recorded nothing)
 
 

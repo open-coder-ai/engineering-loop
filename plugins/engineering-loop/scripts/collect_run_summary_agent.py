@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from collect_run_summary_budget import LOCK_BUSY, budget_lock, budget_state  # noqa: F401
+from collect_run_summary_budget import HOOK_LOCK_WAIT, LOCK_BUSY, budget_lock, budget_state  # noqa: F401
 from collect_run_summary_findings import (
     check_findings,
     file_lines,
@@ -47,7 +47,7 @@ def begin(args):
     refusal = agent_name_refusal(args.agent)
     if refusal:
         stop(refusal)
-    with budget_lock(args.spec_dir, wait=getattr(args, "lock_wait", None)):
+    with budget_lock(args.spec_dir, wait=HOOK_LOCK_WAIT if getattr(args, "from_hook", False) else None):
         return begin_locked(args)
 
 
