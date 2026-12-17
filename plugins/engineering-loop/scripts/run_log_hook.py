@@ -196,7 +196,7 @@ def post(call, args):
                 f"{f' --task {args.task}' if args.task else ''}"
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
-    args.tokens = whole(reply.get("totalTokens"))
+    args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
     return returned(args, duration(call, args, events), events)[0], 0
 
 

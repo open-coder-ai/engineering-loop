@@ -19,8 +19,9 @@ def usage_tokens(events, stage, agent, rel):
 
 def keep_tokens(args):
     """Keep the tokens of an agent whose reply is not saved yet (a `usage` event), for the save or the `end` that
-    records its return; nothing when the tool reported none."""
-    if args.tokens is None:
+    records its return; nothing when the tool reported none, or when the count came from notice text, which a
+    subagent can write: that stays unmeasured, so a token limit still refuses."""
+    if args.tokens is None or not getattr(args, "tokens_trusted", False):
         return
     rel = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
     add_event(args.spec_dir, "usage", {"stage": args.stage, "agent": args.agent, "task": args.task,

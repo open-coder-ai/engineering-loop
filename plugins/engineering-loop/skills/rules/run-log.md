@@ -79,7 +79,8 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   and puts `stopped: failed: [why]` in the Result line. Run it before the run is left, from the production repo.
 - **Refusals and spend.** `write` counts refusals from the gate's own record (`hook-seen.json`, by rule id, `timeout`
   among them), never from `record refusal`, which the gate cannot see and an agent may forget; it counts only the
-  sessions that made a call since the run's first event, not every session the gate kept for the repo; the line says
+  sessions that made a call since the run's first event, not every session the gate kept for the repo (best-effort: the
+  gate keeps one count per session, so a session that began before the run also counts its earlier refusals); the line says
   `unmeasured` when the gate kept no record. When an Agent result carried no usage, give `write` the item session's JSON
   result with `--session-result [file]`: its `modelUsage` or `total_cost_usd` fills the Spend line, never an estimate.
 - **Before `write`.** `write` refuses (exit 1, naming each) while a `start` has no `agent` or `cancelled`
