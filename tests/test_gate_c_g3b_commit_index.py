@@ -1,0 +1,87 @@
+"""C-G3 row 7: the commit rules read what the commit holds. A plain `git commit` and the git pre-commit hook judge the
+index, so a staged edit of a locked test is caught though the work tree was put back, and an unstaged edit no longer
+refuses a commit that does not include it; `-a`, a pathspec, `-i`/`-o` and a command that stages first still read the
+work tree, as before."""
+import os
+
+from helpers import RepoCase, write
+from test_e2e_run import Run
+
+SOURCE = "def export(rows):\n    return 'x'\n"
+
+
+class CommitReadsTheIndex(RepoCase):
+    """A run that has locked its first task's tests, then an edit of the locked test in the index or the work tree."""
+
+    def setUp(self):
+        """Bring a run through its first tests commit and the lock."""
+        super().setUp()
+        self.run_ = Run(self, checked=False).through("plan")
+        self.run_.t01_tests()
+        with open(os.path.join(self.repo, "tests", "test_export.py"), encoding="utf-8") as handle:
+            self.original = handle.read()
+
+    def staged_edit(self, restore):
+        """Edit the locked test and stage it; with restore, put the work tree file back as it was."""
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.git("add", "tests/test_export.py")
+        if restore:
+            write(self.repo, "tests/test_export.py", self.original)
+
+    def hook_says(self, command):
+        """Return the gate hook's refusal reason for a command, or None when it lets it through."""
+        answer = self.run_.hook(command)
+        return answer["hookSpecificOutput"]["permissionDecisionReason"] if answer else None
+
+    def hook_check(self):
+        """Run the check the git pre-commit hook runs; return (exit code, output)."""
+        return self.run_.script("loop_gate.py", "check", "commit", "--git-hook")
+
+    def test_a_staged_edit_of_a_locked_test_is_refused_though_the_work_tree_was_put_back(self):
+        self.staged_edit(restore=True)
+        code, out = self.hook_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("tests locked: tests/test_export.py", out)
+        self.assertIn("tests locked", self.hook_says('git commit -m "[001] T01: export rows"') or "")
+
+    def test_an_unstaged_edit_does_not_refuse_a_commit_that_leaves_it_out(self):
+        write(self.repo, "tests/test_export.py", "assert True\n")  # edited in the work tree, not staged
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        code, out = self.hook_check()
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(self.hook_says('git commit -m "[001] T01: export rows"'))
+
+    def test_a_commit_that_takes_the_work_tree_is_still_judged_by_it(self):
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        for command in ('git commit -am "[001] T01: export rows"', 'git commit -a -m "[001] T01: export rows"',
+                        'git commit --all -m "[001] T01: export rows"',
+                        'git commit -m "[001] T01: export rows" tests/test_export.py',
+                        'git commit -o tests/test_export.py -m "[001] T01: export rows"',
+                        'git commit -i tests/test_export.py -m "[001] T01: export rows"',
+                        'git add tests/test_export.py && git commit -m "[001] T01: export rows"',
+                        'git -C . add -A; git commit -m "[001] T01: export rows"'):
+            with self.subTest(command=command):
+                self.assertIn("tests locked", self.hook_says(command) or "")
+
+    def test_a_staged_edit_is_caught_when_the_tests_have_no_lock_file_too(self):
+        os.remove(os.path.join(self.run_.folder, "tests-lock.json"))
+        self.staged_edit(restore=True)
+        code, out = self.hook_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("tests locked: tests/test_export.py", out)
+        self.assertIn("tests locked", self.hook_says('git commit -m "[001] T01: export rows"') or "")
+        self.git("reset", "-q")
+        write(self.repo, "tests/test_export.py", "assert True\n")  # unstaged only
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        self.assertEqual(self.hook_check()[0], 0)
+        self.assertIsNone(self.hook_says('git commit -m "[001] T01: export rows"'))
+
+    def test_the_everyday_commit_of_unlocked_work_passes(self):
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        self.assertEqual(self.hook_check()[0], 0)
+        self.assertIsNone(self.hook_says('git commit -m "[001] T01: export rows"'))

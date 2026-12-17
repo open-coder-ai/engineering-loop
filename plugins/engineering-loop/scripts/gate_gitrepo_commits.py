@@ -25,6 +25,45 @@ def operands(args, short_values="", long_values=()):
     return found
 
 
+PLAIN_LONG = ("--message", "--file", "--signoff", "--no-signoff", "--quiet", "--verbose", "--no-verbose", "--edit",
+              "--no-edit", "--author", "--date", "--allow-empty", "--allow-empty-message", "--cleanup", "--no-verify",
+              "--no-post-rewrite", "--gpg-sign", "--no-gpg-sign", "--status", "--no-status", "--trailer",
+              "--template", "--dry-run", "--short", "--porcelain", "--long")
+PLAIN_SHORT = "sqvnem" + COMMIT_VALUES.replace("c", "").replace("C", "").replace("t", "")
+STAGES_FIRST = re.compile(
+    r"\bgit\b(?:[^;&|\n]|\\\n)*?\b(?:add|rm|mv|apply|checkout|restore|reset|stash|merge|cherry-pick|revert|pull"
+    r"|rebase|switch|am|update-index|read-tree|clean)\b")
+
+
+def index_only(args, source):
+    """Say whether git commit's arguments commit the index alone: a plain commit, in a command staging nothing first.
+
+    Anything else (-a, -i, -o, -p, a path, --amend, an option this reader does not know, git add or another index
+    writer elsewhere in the command) is read as taking the work tree, as the gate always has."""
+    if STAGES_FIRST.search(source or ""):
+        return False
+    index = 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token.startswith("--") and token != "--":
+            flag, equals, _ = token.partition("=")
+            if flag not in PLAIN_LONG:
+                return False
+            index += 1 if not equals and flag in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            taken = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            if any(letter not in PLAIN_SHORT for letter in letters[:taken]) or taken is not None and (
+                    letters[taken] not in "mF"):
+                return False
+            if taken is not None and taken == len(letters) - 1:
+                index += 1
+        else:
+            return False  # a path, or "--": a pathspec commit takes the work tree's version
+    return True
+
+
 def amends(args):
     """Say whether git commit's arguments ask for --amend (or a prefix git takes for it), read up to --."""
     index = 0

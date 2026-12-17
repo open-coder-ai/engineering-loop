@@ -196,7 +196,8 @@ def main(argv=None):
         else:
             message = commit_message(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
-                             message_known=not args.before_message, target=args.base, **named)
+                             message_known=not args.before_message, target=args.base, staged=args.git_hook,
+                             **named)
             if args.event == "commit":
                 findings += rule_commit_attribution(message)
     except Exception as error:  # an unexpected failure is "could not check" (2), never "refused" (1)

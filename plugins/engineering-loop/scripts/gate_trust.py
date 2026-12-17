@@ -47,7 +47,7 @@ PLUGIN_REFUSAL = ("{name} is in the engineering-loop plugin this gate runs from,
 WRITES = (
     re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
                r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
-               r"""symlink|link|chmod)\s*\("""),
+               r"""symlink|link|chmod|extractall|extract|makedirs|mkdir|rmdir|removedirs|touch)\s*\("""),
     re.compile(r"\b(?:write(?:Text)?File|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
                r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]|"
                r"\bDeno\.(?:write|remove|rename|create|open|truncate|copy|symlink|link|chmod)\w*"),

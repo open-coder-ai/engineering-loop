@@ -3,7 +3,7 @@ import os
 from loop_md import read_text, tracked_at
 from check_tests_locked_approved import approved_changes, approved_drops, entries_of, hashes_held, starts_elsewhere
 from check_tests_locked_files import GitFailed, HistoryUnreadable, UnreadableLock, regular_in_tree
-from check_tests_locked_git import digest_at, digests, git_run
+from check_tests_locked_git import digest_at, digest_staged, digests, git_run
 from check_tests_locked_history import committed_locks, history_for
 from check_tests_locked_parse import (LOCK, InvalidLock, item_of, load_lock, lock_path, locked_files, parse_lock,
                                       project_dir_of)
@@ -13,16 +13,20 @@ LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
 DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
 
 
-def lock_problems(repo, spec_dir, head=None, raw=False):
+def lock_problems(repo, spec_dir, head=None, raw=False, staged=False):
     """Return (locked file count, {file: why} for locked files that differ or are no longer regular files).
 
     With raw (folder mode) a locked regular file that cannot be read is a refusal to check (CannotCheck), never clean.
+    With staged (and no head) a locked file is read as the index holds it, which is what a plain commit commits.
     """
     files = locked_files(load_lock(spec_dir))
     found = {}
-    current = {} if head else digests(repo, files, raw)
+    current = {} if head or staged and not raw else digests(repo, files, raw)
     for name, value in files.items():
-        now = digest_at(repo, head, name) if head else current[name]
+        if head:
+            now = digest_at(repo, head, name)
+        else:
+            now = digest_staged(repo, name) if staged and not raw else current[name]
         if raw and now is None and regular_in_tree(repo, name):
             raise loop_paths.CannotCheck(f"{name} is a regular file that cannot be read, so it was not checked")
         if now is None:

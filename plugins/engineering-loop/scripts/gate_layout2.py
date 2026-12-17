@@ -11,6 +11,7 @@ import re
 
 import gate_folders
 import loop_paths
+from gate_option_words import target_directory
 import person_step
 
 from gate_layout2_base import (  # noqa: F401
@@ -49,6 +50,8 @@ def folder_before(text, separators=(os.sep, os.altsep)):
     """Return the folder a glob's literal text starts in: what lies before its last separator (os.sep or, where a path
     may spell it so, os.altsep: on Windows `C:\\work\\mine/big/d0` is `C:\\work\\mine/big`), or the root."""
     cut = max(text.rfind(separator) for separator in separators if separator)
+    if re.fullmatch(r"[A-Za-z]:", text[:cut]):
+        return text[:cut + 1]  # `C:\*` starts at the drive's root; `C:` alone is that drive's current folder
     return text[:cut] if cut > 0 else os.sep
 
 
@@ -230,15 +233,15 @@ def verify_refusal(tokens, folder, specs, how="a command"):
 
     plain = [word for word in args if not word.startswith("-")]
     if program in UNPACKERS and unpacks(program, args):
-        target = unpack_target(args)
+        target = unpack_target(args, program)
         if (reaches(target) if target else under(os.path.realpath(folder))):
             return [VERIFY_EXTRACT.format(program=program, place=target or folder, how=how)]
     if program in COPIERS and plain:
-        given = next((word for index, flag in enumerate(args) if index + 1 < len(args) and flag in ("-t",
-                      "--target-directory") for word in [args[index + 1]]), None)
-        given = given or next((word.split("=", 1)[1] for word in args if word.startswith("--target-directory=")), None)
+        given = target_directory(args)
         target = given or plain[-1]
-        sources = plain if given else plain[:-1]
+        sources = list(plain[:-1] if not given else plain)
+        if given in sources:
+            sources.remove(given)  # -t's own value is the target, not a source
         if reaches(target):
             for word in sources:
                 if BUILT.search(word) or any(holds_repo(path) for path in names_of(word, folder)):
@@ -253,8 +256,7 @@ def verify_refusal(tokens, folder, specs, how="a command"):
             or any(inside(check, path) for check in inside_verify)
     words = plain
     if program in REMOVERS:
-        words = plain[:-1] if program == "mv" and len(plain) > 1 and not any(
-            flag in ("-t", "--target-directory") or flag.startswith("--target-directory=") for flag in args) else plain
+        words = plain[:-1] if program == "mv" and len(plain) > 1 and target_directory(args) is None else plain
     elif program == "find" and any(word in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for word in args):
         words = find_roots(tokens)
     else:

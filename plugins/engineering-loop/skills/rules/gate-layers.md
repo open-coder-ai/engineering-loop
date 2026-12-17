@@ -299,7 +299,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
     carries `prepare`'s marker as a checkout whether or not the record lists it.
   - The gate refuses, for every session kind, a `cp`, `mv`, `rsync`, `install` or `scp` of a directory that is or holds
     a `.git` into or under `<specs>/.run/verify`, any unpacking (`tar -x`, `bsdtar`, `unzip`, `cpio -i`, `pax -r`,
-    `7z x`) whose target (`-C`, `--directory`, `-d`, `-o`, else the current folder) is there, and any `rm`, `rmdir`,
+    `7z x`) whose target (`-C`, `--directory`, `-d`, `-o`, else the current folder; read as the program reads it: `unzip -qd
+    dir`, `tar -xvC dir`, `tar xvCf dir a.tar`, `--direc=dir`) is there, and a copy or move whose `-t` or
+    `--target-directory` (in a bundle, `cp -rt`, or an abbreviation) is there, and any `rm`, `rmdir`,
     `unlink`, `shred`, `mv` or acting `find` of a recorded checkout (or a folder holding one under `.run/verify`:
     `.run`, `.run/verify`, the specs repo). A write of `.gitattributes` or any other file inside a checkout stays
     allowed, on purpose: with no filter, hook or program-running key in the config, which the check above guarantees,
@@ -680,7 +682,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   - a git subcommand that is neither git's own command nor one the rule reads: git runs a program named
     `git-<name>` from `PATH` for it, and that program run by its own name is refused too;
   - a write, delete or move, by a file tool or a shell command (as the state files below), of a file git keeps refs
-    in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's; a read passes;
+    in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's, and a stopped rebase's
+    `git-rebase-todo` (its `exec` and `update-ref` lines run when the rebase goes on); a read passes. `git rebase
+    --continue` or `--skip` is refused while that list holds an `exec`, `x` or `update-ref` line, or cannot be read;
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
     which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
     `push.default`, `rebase.updateRefs`, `rebase.instructionFormat`, `core.hooksPath`, `init.templateDir`,
@@ -941,6 +945,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   to an address none of the repo's remotes has, and a `git config` of those keys or a git remote add, set-url or
   rename earlier in the same command. It refuses `git send-pack` and git's `http-push` there when they name an
   address: they push to the address they name, never to a remote by name.
+- The commit rules judge what the commit holds. A plain `git commit` (and the git pre-commit hook, which runs against
+  the index git will commit) reads the index: a staged edit of a locked test is refused though the work tree was put
+  back, and an unstaged edit does not refuse a commit that leaves it out. `-a`, `-i`, `-o`, a path, `--amend`, an
+  option the gate does not know, and a command line that stages first (`git add`, `rm`, `apply`, `checkout`, ...) read
+  the work tree, as before; best effort: a program the line runs that stages (a script) is not seen.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
