@@ -69,3 +69,11 @@ def listed_size(entry, budget, stop_over, path):
         return
     if size > budget["left"]:
         stop_over(budget, path)
+
+
+def open_refusal(path, error, shown):
+    """Return the stop message for a file that could not be opened: Windows refuses to open a folder (permission
+    denied), where elsewhere it opens and is found not to be a regular file."""
+    if os.name == "nt" and os.path.isdir(path):
+        return f"cannot check {shown(path)}: not a regular file"
+    return f"cannot read {shown(path)}: {error.strerror}"

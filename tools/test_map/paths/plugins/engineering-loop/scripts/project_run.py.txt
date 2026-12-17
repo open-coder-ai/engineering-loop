@@ -33,6 +33,7 @@ test_lazy_fetch_direct
 test_model_choice
 test_person_step
 test_preflight
+test_preflight_driver_real
 test_preflight_launch_probe
 test_preflight_runner
 test_preflight_separation
@@ -98,6 +99,7 @@ test_specs_round7
 test_state_integrity
 test_suite_clone
 test_toolchain
+test_typed2
 test_verify_checkout
 test_verify_foreground
 test_windows_portability

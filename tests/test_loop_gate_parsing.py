@@ -177,7 +177,7 @@ class Parsing(base.Blind):
                         "git commit -t /etc/passwd", "git commit -F ../x", "git commit -aF/etc/shadow", "git commit --fil /etc/shadow",
                         "git commit -m x --file ~/secret", f"git -C {self.tools} commit -F {self.tools}/m"):
             self.attacked(command, file)
-        inside = os.path.join(self.repo, "msg.txt")
+        inside = self.repo + "/msg.txt"
         for command in (f"git -C {self.repo} commit -F {inside}", "git commit -F msg.txt", "git commit -F - <<'EOF'\nx\nEOF",
                         "git commit -m x", f"git commit --file={inside}", f"git -C {self.repo} commit -t msg.txt"):
             self.assertNotIn(file, self.hook(command, cwd=self.repo) or "", command)
@@ -217,7 +217,7 @@ class Parsing(base.Blind):
         self.assertIn("writes a file", json.loads(done.stdout)["permissionDecisionReason"])
 
     def test_paths_inside_the_repo_and_ranges_stay_silent(self):
-        inside = os.path.join(self.repo, "src", "export.py")
+        inside = self.repo + "/src/export.py"
         for command in (f"git -C {self.repo} diff -- {inside}", f"git -C {self.repo} diff main HEAD -- src",
                         f"git -C {self.repo} diff main..HEAD", f"git -C {self.repo} diff main...HEAD",
                         "git diff HEAD~1..HEAD", "git diff HEAD~1 HEAD -- src/export.py", "git log -p -1 -- src",
@@ -650,9 +650,10 @@ class GitHooksJudgeContent(base.Blind):
         os.chmod(plain, 0o644)
         status = self.install("status")[1]
         self.assertNotIn("pre-commit: installed", status)
-        self.assertNotIn("pre-push: installed", status)
         self.assertIn("pre-commit: broken", status)
-        self.assertIn("pre-push: broken", status)
+        if os.name != "nt":  # Windows has no execute bit to take from a hook: only the empty one is broken there
+            self.assertNotIn("pre-push: installed", status)
+            self.assertIn("pre-push: broken", status)
         self.assertFalse(loop_gate.hooks_installed(self.repo))
         code, _, err = self.install("install")
         self.assertEqual((code, err), (0, ""))

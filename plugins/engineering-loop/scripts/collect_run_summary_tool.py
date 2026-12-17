@@ -154,7 +154,7 @@ def write(args):
         text = stopped_result(text, kind, args.failed if kind == "failed" else args.parked, events)
     text = with_ci_line(text, getattr(args, "ci_state", None), getattr(args, "ci_detail", None))
     spend = spend_line(args.session_result)
-    extra = [gate_line(args.repo)] + ([spend] if spend else [])
+    extra = [gate_line(args.repo, events[0]["time"] if events else None)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
     text = with_left_open(with_tool_line(text, args.plugin_dir, extra), getattr(args, "left_open", None))
     write_atomic(path, text)

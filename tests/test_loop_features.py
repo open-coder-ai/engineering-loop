@@ -923,6 +923,8 @@ class HostileNames(Features):
     def test_the_recover_note_names_a_lost_feature_escaped(self):
         """The recover note "lost <name>: ..." prints the name escaped (a name comes from an unvalidated git path)."""
         for form, hostile in HOSTILE_FORMS.items():
+            if os.name == "nt" and any(ord(char) < 32 for char in hostile):
+                continue  # Windows cannot name a folder with a control character: the claim file is not there to read
             with self.subTest(form=form):
                 name = "f" + hostile + "x"
                 real = loop_features.reservations
