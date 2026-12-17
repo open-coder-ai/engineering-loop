@@ -122,7 +122,7 @@ def wait_for(process, command, seconds):
     project_run.join_job(process)
     for name in ("SIGTERM", "SIGHUP"):  # a terminate or a hang-up of this helper ends the command too
         if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda number, _frame: sys.exit(128 + number))  # runs the cleanup below
+            signal.signal(getattr(signal, name), lambda number, _frame: sys.exit(128 + number))  # so cleanup runs
     try:
         project_run.wait_leader(process, seconds)
     except subprocess.TimeoutExpired:

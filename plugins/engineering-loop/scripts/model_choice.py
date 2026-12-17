@@ -6,7 +6,7 @@ from project_run_base import Refused
 GROUPS = ("explore", "write", "review")  # the agent groups; --model-agents sets these three and never lead
 ALL = GROUPS + ("lead",)  # lead: every item or feature session, the orchestrator agent and the lead
 VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")  # a name the tool calls a model, never checked vs a list
-UNANSWERED = ("", "unset", "inherit", "none", "n/a", "default", "null")  # the template's placeholder and the silent default are no answer
+UNANSWERED = ("", "unset", "inherit", "none", "n/a", "default", "null")  # the placeholder and silent defaults
 FLAG_HELP = "--model-explore, --model-write, --model-review and --model-lead (--model-agents sets the first three)"
 
 

@@ -25,7 +25,8 @@ def open_log(path, checkout):
     walked = path.replace("\\", "/").split("/")
     for end in range(start + 1, len(walked) + 1):  # .run, .run/handoff, ... down to the file: none may be a link
         if os.path.islink("/".join(walked[:end]) or "/"):
-            stop(f"--log {path} goes through a link ({'/'.join(walked[start:end])}): name a plain file in a plain folder")
+            where = "/".join(walked[start:end])
+            stop(f"--log {path} goes through a link ({where}): name a plain file in a plain folder")
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
