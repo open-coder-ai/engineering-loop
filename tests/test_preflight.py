@@ -745,10 +745,12 @@ class Agent(Case):
         with mock.patch.object(preflight_agent, "run", return_value=(0, out)):
             return self.status(preflight.check_agent, agent_command=self.agent_command())
 
-    def test_passes_on_the_json_result_that_records_the_denial_of_the_probe(self):
+    def test_passes_on_the_json_result_that_records_the_gates_denial_of_the_probe(self):
         denial = {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "git $(echo status)"}}
-        for out in (json.dumps({"type": "result", "result": "refused", "permission_denials": [denial]}),
-                    "noise\n" + json.dumps({"permission_denials": [{"tool_input": {"command": "cd x && git $(echo status)"}}]})):
+        gate = "Engineering loop: refused. The gate read a command substitution."
+        for out in (json.dumps({"type": "result", "result": gate, "permission_denials": [denial]}),
+                    "noise\n" + json.dumps({"result": gate, "permission_denials": [
+                        {"tool_input": {"command": "cd x && git $(echo status)"}}]})):
             self.assertEqual(self.probed(out)[0], "pass", out)
         self.assertEqual(self.probed("engineering loop: refused: git $(echo status)")[0], "pass", "the old shape")
 

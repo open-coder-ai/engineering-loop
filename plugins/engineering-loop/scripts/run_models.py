@@ -54,6 +54,11 @@ def show(args):
     if not all(group in models for group in model_choice.ALL):
         print("models: none recorded for this run; ask the person and run record")
         return 1
+    try:
+        models = model_choice.require(models, "this run")  # the file may be edited by hand: check what is printed
+    except Refused as refusal:
+        print(f"models: REFUSED ({refusal}); ask the person and run record")
+        return 1
     print(" ".join(f"--model-{group} {models[group]}" for group in model_choice.ALL))
     return 0
 
