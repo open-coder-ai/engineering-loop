@@ -35,8 +35,8 @@ def detect(repo, table):
 
 
 def same_line(line):
-    """Return a .gitignore line as the entry it names, so `/x`, `**/x` and `x/` count as one."""
-    return re.sub(r"^(?:/|\*\*/)+", "", line.strip()).rstrip("/")
+    """Return a .gitignore line as the entry it names, so `**/x`, `x` and `x/` count as one; `/x` is the root's only."""
+    return re.sub(r"^(?:\*\*/)+", "", line.strip()).rstrip("/")
 
 
 def missing(text, patterns):
