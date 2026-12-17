@@ -187,6 +187,18 @@ class Background(Case):
         usage = [(event["task"], event["tokens"]) for event in self.log() if event["kind"] == "usage"]
         self.assertEqual(usage, [("T02", 5)])
 
+    def test_a_failed_notice_for_a_launch_already_recorded_prints_one_line_and_records_nothing(self):
+        self.injected_sibling()
+        before = self.log()
+        self.keep(tool_use("toolu_2", self.call(task="T02")["tool_input"]["prompt"]), launched("toolu_2", "ef34"),
+                  notice("toolu_2", "ef34", status="failed", tokens=None))
+        code, out, err = self.hook("stop")
+        self.assertEqual(code, 0, err)
+        self.assertIn("reported failed after it was recorded", json.loads(out.strip().splitlines()[-1])["systemMessage"])
+        self.assertEqual(self.log(), before)
+        self.assertNotIn("cancelled", self.kinds())
+        self.assertEqual(self.hook("stop")[1].strip(), "")  # said once, not at every hook call
+
     def test_a_header_count_is_kept_for_an_unsaved_reply(self):
         name = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
         _, prompt = self.launch(stage="build", agent="reviewer-agent", extra=f" findings={name}")

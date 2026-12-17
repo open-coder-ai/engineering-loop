@@ -8,6 +8,7 @@ from run_log_notice import blocks, notices
 AGENT_ID = re.compile(r"agent[_ ]?id[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9_-]+)", re.IGNORECASE)
 CLOSED = "background-closed.json"
 CALLS = ("Agent", "Task")
+COMPLETED = ("completed", "complete", "success", "succeeded")
 
 
 def strings(node):
@@ -122,12 +123,18 @@ def sweep(lines, read_fields, make, give_back, cancel):
             spec = launch["fields"].get("spec")
             if not spec or not matches(use_id, launch, notice) or not os.path.isdir(spec):
                 continue
-            if use_id in closed_ids(spec) and not (notice["trusted"] and notice["tokens"] is not None):
+            failed = notice["status"] not in COMPLETED
+            new_word = failed and f"{use_id}!{notice['status']}" not in closed_ids(spec)  # said once per launch
+            if use_id in closed_ids(spec) and not new_word and not (notice["trusted"] and notice["tokens"] is not None):
                 continue
             with budget.budget_lock(spec, "background.lock"):
                 if use_id in closed_ids(spec):  # the first return wins: a later notice adds only its trusted tokens
-                    keep_late_tokens(spec, make({"tool_input": {"model": launch["model"]}}, launch["fields"]),
-                                     notice["tokens"] if notice["trusted"] else None)
+                    args = make({"tool_input": {"model": launch["model"]}}, launch["fields"])
+                    keep_late_tokens(spec, args, notice["tokens"] if notice["trusted"] else None)
+                    if new_word:
+                        mark_closed(spec, f"{use_id}!{notice['status']}")  # said once
+                        said.append(f"[{args.stage}] {args.agent.removesuffix('-agent')} reported {notice['status']} "
+                                    "after it was recorded")
                     continue
                 args = make({"tool_input": {"model": launch["model"]}}, launch["fields"])
                 args.tokens, args.tokens_trusted = notice["tokens"], notice["trusted"]
@@ -136,7 +143,7 @@ def sweep(lines, read_fields, make, give_back, cancel):
                     keep_late_tokens(spec, args, notice["tokens"])
                     mark_closed(spec, use_id)  # this launch's own start is closed: by hand or by save-findings
                     continue
-                if notice["status"] in ("completed", "complete", "success", "succeeded"):
+                if not failed:
                     words, closed = give_back(args, None if notice["ms"] is None else notice["ms"] // 1000)
                 else:
                     closed = cancel(args) == 0
