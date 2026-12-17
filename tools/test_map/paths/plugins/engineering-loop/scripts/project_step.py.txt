@@ -22,6 +22,7 @@ test_git_routing
 test_loop_features_p3c
 test_model_choice
 test_person_step
+test_preflight_driver_real
 test_project_amend_cancel_layout2
 test_project_amend_layout2
 test_project_base_moved

@@ -9,16 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.39.
+Version 0.3.41.
 
-- LEAD-FIX part 1 (review C-P2 and C-P3): three faults that held a correct run on a person.
-  A brief fetch or clone failure at `run` (`project_tip`, `plain_clone`) is a `NotNow` retry: the split is not
-  stopped, no "a person to fix" is recorded, and the same step is run again once the origin answers; before, it wrote
-  the split's stop, and `resume` is refused while features run. A session's own scan report no longer holds finish:
-  the final record and the run summary refuse only a line in the driver's own `Guard scan:` shapes (`report` or
-  `enforce, ...`, `off`, `not run`, `skipped`), and the build and verify skills tell the session to write "layer-2
-  guard scan:". The process sweep ignores a process of another user whose `/proc` stat it cannot read, so it no longer
-  waits 10 seconds and stops the driver.
+- LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
+  A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
+  refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
+  wrote the split's stop, and `resume` is refused while features run. Authentication, not-found and transport
+  refusals stay refusals that a person fixes. The third brief failure of the same step running is a stop whose needs
+  line names the cause and the time the first one failed. Every `guard scan:` line outside the driver's block
+  still fails the final record, except a session's own line in the one shape the build and verify skills give,
+  "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
+  `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
+  seconds and stops the driver.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
@@ -26,6 +28,12 @@ Version 0.3.39.
   The stop reason, which is saved in status.json and published to the specs repo, carries only the failing checks'
   numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
   and a failing one still stops.
+
+- Check 6 runs its commands with the same Python environment in a hand run and under start (RUN4-START part 2, from
+  review C-P1): PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1 always, and the driver's private PYTHONPYCACHEPREFIX
+  never. Before, only start set them, so a test dependency in the user site passed by hand and failed under start with
+  ModuleNotFoundError. A hand run now fails as start would. A new test runs start with the real preflight (its real
+  argv, cwd, time limit and environment, no stub) on a passing fixture.
 
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
