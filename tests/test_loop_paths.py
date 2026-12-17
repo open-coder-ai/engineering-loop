@@ -557,7 +557,7 @@ class LoopPaths(RepoCase):
         self.assertFalse(os.path.exists(folder))
 
     def busy_tree(self):
-        """A folder, and a shutil.rmtree stand-in that reports its file as busy to the retry, as a refilling writer does."""
+        """A folder, and a loop_tree.remove stand-in that reports its file as busy to the retry, as a refilling writer does."""
         sys.path.insert(0, SCRIPTS)
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
@@ -566,15 +566,15 @@ class LoopPaths(RepoCase):
         def refuse(_path):
             raise OSError("busy")
 
-        def fake(path, **handlers):
-            (handlers.get("onexc") or handlers["onerror"])(refuse, os.path.join(path, "busy"), OSError("busy"))
+        def fake(path, _writable, onerror):
+            onerror(refuse, os.path.join(path, "busy"), OSError("busy"))
         return folder, fake
 
     def test_rmtree_waits_no_more_once_its_time_is_up(self):
         import loop_paths
         folder, fake = self.busy_tree()
         began = time.monotonic()
-        with mock.patch.object(loop_paths.shutil, "rmtree", fake):
+        with mock.patch.object(loop_paths.loop_tree, "remove", fake):
             loop_paths.rmtree(folder, ignore_errors=True, until=time.monotonic() - 1)
         self.assertLess(time.monotonic() - began, loop_paths.RETRY_WAIT)
 
@@ -582,7 +582,7 @@ class LoopPaths(RepoCase):
         import loop_paths
         folder, fake = self.busy_tree()
         slept = []
-        with mock.patch.object(loop_paths.shutil, "rmtree", fake), mock.patch.object(loop_paths.time, "sleep", slept.append):
+        with mock.patch.object(loop_paths.loop_tree, "remove", fake), mock.patch.object(loop_paths.time, "sleep", slept.append):
             with self.assertRaises(OSError):
                 loop_paths.rmtree(folder)
         self.assertEqual(slept, [loop_paths.RETRY_WAIT] * (loop_paths.RETRIES - 1))
@@ -591,7 +591,7 @@ class LoopPaths(RepoCase):
         import loop_paths
         folder, fake = self.busy_tree()
         began = time.monotonic()
-        with mock.patch.object(loop_paths.shutil, "rmtree", fake), mock.patch.object(loop_paths, "REMOVE_SECONDS", 0.5):
+        with mock.patch.object(loop_paths.loop_tree, "remove", fake), mock.patch.object(loop_paths, "REMOVE_SECONDS", 0.5):
             with mock.patch.object(sys, "stderr", io.StringIO()) as seen:
                 loop_paths.remove_private(folder)
         self.assertLess(time.monotonic() - began, 0.5 + loop_paths.RETRY_WAIT)

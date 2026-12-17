@@ -14,7 +14,7 @@ Version 0.3.119.
 - VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
   folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
   empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
-  interpreter's limit (`loop_paths._open_up` no longer recurses). Folder-mode `prepare` and `clean` change the
+  interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
   checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
   "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
   reason and the row before it spends the person's grant. A bare `claude.ai/code/<page-name>` link is no session link
