@@ -43,6 +43,7 @@ LIBRARIES = (
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
+    "specs_remote.py",  # SPECS-REMOTE-STEP: a person's step that gives the specs repo its remote; not a stage's check
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
@@ -91,7 +92,7 @@ LIBRARIES = (
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_remotes.py", "loop_paths_lock.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_keep.py", "loop_migrate_check.py", "loop_paths_remotes.py", "loop_paths_lock.py",
     # F-EL-WINNATIVE: the snapshot's folder calls (descriptors, or Windows handles), imported by loop_paths.py
     "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split

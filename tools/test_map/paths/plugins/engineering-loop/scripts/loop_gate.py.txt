@@ -111,6 +111,7 @@ test_select_tests
 test_skill_commands
 test_skill_eval
 test_special_git_files
+test_specs_remote
 test_specs_round7
 test_state_gate_branches
 test_state_integrity
