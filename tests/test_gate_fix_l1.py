@@ -90,8 +90,8 @@ class AcceptConfigIsOneCommand(ReadBack):
         """The printed command, the plugin's script with or without its repo, single quotes, and a dotted path."""
         printed = gate_confread_read.accept_command(self.repo)
         for command in (printed, f"python3 {GATE_WORD} accept-config", f"python3 '{GATE_WORD}' accept-config",
-                        f"python3 {GATE_WORD} accept-config --repo {self.repo}",
-                        f"python3 {SCRIPTS_WORD}/../scripts/loop_gate.py accept-config --repo {self.repo}"):
+                        f"python3 {GATE_WORD} accept-config --repo {bashed(self.repo)}",
+                        f"python3 {SCRIPTS_WORD}/../scripts/loop_gate.py accept-config --repo {bashed(self.repo)}"):
             with self.subTest(command=command):
                 answer = self.hook(command, self.repo) or ""
                 self.assertIn('"ask"', answer)
