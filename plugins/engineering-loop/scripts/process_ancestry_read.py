@@ -41,6 +41,36 @@ def windows_table():
     return table
 
 
+def windows_created(pid):
+    """Return when a process started (Windows, GetProcessTimes, 100 ns ticks), None when it cannot be opened."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not kernel.GetProcessTimes(ctypes.c_void_p(handle), *[ctypes.byref(each) for each in times]):
+                return None
+            return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        finally:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+    except (OSError, AttributeError, TypeError, ValueError, ImportError):
+        return None
+
+
+def real_parent(parent, child_created, parent_created):
+    """Return the parent pid, or 0 when that pid now belongs to a process that started after the child: Windows
+    reuses a pid at once and does not hand a dead parent's children to another process, so a pid that is now a
+    younger process than the child is not its parent (the chain would loop through the child's own descendants)."""
+    if child_created is not None and parent_created is not None and parent_created > child_created:
+        return 0
+    return parent
+
+
 def windows_command_line(pid):
     """Return a process's command line (Windows, NtQueryInformationProcess, ProcessCommandLineInformation); Unreadable
     when it cannot be read: a runtime such as node.exe is no agent's name, its script is."""

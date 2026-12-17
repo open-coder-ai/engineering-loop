@@ -17,7 +17,7 @@ import subprocess
 
 from process_ancestry_ns import INITIAL_PID_NAMESPACE, namespace_facts  # noqa: F401
 from process_ancestry_read import (  # noqa: F401
-    Unreadable, command_words, windows_command_line, windows_table)
+    Unreadable, command_words, real_parent, windows_command_line, windows_created, windows_table)
 
 # the agents' own programs, as gate_agents.AGENTS names them; Cursor's editor is not one (its terminal is a person's):
 # its agent is cursor-agent
@@ -120,6 +120,8 @@ def reader():
             if pid not in table:
                 return None
             parent, exe = table[pid]
+            if parent in table:
+                parent = real_parent(parent, windows_created(pid), windows_created(parent))
             words = [exe]
             if program(exe) in RUNTIMES:  # node.exe runs claude's script: its name is in the command line
                 try:
