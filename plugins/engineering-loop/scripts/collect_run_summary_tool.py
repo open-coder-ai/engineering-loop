@@ -195,7 +195,7 @@ def red_runs(args):
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     reds = [event for event in events if event["kind"] == "red"]
     for event in reds:
-        print(f"{event['task']} | {event['test']} | {event['output']}")
+        print(f"{shown(event['task'])} | {shown(event['test'])} | {shown(event['output'])}")  # a run's own text
     if not reds:
         print("red runs: none recorded; break each requirement's test yourself")
     return 0 if reds else 1
