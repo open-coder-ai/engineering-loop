@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, seal, write
+from helpers import SCRIPTS, mark_reported, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -302,6 +302,7 @@ class DryRun(Sandbox):
         self.assertIn("fail  the specs repo is committed", out)
 
     def test_clean_removes_the_sandbox_and_the_saved_link(self):
+        mark_reported(self.person["ENGINEERING_LOOP_HOME"], self.sandbox)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))  # its own loop home, with the saved link, went with it

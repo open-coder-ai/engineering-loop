@@ -13,6 +13,7 @@ test_loop_md_location_env
 test_loop_md_no_filters
 test_loop_md_no_lazy_fetch
 test_onboard_fix
+test_perf_text
 test_pr_text_check
 test_readme_contracts
 test_select_tests

@@ -8329,6 +8329,20 @@
   "test_check6_write.InTheBox.test_a_command_that_writes_the_venv_fails_with_the_cause_and_writes_nothing": 4.713,
   "test_check6_write.InTheBox.test_a_secret_and_a_file_in_the_home_stay_unreadable_with_the_venv_on_path": 5.005,
   "test_check6_write.OneInstruction.test_a_failed_push_never_says_to_run_this_again": 0.381,
-  "test_check6_write.OneInstruction.test_the_doctor_fix_still_says_to_run_again": 0.001
+  "test_check6_write.OneInstruction.test_the_doctor_fix_still_says_to_run_again": 0.001,
+  "test_perf_text.LinearTime.test_growing_backtick_runs": 0.198,
+  "test_perf_text.LinearTime.test_one_long_unclosed_run_of_ticks": 0.183,
+  "test_perf_text.LinearTime.test_section_reads_a_long_line_in_linear_time": 0.002,
+  "test_perf_text.LinearTime.test_the_other_shapes": 2.556,
+  "test_perf_text.LinearTime.test_the_whole_section_check_on_one_320_kb_line": 0.473,
+  "test_perf_text.SameReading.test_a_comment_still_hides_a_row_and_code_still_shows_one": 0.001,
+  "test_perf_text.SameReading.test_drop_comments_matches_comment_sub_on_random_text": 0.145,
+  "test_perf_text.SameReading.test_the_cases_a_record_has": 0.0,
+  "test_perf_text.SameReading.test_uncommented_matches_the_old_pattern_on_random_lines": 0.157,
+  "test_dry_run_running.RunningRun.test_a_person_removes_a_run_that_never_reported_with_failed_too": 0.521,
+  "test_dry_run_running.RunningRun.test_a_report_overwrites_running_with_its_result": 1.626,
+  "test_dry_run_running.RunningRun.test_a_run_cut_off_before_any_report_is_kept_by_a_plain_clean": 0.61,
+  "test_dry_run_running.RunningRun.test_a_run_that_reported_a_pass_is_cleaned_as_before": 1.515,
+  "test_dry_run_running.RunningRun.test_start_records_running": 0.381
  }
 }

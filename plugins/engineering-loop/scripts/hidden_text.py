@@ -66,6 +66,16 @@ def mask_comments(text):
     return "".join(out) + text[last:]
 
 
+def drop_comments(text):
+    """Return the text with each comment removed, line breaks and all (a code span as it is); COMMENT.sub, linear."""
+    out, last = [], 0
+    for start, end, is_code, even in spans(text):
+        if not is_code:
+            out.append(text[last:start + even])
+            last = end
+    return "".join(out) + text[last:]
+
+
 def strip_code(text):
     """Return the text with every code span removed."""
     out, last = [], 0
