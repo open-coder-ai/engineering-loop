@@ -10,6 +10,10 @@
     "a repo with a default branch",
     "pull requests"
   ],
+  "scope": {
+    "secret-file": "Refused when the commit is made on a loop branch of a known project, and at check pr and check merge for the files the branch added; a person's session on another branch (feature-x, say) is not refused.",
+    "verify-no-proof": "Refused at check pr and check merge, which read verify.md; it is not refused when the pass row is written."
+  },
   "refuses": [
     {
       "id": "state-files",

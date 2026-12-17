@@ -466,7 +466,8 @@ class HeroFigure(unittest.TestCase):
         self.assertEqual((steps[0]["t"], steps[-1]["t"]), ("idea", "you merge"))
         for step in steps:
             self.assertEqual(bool(step.get("you")), step["t"].startswith("you "), step["t"])
-        self.assertIn("three", self.figure["aside"])
+        self.assertIn("four", self.figure["aside"])
+        self.assertIn("first push", self.figure["aside"])
 
     def test_the_ring_is_what_one_run_step_does_in_the_order_of_the_project_figure(self):
         ring = self.figure["ring"]

@@ -115,6 +115,24 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
         self.assertNotIn("the only way into your default branch", text)
         self.assertIn("except the first push of commits you Allow, before any plan is approved", text)
 
+    def test_the_pictures_count_the_allow_among_a_persons_steps_and_do_not_call_a_merge_the_way_in(self):
+        for path in ("docs/assets/answer-once.json", "docs/assets/hero.json", "docs/assets/overview.json",
+                     "README.md", "docs/overview.md", "docs/architecture.md"):
+            text = read(path)
+            self.assertNotIn("steps are three: approve the folder, lift a park, open", text.lower(), path)
+            self.assertNotIn("a person's merge is the way in", text, path)
+        for path in ("docs/assets/answer-once.json", "docs/assets/hero.json", "docs/assets/overview.json"):
+            self.assertIn("steps are four", read(path).lower(), path)
+
+    def test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt(self):
+        import person_step
+        text = " ".join(read("docs/reference.md").split())
+        for script, words in person_step.STEPS.items():
+            for word in words:
+                if word == "resume":
+                    continue  # named with its flags: resume --lift-stop and resume --approval
+                self.assertRegex(text, rf"`(?:{re.escape(script)} )?{re.escape(word)}[ `]", f"{script} {word}")
+
     def test_the_bootstrap_push_is_a_prompt_in_the_gate_and_in_the_quick_start(self):
         self.assertIn("a person may allow at the permission prompt", read("plugins/engineering-loop/scripts/gate_bootstrap.py"))
         self.assertIn("`git push origin <default branch>` (the first push, before any split is approved)",

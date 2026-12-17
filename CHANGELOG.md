@@ -9,7 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.91.
+
+- GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
+  `secret-file` (a commit on a loop branch of a known project, and at check pr and check merge; a person's session on
+  another branch is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass row is
+  written); `refuses` is unchanged and still equals the gate rows of `never_rules.json`. `guardrails/data/SOURCES.md`
+  names `home_folder.json`, `limits.json` and `checks.json` among the files written for the loop, and a test holds that
+  every data file is named. The reference's person-step list names `onboard.py doctor --fix`, `folder_backend.py
+  snapshot` and `specs_remote.py add` (a test holds it equal to `person_step.STEPS`). The README banner, the answer-once
+  and overview pictures and their alt text say a person's steps are four, with the Allow of a new project's first push,
+  and no longer call a merge the way in. The GitHub render of the README and 18 docs pages was read through the API:
+  no stray markdown, and every relative link and anchor resolves.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

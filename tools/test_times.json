@@ -8719,6 +8719,10 @@
   "test_typed2.TheScript.test_an_agents_shell_without_a_grant_is_refused_and_takes_no_snapshot": 0.091,
   "test_typed2.TheScript.test_the_other_commands_need_no_grant_in_an_agents_shell": 0.294,
   "test_windows_portability.ConsoleReplace.test_a_cp1252_stream_writes_utf8_after_it_where_it_raised_before": 0.001,
-  "test_windows_portability.StampLineBytes.test_the_stamp_line_is_utf8_when_the_process_would_print_cp1252": 0.155
+  "test_windows_portability.StampLineBytes.test_the_stamp_line_is_utf8_when_the_process_would_print_cp1252": 0.155,
+  "test_docs2.WayIntoTheDefaultBranch.test_the_pictures_count_the_allow_among_a_persons_steps_and_do_not_call_a_merge_the_way_in": 0.004,
+  "test_docs2.WayIntoTheDefaultBranch.test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt": 0.003,
+  "test_guard_packs_choice.Prevent.test_a_row_the_gate_refuses_only_in_some_places_says_where": 0.001,
+  "test_guard_packs_choice.Prevent.test_every_data_file_is_named_in_the_sources_file": 0.001
  }
 }

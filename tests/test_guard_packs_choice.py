@@ -229,6 +229,25 @@ class Prevent(unittest.TestCase):
         self.assertEqual(listing["refuses"], want)
         self.assertEqual(listing["source"], "scripts/never_rules.json")
 
+    def test_a_row_the_gate_refuses_only_in_some_places_says_where(self):
+        listing = load(PREVENT)
+        ids = {row["id"] for row in listing["refuses"]}
+        self.assertEqual(set(listing["scope"]), {"secret-file", "verify-no-proof"})
+        self.assertLessEqual(set(listing["scope"]), ids)
+        self.assertIn("loop branch", listing["scope"]["secret-file"])
+        self.assertIn("another branch", listing["scope"]["secret-file"])
+        self.assertIn("check pr", listing["scope"]["verify-no-proof"])
+        self.assertIn("check merge", listing["scope"]["verify-no-proof"])
+        self.assertIn("not refused when the pass row is written", listing["scope"]["verify-no-proof"])
+
+    def test_every_data_file_is_named_in_the_sources_file(self):
+        data = os.path.join(PLUGIN, "guardrails", "data")
+        with open(os.path.join(data, "SOURCES.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        for name in sorted(os.listdir(data)):
+            if name.endswith(".json"):
+                self.assertIn(f"`{name}`", text, name)
+
     def test_the_prevent_pack_is_not_a_scan_pack_and_a_preflight_cannot_choose_it(self):
         self.assertNotIn(load(PREVENT)["id"], PACKS)
         self.assertTrue(load(PREVENT)["propose_when"])
