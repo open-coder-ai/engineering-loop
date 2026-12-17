@@ -100,7 +100,8 @@ class NoTypedCommandsForThePerson(unittest.TestCase):
         text = read("rules", "SKILL.md")
         self.assertNotIn("tell the person to run `loop_migrate.py", text)
         self.assertIn("run `loop_migrate.py --repo [production repo]` yourself", text)
-        self.assertIn("you add only when the person agrees to the plan", text)
+        self.assertIn("you add only when the person agrees to the plan: an instruction, not something the plugin "
+                      "enforces", text)
         self.assertNotIn("loop_migrate.py", person_step.STEPS)
         code, out, err = run_script("loop_migrate.py", "--help")
         self.assertEqual(code, 0, err)
@@ -119,6 +120,13 @@ class SetupWritesTheModels(unittest.TestCase):
         line = [row for row in onboard_make.settings_text(template, plan).splitlines() if row.startswith("- Models:")][0]
         self.assertIn("explore [haiku] · write [sonnet] · review [opus] · lead [opus]", line)
         self.assertNotIn("[unset]", line)
+
+    def test_models_md_names_onboard_as_the_one_writer_of_the_line_so_it_agrees_with_setup(self):
+        text = read("rules", "models.md")
+        self.assertNotIn("an agent never writes it", text)
+        self.assertIn("an agent never edits it by hand (the one writer is `onboard.py run`, once, when it makes a new "
+                      "settings file from the models the person named at setup)", text)
+        self.assertIn("`onboard.py run` writes the four models", read("setup", "SKILL.md"))
 
     def test_the_setup_text_says_that_and_no_longer_says_to_write_unset(self):
         text = read("setup", "SKILL.md")

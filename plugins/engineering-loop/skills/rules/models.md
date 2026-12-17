@@ -33,7 +33,8 @@ model id); pass it through and never check it against a list. `inherit`, `unset`
   person gave it, so record only what they answered in the question above, never a guess: this is an instruction, not
   something the plugin enforces), and for a project on the `project_step.py start` command
   (below), which records them in the run's `status.json`. The settings file's "Models" line (`explore [x] · write [y] ·
-  review [z] · lead [w]`) is the person's own to edit: an agent never writes it, and a refusal to commit or revert
+  review [z] · lead [w]`) is the person's own to edit: an agent never edits it by hand (the one writer is `onboard.py run`, once, when it makes a
+  new settings file from the models the person named at setup), and a refusal to commit or revert
   it is the gate keeping it so.
 - **With no answer** (no flag, no "Models" value, no recorded answer), a resumed or headless run stops with one line:
   "no model chosen for the [group] group: the person must name one". Ask the person when one is present; with

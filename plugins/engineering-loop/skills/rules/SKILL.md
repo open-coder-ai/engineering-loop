@@ -300,7 +300,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     reservation): kept. `item.json` and `approval.json` are written for the project lead's runs and never edited.
   - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused by `loop_features.py`:
     run `loop_migrate.py --repo [production repo]` yourself (it prints its plan and changes nothing; with
-    `--apply` it migrates, which you add only when the person agrees to the plan) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
+    `--apply` it migrates, which you add only when the person agrees to the plan: an instruction, not something the plugin enforces) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
     numbered spec folders and their branches; a line marked layout 1 applies only there.
   - Migrating a layout-1 project (naming its items, showing the plan): `migration.md`, read only then.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs

@@ -207,7 +207,11 @@ class Refusals(Case):
 
     def test_a_negative_or_long_integer_the_recorder_accepted_is_dropped_from_its_record_and_the_log_is_kept(self):
         ok = ("question", "--count", "2")
-        for args in (("question", "--count", "-1"), ("question", "--count", "1234567890123"),
+        log = os.path.join(self.spec, ".run", "run-log.jsonl")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "a", encoding="utf-8") as handle:  # the recorder now refuses a count below 1: a log from before has one
+            handle.write('{"count": -1, "kind": "question", "time": "2026-12-17T00:00:00Z"}\n')
+        for args in (("question", "--count", "1234567890123"),
                      ("task", "--task", "T01", "--path", "a.py", "--declared", "-1", "--actual", "-5"),
                      ("refusal", "--stage", "build", "--policy", "p", "--agent", "builder-agent", "--where", "commit",
                       "--rounds", "-2"),

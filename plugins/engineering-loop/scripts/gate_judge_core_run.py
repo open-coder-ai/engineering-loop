@@ -80,7 +80,7 @@ class JudgeCoreRun:
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == STEP_ENV:
-                found.append(gate_step_env.REFUSAL.format(script=tokens[1], name=tokens[2]))
+                found.append(gate_step_env.refusal(tokens[1], tokens[2]))
             elif tokens[0] == COMMAND_ENV:
                 found += [gate_commands.env_refusal(tokens[1], tokens[2])] \
                     if judges_config(folder, item_branch_known) else []
@@ -91,7 +91,7 @@ class JudgeCoreRun:
                 hidden = gate_wrappers.hidden(tokens, program_name, command)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
-                                                                          outer=bool(hidden))
+                                                                          outer=hidden)
         if not first:
             return found
         covered = {word for tokens, _, _ in [*moves, *listing] for word in tokens}  # judged where they are written

@@ -51,6 +51,7 @@ test_loop_paths
 test_loop_paths_folder
 test_loop_paths_init
 test_loop_paths_nits
+test_loop_paths_nits_b
 test_no_git
 test_project_base_moved
 test_project_children

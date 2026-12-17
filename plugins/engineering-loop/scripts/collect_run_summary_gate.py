@@ -50,4 +50,10 @@ def gate_line(repo, since):
     if found is None:
         return f"{LINE} unmeasured (the gate kept no record for this repo)"
     shown = ", ".join(f"{rule} ×{count}" for rule, count in sorted(found.items(), key=lambda one: (-one[1], one[0])))
-    return f"{LINE} {sum(found.values())}" + (f" ({shown})" if shown else "") + " · from the gate's own record"
+    total = sum(found.values())
+    if not total:
+        return f"{LINE} 0 · from the gate's own record"
+    # the gate keeps one count per session and no time for a refusal, so a session that began before the run is counted
+    # whole: the total is a ceiling, not a count of this run's refusals
+    return (f"{LINE} at most {total} ({shown}) · from the gate's own record; a session already running when the run "
+            "began is counted whole")

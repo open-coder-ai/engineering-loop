@@ -1,5 +1,6 @@
 """Refuse a project_step.py or project_run.py command whose environment names another loop home or specs repo than
-the session's own.
+the session's own, and a run_in_checkout.py or run_in_worktree.py command that sets what the driver sets for an item
+session (ENGINEERING_LOOP_ALLOWED, ENGINEERING_LOOP_FEATURE, CLAUDE_PROJECT_DIR).
 
 A step reads its records (state.json, status.json) from ENGINEERING_LOOP_HOME and the specs repo. A command that
 sets either to a folder the caller wrote could hand a step a forged record. So the variable may not be set for a
@@ -17,14 +18,26 @@ import re
 import loop_paths
 import person_step
 
+OWN_NAMES = {"run_in_checkout.py": ("ENGINEERING_LOOP_ALLOWED",),  # what the driver sets for an item session: the
+             "run_in_worktree.py": ("ENGINEERING_LOOP_FEATURE", "CLAUDE_PROJECT_DIR")}  # script reads it from the env
 SCRIPTS = ("project_step.py", "project_run.py", "check_backlog.py", "loop_features.py", "close_review.py",
-           "preflight_accept.py")  # + grant
+           "preflight_accept.py") + tuple(OWN_NAMES)  # + grant
 NAMES = ("ENGINEERING_LOOP_HOME", loop_paths.ENV_SPECS)
+EVERY_NAME = NAMES + ("HOME", "USERPROFILE") + tuple(name for names in OWN_NAMES.values() for name in names)
 HOME_NAMES = ("HOME", "USERPROFILE")  # where the loop's home is when ENGINEERING_LOOP_HOME is not set
 NOTED = "<step-env>"  # in the gate's variables: {name: value or None} of each earlier assignment, export or unset
 REFUSAL = ("{script} with {name} set in the command: a step reads its records from the session's own loop home and "
            "specs repo. Run it without setting {name} (as a prefix, through env, or by an earlier export, "
            "assignment or unset in the same command line).")
+OWN_REFUSAL = ("{script} with {name} set in the command: the driver sets {name} for an item session, and the script "
+               "runs what it names. Run it without setting {name} (as a prefix, through env, or by an earlier "
+               "export, assignment or unset in the same command line).")
+
+
+def refusal(script, name):
+    """Return the refusal for a step run with one of the variables changed."""
+    own = name in OWN_NAMES.get(script, ())
+    return (OWN_REFUSAL if own else REFUSAL).format(script=script, name=name)
 
 
 def same(name, value):
@@ -68,8 +81,8 @@ def prefixes(full):
 def noted(variables, setting=None, unset=()):
     """Note in the gate's variables each of the two names an assignment, an export or an unset changes."""
     kept = dict(variables.get(NOTED) or {})
-    kept.update({name: value for name, value in (setting or {}).items() if name in NAMES + HOME_NAMES})
-    kept.update({name: None for name in unset if name in NAMES + HOME_NAMES})
+    kept.update({name: value for name, value in (setting or {}).items() if name in EVERY_NAME})
+    kept.update({name: None for name in unset if name in EVERY_NAME})
     if kept:
         variables[NOTED] = kept
 
@@ -85,7 +98,7 @@ def changed(raw, tokens, env, variables):
         called = None
     if not called:
         return None
-    names = NAMES if NAMES[0] in os.environ else NAMES + HOME_NAMES
+    names = (NAMES if NAMES[0] in os.environ else NAMES + HOME_NAMES) + OWN_NAMES.get(called[0], ())
     given = {**(variables.get(NOTED) or {}), **{name: value for name, value in env.items() if name in names}}
     for name in names:
         if name in given and not same(name, given[name]):

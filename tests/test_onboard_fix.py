@@ -22,6 +22,7 @@ import onboard_fix as fixer  # noqa: E402
 import onboard_remote  # noqa: E402
 import person_step  # noqa: E402
 import person_step_text  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 DEBIAN = 'PRETTY_NAME="Ubuntu 24.04"\nID=ubuntu\nID_LIKE=debian\n'
 FEDORA = 'ID=fedora\nID_LIKE="rhel centos"\n'
@@ -460,6 +461,7 @@ class Cli(unittest.TestCase):
             self.assertIn("unrecognized arguments", out)
         self.assertIsNone(person_step.step_of(["python3", "onboard.py", "doctor", "--fi"]))  # the hook is silent too
 
+    @person_only
     def test_a_person_with_no_terminal_to_answer_at_installs_nothing(self):
         code, out = self.onboard("doctor", "--fix")  # stdin is a pipe: no one can answer
         self.assertEqual((code, self.calls()), (1, []))

@@ -4,6 +4,7 @@ import shlex
 import shutil
 
 GH_HELPERS = ("!gh auth git-credential", "!gh auth git-credential ")  # what `gh auth setup-git` once wrote
+WINDOWS = os.name == "nt"
 PASSED = []  # set once an account's gh helper was passed: git in a specs repo then gets GH_CONFIG_DIR
 
 
@@ -43,18 +44,20 @@ def accept_gh(value):
 
 
 def gh_config_dir(env):
-    """Return the account's gh config folder as gh finds it (GH_CONFIG_DIR, XDG_CONFIG_HOME/gh, ~/.config/gh, on
-    Windows %AppData%\\GitHub CLI), from the environment given; None when it is not a folder."""
+    """Return the account's gh config folder as gh finds it: GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on Windows
+    %AppData%\\GitHub CLI, else ~/.config/gh (the first one set, never the next one down), from the environment given;
+    None when it is not a folder."""
     given = env.get("GH_CONFIG_DIR")
     if given:
         return given if os.path.isdir(given) else None
-    xdg = env.get("XDG_CONFIG_HOME")
-    home = env.get("HOME") or env.get("USERPROFILE") or os.path.expanduser("~")
-    places = [os.path.join(xdg, "gh")] if xdg else []
-    places.append(os.path.join(home, ".config", "gh"))
-    if env.get("AppData"):
-        places.append(os.path.join(env["AppData"], "GitHub CLI"))
-    return next((place for place in places if os.path.isdir(place)), None)
+    xdg, home = env.get("XDG_CONFIG_HOME"), env.get("HOME") or env.get("USERPROFILE") or os.path.expanduser("~")
+    if xdg:  # the first of these that is set is the one gh uses, made or not (gh makes it on its first write)
+        place = os.path.join(xdg, "gh")
+    elif WINDOWS and env.get("AppData"):
+        place = os.path.join(env["AppData"], "GitHub CLI")
+    else:
+        place = os.path.join(home, ".config", "gh")
+    return place if os.path.isdir(place) else None
 
 
 def helper_env(env):

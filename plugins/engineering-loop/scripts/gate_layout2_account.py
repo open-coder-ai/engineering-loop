@@ -132,7 +132,7 @@ def network_or_pager(word, args):
     if word == "fetch":
         refused = ("--update-head-ok", "--refmap", "--force", "--prune", "--prune-tags", "--tags", "--set-upstream",
                    "--negotiation-tip", "--upload-pack")
-        bad = [flag for flag in flags if spelled_long(flag, refused) or short_cluster(flag, "fptu", "jo")]
+        bad = [flag for flag in flags if spelled_long(flag, refused) or short_cluster(flag, "fptuP", "jo")]
         written = [spec for spec in plain[1:] if ":" in spec]
         if bad or written:
             return ["specs repo: git fetch of a refspec that writes a local branch, or with force, prune, tags or "

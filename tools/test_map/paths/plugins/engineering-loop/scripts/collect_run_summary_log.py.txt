@@ -3,6 +3,7 @@ test_check_backlog
 test_check_coverage_rollback
 test_close_review
 test_collect_run_summary
+test_collect_run_summary_fix
 test_collect_run_summary_layout2
 test_e2e_run
 test_evidence_answers
@@ -14,6 +15,7 @@ test_guard_scan
 test_keep_run_log
 test_lock_contention
 test_loop_md_bounded
+test_loop_paths_nits_b
 test_models
 test_no_git
 test_run_log_hook

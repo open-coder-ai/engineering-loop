@@ -14,6 +14,7 @@ test_check_skill_frontmatter
 test_check_tests_locked
 test_ci_and_docs_drift
 test_collect_run_summary
+test_collect_run_summary_fix
 test_command_census
 test_community_files
 test_docs2
@@ -23,6 +24,7 @@ test_el_size
 test_evidence_answers
 test_figure
 test_finding_check
+test_gate_fix4_nits
 test_gate_gh_writes
 test_gate_plugin_root
 test_gate_poll

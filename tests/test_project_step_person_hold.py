@@ -10,6 +10,7 @@ from step_layout2 import StepLayout2
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 AGENT = {"CLAUDECODE": "1", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": "", person_step.SESSION_ENV: "s-1"}
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
@@ -70,6 +71,7 @@ class PersonHold(StepLayout2):
         self.assertEqual(got, 0, out)
         self.assertEqual(self.status()["streak"], 0)
 
+    @person_only
     def test_a_persons_own_terminal_lifts_the_brake_with_a_plain_resume_as_before(self):
         self.crash_three()
         got, out = self.as_(PERSON, "resume")

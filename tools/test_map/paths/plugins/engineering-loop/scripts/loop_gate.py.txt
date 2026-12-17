@@ -36,6 +36,8 @@ test_gate_deny_count
 test_gate_dry_run_record
 test_gate_fail_closed
 test_gate_fix2_g1_g4
+test_gate_fix4_nits
+test_gate_fix4_review
 test_gate_fix_l1
 test_gate_folder_mode
 test_gate_gh_writes
@@ -66,6 +68,7 @@ test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
 test_gate_step_env
+test_gate_step_env_driver_names
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
@@ -116,6 +119,7 @@ test_specs_remote
 test_specs_round7
 test_state_gate_branches
 test_state_integrity
+test_step_ancestry
 test_tests_commit_message
 test_tests_commit_subject
 test_typed2

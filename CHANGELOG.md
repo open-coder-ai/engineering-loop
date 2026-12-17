@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.89.
+Version 0.3.105.
 
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
@@ -17,14 +17,174 @@ Version 0.3.89.
   person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
   `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
   `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
-  writes the named models. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
+  writes the named models, and `models.md` names it as the one writer of the settings line. `loop_migrate.py --apply`
+  "only when the person agrees" is labelled an instruction, not enforced. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
   skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
   reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
   script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
   works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
 
-Version 0.3.80.
+Version 0.3.101.
 
+
+- LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
+  - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
+    that spells it is hardened like any other and no longer runs a specs repo's hooks (n20).
+  - `gh_config_dir` follows gh's own order, GH_CONFIG_DIR, then XDG_CONFIG_HOME/gh, then `%AppData%\GitHub CLI` on
+    Windows, then `~/.config/gh`: the first one set, not the first that exists (n25). `origin_key` reads a UNC path
+    (`\\server\share\prod`) as the local path git reads, so two spellings of one repository are one key (n26).
+    `file:///C:\x` is the path `C:\x`, not `C:\C:\x` (n27).
+  - A feature.md that is not UTF-8 stops `loop_features` with exit 2 and an error that names the file (a NotSet from
+    `loop_features_git.read_text`), not a traceback; `loop_md.read_text` raises `NotUtf8`, a UnicodeDecodeError whose
+    message names the file (callers that take such bytes for a cut record catch it as before). The check scripts that
+    read backlog.md still end with a traceback that now names the file, not exit 2: that needs a catch in
+    `check_backlog.py`, left to CHECKS-FIX-2 (n28). `command_value` on Windows quotes an empty argument and one that
+    starts with a quote, so `split_command` reads each back; an argument with both quote kinds has no such spelling and
+    raises ValueError instead of coming back changed (n31).
+  - The way back of a half-migrated folder adds the step a failed step before its commit needs: `restore --staged
+    --worktree --source=HEAD` puts the staged moves back (n29); `refuse_half_migrated` moved to `loop_migrate_check`
+    (`loop_migrate.py` 498 to 481 lines, its baseline lowered).
+  - `git fsck --lost-found` (any prefix of the option from `--l`) writes into the git folder the private copy cannot
+    carry back, so it is refused like `gc` or `stash`; the other `fsck` forms still run (n32). A gitlink kept in the
+    shared index of a split index is refused as one in the main index is; one the main file deletes or replaces
+    (read from its `link` extension's bitmaps) is not a gitlink, and a split index whose shared index is gone is
+    refused, not taken for clean (n33). The index reading moved from `loop_paths_gitargs` to `loop_paths_snapfiles`.
+  - A staged file the checkout (or merge, pull, rebase and the other commands that move the work tree) made equal to
+    its new commit was dropped from the work tree when the sync-back was refused and the command rolled back: the
+    restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
+    as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
+
+- CHECK6-NEW-TESTS: preflight check 6 no longer fails a command for a test folder that the backlog says a feature
+  will make. After approval the split's commands (`tests/invariants`, `tests/e2e`) name folders that do not exist
+  yet, both exited 4 and the fix needed a new approval. A command is now not run only when it is one plain command (no
+  &&, ||, ;, |, & or newline), every path it names is absent from the clone, and an item of backlog.md (under a `### W`
+  heading, on a line that does not say no, never, not or out of scope) names each one: the path, a file inside it, or
+  a folder of two or more segments around it that the clone lacks too. The line names the path and the item (W002).
+  Anything else still fails: an unnamed path, a path that exists, a compound command, and a folder that exists and
+  ran no test (pytest exit 5). When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
+  `ci`, `yarn` or `pnpm` install that fails in the box with a network error or npm's "Exit handler never called" gets a
+  plain cause: the box cuts the network, it passes only when package-lock.json and the npm cache hold every package,
+  and the "Ignoring extra certs ... Permission denied" warning is the box hiding the CA file. Measured: the box does
+  deny the CA file named by NODE_EXTRA_CA_CERTS, SSL_CERT_FILE and REQUESTS_CA_BUNDLE (it is under the home folder
+  here); the box has no network, so granting it would add nothing and widen the box, and it is not granted. A pass
+  line says "node: on PATH; the loop does not install it, and the commands passed" when node and npm are on PATH,
+  instead of "not provisioned ... run npm ci"; a missing tool keeps its not-provisioned line and fix.
+  A command that exits 127 names the program the box could not find (`jest` not found: not installed in a fresh clone).
+- PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
+  with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
+  input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
+  ("a comment is never closed") so nothing after it goes unchecked in silence. The mock
+  check removes comments and `<style>` blocks with `check_backlog_mock.drop_between`, linear, with the two regexes'
+  output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
+  A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
+
+- RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
+  - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
+    log no longer drops an append made at the same time (3 processes appending 400 events each while a fourth amends
+    400 times: all 1,200 kept; main failed that test in 3 of 3 runs). A stale lock is cleared by one waiter at a time, which looks at the lock
+    again before it removes it, so it cannot remove the fresh lock the previous holder's successor just made. A lock's
+    timeout message names its own lock (`begin:`, `progress:`, `run log:`), not always `begin:`.
+  - Paths: a symbolic link in place of the spec folder's `.run/handoff` is refused, where save-findings followed it and
+    wrote outside the spec folder. `send-back` and `recheck` read findings only from that folder (they checked the file
+    name only). A save closes the start that named its file and takes that start's model and head, not those of the
+    latest start of the same stage, agent and task.
+  - Counts and text: `record question --count` takes one or more (a negative count was recorded and summed). A limit of
+    0 reads `0 of 0 agent runs`, not `0 of no limit`. `red-runs` shows an escape or a bidi mark as text. A ruled-out line
+    over 300 characters is one line after a rewrite, not two (its copy was cut as a whole line, the live line only by
+    its reason). `progress --state` is removed: it was checked and never written. The count line takes no backticks
+    (`save-findings` takes them off a reply and says so), as findings-format.md says. The Gate refusals line reads
+    `at most N`, since a session that began before the run is counted whole. verify/SKILL.md says what `save-evidence`
+    does with a missing reply (it refuses; an empty file saves `0 items listed`).
+  - The red record's `--stub` files must be modules the locked test imports and must define a function; a decorator
+    that is not a standard one (property, staticmethod, classmethod, dataclass, abstractmethod, overload, final, cache,
+    lru_cache, wraps, a property's accessor), and a default, an annotation or a base class that runs code on import, is
+    refused.
+  - A lock file records its holder (`pid host`): a lock whose holder is gone on this host is taken at once, not after
+    120 s. The agent pre-hook names the lock that stayed held (`run log` or `budget`). A count line in backticks in a
+    file saved before they were refused is read with them off by `recheck` and the close review.
+
+- GATE-FIX-4 (the tar hole, and three nits from the leftovers audit):
+  - H-GATE-FIX-3-10.2 (security): `gate_trust_tar` listed `--anchored`, `--wildcards`, `--no-anchored`, `--ignore-case`
+    and `--totals` as options that take a value, so `tar -x --anchored -C <plugin>/scripts -f a.tar` passed the plugin
+    guard and GNU tar 1.35 extracted into the plugin. The table is now GNU tar's own (`tar --usage`, each entry tried
+    against the real binary): 51 options that ask for a value, 6 that take one only as `--opt=value`, 113 that take
+    none; a short option that takes a value is one of `bCfFgHIKLNTVX` (it listed `M`, `B`, `s`, `R`, `Z` too, which
+    take none). A long option is read by its exact name or its one unique prefix (`--pax` is `--pax-option`, which takes
+    the next word). Also closed in the same module: a bundle whose value holds `=` (`-xfa=b.tar -C <plugin>`) was not
+    read at all; a `-C` after a `-C` is read from the first, as tar does (`-C /out -C ../plugin`); `--one-top-level=DIR`
+    is read from the last `-C`; and an extract whose target the archive or a list decides is refused (`-P`, and `-T` or
+    `--files-from` unless `--verbatim-files-from` is the last word on it, as a list can hold `-C` lines), as is an
+    extract with an option that is not in the table (tar may read the next word, or fail). The files tar writes for `-g`,
+    `--listed-incremental`, `--index-file` and `--volno-file` (a snapshot, a listing, a volume number: measured, any file
+    it is told) count as written places in every mode. A tar option that runs a program (`-I`, `-F`, `--to-command`,
+    `--use-compress-program`, `--info-script`, `--new-volume-script`, `--rsh-command`, `--rmt-command`,
+    `--checkpoint-action=exec`) can write anywhere, so it is refused in every mode (`-z`, `-j`, `-J`, `--zstd` pass). A
+    symbolic-link member that points into the plugin is named in `gate-layers.md` as not covered. `gate_trust.plugin_words`
+    turns that into a refusal. Measured against GNU tar 1.35 on 950 made-up command lines: 36 wrote into the plugin
+    folder and passed on main, none passes now.
+  - Security review of the first push, each measured with real tar and fixed with a test and its correct form:
+    a shell word or `git` anywhere later in a command (`tar -cf <plugin>/x y sh`, `chmod 000 <plugin>/x bash`) turned
+    off the judging of the command's own words (the judge treated it as a wrapper); only a wrapper, a shell or a folder-setting program keeps that, and a launcher (busybox, docker, npm, ssh, xargs,
+    find) has its own options and operands judged (`docker cp c:/x <plugin>/f sh`, `busybox rm -rf <plugin> bash`); an
+    rsync `-e ssh` after the destination no longer makes `ssh` the destination. A docker or podman `--mount src=`/`-v<dir>`, an attached `nsenter`/`unshare -w<dir>`,
+    and `systemd-run -p WorkingDirectory=` reach the plugin as a path does. A git `-c core.sshCommand=`, `core.pager`,
+    `core.editor`, `core.fsmonitor`, `sequence.editor`, `diff.external` (and `GIT_SSH_COMMAND=` and the other command
+    variables) is judged as a command of its own, so `ssh -i key` passes. A read-only `busybox` applet passes, and a
+    `find -exec` command is judged as the command it is (`grep` reads, `rm` writes). A git `--config-env=<command key>=VAR` is judged as the value `VAR` is assigned in the same command
+    line, and refused when it cannot be read; `git -c core.hooksPath=<dir>` is refused for a command that runs hooks
+    unless it is the repo's own hooks folder (or empty, or the null device), where the loop judges git's settings. `--verbatim-files-from` turns off `-C` lines
+    only for a `-T` after it, so each `-T` is judged where it stands. `TAR_OPTIONS` (in the command's text, through
+    `env` or `export`, or in the hook's environment) is read as options first, and an unreadable value is refused.
+    `--remove-files` deletes what a create archives, so the operands and `-C` folders of such a create count as
+    written. `cpio -i/-p`, `pax -r` (and `pax -s`, which rewrites names) and `7z x/e -o<dir>` count as writing
+    where they extract.
+  - C-G3-22: `git fetch -P` (prune tags) is refused in a specs repo, as `-p` and `--prune-tags` were.
+  - C-G3-19: a plugin script word with backslashes is a plugin script on Windows, where they are the separator (it
+    stays not one elsewhere, where bash reads a backslash as an escape). Tested with an ntpath stand-in; a real Windows
+    run is unmeasured.
+  - C-S-n11: ship said the gate refuses a shell delete of `.run/`; it does only from the production repo. The text says
+    so, and `gate-layers.md` lists a delete started in the specs repo among what the gate does not see. The gate is
+    unchanged.
+
+- STEP-ANCESTRY (review L1's ceiling of text reading, C-R R9, C-G4 G4-4):
+  - A person's step run in an agent's process tree runs only with the hook's one-use grant, whatever the environment
+    says. Clearing `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT` without naming them (a name built from parts,
+    `os.execve` with a fresh environment) used to make the step record "accept-config: recorded" with no person. The
+    step now also reads its parent processes (`process_ancestry.py`: `/proc` on Linux, `ps` on macOS, a process snapshot
+    on Windows): a `claude` process or another listed agent among them is an agent's shell. A parent that exists and
+    cannot be read counts as an agent's, never as a pass. In a person's own terminal nothing changes. Left: a step
+    started so that no agent is among its parents (a detached process) is not seen. `gate-layers.md` and `SECURITY.md`
+    say so.
+  - Tests: a test whose step is a person's is marked `helpers.person_only`. Run under an agent (the product's own
+    `process_ancestry` reads an agent among the parents) it is skipped with "person step: runs in CI or a person's
+    terminal, not under an agent"; in CI (`CI=true`) an agent among the parents fails the test, so CI never skips one.
+  - Review of #650: a step in a new PID namespace with its own user namespace (`unshare -Urpf`, with or without
+    `--mount-proc`) reads as an agent's, not as a clear chain; a Windows `node.exe` (or bun, deno, python) ancestor is
+    read by its command line, and one that cannot be read counts as an agent's; `printf -v`, `read` and a function's
+    prefix cannot set `ENGINEERING_LOOP_ALLOWED`, `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for
+    `run_in_checkout.py` or `run_in_worktree.py`; the detached-process limit names tmux, screen and the like; CI=1,
+    yes and on fail a person-only test like CI=true.
+  - Recheck of #650: a root `unshare -pf` with no new `/proc` reads as an agent's (the `/proc` belongs to another PID
+    namespace: `/proc/self` is not this process's pid); a parent that cannot be read (`/proc` mounted `hidepid=1`)
+    is refused with the likely cause and the way out.
+  - Second recheck of #650: where a chain ends at pid 0 or 1 the step checks that /proc is the kernel's procfs
+    (statfs) and has no mount over a process's entries, reads the PID and user namespaces by their inodes, and counts
+    a user namespace that is not the host's as hiding (so `unshare -Urm` with a fake /proc is refused; a rootless
+    container's shell is too). SECURITY.md and gate-layers.md say it is best-effort against a fake process environment.
+  - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
+    `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
+    assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
+  - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
+    "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
+- CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
+  that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
+  stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
+  `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
+  suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
+  pyvenv.cfg, no link, one name (no hard link), small, owned by this user or root, reading as `key = value` lines
+  with a `home` key and no key a venv, virtualenv or uv does not write (a `.env` is refused), no listed secret; never the folder around it, so never the home folder. `restrict` opens every
+  rule path with O_NOFOLLOW and refuses a granted file that is no longer the one looked at (same device and inode). Measured on Linux
+  (Landlock ABI 7); macOS runs no box (unmeasured there).
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
   filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two

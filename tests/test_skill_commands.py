@@ -32,6 +32,7 @@ HELPERS = {
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # EL-TOOLCHAIN: the venv table and its provisioning; imported by preflight_commands.py and project_run.py, no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
+    "preflight_commands_new.py",  # CHECK6-NEW-TESTS: a test folder a feature makes is not run; imported by preflight_commands.py
     "preflight_commands_why.py",  # CHECK6-CAUSE: the cause and output tail of a failed check-6 command; imported by preflight_commands.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
@@ -159,7 +160,7 @@ HELPERS = {
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
-    "collect_run_summary_ci.py", "collect_run_summary_reply.py",
+    "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
@@ -172,9 +173,9 @@ HELPERS = {
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
-    "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
+    "verify_box_cfg.py", "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
-    "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
+    "folder_step.py", "person_step_lead.py", "process_ancestry.py", "process_ancestry_read.py", "process_ancestry_ns.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)

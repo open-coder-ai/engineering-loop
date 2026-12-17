@@ -10,7 +10,7 @@ import uuid
 import loop_features
 import loop_paths
 from loop_md import console_replace, write_atomic
-from loop_migrate_check import check_apply, check_free  # noqa: F401
+from loop_migrate_check import check_apply, check_free, refuse_half_migrated  # noqa: F401
 from loop_paths import Failed, NotSet, run_git
 
 LEGACY = "project"
@@ -175,23 +175,6 @@ def read_status(folder):
     if not isinstance(status.get("items"), dict):
         raise Failed(f"{path} has no items; it cannot be told from a run in progress")
     return status
-
-
-def refuse_half_migrated(paths):
-    """Refuse a folder an earlier migration left half done: no marker, but a split (split.md) is already there."""
-    folder = paths["folder"]
-    splits = sorted(loop_paths.child_dirs(folder, loop_paths.SPLIT_FILE))
-    if os.path.exists(os.path.join(folder, loop_paths.LAYOUT)) or not splits:
-        return
-    where = f"git -C {paths['specs']}"
-    raise Failed(
-        f"{folder} is half migrated: it has {', '.join(splits)} (split.md) but no {loop_paths.LAYOUT}; an earlier "
-        "migration stopped part-way. Nothing is guessed. To go back to before it: "
-        f"1. {where} status --short -- {folder}   (remove what is untracked there by hand, keep nothing of the "
-        f"migration); 2. {where} log --oneline --grep 'specs layout 2' -- {folder}   (the migration's commits, "
-        f"newest first); 3. {where} revert --no-edit <newest>^..<oldest>   (one new commit that undoes them; "
-        "no reset); then migrate again. Or finish it by hand and write the marker "
-        f"({loop_paths.LAYOUT_LINE!r} in {loop_paths.LAYOUT}).")
 
 
 def split_name(paths, project):
