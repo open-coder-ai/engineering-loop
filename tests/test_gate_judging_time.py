@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -27,7 +28,8 @@ LOOKS = 4 * int(gate_hooks.HOOK_BUDGET / STEP)  # the most reads of the clock be
 
 def hook_answer(command, clock=None):
     """Return (the hook's refusal text or "", how many times the clock was read) for a Bash command in a plain folder."""
-    folder = tempfile.mkdtemp()
+    holder = tempfile.TemporaryDirectory()
+    folder = holder.name
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": folder,
                           "tool_input": {"command": command}})
     reads, out = [], io.StringIO()
@@ -38,10 +40,12 @@ def hook_answer(command, clock=None):
         reads.append(1)
         return len(reads) * STEP
 
-    with patch_gate("stdin_text", return_value=payload), redirect_stdout(out), \
-            mock.patch.object(gate_base.time, "monotonic", moved if clock is None else real):
-        loop_gate.hook()
-    os.rmdir(folder)
+    try:
+        with patch_gate("stdin_text", return_value=payload), redirect_stdout(out), \
+                mock.patch.object(gate_base.time, "monotonic", moved if clock is None else real):
+            loop_gate.hook()
+    finally:
+        holder.cleanup()
     said = out.getvalue()
     return (json.loads(said)["permissionDecisionReason"] if said else ""), len(reads)
 

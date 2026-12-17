@@ -1,11 +1,13 @@
 """Tests for loop_paths.py: where a production repo's specs live."""
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -553,6 +555,47 @@ class LoopPaths(RepoCase):
         os.chmod(os.path.join(folder, "objects/11"), 0o555)
         loop_paths.rmtree(folder)
         self.assertFalse(os.path.exists(folder))
+
+    def busy_tree(self):
+        """A folder, and a shutil.rmtree stand-in that reports its file as busy to the retry, as a refilling writer does."""
+        sys.path.insert(0, SCRIPTS)
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        write(folder, "busy", "x\n")
+
+        def refuse(_path):
+            raise OSError("busy")
+
+        def fake(path, **handlers):
+            (handlers.get("onexc") or handlers["onerror"])(refuse, os.path.join(path, "busy"), OSError("busy"))
+        return folder, fake
+
+    def test_rmtree_waits_no_more_once_its_time_is_up(self):
+        import loop_paths
+        folder, fake = self.busy_tree()
+        began = time.monotonic()
+        with mock.patch.object(loop_paths.shutil, "rmtree", fake):
+            loop_paths.rmtree(folder, ignore_errors=True, until=time.monotonic() - 1)
+        self.assertLess(time.monotonic() - began, loop_paths.RETRY_WAIT)
+
+    def test_rmtree_with_no_time_limit_still_retries_a_busy_file_and_then_raises(self):
+        import loop_paths
+        folder, fake = self.busy_tree()
+        slept = []
+        with mock.patch.object(loop_paths.shutil, "rmtree", fake), mock.patch.object(loop_paths.time, "sleep", slept.append):
+            with self.assertRaises(OSError):
+                loop_paths.rmtree(folder)
+        self.assertEqual(slept, [loop_paths.RETRY_WAIT] * (loop_paths.RETRIES - 1))
+
+    def test_remove_private_holds_its_own_bound_when_every_removal_is_busy(self):
+        import loop_paths
+        folder, fake = self.busy_tree()
+        began = time.monotonic()
+        with mock.patch.object(loop_paths.shutil, "rmtree", fake), mock.patch.object(loop_paths, "REMOVE_SECONDS", 0.5):
+            with mock.patch.object(sys, "stderr", io.StringIO()) as seen:
+                loop_paths.remove_private(folder)
+        self.assertLess(time.monotonic() - began, 0.5 + loop_paths.RETRY_WAIT)
+        self.assertIn(folder, seen.getvalue())
 
     def test_repos_json_is_written_whole_and_leaves_no_temporary_file(self):
         self.paths("set", "--specs", self.specs)
