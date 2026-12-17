@@ -39,5 +39,6 @@ test_save_findings_tidy
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity
+test_verify_fix_close
 test_windows_audit
 test_yagni_sm2

@@ -200,11 +200,14 @@ def main(argv=None):
         if refused is not None:
             return refused
     else:
-        recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        recorded, rewritten = verify_checkout.trusted_commit(checkout)
+        if rewritten:
+            stop(f"{checkout} is not what prepare recorded: its marker and the record in the loop's home name "
+                 "different commits")
         head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
         if head != recorded:
-            stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): "
-                 "it is not what was verified")
+            stop(f"{checkout} is at {head}, not at the commit prepare recorded: it is not what was verified")
         if os.path.realpath(checkout) not in verify_checkout.read_record():
             stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
     commands = allowed_commands()
