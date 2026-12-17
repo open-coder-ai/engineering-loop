@@ -1,0 +1,10 @@
+test_approver
+test_check_tests_locked
+test_lock_strict
+test_loop_md_no_lazy_fetch
+test_project_deliver
+test_project_deliver_locks
+test_project_final
+test_project_lock
+test_project_review_at_merge
+test_skill_commands

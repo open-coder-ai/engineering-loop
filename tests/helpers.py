@@ -285,20 +285,18 @@ CPU = cpu_clock()
 
 
 def growth(work, size, clock=None, runs=3):
-    """Return how many times longer work(4 * size) takes than work(size), each the best of `runs` (a floor of 2 ms on
-    the small one keeps a timer's grain from making the ratio huge). CPU time by default, so a busy runner does not
-    stretch it; pass time.perf_counter for work that runs in a child process."""
+    """Return how many times longer work(4 * size) takes than work(size), each the best of `runs`, the two sizes timed
+    in turn so a slow patch of the machine lands on both (a floor of 2 ms on the small one keeps a timer's grain from
+    making the ratio huge). CPU time by default, so a busy runner does not stretch it; pass time.perf_counter for work
+    that runs in a child process."""
     clock = clock or CPU
-
-    def best(n):
-        taken = []
-        for _ in range(runs):
+    taken = {size: [], 4 * size: []}
+    for _ in range(runs):
+        for n in taken:
             started = clock()
             work(n)
-            taken.append(clock() - started)
-        return min(taken)
-
-    return best(4 * size) / max(best(size), 0.002)
+            taken[n].append(clock() - started)
+    return min(taken[4 * size]) / max(min(taken[size]), 0.002)
 
 
 def assert_linear(case, work, size, label=None, **options):
