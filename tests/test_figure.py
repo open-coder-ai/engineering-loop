@@ -28,6 +28,7 @@ LIBRARIES = (
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by write, no CLI
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
+    "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
@@ -185,6 +186,7 @@ LIBRARIES = (
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
+    "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and word order; imported, no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
     "verify_folder.py",  # TEMPORARY (SC-3e): library of verify_checkout.py, run_in_checkout.py and verify_record.py; not drawn

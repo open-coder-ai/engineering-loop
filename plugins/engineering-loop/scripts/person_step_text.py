@@ -30,6 +30,8 @@ WHAT = {
     "clean --failed-too": "remove the dry-run sandbox {target} although its last report failed: a failed dry run is "
                           "evidence, and it is gone once removed",
     "doctor --fix": "install what this machine lacks, and nothing else, with its own package manager: {target}",
+    "snapshot": "take a snapshot of {target}: hash every file under it into the store and print the head, which you "
+                "keep as the anchor where the agent cannot write; read the head it prints",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -67,6 +69,10 @@ def target(words):
     if words[0] == "doctor":
         import onboard_fix  # here, not at the top: only this prompt needs the doctor's checks
         return onboard_fix.preview()
+    if words[0] == "snapshot":
+        import person_step_lead  # here, not at the top: only this prompt reads folder_backend's parser
+        found = person_step_lead.snapshot_args(words)
+        return f"{found[0]} (store {found[1]})" if found else "nothing: the script refuses these words"
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

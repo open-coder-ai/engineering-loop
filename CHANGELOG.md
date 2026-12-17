@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.36.
+Version 0.3.39.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
@@ -20,6 +20,42 @@ Version 0.3.36.
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
   `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+- TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
+  (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
+  the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
+  `doctor --fix` is); the Allow is the moment the command's snapshot is taken and the head it prints, the anchor,
+  is shown to the person; the loop's own snapshots (at a lock, at delivery) take no prompt. In a person's own terminal it runs as before. The hook reads the command word after
+  `--state STORE` (`person_step_lead.py`); `folder_backend.py` stops accepting abbreviated options. `folder-mode.md`
+  gives the command once. The dry-run skill runs the driver or lead command itself, in the background, once the
+  person says to go ahead (it had the person type it); the run skill runs `preflight.py check` itself, as
+  `project-lead` already did; `project-lead`, `rules` and `project-split.md` no longer offer "in their own terminal"
+  for `resume --lift-stop`, `unpark` or `approve`; `project-mode.md` has the lead start the driver. The setup skill's
+  Chock block stays typed.
+
+- BUDGET-FIX: the run budget counts what ran, and a correct run under a limit is no longer stopped (review C-R).
+  - A reply saved with `save-findings` keeps the tokens the hook saw: the hook now keeps them as a `usage` event while
+    the reply is unsaved, and the closing record (and a by-hand `end --findings-file`) carries them. With any token
+    limit, the next `begin` was refused ("token budget cannot be checked") after the first shell-less agent.
+  - The agent-run count is the returns plus the starts still open, not the larger of starts and returns: a return
+    with no start no longer cancels out an agent still running (limit 2 let three runs begin).
+  - `record agent` and `end` refuse a second return for a start already closed, and a return with typed counts or no
+    file for a start that named a findings file; the counts are the saved file's.
+  - The agent pre-hook waits at most 5 seconds for the budget lock (its own limit is 10) and then refuses the call
+    with the reason, where it was killed with nothing recorded; a by-hand `begin` still waits 60 seconds and exits 3
+    (was 2) when the lock stays held.
+  - The summary's Gate refusals line counts only the gate sessions that made a call since the run's first event.
+- A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
+  non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
+  most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
+  The stop reason, which is saved in status.json and published to the specs repo, carries only the failing checks'
+  numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
+  and a failing one still stops.
+
+- Check 6 runs its commands with the same Python environment in a hand run and under start (RUN4-START part 2, from
+  review C-P1): PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1 always, and the driver's private PYTHONPYCACHEPREFIX
+  never. Before, only start set them, so a test dependency in the user site passed by hand and failed under start with
+  ModuleNotFoundError. A hand run now fails as start would. A new test runs start with the real preflight (its real
+  argv, cwd, time limit and environment, no stub) on a passing fixture.
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
   The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config

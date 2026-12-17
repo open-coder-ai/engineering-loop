@@ -109,3 +109,4 @@ test_state_gate_branches
 test_state_integrity
 test_tests_commit_message
 test_tests_commit_subject
+test_typed2

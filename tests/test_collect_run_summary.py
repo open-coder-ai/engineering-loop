@@ -319,8 +319,8 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_runs_recorded_without_a_start_still_count(self):
         self.record("start", "--stage", "spec", "--agent", "spec-critic-agent")
-        for _ in range(2):
-            self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.record("agent", "--stage", "plan", "--agent", "planner-agent")  # a run whose start was never recorded
         self.assertIn("2 of 5 agent runs", self.budget("--runs", "5")[1])
 
     def test_a_run_with_limit_n_may_start_n_agents_and_the_next_budget_check_says_reached(self):
