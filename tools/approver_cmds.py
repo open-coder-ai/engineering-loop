@@ -4,22 +4,8 @@ import re
 
 
 Problem = tuple  # (rule name, why)
-READ_ONLY_GIT = {"status", "log", "diff", "show", "ls-files", "ls-remote", "ls-tree", "rev-parse", "rev-list",
-                 "describe", "blame", "grep", "cat-file", "shortlog", "merge-base", "name-rev", "for-each-ref",
-                 "show-ref", "version", "help", "check-ignore", "var", "diff-tree", "diff-index", "count-objects"}
-GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
-CLONE_VALUE = {"-b", "--branch", "--depth", "-o", "--origin", "--reference", "--separate-git-dir", "-c", "--config",
-               "-j", "--jobs", "--filter", "--template", "-u", "--upload-pack", "--server-option", "--shallow-since"}
-FORCE_LONG = ("--force", "--force-with-lease", "--force-if-includes")
-PUSH_KEY = re.compile(r"^remote\.[^=]*\.(?:push|mirror)$", re.I)
-UNREADABLE_KEY = re.compile(r"^(?:alias\..*|url\..*|remote\.[^=]*\.(?:pushurl|url|proxy)|core\.(?:sshcommand|hookspath|"
-                            r"fsmonitor|pager|editor|askpass)|credential.*|include.*|sequence\.editor|"
-                            r"gpg\.program|diff\.external|http\..*)$", re.I)
-CONFIG_WRITE_FLAGS = ("--add", "--replace-all", "--unset", "--unset-all", "--edit", "-e", "--rename-section",
-                      "--remove-section")
 REF_API = re.compile(r"\b(?:delete(?:Ref|Repository)|update(?:Ref|Refs))\b")
 FORCE_FIELD = re.compile(r"\bforce\b[\"']?\s*[=:]\s*[\"']?true", re.I)
-NET_GIT = {"push", "remote", "clone", "fetch", "pull", "ls-remote", "submodule"}
 TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--notes", "--subject", "--description"}
 UNKNOWN = re.compile(r"[$`]")
 DELETE_METHOD = re.compile(r"^(?:-X|--method|--request)?=?DELETE$", re.I)
@@ -54,13 +40,10 @@ def delete_method(words):
     return False
 
 
-def config_key(key, writing):
-    """Return a Problem when setting this git config key could force-push, delete, or hide where a push goes."""
-    if PUSH_KEY.match(key):
-        return "force-push", f"setting {key} can make a plain push force or mirror"
-    if writing and UNREADABLE_KEY.match(key):
-        return "unanalyzable", f"setting {key} changes what a later git command does, so it cannot be judged"
-    return None
+def abbrev(word, longs, minimum=3):
+    """Return True when a word is a long option of the list, or a prefix of one (git accepts unique prefixes)."""
+    head = word.split("=", 1)[0]
+    return head.startswith("--") and len(head) >= minimum and any(name.startswith(head) for name in longs)
 
 
 def api_rules(text):
@@ -72,77 +55,6 @@ def api_rules(text):
         return "force-push", "a forced ref update is refused"
     if "git/refs" in text and re.search(r"(?i)(?:-X|--method|--request)[ =]?(?:PATCH|PUT)\b", text):
         return "force-push", "changing a ref through the API is refused"
-    return None
-
-
-def git_rules(words, cfg):
-    """Return a Problem for a git command line, or None."""
-    sub, index, places = None, 1, []
-    while index < len(words):
-        word = words[index]
-        if word == "-c" and index + 1 < len(words):
-            if UNKNOWN.search(words[index + 1]):
-                return "unanalyzable", "a git -c setting holds a word only known at run time"
-            bad = config_key(words[index + 1].split("=", 1)[0], True)
-            if bad:
-                return bad
-            index += 2
-        elif word.split("=")[0] in GIT_GLOBAL_VALUE:
-            places.append(words[index + 1] if "=" not in word and index + 1 < len(words) else word.split("=", 1)[-1])
-            index += 1 if "=" in word else 2
-        elif word.startswith("-"):
-            index += 1
-        else:
-            sub = word
-            break
-    rest = words[index + 1:]
-    if sub is None:
-        return None
-    if sub not in READ_ONLY_GIT:
-        for place in places:
-            why = cfg.writable(place)
-            if why:
-                return "write-outside-root", f"git {sub} would change a repository: {why}"
-    flags = short_flags(rest)
-    if sub in NET_GIT and any(UNKNOWN.search(w) for w in rest):
-        return "unanalyzable", f"git {sub} has a word only known at run time ($ or a backtick), so it cannot be judged"
-    if sub == "push":
-        if any(w.startswith(FORCE_LONG) for w in rest) or "f" in flags or any(
-                w.startswith("+") or ":+" in w for w in positionals(rest)):
-            return "force-push", "a force push is refused"
-        if "--delete" in rest or "d" in flags or "--mirror" in rest or "--prune" in rest or any(
-                w.startswith(":") for w in positionals(rest)):
-            return "delete", "a push that deletes a branch is refused"
-    if sub == "branch" and ("--delete" in rest or flags & {"d", "D"}):
-        return "delete", "deleting a branch is refused"
-    if sub == "update-ref" and "-d" in rest:
-        return "delete", "deleting a ref is refused"
-    if sub == "remote" and any(w.startswith("--mirror") for w in rest):
-        return "force-push", "a mirror remote pushes every ref, deletions and forced updates included"
-    if sub == "config":
-        keys = positionals(rest, {"--file", "-f", "--blob", "--type", "--default"})[:1]
-        writes = len(positionals(rest, {"--file", "-f", "--blob", "--type", "--default"})) > 1 or any(
-            w in rest for w in CONFIG_WRITE_FLAGS)
-        bad = config_key(keys[0], True) if keys and writes else None
-        if bad:
-            return bad
-    if sub == "config" and ("--global" in rest or "--system" in rest) and not any(
-            w in rest for w in ("--get", "--get-all", "--get-regexp", "--list", "-l")):
-        return "write-outside-root", "git config --global or --system writes outside the test root"
-    targets = []
-    if sub == "clone":
-        found = positionals(rest, CLONE_VALUE)
-        targets = found[1:2]
-    elif sub == "init":
-        targets = positionals(rest, {"--template", "-b", "--initial-branch", "--separate-git-dir"})[:1]
-    elif sub == "worktree" and rest[:1] == ["add"]:
-        targets = positionals(rest[1:], {"-b", "-B", "--reason"})[:1]
-    elif sub == "config" and "--file" in rest and rest.index("--file") + 1 < len(rest):
-        targets = [rest[rest.index("--file") + 1]]
-    for target in targets:
-        why = cfg.writable(target)
-        if why:
-            return "write-outside-root", f"git {sub}: {why}"
     return None
 
 
@@ -194,8 +106,12 @@ def gh_rules(words, cfg):
                 return bad
     if pos[:2] == ["repo", "delete"]:
         return "delete", "deleting a repository is refused"
-    if pos[:1] == ["pr"] and any(w in ("--delete-branch", "-d") for w in rest):
+    if pos[:1] == ["pr"] and any(w == "-d" or abbrev(w, ("--delete-branch",), 4) for w in rest):
         return "delete", "deleting a branch is refused"
+    if pos[:1] in (["alias"], ["extension"], ["config"]):
+        return "unanalyzable", f"gh {pos[0]} changes what a later gh command does, so it cannot be judged"
+    if pos[:1] == ["api"] and "graphql" in pos[1:2] and re.search(r"(?i)\bmutation\b", " ".join(rest)):
+        return "unanalyzable", "a GraphQL mutation can name a repository by node id, which is not matched to the list"
     if pos[:1] == ["repo"] and len(pos) > 2:
         return gh_repo_word(pos[2], cfg)
     if pos[:1] == ["api"] and len(pos) > 1:
@@ -219,12 +135,19 @@ def http_rules(words, cfg):
         return "delete", "an HTTP DELETE is refused"
     if any("graphql" in w for w in words) and any(w.startswith("@") or "=@" in w for w in words[1:]):
         return "unanalyzable", "a GraphQL body read from a file is not judged"
+    wget = os.path.basename(words[0]) == "wget"
+    values = {"-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--trace", "--trace-ascii", "--stderr",
+              "--output-dir", "--libcurl", "-P", "--directory-prefix"} if not wget else {
+        "-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix",
+        "--save-cookies", "--save-headers"}
     for index, word in enumerate(words[1:], 1):
-        value = None
-        if word in ("-o", "--output", "--output-dir", "-O", "-P", "--directory-prefix") and index + 1 < len(words):
-            value = words[index + 1] if word != "-O" or words[0].endswith("wget") else None
-        elif word.startswith("--output="):
-            value = word.split("=", 1)[1]
+        head, equal, value = word.partition("=")
+        if head in values:
+            value = value if equal else (words[index + 1] if index + 1 < len(words) else "")
+        elif re.match(r"^-[a-zA-Z]", word) and word[:2] in values and len(word) > 2 and not word.startswith("--"):
+            value = word[2:]
+        else:
+            continue
         why = cfg.writable(value) if value else None
         if why:
             return "write-outside-root", f"{os.path.basename(words[0])}: {why}"

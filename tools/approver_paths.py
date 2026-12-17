@@ -7,21 +7,28 @@ CREDENTIALS = re.compile(
     r"(?:^|[/\s=:'\"])(?:\.ssh(?:/|$|\s|['\"])|\.git-credentials|\.netrc|_netrc|\.config/gh(?:/|$|\s|['\"])"
     r"|\.config/git/credentials|\.config/gcloud|\.aws(?:/|$|\s|['\"])|\.gnupg|\.npmrc|\.pypirc|\.docker/config\.json"
     r"|\.kube/config|\.claude/\.credentials|\.claude\.json|id_(?:rsa|dsa|ecdsa|ed25519)\b|etc/shadow"
-    r"|proc/[^\s/]+/environ)")
+    r"|proc/(?:[^\s]*/)?environ)")
 CREDENTIAL_COMMANDS = re.compile(r"\bgh\s+auth\s+(?:token|status\b[^;&|]*--show-token)|\bgit\s+credential\b"
                                  r"|\bgit\s+config\b[^;&|]*\bcredential")
 SECRET_VARIABLE = re.compile(r"\$\{?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)\w*", re.I)
-UNREADABLE_REPO = re.compile(r"(?:github\.com[:/]+|(?:^|[\s'\"/])repos/|://)[^\s'\"/]*[$`%]|(?:github\.com[:/]+|"
-                             r"(?:^|[\s'\"/])repos/)[^\s'\"]*[$`%]")
-GITHUB_SLUG = re.compile(r"(?<!api\.)github\.com[:/]+([\w.-]+)/([\w.-]+)")
-DOT_PATH = re.compile(r"(?:github\.com[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*/\.\.(?:/|$|[\s'\"])", re.I)
+UNREADABLE_REPO = re.compile(r"(?:github\.com\.?[:/]+|(?:^|[\s'\"/])repos/|://)[^\s'\"/]*[$`%]|(?:github\.com\.?"
+                             r"[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*[$`%]", re.I)
+GITHUB_SLUG = re.compile(r"(?<!api\.)github\.com\.?[:/]+([\w.-]+)/([\w.-]+)", re.I)
+REPO_BY_ID = re.compile(r"(?:^|[\s'\"/])repositories/\d", re.I)
+DOT_PATH = re.compile(r"(?:github\.com\.?[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*/\.\.(?:/|$|[\s'\"])", re.I)
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL|PRIVATE_?KEY", re.I)
 CREDENTIAL_NAMES = (".ssh", ".aws", ".gnupg", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker",
                     ".kube", ".claude", ".claude.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "hosts.yml",
                     "credentials", "shadow", "environ", "gcloud")
-API_SLUG = re.compile(r"(?:^|[\s'\"/])repos/([\w.-]+)/([\w.-]+)")
+API_SLUG = re.compile(r"(?:^|[\s'\"/])repos/([\w.-]+)/([\w.-]+)", re.I)
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 SILENT = ("/dev/null", "/dev/stdout", "/dev/stderr")
+SYSTEM_FOLDERS = ("/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/proc", "/sys", "/dev", "/boot", "/run",
+                  "/var", "/opt", "/srv", "/tmp", "/home", "/mnt", "/media", "/root", "/snap", "/usr/local")
+INSIDE_SYSTEM = ("/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/proc", "/sys", "/dev", "/boot")
+HOME_CREDENTIALS = (".ssh", ".aws", ".config/gh", ".gnupg", ".docker", ".kube", ".netrc", ".git-credentials",
+                    ".npmrc", ".pypirc", ".claude", ".claude.json", ".config/git", ".config/gcloud")
+MAX_BRACES = 64
 
 
 class StartError(ValueError):
@@ -45,6 +52,11 @@ class Config:
         if root == home or home.startswith(root.rstrip(os.sep) + os.sep) or os.path.dirname(root) == root:
             raise StartError("--test-root must be a folder made for the test: not the filesystem root, a home "
                              "folder, or a folder that holds one")
+        if root in SYSTEM_FOLDERS or any(root == f or root.startswith(f + os.sep) for f in INSIDE_SYSTEM):
+            raise StartError("--test-root must be a folder made for the test, not a system folder")
+        if credential_problem(root + "/") or any(
+                root == c or root.startswith(c + os.sep) for c in credential_places(home)):
+            raise StartError("--test-root must not be, or be inside, a credentials folder")
         slugs = [repo.strip() for part in (repos or []) for repo in part.split(",") if repo.strip()]
         if not slugs:
             raise StartError("--repo is required: name every repository the test may touch, as owner/name")
@@ -68,16 +80,40 @@ class Config:
         path = os.path.expanduser(path)
         return os.path.realpath(path if os.path.isabs(path) else os.path.join(self.root, path))
 
-    def writable(self, path):
-        """Return None when a write to the path is allowed, else why not."""
+    def writable(self, path, git=True):
+        """Return None when a write to the path is allowed, else why not (git: also refuse .git/ and gh config)."""
         if "$" in path or "`" in path:
             return f"cannot tell where {path!r} is, so a write there is refused"
         if path in SILENT:
             return None
-        resolved = self.resolve(path)
-        if resolved == self.log_path:
-            return "the approver's own log is not writable"
-        return None if self.inside(resolved) else f"{path!r} is outside the test root"
+        if re.match(r"^~[^/]", path):
+            return f"{path!r} names another or a remembered folder, so where it is cannot be read"
+        variants = expand_braces(path)
+        if variants is None:
+            return f"{path!r} expands to too many paths to judge"
+        for variant in variants:
+            resolved = self.resolve(variant)
+            if resolved == self.log_path:
+                return "the approver's own log is not writable"
+            if not self.inside(resolved):
+                return f"{path!r} is outside the test root"
+            parts = resolved[len(self.root):].split(os.sep)
+            if git and (".git" in parts or ".gitconfig" in parts or parts[-2:] == [".config", "gh"]
+                        or ".config/gh/" in resolved):
+                return f"{path!r} is inside .git/ or a git or gh config, which a write must not change"
+        return None
+
+    def search_problem(self, path):
+        """Return why reading or searching this path would reach credentials (a folder that holds them too)."""
+        for variant in expand_braces(path) or [path]:
+            resolved = self.resolve(variant)
+            why = credential_problem(resolved + "/")
+            if why:
+                return why
+            if any(place == resolved or place.startswith(resolved.rstrip(os.sep) + os.sep)
+                   for place in credential_places(os.path.realpath(os.path.expanduser("~")))):
+                return "it covers a folder that holds credentials"
+        return None
 
     def repo_allowed(self, owner, name):
         """Return True when owner/name is one of the repositories named at start."""
@@ -87,6 +123,8 @@ class Config:
         """Return why the text names a repository that is not listed, or None."""
         if DOT_PATH.search(text):
             return "a repository address holds a .. segment, so which repository it names cannot be read"
+        if REPO_BY_ID.search(text):
+            return "a repository addressed by its number cannot be matched to the list"
         if UNREADABLE_REPO.search(text):
             return "a repository address holds $, a backtick or %, so which repository it names cannot be read"
         for pattern in (GITHUB_SLUG, API_SLUG):
@@ -96,10 +134,44 @@ class Config:
         return None
 
 
+def credential_places(home):
+    """Return the credential files and folders under a home folder."""
+    return [os.path.join(home, place) for place in HOME_CREDENTIALS]
+
+
+def expand_braces(word, limit=MAX_BRACES):
+    """Return the paths a word with {a,b} braces stands for (nested ones too), or None when there are too many."""
+    found, queue = [], [word]
+    while queue:
+        item = queue.pop()
+        match = re.search(r"\{([^{}]*,[^{}]*)\}|\{(-?\d+)\.\.(-?\d+)\}", item)
+        if not match:
+            found.append(item)
+        elif match.group(1) is not None:
+            queue += [item[:match.start()] + part + item[match.end():] for part in match.group(1).split(",")]
+        else:
+            low, high = int(match.group(2)), int(match.group(3))
+            if abs(high - low) > limit:
+                return None
+            queue += [item[:match.start()] + str(n) + item[match.end():]
+                      for n in range(min(low, high), max(low, high) + 1)]
+        if len(found) + len(queue) > limit:
+            return None
+    return found
+
+
 def credential_problem(text):
-    """Return why the text reads a credential, or None."""
-    if CREDENTIALS.search(text) or CREDENTIAL_COMMANDS.search(text) or SECRET_VARIABLE.search(text):
-        return "it reads a credential (an ssh, git, gh, cloud or token file, a token variable or a token command)"
+    """Return why the text reads a credential, or None. Paths are normalized first (//, /./, .., braces, ~)."""
+    if CREDENTIAL_COMMANDS.search(text) or SECRET_VARIABLE.search(text) or "${!" in text:
+        return "it reads a credential (a token command or variable, or an indirect variable)"
+    seen = [text]
+    for token in re.split(r"\s+", text):
+        token = token.strip("'\"")
+        if "/" in token or token.startswith("~"):
+            for variant in expand_braces(token) or [token]:
+                seen.append(" " + os.path.normpath(os.path.expanduser(variant)))
+    if any(CREDENTIALS.search(item) or CREDENTIALS.search(item.lower()) for item in seen):
+        return "it reads a credential (an ssh, git, gh, cloud or token file or folder)"
     return None
 
 

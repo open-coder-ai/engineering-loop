@@ -15,6 +15,8 @@ SECRET_TEXT = [
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
     re.compile(r"\bnpm_[A-Za-z0-9]{30,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"),
+    re.compile(r"(?i)\bauthorization\b[\"']?\s*[=:]\s*[\"']?(?:token|bearer|basic)?\s*[^\s\"']+"),
+    re.compile(r"(?i)\b(?:token|bearer|basic)\s+[0-9a-f]{40}\b"),
     re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"(?i)\b[\w-]*(token|secret|passw\w*|api[_-]?key|credential)[\w-]*\s*[=:]\s*[\"']?[^\s\"']{4,}"),
     re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"),

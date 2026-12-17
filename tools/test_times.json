@@ -8761,6 +8761,15 @@
   "test_approver.Writes.test_a_symlink_out_of_the_root_does_not_hide_a_write": 0.001,
   "test_approver.Writes.test_a_write_outside_the_test_root_is_refused": 0.003,
   "test_approver.Writes.test_the_correct_form_passes": 0.003,
-  "test_approver.Writes.test_the_log_is_not_writable": 0.001
+  "test_approver.Writes.test_the_log_is_not_writable": 0.001,
+  "test_approver.Allow.test_the_listed_tools_are_allowed_and_every_other_one_is_refused": 0.002,
+  "test_approver.FifthRound.test_a_file_that_git_or_gh_would_read_as_config_is_not_writable": 0.003,
+  "test_approver.FifthRound.test_a_shell_fed_from_stdin_is_refused": 0.002,
+  "test_approver.FifthRound.test_a_test_root_that_is_a_system_or_credentials_folder_is_refused": 0.003,
+  "test_approver.FifthRound.test_abbreviated_options_and_other_ways_to_push_are_refused": 0.004,
+  "test_approver.FifthRound.test_an_authorization_token_is_redacted_in_the_log": 0.001,
+  "test_approver.FifthRound.test_credentials_by_path_spelling_or_dump_are_refused": 0.002,
+  "test_approver.FifthRound.test_more_ways_to_name_an_unlisted_repository_are_refused": 0.003,
+  "test_approver.FifthRound.test_more_ways_to_write_outside_the_root_are_refused": 0.005
  }
 }

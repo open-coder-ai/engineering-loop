@@ -1,9 +1,10 @@
 """The test approver's reading of a shell command: split it into commands and judge each one."""
 import os
 import re
-import shlex
 
 import approver_cmds as cmds
+import approver_git
+from approver_lex import segments, substitutions
 import approver_writes
 from approver_env import LISTERS, assignment_problem, lists_variables
 from approver_cmds import UNKNOWN as UNKNOWN_WORD
@@ -14,7 +15,6 @@ WRAPPERS = {"env", "sudo", "time", "nohup", "nice", "timeout", "command", "exec"
             "setsid", "ionice"}
 WRAPPER_VALUES = {"timeout": 1, "nice": 0, "sudo": 0, "xargs": 0}
 VALUE_FLAGS = {"-n", "-u", "-g", "-I", "-P", "-L", "-d", "-E", "-s", "-k"}
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w]*)\1")
 MAX_DEPTH = 4
 NETWORK_WORD = re.compile(r"(?:^|[\s/;&|'\"=(`])(?:git|gh|curl|wget)(?:$|[\s;&|'\")`])")
 DATA_COMMANDS = {"echo", "printf", "cat", "ls", "grep", "egrep", "fgrep", "rg", "head", "tail", "wc", "diff", "which",
@@ -25,83 +25,6 @@ JUDGED = ({"git", "gh", "curl", "wget", "cd", "pushd", "find", "mktemp", "ln", "
 ENV_VALUES = {"-C", "-u", "--chdir", "--unset"}
 COMMAND_FLAG = re.compile(r"^-[A-Za-z]*c$|^--command$")
 REMOTE_TOOLS = {"ssh", "scp", "sftp", "nc", "ncat", "netcat", "telnet"}
-def strip_heredocs(text):
-    """Return the text without the bodies of its here-documents (data, not commands)."""
-    lines, out, end = text.split("\n"), [], None
-    for line in lines:
-        if end is not None:
-            if line.strip() == end:
-                end = None
-            continue
-        out.append(line)
-        found = HEREDOC.search(line)
-        if found:
-            end = found.group(2)
-    return "\n".join(out)
-
-
-def break_lines(text):
-    """Return the text with each newline outside quotes turned into `;`."""
-    out, quote, escaped = [], "", False
-    for char in text:
-        if escaped:
-            escaped = False
-        elif char == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            quote = "" if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif char == "\n":
-            char = ";"
-        out.append(char)
-    return "".join(out)
-
-
-def substitutions(text):
-    """Return the text inside every $(...) and `...` in the text, outermost first."""
-    found, index = [], 0
-    while True:
-        index = text.find("$(", index)
-        if index < 0:
-            break
-        depth, end = 1, index + 2
-        while end < len(text) and depth:
-            depth += {"(": 1, ")": -1}.get(text[end], 0)
-            end += 1
-        found.append(text[index + 2:end - (1 if depth == 0 else 0)])
-        index += 2
-    parts = text.split("`")
-    found += parts[1::2]
-    return found
-
-
-def segments(text):
-    """Return (words, redirect targets) for each simple command in the text; raise ValueError if unreadable."""
-    lexer = shlex.shlex(break_lines(strip_heredocs(text)), posix=True, punctuation_chars=True)
-    lexer.whitespace_split, lexer.commenters = True, ""
-    tokens = list(lexer)
-    out, words, targets, index = [], [], [], 0
-    while index < len(tokens):
-        token = tokens[index]
-        if token and all(c in "();<>|&" for c in token):
-            if ">" in token:
-                nxt = tokens[index + 1] if index + 1 < len(tokens) else ""
-                if not (token.endswith("&") and (nxt.isdigit() or nxt == "-")) and nxt:
-                    targets.append(nxt)
-                index += 1
-            elif "<" in token:
-                index += 1
-            else:
-                out.append((words, targets))
-                words, targets = [], []
-        else:
-            words.append(token)
-        index += 1
-    out.append((words, targets))
-    return [(w, t) for w, t in out if w or t]
-
-
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}", "coproc"}
 
 
@@ -138,6 +61,8 @@ def judge_words(words, cfg, depth):
     if not words:
         return None
     cmd = os.path.basename(words[0])
+    if cmd.startswith("git-") and len(cmd) > 4:  # /usr/lib/git-core/git-push is `git push`
+        words, cmd = ["git", cmd[4:]] + words[1:], "git"
     if UNKNOWN_WORD.search(words[0]):
         return "unanalyzable", "the command's name is only known at run time ($ or a backtick)"
     if cmd == "alias":
@@ -145,6 +70,10 @@ def judge_words(words, cfg, depth):
     if cmd not in JUDGED and cmd not in SHELLS and cmd != "script" and any(
             NETWORK_WORD.search(w) for w in words[1:]):
         return "unanalyzable", f"git, gh, curl or wget runs behind {cmd}, a command this approver does not judge"
+    if cmd == "ps" and any(re.match(r"^[a-zA-Z]*e[a-zA-Z]*$", w) or w == "--environment" for w in words[1:]):
+        return "credentials", "ps with e shows every process's environment, which holds tokens"
+    if cmd == "printenv" and not [w for w in words[1:] if not w.startswith("-")]:
+        return "credentials", "printenv with no name prints the whole environment, which holds tokens"
     if cmd in ("env", "printenv") and len(words) == 1 or cmd in LISTERS and lists_variables(cmd, words[1:]):
         return "credentials", "it dumps the environment or the shell's variables, which hold tokens"
     if cmd == "printenv" and any(SECRET_NAME.search(w) for w in words[1:]):
@@ -159,6 +88,12 @@ def judge_words(words, cfg, depth):
         for index, word in enumerate(words[1:], 1):
             if COMMAND_FLAG.match(word):
                 return judge_text(words[index + 1], cfg, depth + 1) if index + 1 < len(words) else None
+        script = cmds.positionals(words[1:], {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
+        if cmd in SHELLS and (not script or script[0] == "-" or "-s" in words[1:]):
+            return "unanalyzable", f"{cmd} is fed its commands on stdin (a pipe, heredoc or here-string), not judged"
+    if any(re.search(r"/dev/stdin|/dev/fd/|/proc/self/fd/", w) for w in words[1:]) and cmd in ("source", ".", "bash",
+                                                                                           "sh", "zsh"):
+        return "unanalyzable", "a script read from stdin or a file descriptor is not judged"
     linking = cmd == "cp" and (cmds.short_flags(words[1:]) & {"s", "l"} or any(
         w in ("--symbolic-link", "--link") for w in words[1:]))
     if cmd == "ln" or linking:
@@ -168,9 +103,9 @@ def judge_words(words, cfg, depth):
                 return "write-outside-root", f"ln: a link to {target!r} would let later writes go outside ({why})"
     if cmd in ("cd", "pushd"):
         target = (cmds.positionals(words[1:]) or ["~"])[0]
-        why = None if target == "-" else cfg.writable(target)
+        why = "cd - goes to a folder this approver does not track" if target == "-" else cfg.writable(target, git=False)
         return ("write-outside-root", f"cd out of the test root: {why}") if why else None
-    problem = (cmds.git_rules(words, cfg) if cmd == "git" else cmds.gh_rules(words, cfg) if cmd == "gh"
+    problem = (approver_git.git_rules(words, cfg) if cmd == "git" else cmds.gh_rules(words, cfg) if cmd == "gh"
                else cmds.http_rules(words, cfg) if cmd in ("curl", "wget") else None)
     if problem:
         return problem

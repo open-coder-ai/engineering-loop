@@ -7,21 +7,23 @@ and a repository list. See tools/README.md.
 """
 import argparse
 import json
+import re
 import sys
 
 import approver_log
 from approver_paths import Config, StartError, credential_problem
 from approver_shell import judge_command
 
-SHELL_TOOLS = ("Bash", "Monitor")
+ALLOWED_TOOLS = ("Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit")
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
-READ_PATHS = {"Read": ("file_path",), "Glob": ("path", "pattern"), "Grep": ("path", "glob")}
 
 
 def decide(tool, tool_input, cfg):
     """Return (allow, rule, reason) for one permission request."""
     if not isinstance(tool, str) or not tool or not isinstance(tool_input, dict):
         return False, "bad-request", "the request names no tool or has no input object"
+    if tool not in ALLOWED_TOOLS:
+        return False, "tool-not-allowed", f"{tool} is not on the short list this approver answers for"
     try:
         problem = judge(tool, tool_input, cfg)
     except Exception as error:  # fail closed: a request the approver cannot judge is refused
@@ -29,29 +31,43 @@ def decide(tool, tool_input, cfg):
     return (False, *problem) if problem else (True, "default-allow", "nothing in this request is on the refusal list")
 
 
+def text_of(tool_input, key):
+    """Return a string field of the input, or None when it is missing or not text."""
+    value = tool_input.get(key)
+    return value if isinstance(value, str) and value else None
+
+
 def judge(tool, tool_input, cfg):
     """Return a (rule, why) refusal for the request, or None."""
-    if tool in SHELL_TOOLS:
+    if tool == "Bash":
         command = tool_input.get("command")
         if not isinstance(command, str):
-            return "bad-request", f"{tool} has no command text"
+            return "bad-request", "Bash has no command text"
         return judge_command(command, cfg)
-    if tool == "PowerShell":
-        return "unanalyzable", "PowerShell commands are not judged by this approver"
     if tool in WRITE_TOOLS:
-        path = tool_input.get(WRITE_TOOLS[tool])
-        if not isinstance(path, str) or not path:
+        path = text_of(tool_input, WRITE_TOOLS[tool])
+        if not path:
             return "bad-request", f"{tool} names no path"
-        why = credential_problem(path)
+        why = cfg.search_problem(path) or credential_problem(path)
         if why:
             return "credentials", why
         why = cfg.writable(path)
         return ("write-outside-root", f"{tool}: {why}") if why else None
-    for key in READ_PATHS.get(tool, ()):
+    if tool == "Read":
+        path = text_of(tool_input, "file_path")
+        if not path:
+            return "bad-request", "Read names no file"
+        why = cfg.search_problem(path)
+        return ("credentials", why) if why else None
+    for key in ("path", "pattern", "glob"):  # Glob and Grep: the folder, and the part of a pattern before a glob
         value = tool_input.get(key)
-        why = credential_problem(value) if isinstance(value, str) else None
-        if why:
-            return "credentials", why
+        if value is not None and not isinstance(value, str):
+            return "bad-request", f"{tool} {key} is not text"
+        if value and (key == "path" or value.startswith(("/", "~"))):
+            literal = re.split(r"[*?\[{]", value, 1)[0] or "."
+            why = cfg.search_problem(literal)
+            if why:
+                return "credentials", why
     return None
 
 
