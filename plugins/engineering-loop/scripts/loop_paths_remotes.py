@@ -42,6 +42,18 @@ def option_addresses(argv, at):
     return found
 
 
+def config_env_remote(argv):
+    """Say whether a git argv sets a remote setting with `--config-env` (`--config-env=<key>=<variable>` or the two
+    words): the address is in an environment variable this reader does not look up, so no local path is trusted."""
+    words = [str(word) for word in argv]
+    for index, word in enumerate(words):
+        value = word[len("--config-env="):] if word.startswith("--config-env=") else (
+            words[index + 1] if word == "--config-env" and index + 1 < len(words) else None)
+        if value is not None and REMOTE_VALUES.match(value.partition("=")[0]):
+            return True
+    return False
+
+
 def alternates_value(path):
     """Return a path as one entry of GIT_ALTERNATE_OBJECT_DIRECTORIES. The list splits at the path separator (`:`, or
     `;` on Windows), so an entry that holds one, or starts with a double quote, is written the way git reads it: in

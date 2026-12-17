@@ -71,13 +71,45 @@ class Untrusted(RepoCase):
         self.assertFalse(os.path.exists(self.marker), "a hook of the local remote ran")
         self.assertIsNone(self.head_of(self.evil))
 
-    def test_a_program_run_in_a_specs_repo_still_pushes_to_a_remote_the_loop_trusts(self):
+    def test_a_program_gets_no_file_transport_even_when_the_repos_remotes_are_trusted(self):
         self.git("remote", "add", "origin", self.good, repo=self.specs)
-        argv, env = loop_paths.harden(["sh", "-c", "git push origin main"], cwd=self.specs)
-        self.assertEqual(env.get("GIT_ALLOW_PROTOCOL"), "https:ssh:file")
-        done = subprocess.run(argv, env=env, cwd=self.specs, capture_output=True, text=True, check=False)
+        argv, env = loop_paths.harden(["sh", "-c", f"git push {self.evil} main"], cwd=self.specs)
+        self.assertEqual(env.get("GIT_ALLOW_PROTOCOL"), "https:ssh")
+        subprocess.run(argv, env=env, cwd=self.specs, capture_output=True, check=False)
+        self.assertFalse(os.path.exists(self.marker), "a hook of the untrusted repo ran")
+        self.assertIsNone(self.head_of(self.evil))
+
+    def test_a_trusted_local_remote_is_still_pushed_through_the_loops_own_git(self):
+        self.git("remote", "add", "origin", self.good, repo=self.specs)
+        done = self.pushed(self.specs, "origin", "main")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.head_of(self.good), self.git("rev-parse", "main", repo=self.specs))
+
+    def test_config_env_naming_a_remote_setting_allows_no_file_transport(self):
+        self.git("remote", "add", "origin", self.good)
+        for flags in (["--config-env=remote.origin.pushurl=EVIL"], ["--config-env", "remote.origin.pushurl=EVIL"]):
+            with self.subTest(flags=flags):
+                done = loop_paths.run_in(self.repo, ["push", "origin", "main"], flags=flags,
+                                         extra={"EVIL": self.evil}, capture_output=True, text=True, check=False)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertFalse(os.path.exists(self.marker), "a hook of the untrusted repo ran")
+        argv = ["git", "--config-env=remote.origin.pushurl=EVIL", "push", "origin"]
+        self.assertEqual(loop_paths.transport_list(argv, self.repo), "https:ssh")
+
+    def test_config_env_of_a_setting_that_is_no_remote_leaves_the_file_transport_as_it_was(self):
+        self.git("remote", "add", "origin", self.good)
+        argv = ["git", "--config-env=user.name=NAME", "push", "origin"]
+        self.assertEqual(loop_paths.transport_list(argv, self.repo), "https:ssh:file")
+
+    def test_a_remote_defined_in_the_global_config_runs_no_hook(self):
+        self.git("remote", "add", "origin", self.good)
+        home = os.path.join(self.root, "gh")
+        write(home, ".gitconfig", f"[remote \"side\"]\n\turl = {self.evil}\n")
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": os.path.join(home, "x")}):
+            done = self.pushed(self.repo, "side", "main")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertFalse(os.path.exists(self.marker), "a hook of the untrusted repo ran")
+            self.assertEqual(loop_paths.transport_list(["git", "push", "side", "main"], self.repo), "https:ssh")
 
     def test_a_program_run_in_a_specs_repo_with_no_remote_gets_https_and_ssh(self):
         self.assertEqual(loop_paths.harden(["gh", "pr", "list"], cwd=self.specs)[1].get("GIT_ALLOW_PROTOCOL"),

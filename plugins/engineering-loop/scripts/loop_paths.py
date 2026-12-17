@@ -40,7 +40,7 @@ from loop_paths_gitargs import (
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
     MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
-from loop_paths_remotes import address_named, option_addresses, alternates_value, sparse_flags
+from loop_paths_remotes import address_named, option_addresses, config_env_remote, alternates_value, sparse_flags
 from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
@@ -518,9 +518,9 @@ def remote_settings(folder):
     if GIT_CACHE is not None and key in GIT_CACHE:
         return GIT_CACHE[key]
     argv = ["git", "-C", folder, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
-            "--no-replace-objects", "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES]
+            "--no-replace-objects", "config", "-z", "--get-regexp", ERE_REMOTE_VALUES]
     done = RAW_RUN(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
-                   stdin=subprocess.DEVNULL,  # --local reads this repo's file only
+                   stdin=subprocess.DEVNULL,  # the system and global config count too: a remote may be named there
                    env={name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")})
     found = set()
     for entry in done.stdout.split("\0") if done.returncode == 0 else []:
@@ -549,7 +549,7 @@ def transport_list(argv, cwd):
               or word.startswith("file://")}
     places |= remote_settings(folder)
     places.discard(None)
-    if places and all(place in TRUSTED_LOCAL or place in local_remote_record() for place in places):
+    if places and not config_env_remote(argv) and places <= TRUSTED_LOCAL | local_remote_record():
         return TRANSPORTS + ":file"
     return TRANSPORTS
 
@@ -578,12 +578,12 @@ def plain_env(env, extra, argv=None, cwd=None):
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
-    process's) filtered, then `extra`, which the caller sets on purpose. A program run in a specs repo gets the same
-    GIT_ALLOW_PROTOCOL and no lazy fetch for the git it starts. Every git, in a specs repo or not, runs with
-    GIT_ALLOW_PROTOCOL at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote
-    that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
-    a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
-    does not contact a remote gets no transport at all (git_transports). Anything else comes back as it was given.
+    process's) filtered, then `extra`, which the caller sets on purpose. A program run in a specs repo gets https and
+    ssh only and no lazy fetch for the git it starts. Every git, in a specs repo or not, runs with GIT_ALLOW_PROTOCOL
+    at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote that is a local
+    path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from a partial clone
+    is never fetched through the remote its config names (the read fails instead); a git command that does not contact
+    a remote gets no transport at all (git_transports). Anything else comes back as it was given.
     With programs=(repo, args), the git argv also runs none of the programs the repository's config names: the `-c`
     pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
     config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
@@ -661,7 +661,7 @@ def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
                 values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
             values["GIT_CONFIG_COUNT"] = str(int(values["GIT_CONFIG_COUNT"]) + len(settings))
         return argv, {**specs_env(env), **values, **(extra or {}), **NO_LAZY_FETCH,
-                      "GIT_ALLOW_PROTOCOL": transport_list(["git"], top)}  # a git the program runs: the same transports
+                      "GIT_ALLOW_PROTOCOL": TRANSPORTS}  # a program's git: https and ssh only
     return argv, plain_env(env, extra)
 
 

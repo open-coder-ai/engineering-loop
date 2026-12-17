@@ -13,8 +13,9 @@ Version 0.3.52.
 
 - PATHS-FIX-B (review C-L 3, 6, 7, 9, 10, 11 and 13, and the nits 18, 19, 21, 22, 23, 24 and 30): the loop's git and
   the programs it starts run no code of a remote it does not trust.
-  - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL` for the git it starts, so a local remote's
-    hook no longer runs (6).
+  - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL=https:ssh` for the git it starts, so no local
+    remote's hook runs through it (6). A remote set with `--config-env` allows no `file`, and a remote named only in
+    the global or system config is read (L2 review).
   - `url.<base>.insteadOf` and `pushInsteadOf` count as a remote's address (the `<base>`), as do `push --repo=<path>`
     (and `--repo <path>`, `--rep=`) and a remote setting given with `-c` or `--config`; `file` stays allowed only
     when every such path is trusted (10, 11).
