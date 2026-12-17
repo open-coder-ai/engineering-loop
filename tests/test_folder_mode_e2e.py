@@ -58,7 +58,7 @@ HANDOFF = ["change.diff", "plan.md", "run-log.jsonl", "run-summary.md", "spec.md
 def put(path, text):
     """Write a text file, making its folder."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as out:
+    with open(path, "w", encoding="utf-8", newline="\n") as out:  # a hashed log keeps its bytes: no CRLF on Windows
         out.write(text)
 
 

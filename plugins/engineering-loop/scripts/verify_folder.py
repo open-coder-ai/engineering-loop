@@ -19,7 +19,7 @@ import unicodedata
 import folder_backend
 import gate_snapshot
 import loop_paths
-from loop_md import is_build_output
+import verify_folder_scan
 
 REGISTRY = "folder-checkouts.json"
 MARKER = ".engineering-loop-verify-folder"  # in the copy: the token prepare recorded; status ignores it
@@ -163,13 +163,9 @@ def differences(checkout):
         raise Cannot(str(error)) from error
     have.pop(MARKER, None)
     added, removed, modified = folder_backend.compare(want, have)
-    lines, built = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed], set()
-    for name in added:
-        if is_build_output(name):
-            built.add(name.split("/")[0])
-        else:
-            lines.append(f"added: {name}")
-    return lines, sorted(built)
+    lines = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed]
+    more, built = verify_folder_scan.added_lines(added, want, os.path.realpath(checkout))
+    return lines + more, built
 
 
 def status(checkout):

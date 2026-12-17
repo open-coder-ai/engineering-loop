@@ -24,6 +24,8 @@ PUSH = ("import json, os, subprocess, sys; git = lambda *a: subprocess.run(['git
         "'oldpwd': 'OLDPWD' in os.environ, 'seen': sorted(n for n in ('GH_TOKEN', 'SSH_AUTH_SOCK', 'GITHUB_TOKEN') "
         "if n in os.environ)}, open(sys.argv[1], 'w'))")
 
+EXE = sys.executable.replace("\\", "/")  # the form the allowed list holds (helpers.PY quotes the same string)
+
 
 class VerifyCheckoutReach(RepoCase):
     """H1: a test run in a real verify checkout reaches neither the production clone nor a credential."""
@@ -44,7 +46,7 @@ class VerifyCheckoutReach(RepoCase):
 
     def test_a_push_to_origin_lands_nowhere_and_no_token_is_seen(self):
         seen = os.path.join(self.checkout, "seen.json")  # the box allows writes in the checkout, not beside it
-        code, _, err = run_script("run_in_checkout.py", self.checkout, sys.executable, "-c", PUSH, seen,
+        code, _, err = run_script("run_in_checkout.py", self.checkout, EXE, "-c", PUSH, seen,
                                   env={**self.env, "GH_TOKEN": "leak", "SSH_AUTH_SOCK": "/agent", "OLDPWD": self.repo})
         self.assertEqual(code, 0, err)
         with open(seen, encoding="utf-8") as handle:

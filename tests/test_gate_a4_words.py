@@ -65,7 +65,7 @@ class GlobsAboveTheSpecsRepo(StateGateBase):
         code = self.code()
         for command in (f"rm -rf {code}/*", f"rm -rf {code}/sp*", "rm -rf ~/*", f"mv {code}/s* /tmp/gone"):
             for cwd in (self.repo, self.specs):
-                with self.subTest(command=command, cwd=cwd), mock.patch.dict(os.environ, {"HOME": code}):
+                with self.subTest(command=command, cwd=cwd), mock.patch.dict(os.environ, {"HOME": code, "USERPROFILE": code}):
                     self.assertTrue(self.state_refused(command, cwd), command)
 
     def test_a_glob_that_misses_the_specs_repo_stays_silent(self):

@@ -17,9 +17,9 @@ import tempfile
 import time
 
 import folder_backend
-import guard_scan
 import loop_folder
 import loop_paths
+import ship_scrub
 import verify_folder
 
 NAME = "handoff"
@@ -249,22 +249,15 @@ def spec_rel(spec_dir, folder):
     return None if rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel
 
 
-def scrub(pairs, copied, before, where):
-    """Refuse when the repo's secret checks find a secret-named file added, or a secret-shaped value that the change
-    adds (as guard_scan reports it: what the baseline text already held is not new)."""
-    from guard_checks import secrets
-    from guard_checks.base import ChangedFile
-    change = [ChangedFile(rel, old, new, "added" if old is None else "deleted" if new is None else "modified")
-              for rel, old, new in pairs]
-    prefix = f"{where}/" if where else f"{NAME}/"
-    change += [ChangedFile(prefix + name, None, data.decode("utf-8", "replace"), "added")
-               for name, data in copied.items() if where is None or prefix + name not in before]
-    found = secrets.secret_file_name(change)
-    found += guard_scan.added_findings(secrets.secret_pattern, change, guard_scan.baseline(change))
-    if found:
-        first = found[0]
-        refuse(f"cannot hand over: {len(found)} secret finding(s), first {first.check} in {first.file}"
-               + (f" line {first.line}" if first.line else "") + "; nothing was written")
+def baseline_reader(folder, base, number, before):
+    """Return baseline_text(rel): the bytes the baseline snapshot held for a file, or None when they cannot be read."""
+    root, state, numbers = loop_folder.sides(folder, base, str(number))[:3]
+    return lambda rel: loop_folder.text_of_side(root, state, numbers, before[rel], rel, False)
+
+
+def scrub(pairs, copied, before, where, baseline_text):
+    """Refuse when a secret-named file is added or a secret-shaped value is (see ship_scrub.scrub)."""
+    ship_scrub.scrub(pairs, copied, before, where, NAME, baseline_text)
 
 
 def check_old(target):
@@ -373,7 +366,7 @@ def handoff(spec_dir, folder, anchor, base):
     number = verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
     diff, pairs, notes, before, copies = diff_of(real, base, number)
-    scrub(pairs, copied, before, spec_rel(spec_dir, real))
+    scrub(pairs, copied, before, spec_rel(spec_dir, real), baseline_reader(real, base, number, before))
     return write(spec_dir, diff, copied, copies), notes
 
 

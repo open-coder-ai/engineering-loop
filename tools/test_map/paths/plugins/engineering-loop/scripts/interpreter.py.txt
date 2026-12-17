@@ -1,4 +1,5 @@
 test_agent_hooks
+test_confirmation2_commands
 test_figure
 test_gate_bootstrap
 test_gate_confread

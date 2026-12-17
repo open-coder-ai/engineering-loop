@@ -2,3 +2,4 @@ test_figure
 test_folder_mode_finish
 test_ship_folder
 test_skill_commands
+test_verify_fix_ship

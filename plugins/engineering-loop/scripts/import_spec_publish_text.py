@@ -11,8 +11,9 @@ CONTROL = re.compile(  # controls, bidi and zero-width marks, soft hyphen, varia
     "[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\u00ad"
     "\u180e\ufe00-\ufe0f\ufeff\u3164\U000e0000-\U000e007f]")
 TOKEN = re.compile(r"__[A-Z][A-Z_]*__")
+# the title holds no tag, no `<!` or `<?`, nothing that closes a comment (`-->`, `--!>`); `a < b`, `< !--` are text
 FEATURE_COMMENT = re.compile(
-    r"<!-- Imported item: [^<>\n]{1,200}\. Confirm the name: the loop runs by it\. -->")
+    r"<!-- Imported item: (?:(?!-->|--!>|<[A-Za-z/!?])[^\n]){1,200}\. Confirm the name: the loop runs by it\. -->")
 TEMPLATES_OF = {"brief.md": ("brief.md", "reference.md"), "backlog.md": ("backlog.md", "item.md"),
                 "rules.md": ("rules.md",), "decisions.md": ("decisions.md",), "preflight.md": ("preflight.md",),
                 "human-checks.md": ("human-checks.md",)}
@@ -34,7 +35,7 @@ def check_comments(name, text):
     allowed, feature, inside = template_lines(name), name.endswith("feature.md"), False
     for line in text.splitlines():
         row, opens = line.rstrip(), line.count("<!--")
-        if opens > 1 or (not opens and not inside and "-->" in row):
+        if opens > 1:
             stop(f"{name} holds a comment the templates do not hold: {row[:60]}")
         if (opens or inside) and row not in allowed and not (feature and FEATURE_COMMENT.fullmatch(row)):
             stop(f"{name} holds a comment the templates do not hold: {row[:60]}")

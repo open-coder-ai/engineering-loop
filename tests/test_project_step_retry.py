@@ -117,8 +117,9 @@ class StaleSpecFolder(StepLayout2):
 
     def leave(self, commit):
         """Put an earlier attempt's result.json in alpha's folder, committed in the specs repo or not."""
-        path = write(os.path.join(self.project, self.SPLIT), "alpha/result.json",
-                     json.dumps({"feature": "alpha", "state": "failed", "commit": None, "reason": "old"}))
+        path = os.path.normpath(write(os.path.join(self.project, self.SPLIT), "alpha/result.json",
+                                      json.dumps({"feature": "alpha", "state": "failed", "commit": None,
+                                                  "reason": "old"})))
         if commit:
             self.git("add", "-A", repo=self.specs)
             self.git("commit", "-q", "-m", "an earlier attempt", repo=self.specs)

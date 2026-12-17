@@ -8,6 +8,7 @@ from helpers import SYMLINKS, run_script, write
 from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, read
 
 import import_spec_publish  # noqa: E402
+import import_spec_publish_text  # noqa: E402
 
 MINE = "# a person's own brief, written while the import ran\n"
 
@@ -28,7 +29,8 @@ class Writes(Case):
                 code, _, error = self.publish(self.stage(kind), out)
                 self.assertEqual(code, 0, error)
                 self.assertEqual(tree(out), tree(os.path.join(EXPECTED, kind)))
-                self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
+                if os.name != "nt":  # Windows keeps no permission bits: its folders always read 0o777
+                    self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
 
     def test_the_six_files_are_written_to_an_existing_folder_and_nothing_else_is_touched(self):
         out = os.path.join(self.tmp, "held")
@@ -230,6 +232,13 @@ class Cleaning(Case):
         stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list: ", "Keep a | list <!-- x --> ")
         self.refused(stage, "comment")
         stage = self.edit(self.stage(), "brief.md", "- Different hours", "- <!-- Different hours")
+        self.refused(stage, "comment")
+
+    def test_an_arrow_in_a_cell_is_text_when_no_comment_is_open_and_a_comment_still_is_not(self):
+        """C-O-7: `-->` outside a comment closes nothing; one next to an opener is refused as before."""
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list:", "Cart --> checkout in one click:")
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "arrow"))[0], 0)
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list:", "Keep --> <!-- hid")
         self.refused(stage, "comment")
 
     def test_invisible_and_direction_characters_and_any_byte_order_mark_are_refused(self):
@@ -472,6 +481,24 @@ class Layout2(Case):
                 code, _, error, out = self.into("openspec-split", stage)
                 self.assertEqual(code, 2, error)
                 self.assertFalse(os.path.exists(out))
+
+    def title_text(self, title):
+        """Return the feature file of the staged split with this item title, as bytes."""
+        stage = self.split_stage()
+        self.edit(stage, "settings/feature.md", "Imported item: Settings.", f"Imported item: {title}.")
+        return read(stage, "settings/feature.md").encode()
+
+    def test_a_title_the_skill_allows_is_not_taken_for_a_comment(self):
+        """C-O-7: `a < b` and the skill's own `< !--` and `-- >` escapes in an item title."""
+        for title in ("a < b", "Cart < !-- x -- > y", "x > y", "a <3 b"):
+            with self.subTest(title=title):
+                import_spec_publish_text.check_text({"settings/feature.md": self.title_text(title)})
+
+    def test_a_title_that_closes_or_opens_a_comment_is_still_refused(self):
+        """C-O-7 control: a title that really would open, close or hide in a comment stays refused."""
+        for title in ("a --> <!-- x", "a <!-- b", "a --!> b", "a --> b", "<b>x</b>", "a <!x"):
+            with self.subTest(title=title), self.assertRaises(SystemExit):
+                import_spec_publish_text.check_text({"settings/feature.md": self.title_text(title)})
 
     def test_a_split_whose_project_folder_has_no_layout_marker_is_refused(self):
         os.remove(os.path.join(self.project, ".layout"))

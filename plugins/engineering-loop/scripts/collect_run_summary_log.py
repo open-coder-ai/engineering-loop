@@ -93,7 +93,7 @@ def add_event(spec_dir, kind, values):
     os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
     if kind != "repair":
         mend_cut_line(spec_dir)
-    with open(log_path(spec_dir), "a", encoding="utf-8") as handle:
+    with open(log_path(spec_dir), "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
         handle.write(json.dumps(event, sort_keys=True) + "\n")
     return event
 

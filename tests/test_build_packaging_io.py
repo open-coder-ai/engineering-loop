@@ -65,6 +65,8 @@ class ReadOnlyRebuild(unittest.TestCase):
                 packaging.remove_tree(tree)
             self.assertEqual((len(refused), os.path.exists(tree)), (1, False))
 
+    @unittest.skipIf(os.name == "nt", "shutil.rmtree opens no folder by descriptor on Windows: there is no open to refuse "
+                                     "(a read-only file is the test above)")
     def test_a_folder_that_cannot_be_opened_is_opened_up_and_removed_not_a_type_error(self):
         with tempfile.TemporaryDirectory() as folder:
             tree = os.path.join(folder, "tree")
@@ -88,6 +90,8 @@ class ReadOnlyRebuild(unittest.TestCase):
                 packaging.remove_tree(tree)
             self.assertEqual((len(refused) >= 2, os.path.exists(tree)), (True, False))
 
+    @unittest.skipIf(os.name == "nt", "shutil.rmtree opens no folder by descriptor on Windows: there is no open to refuse "
+                                     "(a read-only file is the test above)")
     def test_a_folder_that_stays_unreadable_is_an_error_not_a_loop(self):
         with tempfile.TemporaryDirectory() as folder:
             tree = os.path.join(folder, "tree")

@@ -102,7 +102,7 @@ class TheOneCommandRuns(unittest.TestCase):
 
     def run_shown(self, line):
         """Run a quick-start command with the plugin folder and each <model> filled; return (code, output)."""
-        words = shlex.split(line.replace("<plugin-folder>", PLUGIN).replace("<model>", MODEL))
+        words = shlex.split(line.replace("<plugin-folder>", PLUGIN.replace(os.sep, "/")).replace("<model>", MODEL))
         result = subprocess.run([sys.executable, *words[1:]], cwd=self.project, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", check=False, env={**os.environ, **self.env})
         return result.returncode, result.stdout + result.stderr

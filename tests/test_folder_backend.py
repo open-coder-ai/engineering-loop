@@ -29,7 +29,7 @@ class Base(unittest.TestCase):
         """Write a file under the project folder."""
         path = os.path.join(self.root, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb" if binary else "w", encoding=None if binary else "utf-8", newline=None) as out:
+        with open(path, "wb" if binary else "w", encoding=None if binary else "utf-8", newline=None if binary else "") as out:  # as given: no CRLF on Windows
             out.write(text)
 
     def run_fb(self, *args):
@@ -125,6 +125,17 @@ class Snapshot(Base):
         self.snap()
         code, out, err = self.run_fb("changed", "1", "2")
         self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_a_state_folder_that_is_the_root_does_not_snapshot_its_own_store(self):
+        """C-O-10: with --state equal to the root, the log, manifests, blobs and lock are not part of the manifest."""
+        self.state = self.root
+        self.snap()
+        self.snap()
+        code, out, err = self.run_fb("changed", "1", "2")
+        self.assertEqual((code, out, err), (0, "", ""))
+        code, out, err = self.run_fb("diff", "1", "2")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("log.jsonl", out + self.run_fb("show", "2")[1])
 
     def test_symlink_pointing_outside_the_root_is_not_followed(self):
         """A link to a file or a folder outside the root is skipped: its target is never read or stored."""
