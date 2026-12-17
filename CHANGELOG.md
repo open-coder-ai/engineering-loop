@@ -10,6 +10,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 ## Unreleased
 
 Version 0.3.92.
+- PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
+  with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
+  input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
+  ("a comment is never closed") so nothing after it goes unchecked in silence. The mock
+  check removes comments and `<style>` blocks with `check_backlog_mock.drop_between`, linear, with the two regexes'
+  output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
+  A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
 
 - BUDGET-FIX-2 (a false budget stop halted a run, from cloud S5):
   - A background agent's tokens reach the run log. The completion notice's count is read from the text the harness
@@ -23,6 +30,8 @@ Version 0.3.92.
     10^12 reads as unknown.
     A line that holds more than one notice open tag gives no count to any of its notices (each is still matched by its ids),
     so two real notices in one line cannot lend one the other's count.
+    Each such part is a `completed` return and never a cancel (a forged `failed` sibling would lower the run count); the
+    first return of a launch wins, and a later notice for it adds only its trusted tokens.
   - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
     ran (`write m (chosen, none ran)`), not `not recorded`.
   - Tests: `tests/test_budget_fix2.py`; one test of a forged count in a notice with no header now reads the harness's own usage fields.

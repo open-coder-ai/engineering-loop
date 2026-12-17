@@ -26,6 +26,7 @@ test_headless_rules
 test_intake_fix
 test_loop_migrate
 test_names_convention
+test_perf_text_2
 test_person_step
 test_preflight
 test_project_amend_cancel_layout2
