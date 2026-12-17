@@ -19,6 +19,10 @@ from gate_judge_git_names import (
 )
 
 
+ALTERNATES_REFUSAL = ("{how} writes .git/objects/info/alternates, the file that makes git read objects from other "
+                      "folders. Only a person changes it.")
+
+
 class JudgeGitHome:
     """The git rules of the loop gate's judge: the loop's home, links and hook files."""
 
@@ -159,6 +163,22 @@ class JudgeGitHome:
             return own
         return list(dict.fromkeys(own + self.hook_files_written(program, args, folder)))
 
+    def alternates_written(self, program, paths, folder, how):
+        """Return the refusal for a write to objects/info/alternates of a repo the loop judges: git reads objects from
+        every folder it names, so a session that writes it brings another repo's objects (and its hooks' text) in."""
+        if program in ("rm", "chmod"):
+            return []
+        for token in paths:
+            path = os.path.realpath(os.path.join(folder, token))
+            if os.path.basename(path) != "alternates":
+                continue
+            near = nearest_folder(folder, token)
+            common = gate_trust.git_places(near)[1]
+            if common and known(near) and gate_trust.folded(path) == gate_trust.folded(
+                    os.path.join(common, "objects", "info", "alternates")):
+                return [ALTERNATES_REFUSAL.format(how=how)]
+        return []
+
     def hook_files_written(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
@@ -184,6 +204,7 @@ class JudgeGitHome:
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         found += self.link_targets(args, folder) if program == "ln" else []
+        found += self.alternates_written(program, paths, folder, how)
         if program in ("rm", "mv"):
             found += [STATE_REFUSAL.format(name=token, how=how).replace("specs repo: ", "driver record: ", 1)
                       for token in paths

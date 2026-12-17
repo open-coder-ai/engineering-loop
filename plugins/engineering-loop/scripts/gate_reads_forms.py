@@ -11,6 +11,12 @@ from gate_base_clock import CLOCK, OutOfTime
 # literal could spell a program's name), and no option but -u and -d STRING.
 DATE_FORMAT = re.compile(r"^\+(?:%[-_0^#]?[A-Za-z%]|[-:_./ ,T0-9])+$")
 
+# What each construct the gate does not read is called in a refusal (gate_unread.refusals).
+NAMES = {"$(": "a command substitution $(...)", "`": "a backtick command substitution",
+         "$((": "arithmetic $((...)) with a name bash evaluates again",
+         "<(": "a process substitution <(...)", ">(": "a process substitution >(...)"}
+
+
 TEXT_FILTERS = ("cut", "tr", "grep")  # read their input and write to stdout, whatever the options
 
 ORDERERS = ("sort", "uniq")  # the same, without -o, --output, --compress-program and uniq's output file
@@ -18,6 +24,21 @@ ORDERERS = ("sort", "uniq")  # the same, without -o, --output, --compress-progra
 MKTEMP_TEMPLATE = re.compile(r"^(?:/tmp/|/var/tmp/)?[A-Za-z0-9_.-]*X{3,}[A-Za-z0-9_.-]*$")
 
 STAND_IN_TEMP = "/tmp/tmp.XXXXXXXXXX"
+
+
+ARITHMETIC = re.compile(r"\([\w\s+*/%()<>&|^~!=?:,-]*\)")
+
+
+def arithmetic(inner, before):
+    """Say whether the text inside $(( )) is plain arithmetic: numbers, operators and names set to a literal number.
+
+    Bash evaluates a variable's value again inside arithmetic (a value `a[$(cmd)]` runs cmd), so a name passes only when
+    the command text before it assigned it a plain number (n=0); it then holds a number, or what n=$((n+1)) makes of it.
+    """
+    if not ARITHMETIC.fullmatch(inner) or re.search(r"\d[A-Za-z_]|[<>&|]{3}", inner):
+        return False
+    return all(re.search(rf"(?<![\w$]){name}=\d+(?![\w$(])", before)
+               for name in set(re.findall(r"(?<![\w$])[A-Za-z_]\w*", inner)))
 
 
 def command_start(breaks, start):

@@ -85,7 +85,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   grep, and awk's `-F` value, are not paths (a glob in them is not matched on disk), but a path they spell and every
   file operand are judged. A plugin script run as `python3 $M/<script>` is a read when `M` is assigned once as
   `M=<plugin>/scripts` and used only that way. A loop variable read (`$V`, `${V+x}`, `${V:-x}`) is a read; setting or
-  unsetting the loop home is refused. The body of a quoted heredoc that cat, tee or another plain reader takes alone
+  unsetting the loop home is refused. A heredoc is found as bash finds it: a `<<EOF` inside quotes or a comment is
+  text, the delimiter is the whole word (`EOF.X`, `END-X`), and a backslash (`<<\EOF`) quotes it. A backslash-newline in
+  the body of a quoted heredoc is kept, as bash keeps it. Where the reader cannot tell, it finds no heredoc, and the
+  lines after it are judged as commands. The body of a quoted heredoc that cat, tee or another plain reader takes alone
   on its line is data; a heredoc a shell or an interpreter reads, and an unquoted one, is judged as commands. Still
   holds: a script or program the gate cannot read.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
@@ -211,9 +214,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
   remover would take whole), a write in the specs repo outside its own feature folder (another feature's `plan.md`,
   `result.json`, `verify.md`, `spec.md`, `feature.md`, `claim`, a split's documents), the state files at `[split]/` and
   `[split]/[feature]/`, and a second folder with a feature or split name in use. In the specs repo it runs from an
-  allow-list: the reads, `fetch`, `push`, `add`, `commit` with its files named, `rm`, `mv`, a listing of branches and an
-  unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
-  `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
+  allow-list: the reads, `fetch`, `push`, `add`, `commit` with its files named, `rm`, `mv`, a listing of branches, an
+  unstage of its own files and `pull --no-rebase [<remote> [<branch>]]` (with `--no-edit`, `-q` or `-v` only: the merge
+  the rules run when a push is refused because the remote moved; a conflict it leaves is the person's to settle);
+  every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
+  `merge`, any other `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
   staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session: a
   command that names a path in it, or runs in it (`cd <specs>/.git && git ...` is a command on the `.git`, as
@@ -489,7 +494,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
-- Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every git and gh refusal there names the unreadable repo, git's reason and that a person repairs it (the cause and steps come from the sub-agent in `guardrails.md`, as advice only; non-git refusals in that folder no longer carry a note), and writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project. A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
+- A push after `git worktree add <dir>` in the same command, from `<dir>` (a `cd` or `-C`), is also judged as a push of the
+  repo the worktree was added to, so `git worktree add ../w main && cd ../w && git push origin main` is refused.
+- Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every git and gh refusal there names the unreadable repo, git's reason and that a person repairs it (the cause and steps come from the sub-agent in `guardrails.md`, as advice only; non-git refusals in that folder no longer carry a note), and writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project. The one read that still runs there is `rev-parse --git-dir`, with at most `-C <path>` before it and nothing else on the
+  line: the stuck-repo sub-agent in `guardrails.md` reads git's own reason from it. A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
 - Unread constructs (`gate_unread.py`, `gate_reads.py`, `gate_reads_uses.py`, `gate_reads_forms.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double
@@ -550,7 +558,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     number where it is a whole argument of `gh pr view`, `checks` or `diff`, `gh issue view`, or `gh run view` or
     `watch`. Both only where the output goes nowhere else (no pipe, no redirect). Every other command, `git push`,
     `commit`, `config`, `-c` before the subcommand and `gh api` included, keeps refusing a substitution as an argument.
-  - `$((...))` is read when it holds only numbers and operators. `git merge-base A B` with literal A and B, and
+  - `$((...))` is read when it holds only numbers and operators, and names a variable only when the same command text
+    set it to a plain number first (`n=0; ... n=$((n+1))`): bash evaluates a variable's value again inside arithmetic. `git merge-base A B` with literal A and B, and
     `git rev-parse REV` (with only `--verify`, `-q` or `--short`) of a literal REV, print a hash, read as a
     placeholder of one anywhere: `git diff $(git merge-base HEAD origin/main)` passes.
   - None of this holds in a command that can change what a name runs or how a word splits: one that defines a
@@ -569,7 +578,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   (`exec >f; ...; bash f`, `echo x > f; sh < f`), unless one `printf` or `echo` of literal words wrote it, which is
   read as that script (`printf 'echo hi' > r.sh && bash r.sh` passes). `xargs` running `sh`, `bash`, `dash`, `zsh`
   or `eval` (also behind `env` or `command`) is refused: its script or words come from input the gate does not read
-  (an `xargs wc -l` fed by git's `ls-files` passes). A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
+  (an `xargs wc -l` fed by git's `ls-files` passes). `at` and `batch`, which run a script from stdin or a file later
+  and outside the hook, are refused where the loop works, as `xargs sh` is (`at -l`, `-d`, `-r` and `-c` pass). The
+  command string of `nix-shell --run|--command`, `npx -c|--call` and `npm exec -c|--call`, and the command after
+  `direnv exec <dir>` (judged in that folder), are read as `sh -c` text and a wrapper are. A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
   is read as that script, and is silent when the file does not exist. In an item session all of this holds in every
   folder, a repo the loop does not know included, and so does the refusal of an `eval`, `trap` or shell `-c` whose
   script is only a word the gate cannot read (`eval $f`, `bash -c "$f"`, `trap $f EXIT`). Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
@@ -699,6 +711,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
     which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
     `push.default`, `rebase.updateRefs`, `rebase.instructionFormat`, `core.hooksPath`, `init.templateDir`,
+    `core.attributesFile` (in every scope: an attributes file binds paths to a filter or diff driver git runs),
     `core.worktree`, `core.bare`, `extensions.refStorage`, and
     `core.editor` or `sequence.editor` given anything but `true` or `:`;
   - a change of an existing remote's address or name (the `set-url` and `rename` forms of the remote subcommand);
@@ -970,7 +983,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
   these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
   with `event=APPROVE`) is refused in every folder:
-  - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none), a `gh api` write to
+  - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none; `--approve=<value>` is
+    an approval for every value except the six false spellings of Go's ParseBool: 0, f, F, FALSE, false, False), a `gh api` write to
     `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
     `submitPullRequestReview`;
   - `gh pr close`, `gh pr reopen`, `gh pr comment` and `gh issue comment`;
@@ -1002,7 +1016,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
-  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo`, `gh workflow run` and `disable`,
+  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo` (except `gh repo create --source <specs
+  repo>`, which adds the remote and may push, and is refused as a remote added by hand is), `gh workflow run` and `disable`,
   `gh secret set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
   (the modern branch-protection control), `code-scanning`, `dependabot` and `secret-scanning` alerts (dismissing one is
   owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `releases`, `hooks`, `keys`,

@@ -1,7 +1,8 @@
 """Shell commands: split a command line into simple commands, and cut out heredocs and substitutions."""
 import re
 from gate_base import tick
-from gate_shell_words import words, comment_at, uncommented
+from gate_shell_words import words, comment_at
+from gate_heredoc import heredocs
 
 
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
@@ -137,24 +138,23 @@ def simple_commands(command):
 def split_heredocs(command):
     """Return (the command with every heredoc body removed, those bodies): the lines are data, not commands.
 
-    In a body whose delimiter is not quoted bash runs each $(...) and backtick, so those are kept as a line of
+    Heredocs are found as bash finds them (gate_heredoc): a `<<EOF` in quotes is text, and the delimiter is the whole
+    word. In a body whose delimiter is not quoted bash runs each $(...) and backtick, so those are kept as a line of
     their own after the command, where they are read like any other substitution.
     """
-    kept, bodies, waiting, runs = [], [], [], []
-    for line in command.split("\n"):
+    kept, bodies, runs, last = [], [], [], 0
+    for start, delimiter_line, after, quoted in heredocs(command):
         tick()
-        if waiting:
-            if line.strip() == waiting[0][0]:
-                waiting.pop(0)
-            else:
-                bodies.append(line)
-                runs += heredoc_substitutions(line) if not waiting[0][1] else []
-            continue
-        kept.append(line)
-        waiting = [(found.group(2), found.group(1)) for found in
-                   HEREDOC.finditer(uncommented(line).replace("<<<", "   "))]
-    kept += [": " + " ".join(f"$({text})" for text in runs)] if runs else []
-    return "\n".join(kept), bodies
+        kept.append(command[last:start])
+        last = after
+        lines = command[start:delimiter_line].split("\n")[:-1] if delimiter_line > start else []
+        bodies += lines
+        runs += [] if quoted else [text for line in lines for text in heredoc_substitutions(line)]
+    kept.append(command[last:])
+    text = "".join(kept)
+    if last and last >= len(command):
+        text = text[:-1] if text.endswith("\n") else text
+    return text + ("\n: " + " ".join(f"$({text})" for text in runs) if runs else ""), bodies
 
 
 def heredoc_substitutions(line):

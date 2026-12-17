@@ -174,6 +174,10 @@ class JudgeGitRules:
                          "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options, text)
+            if self.worktree and not known(target) and known(self.worktree[0]):
+                # the folder is the worktree this command adds: it does not exist yet, so judge the push as one of the
+                # repo it was added to (a push of main from a worktree lands on the remote's main all the same)
+                found += self.push_rules(args, self.worktree[0], options, text)
         if resolved:
             found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
         if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")

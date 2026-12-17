@@ -3,6 +3,7 @@ import os
 import re
 import shlex
 import gate_readings
+import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
 
 
@@ -155,6 +156,9 @@ def inner_command(tokens):
     program, rest = program_name(tokens[0]), tokens[1:]
     if program == "eval":
         return " ".join(rest)
+    launched = gate_wrappers.launcher_command(tokens, program_name)
+    if launched is not None:
+        return launched
     if program in SHELLS:
         index, command, _ = shell_arguments(rest)
         if command and index < len(rest):
