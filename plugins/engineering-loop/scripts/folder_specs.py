@@ -81,6 +81,12 @@ def differing(root, names):
         kept.get(name.replace(os.sep, "/")) or {}).get("sha256")]
 
 
+def under_root(ctx, path):
+    """Return a path below ctx["specs"] named relative to the recorded specs folder (the store's names)."""
+    below = os.path.join(os.path.realpath(ctx["specs"]), os.path.relpath(path, ctx["specs"]))
+    return os.path.relpath(below, specs_root(ctx["specs"]))
+
+
 def stage(repo, names, what):
     """Say whether the named files differ from the newest snapshot (git: the index against HEAD)."""
     return bool(differing(specs_root(repo), names))
@@ -96,7 +102,7 @@ def take(root, label):
 
 def publish(ctx, what, extra=()):
     """Snapshot the specs folder when a status file (or an extra) changed since the newest snapshot."""
-    names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
+    names = [under_root(ctx, path) for path in (ctx["status"], ctx["status_md"], *extra)]
     if stage(ctx["specs"], names, "the status files"):
         take(specs_root(ctx["specs"]), loop_paths.subject("status", what=what))
 
@@ -113,7 +119,7 @@ def kept_bytes(root, relative):
 
 def committed_text(ctx, spec, name):
     """Return a spec folder file as the newest snapshot holds it, or None (git: HEAD)."""
-    kept = kept_bytes(specs_root(ctx["specs"]), os.path.relpath(os.path.join(spec, name), ctx["specs"]))
+    kept = kept_bytes(specs_root(ctx["specs"]), under_root(ctx, os.path.join(spec, name)))
     return kept.decode("utf-8", "replace").strip() if kept is not None else None
 
 
@@ -141,7 +147,7 @@ def write_item(ctx, status, feature):
     path = os.path.join(folder, loop_paths.ITEM)
     if run.read_json(path) != item:
         loop_paths.write_item(folder, item)
-    if stage(ctx["specs"], [os.path.relpath(path, ctx["specs"])], "item.json"):
+    if stage(ctx["specs"], [under_root(ctx, path)], "item.json"):
         take(specs_root(ctx["specs"]), loop_paths.subject("item", feature=feature))
 
 

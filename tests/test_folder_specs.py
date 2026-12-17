@@ -157,6 +157,24 @@ class Publish(SpecsCase):
         project_run.publish(self.ctx, "an item running")
         self.assertEqual(len(self.head_state()), 2)
 
+    def test_a_specs_path_below_the_recorded_folder_still_takes_the_snapshot(self):
+        """C-O-5: the names are taken under the recorded specs folder, not under the deeper path."""
+        below = os.path.join(self.specs, "sub")
+        os.makedirs(below)
+        args = argparse.Namespace(repo=self.proj, specs=below, split=None, agent="claude", agent_command=None,
+                                  gh="gh", backlog_check=None, preflight=None, gate_check=None)
+        ctx = project_run.context(args)
+        self.assertEqual(ctx["specs"], below)
+        os.makedirs(ctx["project_dir"])
+        project_run.save(ctx, status_of("d" * 64))
+        project_run.publish(ctx, "started")
+        self.assertEqual(len(self.head_state()), 1)
+        kept = folder_specs.kept_bytes(self.specs, os.path.relpath(ctx["status"], self.specs))
+        with open(ctx["status"], "rb") as handle:
+            self.assertEqual(kept, handle.read())
+        project_run.publish(ctx, "again")
+        self.assertEqual(len(self.head_state()), 1)
+
     def test_an_extra_file_is_published_with_the_status(self):
         self.start()
         record = os.path.join(self.folder, "project", "record.md")

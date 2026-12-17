@@ -5,7 +5,7 @@
   {"kind": "title", "text": "Engineering Loop", "sub": "From one idea to one pull request you merge.", "seconds": 3.5},
   {"kind": "step", "n": 1, "head": "You type one idea",
    "card": {"label": "In Claude Code", "lines": ["> a reading-list tracker"]}, "seconds": 4.5},
-  {"kind": "step", "n": 2, "head": "You answer one message of questions",
+  {"kind": "step", "n": 2, "head": "You answer its questions",
    "card": {"label": "In Claude Code", "lines": ["Who uses it?", "Where is the data kept?", "What must it never do?"]},
    "seconds": 5},
   {"kind": "step", "n": 3, "head": "You approve the plan once",

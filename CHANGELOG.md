@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.56.
+Version 0.3.58.
 
 - GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
   what git, bash and the programs read.
@@ -34,6 +34,25 @@ Version 0.3.56.
 
 Version 0.3.51.
 
+- TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
+  - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
+    `pip-compile --generate-hashes` writes it) passes the preflight, and an option hidden on a continuation line is
+    still refused. An edit to a file that `-r` names is in the stamp, so the venv is updated, not reused. A changed
+    interpreter or version makes a new venv (`venv --clear`) and the line says "rebuilt on the new interpreter". "No
+    matching distribution" and "could not find a version" are named as a package or version not found, not as a network
+    failure (a dead network, which ends with the same words after its retries, is still one). A comment that names
+    pytest no longer counts as having it, and a nested `-r` file does.
+  - Folder mode: a status publish takes its snapshot when `--specs` names a folder below the recorded specs folder
+    (the names were taken under the wrong folder). A `--state` equal to the root no longer snapshots its own store.
+  - Scrub keeps a `<!` or `<?` that opens no comment, declaration or processing instruction (`List<? extends X>`,
+    ``a<!b`` in a code span, a fenced `(?<!\\)`), and a declaration with no closing `>`; it removed them, and the text
+    to the next `>` or to the end. The import check accepts `-->` in a table cell and `a < b`, `< !--` and `-- >` in a
+    feature's item title (the skill's own escapes); a tag, `<!`, `-->` and `--!>` in a title are still refused.
+  - `hidden_text.hiding` names a link-definition comment (`[//]: # (x)`, `[x]: <> "y"`), which GitHub does not show.
+    Its code-span reading is linear (a line of backtick runs of growing length took 6.57 s at 320 KB).
+  - `ignore_build_output.py` no longer counts a root-anchored `/x` as the unanchored `x`; `guard_scan.py` prints the
+    JSON "not run" line for `--format=json` too.
+
 - WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
   Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer
   they give elsewhere (it is a directory; a link is refused); `gate_records_base.plain` read a drive-relative name
@@ -44,6 +63,17 @@ Version 0.3.51.
   `gate_confread_read.accept_command` printed the accept-config line with backslash paths on Windows, which the prompt's
   reading refuses, so the line the block told the agent to run was itself refused (now printed with `/`);
   `check_backlog` read a folder on Windows as "Permission denied" where it says it is not a regular file.
+
+- DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
+  installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing
+  else", and when only gh's credential helper is missing it says no package is installed. `idea-to-pr` says the split
+  is one of setup's questions (setup lists it last) instead of the first. The setup skill tells the session to say
+  why gh's own sign-in report and `doctor` can disagree. The README, quick start, videos page, picture and four
+  videos no longer promise one message of questions, name the stops that wait for a person after approval (a budget
+  reached or unmeasurable, failed or parked items in a row, a red branch after a repair, a blocking security finding, a
+  check or approval that no longer holds, a change outside the driver, a network outage that lasts, the person's own
+  stop) and the one push into the default branch a person may Allow, and the check-and-merge scene is labelled as the
+  separate session-verdict plugin.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real
