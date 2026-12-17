@@ -130,6 +130,7 @@ def handoff(ctx):
         diff, pairs, notes, before, copies = ship_folder.diff_of(real, str(found[0][1]["n"]), found[-1][1]["n"])
         with open(os.path.join(check, project_verify.RECORD), "rb") as handle:
             copied = {project_verify.RECORD: handle.read()}
-        ship_folder.scrub(pairs, copied, before, where)
+        first, last = str(found[0][1]["n"]), found[-1][1]["n"]
+        ship_folder.scrub(pairs, copied, before, where, ship_folder.baseline_reader(real, first, last, before))
         path = ship_folder.write(check, diff, copied, copies)
     return path, notes

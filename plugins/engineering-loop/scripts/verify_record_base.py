@@ -20,6 +20,7 @@ SEALED = re.compile(r"·\s*Results:\s*sha256\s+([0-9a-f]{64})\s+rows((?:\s+[0-9a
 SEAL_FIELD = re.compile(r"\s*·\s*Results:.*$")
 STAMP_LINE = re.compile(r"^- (?:Commit verified: \S+|Snapshot verified: \S+ · Manifest: sha256 \S+) · Spec: sha256 .*$",
                         re.MULTILINE)
+LOOSE_STAMP = re.compile(r"^- Commit verified: .*$", re.MULTILINE)
 STAMP_ORDER = ("verified:", "Spec:", "Tests lock:", "Results:")
 RESEAL = "Re-verify with a fresh verifier agent, then run verify_record.py seal [spec-folder]."
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
@@ -51,10 +52,12 @@ class TooManyRows(CannotJudge, CannotCheck):
 
 
 def read(path):
-    """Return a file's text, or None when it is absent."""
+    """Return a file's text, or None when it is absent; CannotJudge when it is not UTF-8 text."""
     try:
         with open(path, encoding="utf-8") as handle:
             return handle.read()
+    except UnicodeDecodeError as error:
+        raise CannotJudge(f"{os.path.basename(path)} is not UTF-8 text") from error
     except OSError:
         return None
 
@@ -124,19 +127,26 @@ def lock_hash(spec_dir):
 
 
 def text_form(text):
-    """Say whether the record's own stamp line (the first 'Commit verified:' line) says it hashed the files' text."""
-    found = COMMIT.search(text)
-    if found is None:
-        return False
-    start = text.rfind("\n", 0, found.start()) + 1
-    end = text.find("\n", found.end())
-    return bool(TEXT_MARK.search(text[start:end if end >= 0 else len(text)]))
+    """Say whether the record's stamp line says it hashed the files' text."""
+    return bool(TEXT_MARK.search(stamp_line(text)))
 
+
+
+def stamp_line(text):
+    """Return the record's stamp line (the loop's own '- Commit verified: ...' line); '' when it has none.
+
+    Only that line says what was verified: a comment or a sentence elsewhere that holds the same words is not read.
+    A line of the loop's form wins; a bullet that starts the same way but is not in that form is read only so the
+    finding can name what is wrong with it (the record is refused whenever no line of the loop's form carries a seal).
+    """
+    found = STAMP_LINE.search(text) or LOOSE_STAMP.search(text)
+    return found.group(0) if found else ""
 
 
 def header(text):
-    """Return the commit, spec hash and tests-lock hash the record names; None for a field it lacks."""
-    return tuple(found.group(1).lower() if found else None for found in (p.search(text) for p in (COMMIT, SPEC, LOCK)))
+    """Return the commit, spec hash and tests-lock hash the stamp line names; None for a field it lacks."""
+    line = stamp_line(text)
+    return tuple(found.group(1).lower() if found else None for found in (p.search(line) for p in (COMMIT, SPEC, LOCK)))
 
 
 

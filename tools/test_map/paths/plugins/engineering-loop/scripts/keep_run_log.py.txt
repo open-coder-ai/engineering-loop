@@ -7,3 +7,4 @@ test_run_log_hook
 test_ship_folder
 test_ship_keeps_log
 test_skill_commands
+test_verify_fix_keep

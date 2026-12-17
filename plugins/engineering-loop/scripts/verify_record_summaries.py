@@ -49,8 +49,11 @@ GRADLE_TEST = re.compile(r">\s*task\s+(?::[\w.-]+)*:test(?![\w-])"  # the last s
                          r"(?!\s+(?:up-to-date|no-source|skipped|from-cache|failed))")
 ZERO_TESTS = re.compile(r"(?<![\d.])0\s+tests?\b|\btests?(?:\s+run)?\s*[:=]\s*0\b")  # a stated count of none
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
-EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
+EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]*(?:status|code))?|return(?:ed)?(?:[\s_]*(?:status|code))?"
                   r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
+OUT_OF = (re.compile(r"\b(\d+)\s+(?:tests?\s+|specs?\s+|examples?\s+)?(?:passed|passing|pass)\s+(?:out\s+)?of"
+                     r"\s+(\d+)\b"),
+          re.compile(r"\b(\d+)\s*(?:/|of|out\s+of)\s*(\d+)\s+(?:tests?\s+|specs?\s+|examples?\s+)?pass(?:ed|ing)?\b"))
 FAILURE_TOKEN = re.compile(rf"\b(?:{BAD}|{FAILURE_WORDS})\b")
 OK_WORD = re.compile(r"(?<!not )\bok\b")
 

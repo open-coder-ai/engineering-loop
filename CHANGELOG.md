@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.52.
+Version 0.3.54.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
@@ -19,100 +19,21 @@ Version 0.3.52.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. A step run under another
-  name (a link to the step script or a copy of it, through xargs) is still the step, so clearing the agent markers for
-  it is refused. A commit or pull-request message, a search pattern or an echo that mentions `ENGINEERING_LOOP_HOME` in
-  prose is no longer refused. `test_gate_confread` now asserts the block itself.
-- RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
-  - Check 11 passes only on a mark the plugin's hook leaves: the gate's refusal text ("Engineering loop: refused") in
-    the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
-    lists the denial without the hook's text, and the model's reply quotes it only some of the time). A denial of the
-    probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's hook may not
-    be installed (it passed on any listed denial before). The record counts only for the probe's own fresh session id, and
-    item and probe sessions get no rule for `loop_gate.py hook` (only `check`), so a session cannot write it.
-  - A background notice closes its own launch's start (its task and findings file), not any open start of the same
-    stage and agent, so a late notice no longer closes another task's start and loses its return. A completion notice
-    is read only where the harness wrote it: a subagent's `<result>` or `<summary>` text sets no token count, no
-    duration and no tool-use id (it is no longer passed through `html.unescape`), and the notice reader moved to
-    `run_log_notice.py`.
-  - SubagentStop is not wired in `hooks/claude-hooks.json` (a hook config is the owner's edit). The tests that call
-    the hook's `stop` branch say so, and `StopIsNotWired` fails when the wiring is added, so they are then replaced.
-  - `run_models.py show` checks the names it prints (it printed a hand-edited value as flags the agent passes on), and
-    `default` and `null` are no answer. `--log` refuses a link in `.run` or `handoff` and a hard link, and no longer
-    truncates the file before it has checked it. A hang-up of `run_in_checkout.py` ends the boxed command. The
-    transcript lookup (`project_run_find.py`) enters no linked folder, so a loop cannot hang it. `run_trace` reads a
-    transcript that opens with an `attachment` or `derived-from` row given with `--file`, a Devin export with a list
-    id, and counts a skipped long line toward the file size and time limits. The agent files say "the gate may
-    refuse these", and the builder, implementer and test author read a notes file first.
-- PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
-  state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
-  - A commit refused at sync-back no longer deletes the newly staged file from disk (`AD b.txt`): the rollback
-    resets the work tree only for the commands that move it, and puts back each staged file `reset --keep` rewrote.
-  - A deadline that runs out during sync-back (or a write that fails half way) rolls back: the real files already
-    written are written back, the work tree is reset, and the error names the time the call had, not "0 seconds".
-    What could not be put back is named in the refusal.
-  - The reservation lock holds its holder's token and is refreshed while held (`loop_paths.locked` and `unlock`), so
-    it is taken over only when it is stale and the process that wrote its pid is gone (a holder stopped with Ctrl-Z keeps it), and the first holder no longer deletes the new holder's lock.
-  - A reservation whose commit fails leaves nothing staged: `loop_features_reserve.reserve` resets the claim and
-    feature.md it staged, so a later plain commit cannot publish it.
-
-- GATE-FIX-3 part 1: the plugin guard and the record deletes read what bash reads (review C-G3 rows 1-6, 9 and 15).
-  - tar: `-C<dir>`, `--direc=`, `--dir <dir>`, `--extr`, `-xvC <dir>` and an extract into the cwd are read as the
-    folder tar writes into; `tar -xOf`, a listing, and an extract into a folder outside the plugin still pass.
-  - A shell -c argument holding a `"` is escaped (or the script is read as unmodelled), and `"x$@"` is no longer one
-    word, so the judged script is the one bash runs.
-  - `git rm`, `restore` and the like read magic pathspecs (`:/`, `:(top)`, `:!`, globs) and `--pathspec-from-file`.
-  - A Windows device prefix and a name's case or trailing dots are read as the file system reads them.
-  - `$'...\0...'` ends at the NUL, so `xargs rm` no longer deletes a protected record unseen, and an extglob
-    (`@(project)`) is one word that names the loop's folder.
-    A `!(cmd)` at a command's start (after `;`, `&&`, `if`, `while` ...) stays a negated subshell, read as commands.
-  - Not done, listed for the next part: rows 7 (commit rules read the index), 8, 10, 11 (option forms), 13 and 14
-    (Windows), 17 (rebase todo) and the nits; rows 12 and 16 belong to GATE-FIX.
-
-- INTAKE-FIX (review C-S, S-I1 to S-I3, S-I7, S-I8): the commands the idea-to-pr and import-spec skills give run as
-  written. `accept-check` is written with the plugin scripts path, not `${CLAUDE_SKILL_DIR}`, so the hook asks the
-  person at an Allow prompt instead of refusing it (a live `$` word is refused before it asks). Each
-  `[project]/[split]` folder the intake skill passes to `preflight.py`, `sync_settings.py` and `check_backlog.py` is
-  written `[specs repo]/[project]/[split]`: the scripts read a path from the folder they run in, so the short form read
-  `<production repo>/<project>/<split>`, which is not there; `sync_settings.py` and `preflight.py` now name a missing
-  folder, where `sync_settings.py` said "run setup first". The skill no longer tells the agent to give the specs repo a
-  remote (no command of the loop does, and the gate refuses `git remote add`); check 3 says the remote is added outside
-  the session, not typed by a person at once. The import-spec skill and the draft's own comment no longer say
-  `check_backlog.py` or `publish` refuses a draft with `[to fill in]` marks: both pass it, and the person fills them in
-  before approving. The intake skill says `finish` writes no record while a blocking close finding is open, even on a
-  green branch. Named for GATE-FIX-2: `gh repo create --source . --push` in a specs repo is not refused by the gate.
-- LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
-  A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
-  refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
-  wrote the split's stop, and `resume` is refused while features run. Authentication, not-found and transport
-  refusals stay refusals that a person fixes. The third brief failure of the same step running is a stop whose needs
-  line names the cause and the time the first one failed. Every `guard scan:` line outside the driver's block
-  still fails the final record, except a session's own line in the one shape the build and verify skills give,
-  "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
-  `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
-  seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
-  mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
-  make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
-  longer blamed on the item. From review C-S: `check_size.py` no longer crashes with a ValueError on a Size line it
-  cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
-  one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
-  lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
-  without `--split`. A 429, a proxy `response 5xx`, `gnutls_handshake() failed`, `SSL_ERROR_SYSCALL` and `errno 104`
-  are brief outages too; the sweep treats a kernel with no child lists as unable to tell, and counts the process.
-
-- ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
-  failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
-  the message names both repositories and the command that finishes each (the specs one named a placeholder, not the
-  folder). A project folder already in the specs repo no longer keeps the settings file after a later step fails
-  ("all of it was removed" was false, and the next run was refused). An identity failure no longer sends the person to
-  set it "in that clone" when the run has just removed the clone: it names the account's own setting. A folder name
-  GitHub would not take (`?`, a space, `#`, `%`) is refused before any call, since gh reads `?` as a query and
-  escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
-  to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
-  folder can be taken. The setup skill says what exit 1 means after a failed push: the commit is kept, finish the push,
-  do not run setup again. A rerun after the person removed only the settings file writes an identical file: the
-  commit is skipped when the staged files equal HEAD (it failed with an empty reason, since git prints "nothing to
-  commit" on stdout), and a commit failure shows git's stdout. A name ending in `.git` is refused.
+  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+- VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
+  C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real
+  one; an HTML comment is not read as a table or a heading, and a heading's runs of spaces count as one; a row that
+  starts `||` has an empty first cell; a "Ran and passed" cell is read without invisible characters, a word that mixes
+  alphabets is not a pass, `exitcode=1` is a nonzero exit, and "1 passed out of 5" is not a pass; a verify.md or
+  spec.md that is not UTF-8 is a refusal, not a crash. `verify_checkout.py status` names a tracked file git is told
+  to ignore (skip-worktree, assume-unchanged), reads the recorded commit from the record in the loop's home (the marker
+  inside the checkout must agree, and `run_in_checkout.py` asks the same), and in folder mode names a planted `.pyc`
+  with no source, a link and a pipe. `keep_run_log.py --remove-run` deletes `.run/` only when the kept log holds what
+  the live log would keep. `close_review.py` reads the latest round of each findings file and a row open in any is
+  open. Ship's scrub compares a copied file the baseline held with its baseline text, so a token added to it is
+  refused. `pr_text_check.py` reads a body as GitHub shows it (comments, entities, escapes, tags, invisible characters)
+  and a vendor list in a trailer. `approval_chain.own_spec` no longer crashes on a status item that is not a table.
+  SECURITY.md names the verify box's `/etc` read and `/dev` grants, and what `check pr` does with a close review.
 - CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
   line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
   four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.

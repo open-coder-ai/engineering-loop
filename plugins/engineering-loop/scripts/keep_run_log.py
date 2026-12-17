@@ -63,8 +63,8 @@ def project(number, event):
     return kept
 
 
-def keep(spec_dir):
-    """Write [spec-folder]/run-log.jsonl from .run/run-log.jsonl, all or nothing, and return the record count."""
+def projected(spec_dir):
+    """Return the lines (each ending in a newline) the kept log holds for .run/run-log.jsonl; stop when it cannot."""
     source = os.path.join(spec_dir, ".run", "run-log.jsonl")
     try:
         with open(source, encoding="utf-8") as handle:
@@ -78,11 +78,19 @@ def keep(spec_dir):
         except ValueError:
             stop(f"run-log.jsonl line {number} is not JSON; the log was not kept")
         rows.append(json.dumps(project(number, event), sort_keys=True) + "\n")
+    return rows
+
+
+def keep(spec_dir):
+    """Write [spec-folder]/run-log.jsonl from .run/run-log.jsonl, all or nothing, and return the record count."""
+    rows = projected(spec_dir)
     temporary = None
     try:
         handle, temporary = tempfile.mkstemp(dir=spec_dir, prefix=".tmp-keep-")
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write("".join(rows))
+            out.flush()
+            os.fsync(out.fileno())  # on disk before it replaces the old copy
         os.replace(temporary, os.path.join(spec_dir, "run-log.jsonl"))
     except OSError:
         if temporary and os.path.exists(temporary):
@@ -112,6 +120,15 @@ def remove_run(spec_dir):
         stop("run-log.jsonl is not committed in the specs repo; .run/ was not removed. Commit the kept log first")
     if os.path.islink(run) or not os.path.isdir(run):
         stop(".run/ is not a folder of this spec (absent or a link); nothing was removed")
+    if os.path.lexists(os.path.join(run, "run-log.jsonl")):
+        try:
+            with open(os.path.join(spec_dir, "run-log.jsonl"), encoding="utf-8", newline="") as handle:
+                held = handle.read()
+        except (OSError, UnicodeDecodeError):
+            stop("the kept run-log.jsonl cannot be read; .run/ was not removed")
+        if held != "".join(projected(spec_dir)):
+            stop("the kept run-log.jsonl does not hold every row of .run/run-log.jsonl (rows were added after it was "
+                 "kept, or it was written by hand); .run/ was not removed. Run keep_run_log.py again and commit it")
     loop_paths.rmtree(run)
     return run
 
