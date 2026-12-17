@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 import loop_paths
-from verify_box_sys import READ, handled
+from verify_box_sys import READ, READ_FILE, handled
 
 POLICY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_box.json")
 PREFIX = "verify box: "
@@ -168,12 +168,13 @@ def venv_root(folder, home, secrets):
     return root if "pyvenv.cfg" in names and names <= VENV_NAMES else ""
 
 
-def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=()):
+def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=(), files=()):
     """Return [(folder, rights)] for the folders that exist: system and cache folders, then checkout, temp and /dev.
 
     A cache folder that resolves to one holding a listed secret, or into one, is left out (a link can point anywhere).
     The temp folder is the system's unless one is given (the box gives its own, made in it). The path_dirs (the
-    vetted PATH folders under the home folder, from path_folders) are read and run from.
+    vetted PATH folders under the home folder, from path_folders) are read and run from; the files (venv_configs)
+    are read, each alone.
     """
     everything = handled(version)
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
@@ -185,7 +186,7 @@ def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=()):
                 found.append((path, rights))
     if git is None:
         git = git_files(checkout, home, secrets, policy["secret_words"], policy["secret_names"])[0]
-    found += [(folder, READ) for folder in git + list(path_dirs)]
+    found += [(folder, READ) for folder in git + list(path_dirs)] + [(path, READ_FILE) for path in files]
     temp = os.path.realpath(temp or tempfile.gettempdir())
     check_places(os.path.realpath(checkout), temp, home, secrets)
     found += [(os.path.realpath(checkout), everything), (temp, everything), ("/dev", everything)]
