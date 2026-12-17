@@ -417,7 +417,7 @@ class FailClosed(unittest.TestCase):
         for name, unit in patterns.items():
             data = (unit * (cap // len(unit) + 1)).encode("utf-8")[:cap]
             with self.subTest(pattern=name):
-                assert_linear(self, lambda n, unit=unit: scrubbed_in_process(unit * n), cap // len(unit) // 16, name, runs=2)
+                assert_linear(self, lambda n, unit=unit: scrubbed_in_process(unit * n), cap // len(unit) // 16, name)
                 code, out, _ = scrub(data)
                 self.assertIn(code, (0, 2))
                 if code == 2:

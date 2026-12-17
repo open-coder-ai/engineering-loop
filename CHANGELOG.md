@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.81.
+Version 0.3.83.
 
 - WIN-G: the Windows failures WIN-F left, read from a script-tests-windows run on main (72 distinct failing ids).
   `check_backlog.verify` counted a passing folder by walking and hashing it a second time; it counts from the one walk
@@ -21,6 +21,15 @@ Version 0.3.81.
   not-read list, the clone destination, a short name, tar's `-C` form, git's connect message and a clock that ticks
   every 15.6 ms are read as Windows has them. The ids that are the gate's, the person step's, the dry run's and the
   judged-section text's are listed in the handoff, not changed.
+- CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
+  that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
+  stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
+  `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
+  suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
+  pyvenv.cfg, no link, one name (no hard link), small, owned by this user or root, reading as `key = value` lines
+  with a `home` key and no key a venv, virtualenv or uv does not write (a `.env` is refused), no listed secret; never the folder around it, so never the home folder. `restrict` opens every
+  rule path with O_NOFOLLOW and refuses a granted file that is no longer the one looked at (same device and inode). Measured on Linux
+  (Landlock ABI 7); macOS runs no box (unmeasured there).
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
   filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two
