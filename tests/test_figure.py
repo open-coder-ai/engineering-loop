@@ -30,6 +30,7 @@ LIBRARIES = (
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
     "preflight_commands_why.py",  # CHECK6-CAUSE: imported by preflight_commands.py, no CLI
+    "preflight_commands_new.py",  # CHECK6-NEW-TESTS: imported by preflight_commands.py, no CLI
     "project_net.py", "project_guard_merge.py",  # LEAD-FIX-2: imported by project_run.py and project_guard_run.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
