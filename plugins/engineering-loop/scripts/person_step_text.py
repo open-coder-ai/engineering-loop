@@ -16,7 +16,8 @@ WHAT = {
               "runs again",
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
                      "check first that no agent session of that item is still running",
-    "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "resume": "lift the stop that waits on you in {target} (one you made, the Stop after brake or an approval park), "
+              "so the agent's next resume carries the project on",
     "resume --approval": "re-pin the run of {target} to the amended approval, so every later feature runs under it "
                          "and no longer under the one it began with; read the amendment and what it changed first",
     "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
@@ -32,6 +33,8 @@ WHAT = {
     "doctor --fix": "change what this machine lacks, and nothing else: {target}",
     "snapshot": "take a snapshot of {target}: hash every file under it into the store and print the head, which you "
                 "keep as the anchor where the agent cannot write; read the head it prints",
+    "add": "add the remote {target}: the specs repo is pushed to that address from then on, so read the address "
+           "first; nothing is contacted now",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -73,18 +76,25 @@ def target(words):
         import person_step_lead  # here, not at the top: only this prompt reads folder_backend's parser
         found = person_step_lead.snapshot_args(words)
         return f"{found[0]} (store {found[1]})" if found else "nothing: the script refuses these words"
+    if words[0] == "add":
+        import specs_remote  # here, not at the top: only this prompt reads the script's own reading of the words
+        found = specs_remote.args_of(words)
+        return (f"origin at {found[1]} to the specs repo {found[0]}" if found
+                else "nothing: the script refuses these words")
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"
 
 
-def ask_reason(script, words):
-    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
+def ask_reason(script, words, path=None):
+    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs,
+    and the full path of the script it runs when that is given."""
     flag = {"resume": "--approval", "amend": "--cancel", "clean": "--failed-too", "doctor": "--fix"}.get(words[0])
     what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
                 ].format(target=target(words))
-    return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
-            f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
+    where = f" The script: {path}." if path else ""
+    return (f"Engineering loop: a person's step ({script} {words[0]}).{where} Allowing it is your decision as the "
+            f"person: it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 
 
 def mode_refusal(mode):

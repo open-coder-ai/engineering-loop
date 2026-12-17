@@ -22,6 +22,7 @@ test_folder_mode_e2e
 test_gate_a4
 test_gate_amend
 test_gate_bootstrap
+test_gate_c_g3b_commit_index
 test_gate_check_unreadable
 test_gate_clone_config
 test_gate_close_review
@@ -34,6 +35,8 @@ test_gate_deep_nesting
 test_gate_deny_count
 test_gate_dry_run_record
 test_gate_fail_closed
+test_gate_fix2_g1_g4
+test_gate_fix_l1
 test_gate_folder_mode
 test_gate_gh_writes
 test_gate_git_calls
@@ -62,6 +65,7 @@ test_gate_seen_labels
 test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
+test_gate_step_env
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
@@ -108,6 +112,7 @@ test_select_tests
 test_skill_commands
 test_skill_eval
 test_special_git_files
+test_specs_remote
 test_specs_round7
 test_state_gate_branches
 test_state_integrity

@@ -2,6 +2,7 @@ test_figure
 test_folder_mode_e2e
 test_headless_rules
 test_keep_run_log
+test_lead_fix_3_skills
 test_names_convention
 test_run_log_hook
 test_ship_folder

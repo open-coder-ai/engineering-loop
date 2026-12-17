@@ -162,7 +162,12 @@ class Records(Round3):
                         "env -u CLAUDECODE python3 project_run.py accept --repo .",
                         f"export CLAUDECODE=; bash -c '{step}'"):
             self.denied(command, "person step")
-        for command in ("env -u FOO python3 project_run.py --help", "env -u CLAUDECODE python3 other.py",
+        # Owner decision 2026-12-17: clearing a marker is never agent work, so these were silent and are now refused
+        # (`env -i` also hides the agent from the loop's git hooks); the control that stays silent is env without -i/-u.
+        for command in ("env -u CLAUDECODE python3 other.py", "env -i git commit -m x", "env -iC . git status",
+                        "unset CLAUDECODE; ls", "CLAUDECODE= ls"):
+            self.denied(command, "person step")
+        for command in ("env -u FOO python3 project_run.py --help", "env -C . python3 other.py",
                         "CLAUDECODE=1 python3 project_run.py --help", "python3 project_run.py --help", "unset FOO"):
             self.silent(command)
 

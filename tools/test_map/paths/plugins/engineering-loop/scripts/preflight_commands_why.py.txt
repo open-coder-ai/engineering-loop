@@ -1,0 +1,4 @@
+test_check6_cause
+test_check6_write
+test_figure
+test_skill_commands

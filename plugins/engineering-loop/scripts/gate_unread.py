@@ -4,7 +4,7 @@ import re
 
 import gate_reads
 import gate_reads_uses
-from gate_reads_forms import command_start, limit_substitutions
+from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutions
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
@@ -17,8 +17,6 @@ REFUSAL = ("the gate cannot read this command: {what} runs a command the gate do
            "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
                       "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
-NAMES = {"$(": "a command substitution $(...)", "`": "a backtick command substitution",
-         "<(": "a process substitution <(...)", ">(": "a process substitution >(...)"}
 WORD_BREAK = " \t\n;&|()<>"
 MOVES = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w.-])")
 
@@ -155,12 +153,12 @@ def judged(text, folder=None, shadowed=False):
         return list(dict.fromkeys(sub["kind"][:2] if sub["kind"] != "`" else "`" for sub in layout["subs"])), text, []
     for sub in layout["subs"]:
         kind, inner = sub["kind"], sub["inner"]
-        name = kind if kind in ("`", "<(", ">(") else "$("
+        name = kind if kind in NAMES else "$("
         if kind in ("<(", ">(") or inner is None or sub["nested"]:
             unread.append(name)
             continue
         if kind == "$((":
-            unread += [] if re.fullmatch(r"\([\d\s+*/%()-]*\)", inner) else [name]
+            unread += [] if arithmetic(inner, text[:sub["start"]]) else [name]
             continue
         if stand := None if sub["body"] else gate_reads_uses.argument_value(text, sub, layout["breaks"]):
             splices.append((sub["start"], sub["end"], stand))

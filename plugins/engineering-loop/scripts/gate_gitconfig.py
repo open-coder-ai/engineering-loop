@@ -84,7 +84,8 @@ GUARDED_SECTION = re.compile(
 # subsection (which may hold dots) is not read as a name.
 CODE_KEY = re.compile(
     r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
-    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory|tar\..+\.command|imap\.tunnel)$", re.IGNORECASE)
+    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory|tar\..+\.command|imap\.tunnel|"
+    r"core\.attributesfile)$", re.IGNORECASE)  # an attributes file binds paths to a filter or diff driver git runs
 SUBMODULE_SECTION = re.compile(r"^submodule(?:\..*)?$", re.IGNORECASE)  # a rename into it can carry an update command
 SUBMODULE_UPDATE = re.compile(r"^submodule\..+\.update$", re.IGNORECASE)  # a value starting with ! is a command
 # The sections only the new keys put in GUARDED_SECTION: removing or renaming one away only narrows it.

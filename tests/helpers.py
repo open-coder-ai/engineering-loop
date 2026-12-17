@@ -145,6 +145,19 @@ def review_plan(folder):
     run_script("check_coverage.py", folder, "--seal")
 
 
+def own_scripts(command):
+    """Return a command with each step script that a command runs (first word, or after python or a list operator)
+    given the plugin's own path, as an agent's call carries it (the gate refuses a file that only has a step's name):
+    `python3 project_run.py x` and `../scripts/project_run.py x` become `python3 <plugin>/scripts/project_run.py x`."""
+    names = "|".join(re.escape(name) for name in STEP_SCRIPTS)
+    return re.sub(rf"""(^|[;&|]\s*|\bpython[\d.]*\s+|\bpy\s+-3\s+)(?:[^\s'";&|]*/)?({names})(?![\w-])""",
+                  lambda found: f"{found.group(1)}{SCRIPTS}/{found.group(2)}", command)
+
+
+STEP_SCRIPTS = ("check_backlog.py", "project_run.py", "loop_features.py", "project_step.py", "loop_gate.py",
+                "close_review.py", "preflight_accept.py", "dry_run.py", "onboard.py", "folder_backend.py", "specs_remote.py")
+
+
 def accept_config(repo, env=None):
     """Record a repo's protected git settings as a person does (loop_gate.py accept-config in their own terminal), for a
     test that changes one of them between two calls of the gate, as a person would (W2-06c)."""

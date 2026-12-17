@@ -1262,20 +1262,53 @@ class ParkAndUnpark(StepHarness):
                               env={**os.environ, **self.env, **person}, timeout=300)
         return done.returncode, done.stdout + done.stderr
 
+    def lead(self, *argv):
+        """Run a project_step.py step in an agent's shell (the lead's); return (exit code, output)."""
+        done = subprocess.run(self.argv(*argv), capture_output=True, text=True, check=False, timeout=300,
+                              env={**os.environ, **self.env, "CLAUDECODE": "1"})
+        return done.returncode, done.stdout + done.stderr
+
     def test_unpark_resume_and_run_deliver_the_parked_item_and_without_unpark_run_is_refused(self):
         self.ok("run", "--item", "W001")
         out = self.ok("run", "--item", "W002", code=1)
         self.assertIn("W002 is parked: changes an earlier item's locked test tests/test_w1.py", out)
         self.assertIn("project_run.py unpark --item W002", out)
-        self.assertIn("the project is stopped", self.ok("run", "--item", "W002", code=2))
-        self.ok("resume")
-        self.assertIn("W002 cannot run now (parked)", self.ok("run", "--item", "W002", code=2))
+        self.assertRegex(self.ok("run", "--item", "W002", code=2), "the project is stopped|needs a person's approval")
+        self.assertTrue(self.status()["stopped"]["needs"].startswith("a person"), self.status()["stopped"])
+        got, out = self.lead("resume")  # F-644-1: its change needs approval, so the lead never resumes around it
+        self.assertEqual(got, 2, out)
+        self.assertIn("needs a person's approval", out)
+        self.assertIsNotNone(self.status()["stopped"])
         code, out = self.person("unpark", "--item", "W002")
         self.assertEqual(code, 0, out)
-        self.ok("resume")
+        self.assertEqual(self.lead("resume")[0], 0)  # unparked: the park no longer stands, the lead goes on
+        self.assertIsNone(self.status()["stopped"])
         self.ok("run", "--item", "W002")
         self.assertEqual(self.states()["W002"], "merged")
         self.assertEqual(self.head(), self.status()["items"]["W002"]["commit"])
+
+    def agent(self, *argv):
+        """Run a project_run.py step (the driver's own command line) in an agent's shell; return (code, output)."""
+        done = subprocess.run(self.command(*argv), capture_output=True, text=True, check=False, timeout=300,
+                              env={**os.environ, **self.env, "CLAUDECODE": "1"})
+        return done.returncode, done.stdout + done.stderr
+
+    def test_an_approval_park_is_not_gone_around_through_the_driver_resume_or_a_retry(self):
+        """F-644-1, L2's recheck: `project_run.py resume`, then `retry`, then `run` must not re-run it with no person."""
+        self.ok("run", "--item", "W001")
+        self.ok("run", "--item", "W002", code=1)
+        got, out = self.agent("resume")
+        self.assertEqual(got, 2, out)
+        self.assertIn("needs a person's approval", out)
+        got, out = self.lead("retry", "--item", "W002")
+        self.assertEqual(got, 2, out)
+        self.assertIn("needs a person's approval", out)
+        self.assertEqual(self.states()["W002"], "parked")
+        code, out = self.person("unpark", "--item", "W002")  # the person's step: the way on opens
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.lead("resume")[0], 0)
+        self.ok("run", "--item", "W002")
+        self.assertEqual(self.states()["W002"], "merged")
 
 
 if __name__ == "__main__":

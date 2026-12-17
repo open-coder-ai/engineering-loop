@@ -1,4 +1,5 @@
 test_agent_hooks
+test_check6_cause
 test_confirmation2_commands
 test_docs2
 test_figure
@@ -6,6 +7,7 @@ test_gate_bootstrap
 test_gate_confread
 test_gate_plugin_script_run
 test_gate_positional_writes
+test_gate_step_env
 test_gate_trust
 test_git_hook_py_launcher
 test_git_routing

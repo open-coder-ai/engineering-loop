@@ -120,7 +120,8 @@ and the challenger judge the finished folder.
    refspec, no second command): the app shows the person the commits and files and the push runs only on their Allow.
    It is allowed only before any split of the project is approved; any other push to the default branch stays refused.
    If the person denies it or the call is refused, stop and say what was not pushed; never ask the person to type it.
-   A `fail` of check 3 because the specs repo has no remote stops here: no command of the loop adds a remote to the specs repo (the gate refuses `git remote add`, and you never work around it, with `gh repo create --push` or anything else), and setup makes the specs repo with its remote. Report it and what the person needs (a remote for the specs repo, added outside this session). Run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
+   A `fail` of check 3 because the specs repo has no remote: ask the person for the address of the empty repository they made for the specs (https or ssh), then run
+   `python [plugin scripts path]/specs_remote.py add [specs repo] [address]` as its own Bash call. It is a person's step: the app shows the person the address and the specs repo, and it runs only on their Allow; if they deny it or the call is refused, stop and say there is no remote. It is the only way the specs repo gets a remote: the gate refuses `git remote add` there, and you never work around it, with `gh repo create --push` or anything else. Run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then read the `feature.md` it created (a Write to an unread file fails) and fill it
@@ -191,7 +192,7 @@ and the challenger judge the finished folder.
      an edited split document stops `resume` because the approved content changed after the run began; approving again
      does not clear that for a started split: the route is `project_run.py amend`, the edit, `approve`, then `resume --approval HASH`,
      or `amend --cancel` to abandon it, each run by you at the app's permission prompt, see `## Amend`), the split
-     budget reached, the "Stop after" run of failed or parked features (each feature counts once; the person's `resume` lifts the stop), a red project branch after a repair run, a
+     budget reached, the "Stop after" run of failed or parked features (each feature counts once; only the person's `resume --lift-stop` lifts the stop), a red project branch after a repair run, a
      stop request;
    - that each feature reaches the project branch by fast-forward through the driver, with no pull request;
    - that nothing merges into the default branch;

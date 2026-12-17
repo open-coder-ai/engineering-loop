@@ -22,6 +22,7 @@ test_folder_mode_outside
 test_folder_mode_project_e2e
 test_folder_specs
 test_gate_deny_count
+test_gate_fix_l1
 test_gate_layout2
 test_gate_project_active
 test_gate_records_env
@@ -31,6 +32,7 @@ test_guard_packs_choice
 test_headless_agents
 test_headless_rules
 test_lazy_fetch_direct
+test_lead_fix_3_skills
 test_model_choice
 test_person_step
 test_preflight
@@ -72,6 +74,7 @@ test_project_run_progress
 test_project_stall
 test_project_state2
 test_project_step
+test_project_step_clone_restore
 test_project_step_parallel
 test_project_step_record
 test_project_step_repair_split
