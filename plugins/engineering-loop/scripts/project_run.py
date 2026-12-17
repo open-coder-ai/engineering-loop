@@ -1163,6 +1163,7 @@ def run_suite(ctx, tree, commands=None):
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
     env = suite_clone.environment(tree=tree)
+    env.pop("PYTHONPYCACHEPREFIX", None)  # the driver's own private folder, as check 6 drops it: compileall needs it
     for command in commands:
         if not suite_box.passes(ctx, command, env, tree, ctx["cfg"]["hours"] * 3600):
             return command

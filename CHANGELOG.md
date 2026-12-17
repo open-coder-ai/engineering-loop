@@ -25,6 +25,13 @@ Version 0.3.90.
     (C-P1 5); with no runner the limit is as before.
   - `read_preflight` names every missing or wrong line (branch, default branch, time limit, budget) in one refusal
     (S1b-N2). The trust sweep names, on stderr, the processes of another user it left alone (H-LF2 9.3).
+  - REPAIR-FIX (cloud S3): a red `tip` no longer crashes the repair. `run --feature repair-1` failed with a
+    FileNotFoundError because the repair item's folder was never made before its `item.json` was written; the driver
+    makes it now (B1b). A red `tip` prints the failing command, its exit and the last 10 lines it said on stderr
+    (B1a). `tip` had read `python3 -m compileall -q invkit tests` as red because the suite ran with the step's
+    `PYTHONPYCACHEPREFIX`, a path that cannot exist, and `compileall` exits 1 with it (measured: exit 1 with it, 0
+    without); check 6 already dropped that variable, which is why preflight passed and the tip did not. The suite
+    drops it too.
   - Tests: a foreign process under a foreign parent is told apart from one under the driver (H-LF2 4.4); a layout-2
     split with the real preflight under `start` passes, and fails when its command fails (H-RUN4S2 10). The line
     baseline of `project_run.py` is its line count (H-PREFLIGHT-6).

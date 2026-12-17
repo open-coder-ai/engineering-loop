@@ -409,7 +409,9 @@
   "test_baseline_project_run": 0.0,
   "test_finish_text": 0.0,
   "test_preflight_missing_lines": 0.0,
-  "test_project_step_exits": 7.1
+  "test_project_step_exits": 7.1,
+  "test_tip_cause": 3.5,
+  "test_project_step_repair_red": 5.1
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -8750,6 +8752,14 @@
   "test_project_trust_grok.OddName.test_a_foreign_process_under_a_child_of_the_driver_is_counted_as_alive": 0.005,
   "test_project_trust_grok.OddName.test_a_foreign_process_under_a_foreign_parent_is_skipped_though_a_foreign_list_names_it": 0.005,
   "test_project_trust_grok.OddName.test_the_sweep_names_the_processes_it_left_alone_on_stderr": 0.017,
-  "test_project_trust_grok.OddName.test_the_sweep_says_nothing_when_it_left_nothing_alone": 0.014
+  "test_project_trust_grok.OddName.test_the_sweep_says_nothing_when_it_left_nothing_alone": 0.014,
+  "test_project_step_repair_red.RedTip.test_a_red_tip_registers_a_repair_feature_and_its_run_reaches_the_session": 5.117,
+  "test_tip_cause.RedTipSays.test_a_green_tip_prints_no_cause": 1.593,
+  "test_tip_cause.RedTipSays.test_a_red_tip_prints_the_failing_command_and_its_exit": 1.677,
+  "test_tip_cause.Suite.test_a_failing_command_leaves_its_cause_for_the_report": 0.069,
+  "test_tip_cause.Suite.test_a_passing_suite_leaves_no_cause": 0.018,
+  "test_tip_cause.Suite.test_compileall_passes_under_the_steps_private_bytecode_folder": 0.052,
+  "test_tip_cause.Suite.test_the_cause_keeps_the_last_lines_only": 0.02,
+  "test_tip_cause.Suite.test_the_suite_still_gets_the_other_variables_the_step_sets": 0.026
  }
 }

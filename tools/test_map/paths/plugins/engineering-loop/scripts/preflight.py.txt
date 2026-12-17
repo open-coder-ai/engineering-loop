@@ -79,6 +79,7 @@ test_skills_followable
 test_special_git_files
 test_specs_routing
 test_suite_clone
+test_tip_cause
 test_toolchain
 test_typed2
 test_verify_folder

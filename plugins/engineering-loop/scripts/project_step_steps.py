@@ -1,6 +1,7 @@
 """The helpers behind the driver's steps: the guard that records a stop, the status load, resume's and tip's checks."""
 import contextlib
 import copy
+import sys
 
 import project_run as run
 import tip_box
@@ -67,6 +68,11 @@ def tipped(ctx, status, backlog):
         raise NotNow(f"the repair item {repair} has not run yet: project_step.py run {run.item_words(ctx, repair)}")
     run.check_project(ctx, status["approval"])
     name = run.check_tip(ctx, status)
+    cause = ctx.pop("suite_cause", None)
+    if name and cause:  # as check 6 does: the failing command, its exit and the last lines it said, on the console
+        print(f"tip: `{cause['command']}` {cause['what']}", file=sys.stderr)
+        for line in cause["tail"]:
+            print(f"tip:     | {line[:200]}", file=sys.stderr)
     if name:
         status["items"][name]["state"] = "ready"
         run.save(ctx, status)
