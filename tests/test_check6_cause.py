@@ -94,6 +94,20 @@ class Outcomes(Project):
         self.assertIn("No module named 'usersiteonly'", text)
         self.assertNotIn(verify_box.PREFIX, text)
 
+    def test_a_project_module_named_in_the_output_is_never_run_outside_the_box(self):
+        """The module a failure names comes from project output: a project's evil.py must not be executed by the probe,
+        and the cause stays honest (not installed, not the user site)."""
+        marker = os.path.join(self.top, "ran-outside-the-box")
+        write(self.root, "evil.py", f"open({marker!r}, 'w').close()\n")
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x.y", "commit", "-qm", "evil"], cwd=self.root,
+                       check=True, capture_output=True)
+        status, text = self.check(Unit_tests="`python3 -c \"import sys; sys.path.remove(''); import evil\"`")
+        self.assertEqual(status, "fail")
+        self.assertIn("No module named 'evil'", text)
+        self.assertFalse(os.path.exists(marker), "the probe imported the project's module")
+        self.assertNotIn("user site", text.splitlines()[0])
+
     def test_a_module_nobody_has_is_not_blamed_on_the_user_site(self):
         """No interpreter finds it: the cause is that it is not installed, and the user site is not named."""
         status, text = self.check(Unit_tests="`python3 -c \"import nowhere_to_be_found\"`")
@@ -209,6 +223,13 @@ class VenvRoot(unittest.TestCase):
             write(venv, "bin/python", "#!/bin/sh\n")
             self.assertEqual(self.folders(os.path.join(venv, "bin")), [os.path.join(venv, "bin"), venv])
             self.assertEqual(self.folders(os.path.join(os.path.realpath(elsewhere), "venvs")), [])
+
+    def test_a_root_that_holds_the_home_folder_is_not_a_venv_root(self):
+        """A folder above the home folder, with a pyvenv.cfg and bin/, must not make the home folder readable."""
+        above = os.path.dirname(self.home)
+        write(above, "pyvenv.cfg", "x")
+        write(above, "bin/tool", "#!/bin/sh\n")
+        self.assertEqual(verify_box_scan.venv_root(os.path.join(above, "bin"), self.home, []), "")
 
     def test_a_listed_secret_in_the_root_keeps_it_out(self):
         """A venv root that holds a listed secret folder is not granted."""

@@ -8213,6 +8213,8 @@
   "test_specs_remote.TheGateStillRefusesGitRemoteAdd.test_git_remote_add_is_denied_in_a_specs_repo": 0.63,
   "test_specs_remote.TheGateStillRefusesGitRemoteAdd.test_the_step_is_no_way_through_a_module_form_or_a_second_command": 0.413,
   "test_specs_remote.TheSkillsUseIt.test_check_3_names_the_step": 0.027,
-  "test_specs_remote.TheSkillsUseIt.test_the_step_is_registered": 0.0
+  "test_specs_remote.TheSkillsUseIt.test_the_step_is_registered": 0.0,
+  "test_check6_cause.Outcomes.test_a_project_module_named_in_the_output_is_never_run_outside_the_box": 3.8,
+  "test_check6_cause.VenvRoot.test_a_root_that_holds_the_home_folder_is_not_a_venv_root": 0.002
  }
 }

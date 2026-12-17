@@ -1,7 +1,7 @@
 """Check 6's failure text: the plain cause of a failed command and a bounded tail of what it printed."""
 import re
+import tempfile
 
-import project_run_text
 import toolchain
 import verify_box
 from preflight_base import run
@@ -20,16 +20,25 @@ def tail(output):
     return [line[:WIDTH] for line in lines[-TAIL:]]
 
 
-def interpreter(command, env):
-    """Return the python a command runs under: the one it names, else python3, found on the command's PATH."""
-    word = command.split(" ")[0] if command.strip() else ""
-    return toolchain.resolve(word if project_run_text.PYTHON.match(word) else "python3", env)
+FIND = ("import importlib.util, sys\nsys.path.append(sys.argv[2])\n"
+        "sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)")
 
 
-def user_site_only(command, module, env, tree):
-    """Say whether `module` imports once the user site is back on: then only the user site holds it."""
-    on = {name: value for name, value in env.items() if name != "PYTHONNOUSERSITE"}
-    code, _ = run([interpreter(command, env), "-c", f"import {module}"], tree, 60, env=on)
+def user_site_only(module, env):
+    """Say whether the user site holds `module` (a top-level name, found and never imported: no project code runs).
+
+    The module name comes from a project's output, so nothing here imports it, runs from the project's clone, or runs
+    a program the project names: python3 as the person's PATH finds it, isolated (-I), in an empty folder.
+    """
+    if not module.isidentifier():
+        return False
+    python = toolchain.resolve("python3", env)
+    with tempfile.TemporaryDirectory() as empty:
+        code, site = run([python, "-I", "-c", "import site; print(site.getusersitepackages())"], empty, 60, env=env)
+        site = (site or "").strip().splitlines()[-1:]
+        if code != 0 or not site:
+            return False
+        code, _ = run([python, "-I", "-c", FIND, module, site[0]], empty, 60, env=env)
     return code == 0
 
 
@@ -41,7 +50,7 @@ def cause(command, output, env, tree):
     found = MISSING.search(text)
     if found:
         module = found.group(1)
-        if user_site_only(command, module.split(".")[0], env, tree):
+        if user_site_only(module.split(".")[0], env):
             return (f"`{module}` is installed only in the user site (pip install --user), which the loop switches off "
                     "(PYTHONNOUSERSITE=1) when it runs the tests; make Install build a venv and install it there "
                     "(python3 -m venv .venv, then .venv/bin/python -m pip install ...), or install it system-wide")

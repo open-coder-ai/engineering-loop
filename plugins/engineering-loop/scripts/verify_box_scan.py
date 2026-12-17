@@ -157,7 +157,7 @@ def venv_root(folder, home, secrets):
     folder itself, holding nothing but the names a venv makes and no listed secret. Its packages are not looked
     through (a venv holds thousands of files): the box reads them, and writes nothing there."""
     root = os.path.dirname(folder)
-    if os.path.basename(folder).lower() not in ("bin", "scripts") or root == home:
+    if os.path.basename(folder).lower() not in ("bin", "scripts") or inside(home, root):
         return ""
     if any(inside(secret, root) or inside(root, secret) for secret in secrets):
         return ""
