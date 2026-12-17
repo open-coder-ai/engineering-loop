@@ -392,7 +392,8 @@
   "test_gate_c_g3b_nits": 1.4,
   "test_gate_folders": 0.0,
   "test_gate_session": 0.3,
-  "test_gate_c_g3b_rebase_todo": 3.3
+  "test_gate_c_g3b_rebase_todo": 3.3,
+  "test_check6_cause": 23.0
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -8178,6 +8179,22 @@
   "test_dry_run_project.ProjectDryRun.test_a_driver_made_branch_with_no_session_work_prints_no_witness": 10.019,
   "test_dry_run_fix.FailedRepeatRun.test_a_run_that_stopped_before_its_checks_is_kept_too": 0.479,
   "test_dry_run_fix.HungCaseCommand.test_report_ends_with_its_verdict_and_the_failed_sandbox_is_kept": 0.732,
-  "test_dry_run_fix.RepeatModels.test_dry_quotes_every_folder_it_prints_so_a_pasted_line_runs_one_command": 0.009
+  "test_dry_run_fix.RepeatModels.test_dry_quotes_every_folder_it_prints_so_a_pasted_line_runs_one_command": 0.009,
+  "test_check6_cause.Outcomes.test_a_failing_unittest_fails": 3.872,
+  "test_check6_cause.Outcomes.test_a_module_nobody_has_is_not_blamed_on_the_user_site": 3.741,
+  "test_check6_cause.Outcomes.test_install_that_needs_the_network_names_the_network": 3.842,
+  "test_check6_cause.Outcomes.test_venv_python_starts_in_the_box": 3.726,
+  "test_check6_cause.Shown.test_report_prints_the_tail_and_the_reason_holds_no_output_line": 0.001,
+  "test_check6_cause.VenvRoot.test_a_folder_with_other_names_is_not_a_venv": 0.002,
+  "test_check6_cause.VenvRoot.test_a_venv_outside_the_home_folder_is_read_too": 0.002,
+  "test_check6_cause.VenvRoot.test_the_home_folder_is_never_a_venv_root": 0.001,
+  "test_check6_cause.Outcomes.test_a_genuinely_failing_test_still_fails": 3.902,
+  "test_check6_cause.Outcomes.test_correct_project_passes_with_the_loops_venv_on_path": 3.688,
+  "test_check6_cause.Outcomes.test_user_site_only_gets_the_plain_cause": 0.23,
+  "test_check6_cause.Shown.test_report_caps_the_tail_lines": 0.001,
+  "test_check6_cause.Shown.test_tail_is_bounded_and_leaves_the_box_line_out": 0.0,
+  "test_check6_cause.VenvRoot.test_a_listed_secret_in_the_root_keeps_it_out": 0.001,
+  "test_check6_cause.VenvRoot.test_no_pyvenv_cfg_no_root": 0.001,
+  "test_check6_cause.VenvRoot.test_the_venv_root_is_read_with_its_bin_folder": 0.001
  }
 }
