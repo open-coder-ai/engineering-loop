@@ -4,7 +4,7 @@ import re
 
 import approver_cmds as cmds
 import approver_git
-from approver_lex import segments, substitutions
+from approver_lex import segments, substitutions, unquoted_braces
 import approver_writes
 from approver_env import LISTERS, assignment_problem, lists_variables
 from approver_cmds import UNKNOWN as UNKNOWN_WORD
@@ -55,7 +55,8 @@ def unwrap(words):
 def judge_words(words, cfg, depth):
     """Return a Problem for one command's words, or None."""
     names = [os.path.basename(w) for w in words]
-    if ("xargs" in names[:5] or "parallel" in names[:5]) and re.search(r"\b(?:git|gh|curl|wget)\b", " ".join(words)):
+    if ("xargs" in names[:5] or "parallel" in names[:5]) and (
+            re.search(r"\b(?:git|gh|curl|wget)\b", " ".join(words)) or any(n in SHELLS for n in names[1:])):
         return "unanalyzable", "xargs or parallel feeds git, gh, curl or wget words from input that cannot be read"
     words = unwrap(words)
     if not words:
@@ -104,6 +105,8 @@ def judge_words(words, cfg, depth):
     if cmd in ("cd", "pushd"):
         target = (cmds.positionals(words[1:]) or ["~"])[0]
         why = "cd - goes to a folder this approver does not track" if target == "-" else cfg.writable(target, git=False)
+        if not why and cfg.in_git(target):
+            why = "a shell inside .git/ would write git's config with a plain file name"
         return ("write-outside-root", f"cd out of the test root: {why}") if why else None
     problem = (approver_git.git_rules(words, cfg) if cmd == "git" else cmds.gh_rules(words, cfg) if cmd == "gh"
                else cmds.http_rules(words, cfg) if cmd in ("curl", "wget") else None)
@@ -139,7 +142,12 @@ def judge_text(text, cfg, depth=0):
         inner = substitutions(text)
     except ValueError as error:
         return "unanalyzable", f"the command cannot be read as shell ({error})"
+    if NETWORK_WORD.search(text) and unquoted_braces(text):
+        return "unanalyzable", "a brace expansion in a command that also runs git, gh, curl or wget cannot be judged"
     for words, targets in parts:
+        why = cfg.repo_problem(" ".join(words + targets))  # the address as the shell joins it, quotes gone
+        if why:
+            return "repo-not-listed", why
         why = credential_problem(" ".join(words + targets))  # what the shell sees once its quotes are gone
         if why:
             return "credentials", why

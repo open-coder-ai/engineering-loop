@@ -96,7 +96,11 @@ def gh_rules(words, cfg):
     pos = positionals(rest, {"-R", "--repo", "-X", "--method", "-f", "-F", "-H", "--header", "-q", "--jq", "-t",
                              "--template", "--input", "--hostname", "-b", "--body", "-t", "--title"})
     for index, word in enumerate(rest):
-        if word in ("-R", "--repo") and index + 1 < len(rest):
+        if re.match(r"^-R.", word):  # -Revil/prod and -R=evil/prod
+            bad = gh_repo_word(word[2:].lstrip("="), cfg)
+            if bad:
+                return bad
+        elif word in ("-R", "--repo") and index + 1 < len(rest):
             bad = gh_repo_word(rest[index + 1], cfg)
             if bad:
                 return bad
@@ -104,9 +108,12 @@ def gh_rules(words, cfg):
             bad = gh_repo_word(word[7:], cfg)
             if bad:
                 return bad
+    if pos[:2] == ["auth", "status"] and ("t" in short_flags(rest) or any(abbrev(w, ("--show-token",)) for w in rest)):
+        return "credentials", "gh auth status with a token flag prints the token"
     if pos[:2] == ["repo", "delete"]:
         return "delete", "deleting a repository is refused"
-    if pos[:1] == ["pr"] and any(w == "-d" or abbrev(w, ("--delete-branch",), 4) for w in rest):
+    if pos[:2] in (["pr", "merge"], ["pr", "close"]) and (
+            "d" in short_flags(rest) or any(abbrev(w, ("--delete-branch",), 4) for w in rest)):
         return "delete", "deleting a branch is refused"
     if pos[:1] in (["alias"], ["extension"], ["config"]):
         return "unanalyzable", f"gh {pos[0]} changes what a later gh command does, so it cannot be judged"
@@ -136,6 +143,10 @@ def http_rules(words, cfg):
     if any("graphql" in w for w in words) and any(w.startswith("@") or "=@" in w for w in words[1:]):
         return "unanalyzable", "a GraphQL body read from a file is not judged"
     wget = os.path.basename(words[0]) == "wget"
+    for word in words[1:]:  # a config file or command the tool reads cannot be judged
+        if (wget and re.match(r"^(?:-e|--execute)", word)) or (not wget and (
+                re.match(r"^-K", word) or abbrev(word, ("--config",), 4))):
+            return "unanalyzable", "a wget -e command or a curl config file is not judged"
     values = {"-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--trace", "--trace-ascii", "--stderr",
               "--output-dir", "--libcurl", "-P", "--directory-prefix"} if not wget else {
         "-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix",

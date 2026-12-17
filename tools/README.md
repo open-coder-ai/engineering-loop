@@ -33,6 +33,11 @@ What it does:
 - The log is one JSON line per request (time, tool, input with secret-looking values redacted, decision, rule, reason).
   Each line is a stop for a person in the scenario record.
 
+Also refused: an env variable or `read`/`printf -v` that points git, gh or curl at other config (`GIT_DIR`, `GIT_CONFIG_*`,
+`HOME`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `CDPATH`), `--git-dir`, a brace expansion beside git, gh, curl or wget, a shell
+behind `xargs`, `curl -K` and `wget -e`, a write to any file named `config`, and `cd` into `.git`. An address is judged
+as the shell joins it, with its quotes gone.
+
 Known Bash limits, not judged:
 - a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and any script does once it runs
   (`bash script.sh` runs a file the approver never reads);

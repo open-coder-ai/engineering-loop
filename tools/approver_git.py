@@ -71,6 +71,8 @@ def git_rules(words, cfg):
             if bad:
                 return bad
             index += 2 if word == "-c" or "=" not in word else 1
+        elif head == "--git-dir":
+            return "unanalyzable", "--git-dir points git at other config, so what it reads cannot be judged"
         elif head in GIT_GLOBAL_VALUE:
             places.append(words[index + 1] if "=" not in word and index + 1 < len(words) else word.split("=", 1)[-1])
             index += 1 if "=" in word else 2
@@ -110,15 +112,27 @@ def git_rules(words, cfg):
         return "force-push", "a mirror remote pushes every ref, deletions and forced updates included"
     valued = {"--file", "-f", "--blob", "--type", "--default"}
     if sub == "config":
-        keys = positionals(rest, valued)[:1]
-        writes = len(positionals(rest, valued)) > 1 or any(w in rest for w in CONFIG_WRITE_FLAGS)
-        bad = config_key(keys[0], True) if keys and writes else None
+        given = [w for w in positionals(rest, valued) if w != "--"]
+        writing = any(w in rest for w in CONFIG_WRITE_FLAGS) or len(given) > 1
+        if given[:1] in (["set"], ["unset"], ["add"], ["replace-all"], ["edit"]):
+            writing, given = True, given[1:]
+        elif given[:1] in (["get"], ["list"]):
+            writing, given = False, given[1:]
+        bad = config_key(given[0], True) if given and writing else None
         if bad:
             return bad
-        if ("--global" in rest or "--system" in rest) and not any(
+        if any(abbrev(w, ("--show-origin",), 7) for w in rest):
+            return "credentials", "--show-origin lists the files git read its settings from"
+        if any(abbrev(w, ("--global", "--system")) for w in rest) and not any(
                 w in rest for w in ("--get", "--get-all", "--get-regexp", "--list", "-l")):
             return "write-outside-root", "git config --global or --system writes outside the test root"
     targets = output_targets(sub, rest)
+    for index, word in enumerate(rest):
+        head, equal, value = word.partition("=")
+        if head in ("--separate-git-dir", "--template"):
+            targets.append(value if equal else (rest[index + 1] if index + 1 < len(rest) else ""))
+        elif sub == "config" and re.match(r"^-f.", word):
+            targets.append(word[2:])
     if sub == "clone":
         targets += positionals(rest, CLONE_VALUE)[1:2]
     elif sub == "init":

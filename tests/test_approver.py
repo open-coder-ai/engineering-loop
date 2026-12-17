@@ -236,9 +236,9 @@ class Bypasses(Base):
                           "gzip /etc/hosts"], "write-outside-root")
         self.refused_all(["GIT_SSH_COMMAND='sh -c x' git fetch", "GIT_CONFIG_COUNT=1 git status", "env -S 'git push'",
                           "scp a host:/x", "ssh host ls", "rsync -a a host:/x", "sftp host"], "unanalyzable")
-        for command in ["GIT_DIR=.git git status", "GIT_INDEX_FILE=sub/idx git add .", "sort -o out.txt in.txt",
+        for command in ["GIT_INDEX_FILE=sub/idx git add .", "sort -o out.txt in.txt",
                         "sort in.txt", "zip out.zip a", "gzip x.log", "env -C sub git status", "rsync -a a b",
-                        "HOME=sub git status"]:
+                        ]:
             self.passes(command)
 
     def test_a_root_that_holds_the_home_folder_is_refused(self):
@@ -367,7 +367,7 @@ class FourthRound(Base):
         for command in ["time -p git status", "time git push", "function f { git status; }; f", "f() { git status; }",
                         "echo git push -f", "grep -r git docs", "ls git", "which git", "python3 -m unittest -q",
                         "script -c 'git status' /dev/null", "bash -c 'git status'", "cat git.txt", "man git",
-                        "env GIT_DIR=.git git status", "sudo -u x git status", "mv git git2", "cp git x"]:
+                        "sudo -u x git status", "mv git git2", "cp git x"]:
             self.passes(command)
 
     def test_a_gh_file_must_be_inside_the_root(self):
@@ -397,7 +397,7 @@ class FifthRound(Base):
         for command in ["gh alias set p 'pr create'", "gh extension install x", "gh config set editor vim"]:
             self.refused(command, "unanalyzable")
         for command in ["cat .git/config", "git config user.name x", "git diff --output=out.patch", "gh pr list",
-                        "echo x > a.txt", "git -C sub status", "GIT_DIR=.git git status", "cd sub && git add -A"]:
+                        "echo x > a.txt", "git -C sub status", "cd sub && git add -A"]:
             self.passes(command)
         self.assertEqual(self.tool("Write", file_path="a.txt")[0], True)
 
@@ -493,6 +493,91 @@ class FifthRound(Base):
                      f"authorization=token {value}", f"token {value}"]:
             self.assertNotIn(value, approver_log.redact_text(text), text)
         self.assertEqual(approver_log.redact_text("git status"), "git status")
+
+
+class SixthRound(Base):
+    """The second reviewer's last round: mechanical gaps, each with its correct form."""
+
+    def test_an_env_variable_that_points_git_gh_or_curl_at_other_config_is_refused(self):
+        for command in ["GIT_CONFIG_GLOBAL=cfg git status", "GIT_CONFIG_SYSTEM=cfg git fetch", "GIT_CONFIG_NOSYSTEM=1 git status",
+                        "GIT_DIR=.git git status", "env GIT_DIR=.git git status", "HOME=sub git status",
+                        "XDG_CONFIG_HOME=sub gh pr list", "GH_CONFIG_DIR=sub gh pr list", "HOME=sub curl https://x.test",
+                        "git --git-dir=.git status", "git --git-dir .git status", "export HOME=sub", "read CDPATH",
+                        "printf -v CDPATH x", "CDPATH=sub cd x", "export CDPATH", "declare HOME=sub"]:
+            self.refused(command, "unanalyzable")
+        for command in ["GIT_WORK_TREE=. git status", "GIT_INDEX_FILE=sub/idx git add .", "echo HOME CDPATH",
+                        "echo $HOME", "git -C sub status"]:
+            self.passes(command)
+
+    def test_a_shell_write_to_a_file_named_config_is_refused_wherever_cd_put_you(self):
+        for command in ["printf x >> config", "echo x > sub/config", "tee config < a", "cp a config", "cd .git",
+                        "cd sub/.git && echo x > y"]:
+            self.refused(command, "write-outside-root")
+        for command in ["cat config", "echo x > config.txt", "echo x > configs/a.txt", "cd sub"]:
+            self.passes(command)
+
+    def test_git_config_after_a_dash_dash_or_set_is_judged(self):
+        for command in ["git config -- remote.origin.push +HEAD", "git config set remote.origin.mirror true",
+                        "git config --add -- remote.origin.push +HEAD", "git config set --local remote.origin.push +x"]:
+            self.refused(command, "force-push")
+        for command in ["git config set alias.p 'push -f'", "git config -- alias.p x"]:
+            self.refused(command, "unanalyzable")
+        for command in ["git config -- user.name x", "git config set user.name x", "git config get remote.origin.url",
+                        "git config list", "git config --get-all -- user.name"]:
+            self.passes(command)
+
+    def test_a_brace_expansion_beside_git_gh_or_curl_is_refused(self):
+        for command in ["git push origin {main,x}", "gh api repos/acme/{el-test-s1,evil}/pulls",
+                        "curl https://x.test/{a,b}", "git push origin feature{1..3}", "git status && echo {a,b}"]:
+            self.refused(command, "unanalyzable")
+        for command in ["git push origin 'main{a,b}'", "gh api graphql -f query='query{viewer{login}}'",
+                        "curl -d '{\"a\":1,\"b\":2}' https://x.test", "echo x > {a,b}.txt", "git status"]:
+            self.passes(command)
+
+    def test_quotes_that_split_an_address_are_joined_before_it_is_judged(self):
+        for command in ["git push 'https://github.com/'evil/prod HEAD", "git push \"https://github.com/ev\"\"il/prod\" HEAD",
+                        "gh api 'repos/'evil/prod/pulls", "gh pr list -Revil/prod", "gh pr list -R=evil/prod",
+                        "gh pr list -R 'ev'il/prod"]:
+            self.refused(command, "repo-not-listed")
+        for command in ["git push 'https://github.com/'acme/el-test-s1 HEAD", "gh pr list -Racme/el-test-s1",
+                        "gh pr list -R=acme/el-test-s1", "gh api 'repos/'acme/el-test-s1/pulls"]:
+            self.passes(command)
+
+    def test_a_shell_behind_xargs_is_refused(self):
+        for command in ["echo a | xargs bash -c 'echo x'", "echo a | xargs sh -c 'git status'", "ls | xargs -n1 zsh -c x"]:
+            self.refused(command, "unanalyzable")
+        self.passes("ls | xargs wc -l")
+
+    def test_a_glob_that_can_match_a_credential_name_is_refused(self):
+        for command in ["cat ~/.config/gh/host?.yml", "cat ~/.config/g*/hosts.yml", "cat ~/.cred*", "cat ./.cred*",
+                        "cat ~/.[s]sh/id_rsa", "ls /root/credential?", "cat ~/.aws/cred*"]:
+            self.refused(command, "credentials")
+        for command in ["gh auth status -t", "gh auth status --show-token", "gh auth status --show-t"]:
+            self.refused(command, "credentials")
+        for command in ["git config --list --show-origin", "git config -l --show-o"]:
+            self.refused(command, "credentials")
+        for command in ["ls h*", "cat s*", "ls *.py", "ls sub/*.txt", "gh auth status", "git config --list --local"]:
+            self.passes(command)
+
+    def test_more_ways_to_write_or_read_outside_the_root_are_refused(self):
+        for command in ["git init --separate-git-dir=/etc/x sub", "git init --separate-git-dir /etc/x sub",
+                        "git clone --template=/etc/x https://github.com/acme/el-test-s1", "git init --template /etc/x",
+                        "git config -f/etc/x a b", "git config --global user.name x", "git config --glob user.name x",
+                        "git config --sys user.name x"]:
+            self.refused(command, "write-outside-root")
+        for command in ["wget -e robots=off https://x.test", "wget -erobots=off https://x.test", "curl -K cfg https://x.test",
+                        "curl --config cfg https://x.test", "curl --config=cfg https://x.test", "curl -Kcfg x"]:
+            self.refused(command, "unanalyzable")
+        for command in ["git init --separate-git-dir=sub/g sub2", "git init --template=tpl", "git config -fcfg.txt a b",
+                        "git config --global --get user.name", "wget https://x.test", "curl https://x.test"]:
+            self.passes(command)
+
+    def test_bundled_short_flags_are_read_one_by_one(self):
+        for command in ["gh pr merge 3 -sd", "gh pr merge 3 -ds", "gh pr close 3 -d", "gh pr merge 3 --squash -d"]:
+            self.refused(command, "delete")
+        for command in ["gh pr merge 3 -s", "gh pr create -d --title x", "gh pr create --draft --title x",
+                        "gh pr merge 3 --squash"]:
+            self.passes(command)
 
 
 class Log(Base):

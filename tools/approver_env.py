@@ -12,6 +12,10 @@ HOOK_VARS = re.compile(r"^(?:GIT_CONFIG_COUNT|GIT_CONFIG_KEY_\w+|GIT_CONFIG_VALU
 LISTERS = {"set", "export", "declare", "typeset", "readonly", "compgen"}
 
 
+CONFIG_VAR = re.compile(r"^(?:GIT_CONFIG\w*|GIT_DIR|GIT_COMMON_DIR|HOME|XDG_CONFIG_HOME|GH_CONFIG_DIR|CDPATH)$")
+SETTERS = {"read", "printf", "declare", "typeset", "export", "local", "readonly", "eval", "set", "unset", "let"}
+
+
 def lists_variables(cmd, args):
     """Return True when a shell builtin would list variables (set, export, declare -p ...) rather than set one."""
     names = [w for w in args if not w.startswith(("-", "+"))]
@@ -32,6 +36,11 @@ def assignment_problem(words, cfg):
             why = cfg.writable(value, git=False) if value else None
             if why:
                 return "write-outside-root", f"{name}: {why}"
+    command = next((w for w in words if not re.match(r"^[A-Za-z_]\w*=", w)), "")
+    for word in words:  # any way to set what points git, gh or curl at other config: NAME=value, read NAME, printf -v
+        name = word.partition("=")[0]
+        if CONFIG_VAR.match(name) and ("=" in word or os.path.basename(command) in SETTERS):
+            return "unanalyzable", f"{name} points git, gh or curl at other config, so what they read cannot be judged"
     if words and os.path.basename(words[0]) == "env":
         for index, word in enumerate(words):
             if word in ("-C", "--chdir") and index + 1 < len(words):

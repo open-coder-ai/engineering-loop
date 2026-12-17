@@ -19,7 +19,7 @@ DOT_PATH = re.compile(r"(?:github\.com\.?[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*/\.
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL|PRIVATE_?KEY", re.I)
 CREDENTIAL_NAMES = (".ssh", ".aws", ".gnupg", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker",
                     ".kube", ".claude", ".claude.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "hosts.yml",
-                    "credentials", "shadow", "environ", "gcloud")
+                    "credentials", "shadow", "environ", "gcloud", ".credentials.json", "config.json")
 API_SLUG = re.compile(r"(?:^|[\s'\"/])repos/([\w.-]+)/([\w.-]+)", re.I)
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 SILENT = ("/dev/null", "/dev/stdout", "/dev/stderr")
@@ -99,9 +99,13 @@ class Config:
                 return f"{path!r} is outside the test root"
             parts = resolved[len(self.root):].split(os.sep)
             if git and (".git" in parts or ".gitconfig" in parts or parts[-2:] == [".config", "gh"]
-                        or ".config/gh/" in resolved):
-                return f"{path!r} is inside .git/ or a git or gh config, which a write must not change"
+                        or ".config/gh/" in resolved or parts[-1] == "config"):
+                return f"{path!r} is inside .git/ or is a config file, which a write must not change"
         return None
+
+    def in_git(self, path):
+        """Return True when the path is, or is inside, a .git folder (a shell that cd'd there would write config)."""
+        return any(".git" in self.resolve(v)[len(self.root):].split(os.sep) for v in expand_braces(path) or [path])
 
     def search_problem(self, path):
         """Return why reading or searching this path would reach credentials (a folder that holds them too)."""
@@ -177,8 +181,8 @@ def credential_problem(text):
 
 def glob_credential(word):
     """Return why a word with a glob in it could match a credential file or folder, or None."""
-    if not re.search(r"[*?\[]", word):
-        return None
+    if not re.search(r"[*?\[]", word) or not ("/" in word or word.startswith((".", "~"))):
+        return None  # a bare pattern like h* in the test root cannot reach a credential
     for part in word.split("/"):
         if re.search(r"[*?\[]", part) and part.strip("*?") and any(
                 fnmatch.fnmatchcase(name, part) for name in CREDENTIAL_NAMES):

@@ -80,3 +80,22 @@ def segments(text):
         index += 1
     out.append((words, targets))
     return [(w, t) for w, t in out if w or t]
+
+
+def unquoted_braces(text):
+    """Return True when the text holds a brace expansion ({a,b} or {1..3}) outside quotes, where the shell makes it."""
+    plain, quote, escaped = [], "", False
+    for char in text:
+        if escaped:
+            escaped = False
+            plain.append(" ")
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            quote = "" if char == quote else quote
+            plain.append(" ")
+        elif char in "'\"":
+            quote = char
+        else:
+            plain.append(char)
+    return bool(re.search(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}", "".join(plain)))

@@ -8770,6 +8770,15 @@
   "test_approver.FifthRound.test_an_authorization_token_is_redacted_in_the_log": 0.001,
   "test_approver.FifthRound.test_credentials_by_path_spelling_or_dump_are_refused": 0.002,
   "test_approver.FifthRound.test_more_ways_to_name_an_unlisted_repository_are_refused": 0.003,
-  "test_approver.FifthRound.test_more_ways_to_write_outside_the_root_are_refused": 0.005
+  "test_approver.FifthRound.test_more_ways_to_write_outside_the_root_are_refused": 0.005,
+  "test_approver.SixthRound.test_a_brace_expansion_beside_git_gh_or_curl_is_refused": 0.002,
+  "test_approver.SixthRound.test_a_glob_that_can_match_a_credential_name_is_refused": 0.002,
+  "test_approver.SixthRound.test_a_shell_behind_xargs_is_refused": 0.001,
+  "test_approver.SixthRound.test_a_shell_write_to_a_file_named_config_is_refused_wherever_cd_put_you": 0.002,
+  "test_approver.SixthRound.test_an_env_variable_that_points_git_gh_or_curl_at_other_config_is_refused": 0.003,
+  "test_approver.SixthRound.test_bundled_short_flags_are_read_one_by_one": 0.001,
+  "test_approver.SixthRound.test_git_config_after_a_dash_dash_or_set_is_judged": 0.002,
+  "test_approver.SixthRound.test_more_ways_to_write_or_read_outside_the_root_are_refused": 0.003,
+  "test_approver.SixthRound.test_quotes_that_split_an_address_are_joined_before_it_is_judged": 0.002
  }
 }
