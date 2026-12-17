@@ -487,10 +487,11 @@ class FifthRound(Base):
         Config(self.root, REPOS)
 
     def test_an_authorization_token_is_redacted_in_the_log(self):
-        token = "0123456789abcdef" * 2 + "01234567"
-        for text in [f"curl -H 'Authorization: token {token}' x", f"Authorization: token {token}",
-                     f"authorization=token {token}", f"token {token}"]:
-            self.assertNotIn(token, approver_log.redact_text(text), text)
+        hexa = "0123456789abcdef" * 3  # built from parts, as test_run_trace does, so no file holds a secret
+        value = hexa[:40]
+        for text in [f"curl -H 'Authorization: token {value}' x", f"Authorization: token {value}",
+                     f"authorization=token {value}", f"token {value}"]:
+            self.assertNotIn(value, approver_log.redact_text(text), text)
         self.assertEqual(approver_log.redact_text("git status"), "git status")
 
 
