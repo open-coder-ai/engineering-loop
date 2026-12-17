@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.31.
+Version 0.3.32.
+
+- A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
+  non-zero, `check_run` puts the check's own `fail` lines and its summary line in the Stopped message and writes the
+  whole output to `preflight-output.txt` in the run's sessions folder, which the message names. Before, the output was
+  thrown away and start said only "preflight no longer passes". A check that cannot run is still refused, and a
+  failing one still stops.
 
 - The dry run's report and clean keep to the rules (ES-10): `dry_run.py report` prints the `witness:` line only when
   the checks show an agent stage ran, and otherwise says "no agent stage ran; nothing witnessed". `dry_run.py clean`

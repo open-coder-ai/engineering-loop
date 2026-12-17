@@ -960,12 +960,33 @@ def check_feature(ctx, status, feature, entry=None):
 
 
 def check_run(ctx, argv, label, timeout, env=None, cwd=None):
-    """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails."""
-    code = run_command(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
+    """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails.
+
+    A failing check's own output is not thrown away: its fail lines and summary go into the Stopped message, and the
+    whole output is written to a file in the run's sessions folder, which the message names.
+    """
+    code, said = run_command_text(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
-        raise Stopped(f"{label} no longer passes", "a person to fix what it reports, then resume")
+        raise Stopped(f"{label} no longer passes{failure_detail(ctx, label, said)}",
+                      "a person to fix what it reports, then resume")
+
+
+def failure_detail(ctx, label, said):
+    """Return the failing lines of a check's output and where all of it was saved, as text to follow a message."""
+    lines = [line.rstrip() for line in (said or "").splitlines()]
+    shown = [line for line in lines if line.startswith("fail") or re.match(r"\w+: \d+ pass, \d+ fail", line)]
+    where = ""
+    try:
+        os.makedirs(ctx["sessions_dir"], exist_ok=True)
+        path = os.path.join(ctx["sessions_dir"], re.sub(r"[^A-Za-z0-9]+", "-", label.split()[0]) + "-output.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(said or "")
+        where = f"; the whole output is in {path}"
+    except OSError:
+        where = "; its output could not be saved"
+    return f" ({'; '.join(shown[:12]) if shown else 'it printed no fail line'}{where})"
 
 
 def run_preflight(ctx, reason=None, status=None):
