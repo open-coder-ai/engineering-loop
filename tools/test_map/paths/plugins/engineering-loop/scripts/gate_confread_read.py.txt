@@ -1,4 +1,5 @@
 test_figure
 test_gate_confread
+test_gate_windows_forms
 test_git_routing
 test_skill_commands

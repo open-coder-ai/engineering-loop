@@ -155,6 +155,8 @@ class GitHubName(Base):
 
     def test_a_question_mark_and_a_space_are_refused_before_a_repository_is_asked_for(self):
         for name in ("x?", "my proj", "a#b", "x%y"):
+            if os.name == "nt" and name == "x?":
+                continue  # Windows cannot name a folder with a question mark: there is no such project folder to set up
             with self.subTest(name=name):
                 code, said, calls = self.run_named(name)
                 self.assertEqual(code, 1, said)

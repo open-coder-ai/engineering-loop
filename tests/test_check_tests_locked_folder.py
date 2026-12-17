@@ -37,7 +37,7 @@ class Base(unittest.TestCase):
         """Write a text file under the folder and return its path."""
         path = os.path.join(self.folder, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as out:
+        with open(path, "w", encoding="utf-8", newline="") as out:
             out.write(text)
         return path
 

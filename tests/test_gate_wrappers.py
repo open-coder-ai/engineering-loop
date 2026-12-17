@@ -61,11 +61,12 @@ class Wrappers(unittest.TestCase):
             self.assertIn(GIT, [tokens for tokens, _, _ in loop_gate.programs(text, "/")], text)
 
     def test_a_folder_given_to_env_or_sudo_is_where_the_command_runs(self):
-        for text in ("env -C /r git push -f", "env --chdir=/r git push -f", "sudo -D /r git push -f",
-                     "sudo --chdir /r git push -f"):
-            self.assertIn((GIT, "/r"), [(tokens, folder) for tokens, folder, _ in loop_gate.programs(text, "/")], text)
+        for text in ("env -C /work git push -f", "env --chdir=/work git push -f", "sudo -D /work git push -f",
+                     "sudo --chdir /work git push -f"):
+            # /work, not /r: Git Bash reads /r as the drive R:
+            self.assertIn((GIT, "/work"), [(tokens, folder) for tokens, folder, _ in loop_gate.programs(text, "/")], text)
         self.assertEqual(loop_gate.unwrapped(loop_gate.words("sudo -C 3 git push -f")), GIT)  # -C is close-from
-        self.assertEqual(loop_gate.unwrapped(loop_gate.words('env -C /r git push "$B"'))[:2],
+        self.assertEqual(loop_gate.unwrapped(loop_gate.words('env -C /work git push "$B"'))[:2],
                          [loop_gate.WRAPPED, "env"])
 
     def test_a_wrapper_that_runs_no_command_leaves_none(self):

@@ -29,7 +29,7 @@ class Base(unittest.TestCase):
         """Write a file under the project folder."""
         path = os.path.join(self.root, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb" if binary else "w", encoding=None if binary else "utf-8", newline=None) as out:
+        with open(path, "wb" if binary else "w", encoding=None if binary else "utf-8", newline=None if binary else "") as out:  # as given: no CRLF on Windows
             out.write(text)
 
     def run_fb(self, *args):

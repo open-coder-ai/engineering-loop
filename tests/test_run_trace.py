@@ -769,7 +769,7 @@ class Hostile(Item):
     def test_the_not_read_list_is_capped(self):
         self.transcript(["not json\n"] * 500 + call("2026-01-01T00:00:00Z", 1, "ls", "a"))
         out = self.summary("--session", "s1")[1]
-        self.assertEqual(out.count("not read: /"), 50)
+        self.assertEqual(out.count("not read: /"), 50, out[:600])
         self.assertIn("not read: 450 more lines\n", out)
 
 

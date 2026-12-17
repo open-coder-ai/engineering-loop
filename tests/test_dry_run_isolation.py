@@ -162,9 +162,9 @@ class Isolation(unittest.TestCase):
         self.assertNotIn(self.work(first), self.seen(second))
         self.assertNotIn(self.work(second), self.seen(first))
         with open(os.path.join(first, "loop-home", "repos.json"), encoding="utf-8") as handle:
-            mine = handle.read()
-        self.assertIn(os.path.join(first, "production"), mine)
-        self.assertNotIn(os.path.join(second, "production"), mine)
+            roots = [os.path.normcase(entry["root"]) for entry in json.load(handle)["projects"].values()]  # not the raw text: JSON escapes a backslash
+        self.assertIn(os.path.normcase(os.path.join(first, "production")), roots)
+        self.assertNotIn(os.path.normcase(os.path.join(second, "production")), roots)
 
     def test_the_changed_remote_refusal_still_holds_for_a_repo_whose_origin_is_changed(self):
         first, second = self.repeat()

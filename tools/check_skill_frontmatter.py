@@ -1,4 +1,5 @@
 """Check the name, description and argument-hint of every skill and agent file (a ZWJ or ZWNJ is refused too)."""
+import errno
 import os
 import re
 import stat
@@ -18,7 +19,10 @@ CHECKED = ("name", "description", "argument-hint")
 
 def read_bounded(path):
     """Return the text of a regular file read up to MAX_BYTES; raise OSError or ValueError otherwise."""
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):  # Windows has no O_NOFOLLOW: a link is refused by name
+        raise OSError(errno.ELOOP, "a symbolic link")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+                 | getattr(os, "O_NOFOLLOW", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("not a regular file")
