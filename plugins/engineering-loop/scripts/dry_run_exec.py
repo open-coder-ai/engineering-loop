@@ -1,0 +1,136 @@
+"""dry_run.py exec and drive: run one of the plugin's scripts, or the project driver, with the sandbox's own loop home.
+
+A dry run is the loop's own sandbox, and a session in it needs no person's grant to work there. The gate refuses a
+command that sets ENGINEERING_LOOP_HOME to another folder than the session's own (a person's grants live in it), and
+never will for a dry run's sandbox either, so the command line carries no variable: dry_run.py sets it for the child
+it starts, as it does for report and lead. The sandbox it names is never an argument's folder alone: it must be one
+this machine's dry_run.py started, with a record in the person's own loop home, which a session cannot write.
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+import gate_unread
+import loop_paths
+import model_choice
+from dry_run_agent import MARKER
+from dry_run_home import HOME_FOLDER, Stop, inside_a_sandbox, person_home, person_record, sandbox_home
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OWN = "dry_run"  # the dry run's own scripts (this one, dry_run.py, dry_run_agent.py ...) are not run through exec
+
+
+def proven(sandbox):
+    """Stop unless the sandbox is one this machine's dry_run.py started: the marker's token matches the record in the
+    person's own loop home, which a session cannot write, and the sandbox's loop home is a real folder inside it."""
+    if gate_unread.item_session():  # a session in the sandbox already has the sandbox's own loop home
+        raise Stop("exec and drive are refused in a loop item session: it already runs in its own loop home")
+    if inside_a_sandbox(person_home()):  # a session can write a loop home in a sandbox, and forge a record there
+        raise Stop(f"the loop home {person_home()} is in a dry-run sandbox, so its record proves nothing: left alone")
+    try:
+        with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+            token = json.load(handle).get("token")
+    except (OSError, ValueError, AttributeError):
+        token = None
+    entry = person_record().get(sandbox)
+    if not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token \
+            or entry.get("parent") != os.path.dirname(sandbox):
+        raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record in the loop "
+                   "home): its loop home is not used")
+    home = sandbox_home(sandbox)
+    if os.path.islink(home) or not os.path.isdir(home) or os.path.realpath(home) != os.path.join(sandbox, HOME_FOLDER):
+        raise Stop(f"{home} is not the sandbox's own loop home (a folder in it, not a link): not used")
+
+
+def sandbox_for(args, dry):
+    """Return the sandbox to act on: --dir, else the one the current folder is in, else the last one started."""
+    if args.dir:
+        return dry.sandbox_of(args.dir)
+    folder = os.path.realpath(os.getcwd())
+    while not os.path.exists(os.path.join(folder, MARKER)):
+        if os.path.dirname(folder) == folder:
+            return dry.sandbox_of(None)
+        folder = os.path.dirname(folder)
+    return dry.sandbox_of(folder)
+
+
+def child_env(sandbox):
+    """Return the environment of a script run for the sandbox: its own loop home, and no specs repo of the person's."""
+    env = {**os.environ, loop_paths.ENV_HOME: sandbox_home(sandbox)}
+    env.pop(loop_paths.ENV_SPECS, None)  # the sandbox's own record names its specs repo
+    return env
+
+
+def script_path(name):
+    """Return the path of a plugin script by its file name, or stop: a name only, a .py file, not a dry run's own."""
+    if os.path.basename(name) != name or not name.endswith(".py") or name.startswith(OWN) \
+            or not os.path.isfile(os.path.join(HERE, name)):
+        raise Stop(f"{name} is not a script of the plugin that exec runs (a file name of its scripts folder, "
+                   "not a dry_run script)")
+    return os.path.join(HERE, name)
+
+
+def run_script(args, dry):
+    """exec: run one plugin script in the current folder with the sandbox's loop home; return its exit status."""
+    path = script_path(args.script)
+    sandbox = sandbox_for(args, dry)
+    proven(sandbox)
+    return subprocess.run([sys.executable, path, *args.words], env=child_env(sandbox), check=False).returncode
+
+
+def drive_command(sandbox, split, models=None):
+    """Return the project driver's command line for a driver-led sandbox: its sandbox preflight, no real one, and the
+    person's model answers (the driver takes no default for a group)."""
+    stand_in = f"{shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'dry_run.py'))} preflight __FOLDER__"
+    return [sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo",
+            os.path.join(sandbox, "production"), "--preflight", stand_in, *(["--split", split] if split else []),
+            *[word for group, model in (models or {}).items() for word in (f"--model-{group}", model)]]
+
+
+def split_to_drive(sandbox, asked):
+    """Return the split to drive on layout 2 (the one project split, or the asked one), None on layout 1."""
+    paths = loop_paths.resolve(os.path.join(sandbox, "production"))
+    if paths.get("layout") != 2:
+        return None
+    splits = sorted(name for name, one in loop_paths.split_dirs(paths).items()
+                    if loop_paths.split_kind(one) == "project")
+    if asked in splits or (asked is None and len(splits) == 1):
+        return asked or splits[0]
+    raise Stop(f"name the split to drive with --split: one of {', '.join(splits) or 'none (no project split)'}")
+
+
+def drive(args, dry):
+    """drive: run the project driver of a driver-led project sandbox with its sandbox preflight; return its exit."""
+    sandbox = sandbox_for(args, dry)
+    proven(sandbox)
+    if dry.marked_case(sandbox).get("kind") != "project":
+        raise Stop(f"{sandbox} is not a project dry run; drive runs the driver of a project case")
+    if dry.led_by(sandbox) == "agent":
+        raise Stop(f"{sandbox} is an agent-led project dry run; run it with: dry_run.py lead")
+    with dry.inside_home(sandbox):
+        argv = drive_command(sandbox, split_to_drive(sandbox, args.split), model_choice.from_args(args))
+    if args.dry:
+        print(f"driver command: {shlex.join(argv)}")
+        print(f"loop home: {sandbox_home(sandbox)}")
+        return 0
+    return subprocess.run(argv, cwd=os.path.join(sandbox, "production"), env=child_env(sandbox), check=False).returncode
+
+
+def add_parsers(commands, dry):
+    """Add the exec and drive commands to dry_run.py's parser; dry is the dry_run module."""
+    exe = commands.add_parser("exec", help="run one of the plugin's scripts with the sandbox's own loop home",
+                              allow_abbrev=False)
+    exe.add_argument("--dir", help="the sandbox (default: the one the current folder is in, else the last started)")
+    exe.add_argument("script", help="a script's file name in the plugin's scripts folder, such as loop_paths.py")
+    exe.add_argument("words", nargs=argparse.REMAINDER, help="what the script is given")
+    exe.set_defaults(run=lambda args: run_script(args, dry))
+    dri = commands.add_parser("drive", help="run the project driver of a driver-led project dry run",
+                              allow_abbrev=False)
+    dri.add_argument("--dir", help="the sandbox (default: the one the current folder is in, else the last started)")
+    dri.add_argument("--split", help="layout 2: the split to drive (default: the one project split)")
+    dri.add_argument("--dry", action="store_true", help="print the driver's command line and start nothing")
+    model_choice.add_flags(dri)  # the person's answers, as for start
+    dri.set_defaults(run=lambda args: drive(args, dry))
