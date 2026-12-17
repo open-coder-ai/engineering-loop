@@ -1,5 +1,6 @@
 """TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry; `folder_backend.py snapshot`
 is a person's step (an Allow prompt), refused with no person, and the skills' commands are the ones the hook reads."""
+import glob
 import json
 import os
 import re
@@ -20,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 IN_SCOPE = ("dry-run/SKILL.md", "run/SKILL.md", "project-lead/SKILL.md", "rules/SKILL.md", "rules/project-split.md",
             "rules/project-mode.md", "rules/folder-mode.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
+ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
 AGENT = {"CLAUDECODE": "1", person_step.SESSION_ENV: "s-1"}
@@ -38,10 +40,10 @@ def terminal_sentences(text):
     A sentence that only says where a control is not an instruction ("Only the person's own terminal and the final pull
     request a person merges are the control"), so a terminal needs a verb of doing beside it.
     """
-    doing = r"\b(?:run|runs|type|types|open|give|approve|approves|take|start|starts|written)\b"
+    doing = r"\b(?:run|runs|type|types|open|give|approve|approves|take|start|starts)\b.{0,160}?"
+    where = r"\bin (?:their |your |a |the person's |a person's )?(?:own )?terminal"
     return [sentence for sentence in re.split(r"(?<=\.)\s", re.sub(r"\s+", " ", text))
-            if re.search(r"own terminal|in a terminal|their terminal|your terminal|person's shell", sentence)
-            and re.search(doing, sentence, re.IGNORECASE)]
+            if "person's shell" in sentence or re.search(doing + where, sentence, re.IGNORECASE)]
 
 
 class TheScan(unittest.TestCase):
@@ -66,6 +68,23 @@ class TheScan(unittest.TestCase):
     def test_no_in_scope_skill_file_sends_a_person_to_a_terminal(self):
         for name in IN_SCOPE:
             self.assertEqual(terminal_sentences(text_of(name)), [], name)
+
+    def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md")
+                       for path in glob.glob(os.path.join(SKILLS, pattern)))
+        self.assertIn("rules/folder-mode.md", names)
+        self.assertIn("setup/SKILL.md", names)
+        for name in names:
+            found = terminal_sentences(text_of(name))
+            if name == ALLOWED_TYPED:
+                self.assertTrue(found, "the one allowed block is gone: drop the exception")
+            else:
+                self.assertEqual(found, [], name)
+
+    def test_a_run_records_its_models_with_run_models_not_on_the_settings_line(self):
+        text = text_of("run/SKILL.md")
+        self.assertNotRegex(text, r"record the answers on the settings file's \"Models\" line")
+        self.assertIn("record the answers with `run_models.py record`", text)
 
 
 class TheCommandsTheSkillsGive(unittest.TestCase):
