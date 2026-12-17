@@ -8,7 +8,7 @@ import loop_paths
 
 STATE_NAMES = ("status.json", "status.md", "approval.json", "tests-lock.json")
 SETTINGS_NAMES = ("engineering-loop.md", ".production-key")
-GLOB = re.compile(r"[*?[]")
+GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a))
 BUILT = re.compile(r"\$|`")
 SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?")
 GLOB_LIMIT = 1000

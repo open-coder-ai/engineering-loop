@@ -50,6 +50,21 @@ class CheckTask(RepoCase):
         self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: pass"), lines[3])
         self.assertEqual(lines[4], "task T01: all four checks passed")
 
+    def test_an_added_dependency_is_named_on_the_diff_selection_line(self):
+        """Review C-S, S-T2: the reviewer is told of each new package; the one-line check no longer cuts the lines."""
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "requirements.txt", "flask==3.0.0\n")
+        plan = PLAN.replace("files [2: src/reports/export.py, tests/test_export.py]",
+                            "files [3: src/reports/export.py, tests/test_export.py, requirements.txt]")
+        write(self.spec, "plan.md", plan.replace("→ [small]\n\n### T02", "→ [small]\n- Risk: normal · Checks: dependencies\n\n### T02"))
+        code, out, err = self.check()
+        self.assertEqual(code, 0, out + err)
+        line = next(line for line in out.splitlines() if line.startswith("select_checks:"))
+        self.assertIn("added dependency in requirements.txt: flask", line, out + err)
+        write(self.repo, "requirements.txt", "")
+        code, out, err = self.check()
+        self.assertNotIn("added dependency", out)
+
     def test_an_undeclared_lint_config_edit_is_refused_and_a_declared_one_passes(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
         write(self.repo, "ruff.toml", "line-length = 100\n")

@@ -51,19 +51,24 @@ def split_to_drive(args):
         raise run.Refused(str(error))
     if paths.get("layout") != 2:
         return None
-    if getattr(args, "feature", None):
+    feature = getattr(args, "feature", None)
+    if feature:
         try:
-            folder = loop_paths.feature_dir(paths, args.feature)
+            folder = loop_paths.feature_dir(paths, feature)
         except loop_paths.NotSet as error:
             raise run.Refused(str(error))
-        if not folder:
-            raise run.Refused(f"there is no feature {args.feature!r} in {paths['folder']}")
-        return os.path.basename(os.path.dirname(folder))
-    started = []
+        if folder:
+            return os.path.basename(os.path.dirname(folder))
+    started, holding = [], []
     for name, folder in sorted(loop_paths.split_dirs(paths).items()):
         status = run.read_json(os.path.join(folder, "status.json"))
         if isinstance(status, dict) and not status.get("shipped"):
             started.append(name)
+            holding += [name] if feature in (status.get("items") or {}) else []
+    if feature:  # a repair item has no feature.md: the one split whose status holds it is its split
+        if len(holding) == 1:
+            return holding[0]
+        raise run.Refused(f"there is no feature {feature!r} in {paths['folder']}")
     if len(started) != 1:
         raise run.Refused("name the split with --split: " + (
             f"{len(started)} splits are started ({', '.join(started)})" if started else "no split is started"))

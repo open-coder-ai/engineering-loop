@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -64,6 +65,73 @@ class OddName(unittest.TestCase):
         with mock.patch.object(project_trust_sweep, "stat_fields", return_value=[]), \
                 mock.patch.object(project_trust.os, "listdir", return_value=["999999"]):
             self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+
+    def hidden(self, owner):
+        """Patch /proc so one more pid, 999999, has a stat that cannot be read and is owned by `owner` (a uid)."""
+        real_stat_fields, real_listdir, real_stat = (project_trust_sweep.stat_fields, os.listdir, os.stat)
+
+        def stat_fields(pid):
+            """Return [] (unreadable, as EACCES gives) for the hidden pid, the real fields for any other."""
+            return [] if str(pid) == "999999" else real_stat_fields(pid)
+
+        def listdir(path):
+            """List /proc with the hidden pid added."""
+            return real_listdir(path) + ["999999"] if path == "/proc" else real_listdir(path)
+
+        def stat(path, *args, **options):
+            """Say the hidden pid's /proc entry belongs to `owner`."""
+            if path == "/proc/999999":
+                return types.SimpleNamespace(st_uid=owner)
+            return real_stat(path, *args, **options)
+        return (mock.patch.object(project_trust_sweep, "stat_fields", stat_fields),
+                mock.patch.object(project_trust_sweep.os, "listdir", listdir),
+                mock.patch.object(project_trust_sweep.os, "stat", stat))
+
+    def test_a_process_of_another_user_with_an_unreadable_stat_is_ignored_and_the_sweep_settles(self):
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third:
+            self.assertNotIn(999999, project_trust.processes())
+            self.assertFalse(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
+            with mock.patch.dict(project_trust.ADOPTED, {"on": True}):
+                begun = time.monotonic()
+                self.assertTrue(project_trust.sweep_orphans())
+                self.assertLess(time.monotonic() - begun, project_trust_sweep.SETTLE / 2)
+            self.assertNotIn("unsettled", project_trust.ADOPTED)
+
+    def test_an_unreadable_stat_of_the_drivers_own_user_still_keeps_the_sweep_unsettled(self):
+        first, second, third = self.hidden(os.getuid())
+        with first, second, third:
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertTrue(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
+
+    def children_file(self, text):
+        """Return a patch that makes every process's child list read `text`."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "children")
+        with open(path, "w", encoding="ascii") as handle:
+            handle.write(text)
+        return mock.patch.object(project_trust_sweep.glob, "glob", return_value=[path])
+
+    def test_the_skipped_process_is_reported_when_it_is_in_no_child_list_of_the_driver(self):
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.children_file("1234 5678"):
+            self.assertNotIn(999999, project_trust.processes())
+            self.assertEqual(project_trust.ADOPTED["skipped"], [999999])
+
+    def test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted(self):
+        """CONFIG_PROC_CHILDREN off: no children file exists, so the tree cannot be read and nothing is skipped."""
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, mock.patch.object(project_trust_sweep.glob, "glob", return_value=[]):
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertEqual(project_trust.ADOPTED["skipped"], [])
+
+    def test_a_process_in_the_drivers_own_tree_that_became_another_user_is_still_counted(self):
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.children_file("1234 999999"):
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertEqual(project_trust.ADOPTED["skipped"], [])
+            self.assertTrue(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
 
 
 class Anchor(unittest.TestCase):

@@ -94,6 +94,7 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertEqual(code, 0, out)
         self.assertIn("tests/test_export.py", out)
         self.assertIn("approved by person:alice: W002 adds a case", out)
+        self.assertIn("next: project_step.py resume (the lead session), or project_run.py resume", out)  # C-S, S-L3
         self.resume()
         self.assertEqual(self.states(), {"W001": "merged", "W002": "merged", "W003": "ready"},
                          self.status["items"]["W002"]["reason"])

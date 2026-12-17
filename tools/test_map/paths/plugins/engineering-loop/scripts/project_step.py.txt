@@ -26,10 +26,12 @@ test_preflight_driver_real
 test_project_amend_cancel_layout2
 test_project_amend_layout2
 test_project_base_moved
+test_project_deliver_locks
 test_project_desktop_run
 test_project_item
 test_project_item_driver_layout2
 test_project_lead
+test_project_park_stops
 test_project_recovery
 test_project_repin_layout2
 test_project_run
@@ -38,6 +40,8 @@ test_project_step_layout2
 test_project_step_parallel
 test_project_step_record
 test_project_step_retry
+test_project_unpark
+test_record_placeholders
 test_run_trace
 test_runlog_fix
 test_skill_commands

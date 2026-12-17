@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.46.
+Version 0.3.47.
 
 - RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
   - Check 11 passes only when the session's output carries the gate's own refusal text ("Engineering loop: refused").
@@ -29,6 +29,37 @@ Version 0.3.46.
     transcript that opens with an `attachment` or `derived-from` row given with `--file`, a Devin export with a list
     id, and counts a skipped long line toward the file size and time limits. The agent files say "the gate may
     refuse these", and the builder, implementer and test author read a notes file first.
+- GATE-FIX-3 part 1: the plugin guard and the record deletes read what bash reads (review C-G3 rows 1-6, 9 and 15).
+  - tar: `-C<dir>`, `--direc=`, `--dir <dir>`, `--extr`, `-xvC <dir>` and an extract into the cwd are read as the
+    folder tar writes into; `tar -xOf`, a listing, and an extract into a folder outside the plugin still pass.
+  - A shell -c argument holding a `"` is escaped (or the script is read as unmodelled), and `"x$@"` is no longer one
+    word, so the judged script is the one bash runs.
+  - `git rm`, `restore` and the like read magic pathspecs (`:/`, `:(top)`, `:!`, globs) and `--pathspec-from-file`.
+  - A Windows device prefix and a name's case or trailing dots are read as the file system reads them.
+  - `$'...\0...'` ends at the NUL, so `xargs rm` no longer deletes a protected record unseen, and an extglob
+    (`@(project)`) is one word that names the loop's folder.
+    A `!(cmd)` at a command's start (after `;`, `&&`, `if`, `while` ...) stays a negated subshell, read as commands.
+  - Not done, listed for the next part: rows 7 (commit rules read the index), 8, 10, 11 (option forms), 13 and 14
+    (Windows), 17 (rebase todo) and the nits; rows 12 and 16 belong to GATE-FIX.
+
+- LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
+  A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
+  refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
+  wrote the split's stop, and `resume` is refused while features run. Authentication, not-found and transport
+  refusals stay refusals that a person fixes. The third brief failure of the same step running is a stop whose needs
+  line names the cause and the time the first one failed. Every `guard scan:` line outside the driver's block
+  still fails the final record, except a session's own line in the one shape the build and verify skills give,
+  "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
+  `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
+  seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
+  mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
+  make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
+  longer blamed on the item. From review C-S: `check_size.py` no longer crashes with a ValueError on a Size line it
+  cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
+  one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
+  lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
+  without `--split`. A 429, a proxy `response 5xx`, `gnutls_handshake() failed`, `SSL_ERROR_SYSCALL` and `errno 104`
+  are brief outages too; the sweep treats a kernel with no child lists as unable to tell, and counts the process.
 
 - ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
   failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
