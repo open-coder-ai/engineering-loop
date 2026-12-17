@@ -19,6 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import gate_hook_write  # noqa: E402
 import loop_gate  # noqa: E402
 from gate_patch import patch_gate
+from helpers import person_only  # noqa: E402
 
 UNREADABLE = base.UNREADABLE
 
@@ -333,6 +334,7 @@ class Parsing(base.Blind):
         self.assertNotIn("Run it from the branch", viewing)
         self.assertIsNone(self.hook("gh alias list"))
 
+    @person_only
     def test_the_loops_git_hooks_may_only_be_changed_by_a_person(self):
         says = "may only be changed by a person"
         command = "git config --global core.hooksPath .githooks"  # round 6 (B2): refused elsewhere too, as the account's

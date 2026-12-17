@@ -159,6 +159,36 @@ Version 0.3.104.
     so, and `gate-layers.md` lists a delete started in the specs repo among what the gate does not see. The gate is
     unchanged.
 
+- STEP-ANCESTRY (review L1's ceiling of text reading, C-R R9, C-G4 G4-4):
+  - A person's step run in an agent's process tree runs only with the hook's one-use grant, whatever the environment
+    says. Clearing `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT` without naming them (a name built from parts,
+    `os.execve` with a fresh environment) used to make the step record "accept-config: recorded" with no person. The
+    step now also reads its parent processes (`process_ancestry.py`: `/proc` on Linux, `ps` on macOS, a process snapshot
+    on Windows): a `claude` process or another listed agent among them is an agent's shell. A parent that exists and
+    cannot be read counts as an agent's, never as a pass. In a person's own terminal nothing changes. Left: a step
+    started so that no agent is among its parents (a detached process) is not seen. `gate-layers.md` and `SECURITY.md`
+    say so.
+  - Tests: a test whose step is a person's is marked `helpers.person_only`. Run under an agent (the product's own
+    `process_ancestry` reads an agent among the parents) it is skipped with "person step: runs in CI or a person's
+    terminal, not under an agent"; in CI (`CI=true`) an agent among the parents fails the test, so CI never skips one.
+  - Review of #650: a step in a new PID namespace with its own user namespace (`unshare -Urpf`, with or without
+    `--mount-proc`) reads as an agent's, not as a clear chain; a Windows `node.exe` (or bun, deno, python) ancestor is
+    read by its command line, and one that cannot be read counts as an agent's; `printf -v`, `read` and a function's
+    prefix cannot set `ENGINEERING_LOOP_ALLOWED`, `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for
+    `run_in_checkout.py` or `run_in_worktree.py`; the detached-process limit names tmux, screen and the like; CI=1,
+    yes and on fail a person-only test like CI=true.
+  - Recheck of #650: a root `unshare -pf` with no new `/proc` reads as an agent's (the `/proc` belongs to another PID
+    namespace: `/proc/self` is not this process's pid); a parent that cannot be read (`/proc` mounted `hidepid=1`)
+    is refused with the likely cause and the way out.
+  - Second recheck of #650: where a chain ends at pid 0 or 1 the step checks that /proc is the kernel's procfs
+    (statfs) and has no mount over a process's entries, reads the PID and user namespaces by their inodes, and counts
+    a user namespace that is not the host's as hiding (so `unshare -Urm` with a fake /proc is refused; a rootless
+    container's shell is too). SECURITY.md and gate-layers.md say it is best-effort against a fake process environment.
+  - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
+    `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
+    assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
+  - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
+    "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
 - CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
   that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
   stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's

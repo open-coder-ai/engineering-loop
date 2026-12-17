@@ -21,6 +21,7 @@ test_gate_project_round5
 test_gate_project_wired
 test_gate_records_env
 test_gate_step_env
+test_gate_step_env_driver_names
 test_git_routing
 test_lead_fix_3_skills
 test_loop_features_p3c

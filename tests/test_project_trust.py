@@ -17,6 +17,7 @@ sys.path.insert(0, SCRIPTS)
 import project_guard  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 
 def trust():
@@ -94,6 +95,7 @@ class RecordAndStatus(ProjectHarness):
         """Return the path of status.json."""
         return os.path.join(self.project, "status.json")
 
+    @person_only
     def test_a_deleted_hash_record_stops_resume_until_a_person_accepts(self):
         os.remove(self.started())
         code, out, err = self.driver("resume")
@@ -136,6 +138,7 @@ class RecordAndStatus(ProjectHarness):
         found = project_verify.findings(self.folder, self.prod, stubs=False)
         self.assertTrue(any("commits no item delivered" in line for line in found), found)
 
+    @person_only
     def test_a_reused_session_pid_with_another_start_time_does_not_block_resume(self):
         self.started()
         status = self.status()

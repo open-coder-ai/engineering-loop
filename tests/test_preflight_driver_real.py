@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, stand_in, write
+from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, person_only, stand_in, write
 from test_preflight import GH, WORKFLOW, Case, preflight_text
 from test_preflight_layout2 import Layout2
 from test_project_step import BACKLOG, WRAPPER
@@ -207,6 +207,7 @@ class RealPreflightLayout2(Layout2):
                                "--split", "release-1", *MODEL_FLAGS], cwd=self.repo, env=self.env,
                               capture_output=True, text=True)
 
+    @person_only  # setUp approves the split as a person: under an agent that step needs the app's grant
     def test_a_split_that_passes_by_hand_starts_with_the_real_preflight_and_records_its_probe(self):
         code, out = self.hand()
         self.assertEqual(code, 0, out)
@@ -221,6 +222,7 @@ class RealPreflightLayout2(Layout2):
         sessions = [name for _, _, names in os.walk(os.environ["ENGINEERING_LOOP_HOME"]) for name in names]
         self.assertTrue(any(name.startswith("preflight-probe-") for name in sessions), sessions)
 
+    @person_only  # setUp approves the split as a person: under an agent that step needs the app's grant
     def test_a_split_whose_command_fails_is_refused_at_start_by_the_real_preflight_naming_start(self):
         """Control: the same fixture with a failing Unit tests command is refused: the real preflight is consulted."""
         self.ready('`python3 -c "import sys; sys.exit(3)"`')

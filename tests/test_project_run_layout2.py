@@ -20,6 +20,7 @@ import project_run  # noqa: E402
 import project_sync  # noqa: E402
 import project_trust  # noqa: E402
 import project_verify  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 NAME = "demo"
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
@@ -206,6 +207,7 @@ class Backlog(Layout2Case):
             project_run.prepare(self.args("release-1"))
         self.assertIn("legacy", str(caught.exception))
 
+    @person_only
     def test_a_legacy_split_refuses_every_command_that_reads_its_state(self):
         folder = self.split("release-1", features=("alpha",), approved=("alpha",))
         write(folder, "split.md", "kind: project\nlegacy: yes\n")
@@ -611,6 +613,7 @@ class Steps(Layout2Case):
         with open(os.path.join(self.folder, "status.json"), encoding="utf-8") as handle:
             return json.load(handle)
 
+    @person_only
     def test_reopen_opens_the_split_and_the_next_save_agrees_with_the_record(self):
         code, out, err = self.main("reopen")
         self.assertEqual(code, 0, err)
@@ -620,6 +623,7 @@ class Steps(Layout2Case):
         self.assertEqual(saved["reopened"][0]["head"], "a" * 40)
         project_run.load_status(self.ctx("release-1"))  # the driver's hash record and anchor hold what was saved
 
+    @person_only
     def test_ship_after_a_close_ships_and_a_second_ship_refuses(self):
         code, out, err = self.main("ship")
         self.assertEqual(code, 0, err)
@@ -628,6 +632,7 @@ class Steps(Layout2Case):
         self.assertEqual(code, 2)
         self.assertIn("shipped already", err)
 
+    @person_only
     def test_reopen_of_an_open_split_refuses(self):
         self.assertEqual(self.main("reopen")[0], 0)
         code, _, err = self.main("reopen")
@@ -648,12 +653,14 @@ class Steps(Layout2Case):
         with self.assertRaises(project_run.StateChanged):
             project_run.load_status(self.ctx("release-1"))
 
+    @person_only
     def test_unpark_and_clear_session_name_a_feature_in_layout_2_and_an_item_in_layout_1(self):
         for word in ("unpark", "clear-session"):
             code, _, err = self.main(word, "--item", "W001")
             self.assertEqual(code, 2, word)
             self.assertIn("--feature", err)
 
+    @person_only
     def test_clear_session_of_a_feature_with_no_launch_has_nothing_to_clear(self):
         code, out, err = self.main("clear-session", "--feature", "alpha")
         self.assertEqual(code, 0, err)

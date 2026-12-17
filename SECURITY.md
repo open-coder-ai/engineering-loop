@@ -86,8 +86,10 @@ Whether the loop's own files are writable by the identity preflight runs as is r
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `project_step.py reopen`, `project_step.py resume --lift-stop` (a stop only a person lifts), `loop_gate.py accept-config`,
 `close_review.py accept-finding`, `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), `specs_remote.py add FOLDER URL` (gives a specs repo with no remote its `origin`, at the https or ssh address the prompt names; the gate still refuses `git remote add` there, and the step never changes or removes a remote), `folder_backend.py snapshot` (folder mode: the command line's snapshot, and the head it prints, the anchor, is shown to the person; the loop's own snapshots at a lock and at delivery take no prompt), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
 `resume --lift-stop` and `resume --approval`, and `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed). A seventeenth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
-In a person's own terminal (no agent marker set) they run as before. In
-an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
+In a person's own terminal (no agent marker set, and no `claude` process or other listed agent among the step's
+parent processes) they run as before. In
+an agent's shell, which is every command in a cloud session or a desktop app session, and any process an agent's
+process started, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,
 with what the step does and for which item, and records a one-use grant (the command line's sha256, the tool call and
 session ids, the time) as one file per command line in `person-step-grants/` in the loop home, which the gate refuses
@@ -96,10 +98,18 @@ for by the same session, under 10 minutes old and unused, and marks it used firs
 `$` or backtick left in its words, or the hook refuses. The
 person's Allow is the step; Deny means it never runs. In any mode but `default`, `acceptEdits`, `auto` or `plan` (so
 `bypassPermissions`, `dontAsk` or an unknown mode), where no prompt is assured, the hook refuses the call; it never
-answers `allow`. This guards a cooperating agent, as the gate
-does: an agent that writes the grant file another way, or a person's own allow rule over the hook's `ask`, defeats
-it, as unsetting the agent markers (`env -u`) does; a grant the person denied stays on disk until it expires or the
-session asks for its next step. The limit is listed once in `gate-layers.md`.
+answers `allow`. Clearing the agent markers does not take the step: the step also reads its parent processes
+(`process_ancestry.py`: `/proc` on Linux, `ps` on macOS, a process snapshot on Windows), and an agent among them,
+whatever the environment says, is an agent's shell; a parent it cannot read counts as an agent's, never as a pass, and
+so does a chain that ends in a namespace or a `/proc` that hides what is above it (a PID namespace without a new
+`/proc`, a `/proc` that is not procfs or has a mount over a process, a user namespace that is not the host's: a
+rootless container's shell is refused too). This is best-effort, not a boundary. It guards a cooperating agent, as the
+gate does: an agent that writes the grant file another way, a person's own allow rule over the hook's `ask`, a step
+started so that no agent is among its parents (a process the agent detaches, which the system gives to its reaper,
+with the markers cleared: `tmux new-session -d`, `screen -dm`, `setsid`, `nohup`, `systemd-run`), or an agent that
+builds a fake process environment (root bind-mounting over `/proc`, `unshare -pf --mount-proc`) or loads code into the
+step's own Python (`PYTHONPATH` with a `sitecustomize` module, `PYTHONSTARTUP`, `LD_PRELOAD`) defeats it; a grant the
+person denied stays on disk until it expires or the session asks for its next step. The limit is listed once in `gate-layers.md`.
 
 ![Where the loop's guardrails connect, and what each one protects. An agent's calls, the lead's in your session or an item's in its own fresh session (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry), pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a project branch moved by an agent's call, a push to the default branch, a force push or delete, a pull request for a project item, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The run step, project_step.py run, checks, launches and merges one item, and sets the item session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The run step itself checks the approval hash, the tests lock, a hash record of the status files (a change between steps stops the project), a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. Your steps are three: you approve at the permission prompt, lift a tests-lock park at the prompt, and open and merge the final pull request; you also accept a status change and see fixture markers. Each run step check protects one thing: the approved plan, the tests, the loop's records, the project branch (verified items only, moved by the run step only), secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
 
@@ -367,7 +377,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   run when a close review was begun and a blocking row of its latest review for the pull request's head is open, or no
   review of that head is recorded; a run that never began one, with no trace of one, passes (an agent that never starts
   the review is not caught). A review is read per findings file, by its latest round, and a person's accept covers
-  one row. An agent can still append a clean round, or unset the agent markers and run `accept-finding` itself
+  one row. An agent can still append a clean round, or run `accept-finding` itself from a process no agent is among the parents of, with the markers unset
   (SEC-1a, SEC-1c, #389, #388).
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.

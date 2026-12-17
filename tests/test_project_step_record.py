@@ -12,6 +12,7 @@ from test_project_step import AGENT_SHELL, PERSON, ReviewHarness, RoundThree, St
 
 sys.path.insert(0, SCRIPTS)
 import gate_records  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 STEP = "project_step.py run"  # every refusal of the project branch rule names the step
 MOVES = ("git push origin HEAD:project/demo", "git update-ref refs/heads/project/demo HEAD",
@@ -126,6 +127,7 @@ class LeadKilledDuringARun(ReviewHarness):
         self.assertEqual(self.events_seen().count("session W002"), 2)
         self.assertEqual(self.status()["totals"]["sessions"], 3)  # the cut-off session stays counted
 
+    @person_only
     def test_a_person_may_also_clear_the_dead_launch_first(self):
         self.set_plan({"W001": "slow"})
         run = self.background("W001")
