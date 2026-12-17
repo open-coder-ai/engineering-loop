@@ -16,8 +16,8 @@ import check_backlog  # noqa: E402
 REAL_PACKS = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "checks")
 CAP = 800  # the largest real pack folder (8 entries) times 100
 MANY = 1_000_000  # the fake listing's length
-CHILD = """
-import resource, sys, time
+CHILD = helpers.PEAK_MB_SOURCE + """
+import sys, time
 sys.path.insert(0, sys.argv[1])
 import check_backlog
 start = time.monotonic()
@@ -27,7 +27,7 @@ except SystemExit as stop:
     code = stop.code
 else:
     code = 0
-print(f"{time.monotonic() - start:.3f} {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024}", file=sys.stderr)
+print(f"{time.monotonic() - start:.3f} {peak_mb()}", file=sys.stderr)
 sys.exit(code)
 """
 
