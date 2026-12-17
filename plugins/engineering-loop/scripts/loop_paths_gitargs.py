@@ -1,8 +1,8 @@
 """Read a git argv: which commands read, which write the index, and the clone and transport words."""
 import os
 import re
-import struct
 from loop_paths_kept import kept_by_bytes, outside_a_repo  # noqa: F401  (loop_paths takes them from here)
+from loop_paths_snapfiles import lost_found, scan_index  # noqa: F401  (scan_index: loop_paths takes it from here)
 
 
 VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path",
@@ -82,6 +82,7 @@ def local_path(word, base):
     if word.startswith("file://"):
         word = word[len("file://"):]  # git keeps a `?query` or `#fragment` in the path, so does this
         word = word[word.index("/"):] if "/" in word else word
+        word = word[1:] if re.match(r"^/[A-Za-z]:[\\/]", word) else word  # file:///C:\x is C:\x, not a path below C:\
         return os.path.realpath(os.path.join(base, word))
     if SCHEME.match(word) or (SCP.match(word) and not re.match(r"^[A-Za-z]:[\\/]", word)):
         return None
@@ -185,7 +186,7 @@ def is_read_form(word, argv):
     """Return whether this command cannot write: a reader, or the read form of `symbolic-ref` (one name and no -d or
     -m: `symbolic-ref HEAD`, `-q`, `--short`; whatever follows a `--` is a name, never an option)."""
     if word in READERS:
-        return True
+        return not lost_found(word, argv)  # `fsck --lost-found` writes into the git folder
     if word != "symbolic-ref" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:]]
@@ -194,35 +195,3 @@ def is_read_form(word, argv):
         return False
     names = [item for item in options if not item.startswith("-")] + names
     return len(names) == 1
-
-
-def scan_index(data, hash_length=20):
-    """Return (has a gitlink, has an unmerged path, read to the end) of git's index bytes (versions 2 to 4; the hash is
-    20 bytes, 32 in a sha256 repository). A gitlink is a nested repository's commit: the commands that refresh the index
-    would run `git status` inside it, with that repository's own config. An unmerged path (a stage over 0) is a
-    conflict. An index it cannot read to the end says so: it is never taken for a conflict or for clean."""
-    if data[:4] != b"DIRC" or len(data) < 12:
-        return False, False, not data
-    version, count = struct.unpack(">II", data[4:12])
-    position, gitlink, unmerged, flag_at = 12, False, False, 40 + hash_length
-    try:
-        for _ in range(count):
-            mode, = struct.unpack(">I", data[position + 24:position + 28])
-            flags, = struct.unpack(">H", data[position + flag_at:position + flag_at + 2])
-            gitlink = gitlink or mode >> 12 == 0o16
-            unmerged = unmerged or bool(flags & 0x3000)
-            head = position + flag_at + 2 + (2 if flags & 0x4000 else 0)
-            if version == 4:
-                while data[head] & 0x80:  # the offset-encoded count of bytes dropped from the previous name
-                    head += 1
-                position = data.index(b"\0", head + 1) + 1
-            else:
-                length = flags & 0xFFF
-                end = head + length if length < 0xFFF else data.index(b"\0", head)
-                position = position + ((end - position + 8) & ~7)
-        if position + hash_length > len(data):
-            return gitlink, unmerged, False
-    except (struct.error, IndexError, ValueError):
-        return gitlink, unmerged, False
-    return gitlink, unmerged, True
-
