@@ -1,5 +1,5 @@
 {
- "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured in a sandbox with a stand-in gh (a demo account) and pasted here as the out of each line; paths are shortened to ~.",
+ "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured by tools/make_videos.mjs (through tools/capture_onboard.py) in a throwaway folder with a stand-in gh (a demo account), kept in docs/videos/captured.json; a line's `capture` names which output it shows. Paths are shortened to ~. The doctor line `omit` leaves out the plugin-version row, which would go stale in the frame on every release.",
  "name": "install",
  "scenes": [
   {
@@ -32,7 +32,8 @@
    "lines": [
     {
      "cmd": "onboard.py doctor",
-     "out": "doctor: pass: platform: Linux runs it\ndoctor: pass: interpreter: `python3` (this is python 3.13.18)\ndoctor: pass: git: git version 2.43.0\ndoctor: pass: gh: gh is signed in as demo\ndoctor: pass: network: api.github.com answered gh\ndoctor: pass: plugin: version 0.3.26 is the marketplace's latest\ndoctor: pass: fetch: no remotes yet: each one made is checked as it is made"
+     "capture": "doctor",
+     "omit": ["doctor: pass: plugin"]
     }
    ],
    "note": "Each line is a pass, or the one fix.",
@@ -41,14 +42,14 @@
   {
    "kind": "terminal",
    "head": "One command makes both repos",
-   "title": "demo account",
+   "title": "demo account, local remotes",
    "lines": [
     {
      "cmd": "onboard.py run --remote github --project-remote github ...",
-     "out": "onboard: done: specs repo ~/my-app-specs, settings file ~/my-app-specs/my-app/engineering-loop.md\nonboard: specs remote: pushed to origin over as given\nonboard: project repo: demo/my-app (private, pushed over as given)\nonboard: next: fill the commands marked [to detect] in the settings file, then go on"
+     "capture": "run"
     }
    ],
-   "note": "Your project and its specs. Real output; gh is a demo account.",
+   "note": "Real output. Demo account, local remotes: with GitHub it says https or ssh.",
    "seconds": 9
   },
   {

@@ -49,6 +49,7 @@ import project_close
 import project_finish_folder
 import project_guard
 import project_run_folder
+import project_run_failure
 import project_run_floor
 import project_run_merge
 import project_run_transcripts
@@ -960,12 +961,13 @@ def check_feature(ctx, status, feature, entry=None):
 
 
 def check_run(ctx, argv, label, timeout, env=None, cwd=None):
-    """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails."""
-    code = run_command(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
+    """Run one external check; raise Refused if it cannot run, Stopped if it fails (shown on stderr, saved)."""
+    code, said = run_command_text(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
-        raise Stopped(f"{label} no longer passes", "a person to fix what it reports, then resume")
+        raise Stopped(f"{label} no longer passes{project_run_failure.report(ctx['sessions_dir'], label, said)}",
+                      "a person to fix what it reports, then resume")
 
 
 def run_preflight(ctx, reason=None, status=None):
