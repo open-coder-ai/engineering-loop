@@ -168,7 +168,9 @@ class ReadOnlyLaunches(OnItemBranch):
         s = os.path.join(self.root, "scripts")
         for command in (f"busybox ls {s}", f"busybox cat {s}/loop_gate.py", f"busybox grep -r x {s}",
                         f"find {s} -name '*.py' -exec grep -l bash {{}} +", f"find {s} -type f -exec cat {{}} ';'",
-                        f"find {s} -name '*.py' -exec grep -l x {{}} \\;"):
+                        f"find {s} -name '*.py' -exec grep -l x {{}} \\;",
+                        "find . -name '*.pyc' -exec rm {} \\;",
+                        "find build -type f -exec rm {} +", f"find {self.outside} -name x -exec rm {{}} ';'"):
             self.assertFalse(self.refused(command, self.outside), command)
 
     def test_a_write_by_an_applet_or_an_exec_command_is_refused(self):

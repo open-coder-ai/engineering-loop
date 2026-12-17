@@ -76,8 +76,8 @@ EXEC = ("-exec", "-execdir", "-ok", "-okdir")
 
 def split_exec(words):
     """Return (the words of a find command without its -exec commands, the command lines they run). A command is read
-    up to its ; or +, with {} replaced by each start path of the find; one with no end is the launched command that
-    is judged where it runs, and is only left out."""
+    up to its ; or +, with {} replaced by a file under each start path of the find; one with no end is the launched
+    command that is judged where it runs, and is only left out."""
     rest, found, index = [], [], 0
     while index < len(words):
         if words[index] not in EXEC:
@@ -96,5 +96,6 @@ def split_exec(words):
     lines = []
     for command in found:
         for start in (starts or ["."]) if any("{}" in word for word in command) else [""]:
-            lines.append([word.replace("{}", start) for word in command])
+            found_file = start.rstrip("/") + "/__found__" if start else ""  # a file under the start, not the start
+            lines.append([word.replace("{}", found_file) for word in command])
     return rest, lines
