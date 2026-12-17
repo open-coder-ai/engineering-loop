@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "version": "0.3.36",
+  "version": "0.3.40",
   "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
   "author": {
     "name": "Jothi Mani Rajendran"

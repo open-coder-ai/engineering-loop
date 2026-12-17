@@ -108,10 +108,17 @@ class LatestRun(unittest.TestCase):
 
     def ask(self, runs, jobs=None, gh="/usr/bin/gh"):
         """Return latest_run's answer when gh gives `runs` and then `jobs`."""
-        answers = [runs, jobs]
+        def answer(_gh, path):
+            """Answer the runs ask with `runs`, the jobs ask with `jobs`, and the required-checks asks with none."""
+            if "/rules/branches/" in path:
+                return []
+            if "/branches/" in path:
+                return {"protection": None}
+            return jobs if path.endswith("/jobs") else runs
+
         with mock.patch.object(preflight_ci.shutil, "which", return_value=gh), \
-                mock.patch.object(preflight_ci, "gh_json", side_effect=lambda *a: answers.pop(0)):
-            return preflight_ci.latest_run("github.com/o/demo", "main")
+                mock.patch.object(preflight_ci, "gh_json", side_effect=answer):
+            return preflight_ci.latest_run("github.com/o/demo", "main", ("ci",))
 
     @staticmethod
     def runs_answer(status="completed", conclusion="success"):
@@ -136,6 +143,56 @@ class LatestRun(unittest.TestCase):
         self.assertEqual(self.ask(self.runs_answer(status="in_progress", conclusion=None))[0], "unknown")
         self.assertEqual(self.ask(None)[0], "unknown")
         self.assertEqual(self.ask(self.runs_answer(), gh=None)[0], "unknown")
+
+
+class WhichRunsCount(unittest.TestCase):
+    """Check 5 judges the CI preflight.md names and the checks GitHub requires, never an unrelated workflow (D-2)."""
+
+    @staticmethod
+    def run_of(number, name, conclusion, event="push"):
+        """Return a finished workflow run, newest numbers first."""
+        return {"id": number, "name": name, "head_sha": "a" * 40, "status": "completed", "event": event,
+                "conclusion": conclusion}
+
+    def ask(self, runs, workflows=(), required=(), jobs=None):
+        """Return latest_run's answer; `jobs` maps a run id to its job names, `required` is what main requires."""
+        jobs = jobs or {}
+
+        def answer(gh, path):
+            """Answer the way gh api does for the path asked."""
+            if "/rules/branches/" in path:
+                return []
+            if "/branches/" in path:
+                checks = [{"context": name, "app_id": None} for name in required]
+                return {"protection": {"required_status_checks": {"enforcement_level": "everyone", "checks": checks}}}
+            if path.endswith("/jobs"):
+                names = jobs.get(int(path.split("/")[-2]), ["x"])
+                return {"jobs": [{"name": name, "steps": [{"name": "run"}]} for name in names]}
+            return {"workflow_runs": runs}
+
+        with mock.patch.object(preflight_ci.shutil, "which", return_value="/usr/bin/gh"), \
+                mock.patch.object(preflight_ci, "gh_json", side_effect=answer):
+            return preflight_ci.latest_run("github.com/o/demo", "main", workflows)
+
+    def test_an_unrelated_failed_workflow_does_not_fail_the_ci_that_preflight_names(self):
+        runs = [self.run_of(9, "Nightly link check", "failure", "schedule"), self.run_of(8, "ci", "success")]
+        self.assertEqual(self.ask(runs, workflows=("ci",))[0], "success")
+
+    def test_an_unrelated_failed_workflow_does_not_fail_a_required_check(self):
+        runs = [self.run_of(9, "Nightly link check", "failure", "schedule"), self.run_of(8, "CI", "success")]
+        self.assertEqual(self.ask(runs, required=("test",), jobs={8: ["test"], 9: ["links"]})[0], "success")
+
+    def test_a_failed_named_workflow_still_fails(self):
+        runs = [self.run_of(9, "Nightly link check", "success", "schedule"), self.run_of(8, "ci", "failure")]
+        self.assertEqual(self.ask(runs, workflows=("ci",))[0], "failure")
+
+    def test_a_failed_required_check_still_fails(self):
+        runs = [self.run_of(9, "docs", "success"), self.run_of(8, "CI", "failure")]
+        self.assertEqual(self.ask(runs, required=("test",), jobs={8: ["test"], 9: ["docs"]})[0], "failure")
+
+    def test_with_nothing_named_and_nothing_required_the_answer_is_unknown_never_a_failure(self):
+        runs = [self.run_of(9, "Nightly link check", "failure", "schedule")]
+        self.assertEqual(self.ask(runs)[0], "unknown")
 
 
 class ProbeBudget(unittest.TestCase):

@@ -131,9 +131,9 @@ class Environment(unittest.TestCase):
 
 
 class ProbeCapSeesPending(unittest.TestCase):
-    """M2: a probe left uncounted by a failed start counts against the next probe's cap."""
+    """PREFLIGHT-FIX D-1 replaces M2: a probe left uncounted by a failed start no longer shrinks the next probe's cap."""
 
-    def test_a_pending_record_lowers_the_cap(self):
+    def test_a_pending_record_leaves_the_cap_and_is_counted_later(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         write(folder, "preflight-probe-earlier.out", json.dumps({"total_cost_usd": 0.9}))
@@ -142,7 +142,7 @@ class ProbeCapSeesPending(unittest.TestCase):
                "cfg": {"suite": [], "usd_cap": 1.0, "session_limits": {"turns": None, "usd": None}}}
         with mock.patch.object(project_run, "check_run", side_effect=lambda *a: seen.append(a[4])):
             project_run.run_preflight(ctx)
-        self.assertEqual(seen[0][project_run.PROBE_USD], "0.1")
+        self.assertEqual(seen[0][project_run.PROBE_USD], "1.0")
         self.assertTrue(os.path.exists(os.path.join(folder, "preflight-probe-earlier.out")), "counted only once, later")
 
 

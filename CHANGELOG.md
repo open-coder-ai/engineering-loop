@@ -9,7 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.36.
+Version 0.3.40.
+
+- PREFLIGHT-FIX (review C-D, D-1 and D-2): two preflight checks no longer fire on a correct project.
+  - Check 11's probe session gets the project's dollars left after the item sessions alone: probe records that
+    earlier failed starts left behind no longer shrink it (it was 1.0, 0.73, 0.46, 0.19, then a millionth of a dollar,
+    which showed as "hook not installed"). The probe still never passes the project cap, and what it spends is still
+    counted (`probe_usd` in the totals). When the project's dollars are really spent, check 11 fails and says so.
+  - Check 5 judges only the CI workflows that preflight.md names and the workflows with a job GitHub requires on the
+    default branch, not the newest run of any workflow. A failed required or named run still fails; with neither named
+    nor required it is unknown, never a pass.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
