@@ -380,7 +380,7 @@
   "test_gate_parse": 6.2,
   "test_loop_paths_windows": 1.1,
   "test_loop_paths_untrusted": 0.6,
-  "test_loop_md_location_env": 0.1,
+  "test_loop_md_location_env": 0.2,
   "test_loop_paths_alternates": 0.2,
   "test_loop_paths_sparse": 0.9,
   "test_loop_paths_nits": 0.7,
@@ -7777,7 +7777,6 @@
   "test_loop_paths_syncback.SyncBack.test_a_refused_commit_leaves_an_unstaged_edit_of_the_staged_file_alone": 0.242,
   "test_loop_paths_untrusted.Untrusted.test_a_program_run_in_a_specs_repo_still_pushes_to_a_remote_the_loop_trusts": 0.066,
   "test_loop_paths_untrusted.Untrusted.test_a_remote_that_is_https_or_ssh_names_no_local_path": 0.04,
-  "test_loop_md_location_env.LocationLeaks.test_a_git_dir_naming_the_folders_own_repo_keeps_its_work_tree": 0.027,
   "test_loop_paths_alternates.Alternates.test_a_commit_in_such_a_repo_lands_in_its_own_object_folder": 0.037,
   "test_loop_paths_sparse.Sparse.test_a_checkout_the_loop_runs_writes_nothing_outside_the_sparse_patterns": 0.195,
   "test_loop_paths_sparse.Sparse.test_the_pattern_file_is_the_users_still_and_the_loop_leaves_it_as_it_was": 0.189,
@@ -7794,7 +7793,6 @@
   "test_loop_paths_untrusted.Untrusted.test_a_clone_and_a_fetch_of_a_trusted_file_url_still_work": 0.094,
   "test_loop_paths_untrusted.Untrusted.test_a_program_run_in_a_specs_repo_with_no_remote_gets_https_and_ssh": 0.041,
   "test_loop_paths_untrusted.Untrusted.test_a_trusted_local_remote_and_an_insteadof_that_names_no_path_still_push": 0.061,
-  "test_loop_md_location_env.LocationLeaks.test_the_caller_s_common_dir_and_object_folder_are_dropped_too": 0.022,
   "test_loop_paths_alternates.Alternates.test_every_command_runs_in_a_specs_repo_whose_path_holds_a_separator_or_a_quote": 0.166,
   "test_loop_paths_sparse.Sparse.test_a_checkout_with_no_sparse_pattern_still_writes_every_file": 0.182,
   "test_loop_paths_nits.Checkout.test_a_head_file_that_ends_in_crlf_is_read_as_git_reads_it": 0.178,
@@ -7810,7 +7808,6 @@
   "test_loop_paths_untrusted.Untrusted.test_a_file_url_with_a_query_is_not_the_trusted_path_before_it": 0.034,
   "test_loop_paths_untrusted.Untrusted.test_a_push_with_repo_naming_a_trusted_path_still_works": 0.066,
   "test_loop_paths_untrusted.Untrusted.test_an_insteadof_on_the_command_line_runs_no_hook": 0.036,
-  "test_loop_md_location_env.LocationLeaks.test_the_caller_s_work_tree_does_not_list_another_folders_files": 0.025,
   "test_loop_paths_alternates.Alternates.test_the_alternates_value_is_quoted_as_git_reads_it_when_the_path_holds_the_separator_or_starts_with_a_quote": 0.0,
   "test_loop_paths_sparse.Sparse.test_plain_git_agrees_with_the_loop_on_what_a_sparse_checkout_writes": 0.176,
   "test_loop_paths_nits.Checkout.test_a_head_that_is_no_ref_the_loop_carries_is_still_refused": 0.17,
@@ -7826,7 +7823,6 @@
   "test_loop_paths_untrusted.Untrusted.test_a_program_run_in_a_specs_repo_cannot_push_to_a_local_remote_that_is_not_trusted": 0.048,
   "test_loop_paths_untrusted.Untrusted.test_a_push_with_repo_naming_an_untrusted_path_runs_no_hook": 0.05,
   "test_loop_paths_untrusted.Untrusted.test_an_insteadof_that_rewrites_a_trusted_remote_to_an_untrusted_one_runs_no_hook": 0.071,
-  "test_loop_md_location_env.LocationLeaks.test_the_read_env_keeps_none_of_them_when_no_git_dir_names_the_repo": 0.016,
   "test_loop_paths_alternates.Alternates.test_the_alternates_value_is_the_plain_path_when_it_needs_no_quoting": 0.0,
   "test_loop_paths_sparse.Sparse.test_the_flag_in_config_worktree_turns_a_sparse_checkout_on_for_the_loop": 0.194,
   "test_loop_paths_nits.Checkout.test_the_attributes_of_info_attributes_apply_to_a_file_the_loop_adds": 0.176,
@@ -7838,6 +7834,11 @@
   "test_loop_folder.Snapshots.test_a_snapshot_that_does_not_exist_stops_with_exit_2": 0.065,
   "test_loop_folder.Snapshots.test_facts_before_any_snapshot_say_none": 0.055,
   "test_loop_folder.Snapshots.test_nothing_changed_between_two_snapshots_of_an_untouched_folder": 0.056,
-  "test_loop_folder.Snapshots.test_the_stored_copy_is_diffed_not_the_live_file_when_a_head_is_named": 0.057
+  "test_loop_folder.Snapshots.test_the_stored_copy_is_diffed_not_the_live_file_when_a_head_is_named": 0.057,
+  "test_loop_md_location_env.LocationLeaks.test_an_object_folder_kept_elsewhere_is_still_read": 0.026,
+  "test_loop_md_location_env.LocationLeaks.test_the_caller_s_common_dir_is_dropped_too": 0.034,
+  "test_loop_md_location_env.LocationLeaks.test_the_read_env_keeps_neither_when_no_git_dir_names_the_repo": 0.024,
+  "test_loop_md_location_env.LocationLeaks.test_a_git_dir_naming_the_folders_own_repo_keeps_its_work_tree": 0.039,
+  "test_loop_md_location_env.LocationLeaks.test_the_caller_s_work_tree_does_not_list_another_folders_files": 0.028
  }
 }

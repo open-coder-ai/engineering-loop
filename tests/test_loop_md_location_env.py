@@ -1,5 +1,5 @@
-"""A caller's GIT_WORK_TREE, GIT_COMMON_DIR and GIT_OBJECT_DIRECTORY do not move a loop_md read to another folder
-(review C-L item 13); a read with no such variable, or with a GIT_DIR naming the folder's own repo, is unchanged."""
+"""A caller's GIT_WORK_TREE and GIT_COMMON_DIR do not move a loop_md read to another folder (review C-L item 13); a
+read with no such variable, with a GIT_DIR naming the folder's own repo, or with objects kept elsewhere is unchanged."""
 import os
 import subprocess
 import sys
@@ -36,17 +36,20 @@ class LocationLeaks(RepoCase):
         self.assertEqual(self.listed(), ["mine.txt"])
         self.assertEqual(self.listed(GIT_WORK_TREE=self.other), ["mine.txt"])
 
-    def test_the_caller_s_common_dir_and_object_folder_are_dropped_too(self):
-        theirs = os.path.join(self.other, ".git")
-        self.assertEqual(self.listed(GIT_COMMON_DIR=theirs), ["mine.txt"])
-        self.assertEqual(self.listed(GIT_OBJECT_DIRECTORY=os.path.join(theirs, "objects")), ["mine.txt"])
+    def test_the_caller_s_common_dir_is_dropped_too(self):
+        self.assertEqual(self.listed(GIT_COMMON_DIR=os.path.join(self.other, ".git")), ["mine.txt"])
 
-    def test_the_read_env_keeps_none_of_them_when_no_git_dir_names_the_repo(self):
-        with mock.patch.dict(os.environ, {**self.clean, "GIT_WORK_TREE": self.other, "GIT_COMMON_DIR": "x",
-                                          "GIT_OBJECT_DIRECTORY": "y"}, clear=True):
+    def test_the_read_env_keeps_neither_when_no_git_dir_names_the_repo(self):
+        with mock.patch.dict(os.environ, {**self.clean, "GIT_WORK_TREE": self.other, "GIT_COMMON_DIR": "x"},
+                             clear=True):
             env = loop_md.read_env(self.repo)
-        for name in ("GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        for name in ("GIT_WORK_TREE", "GIT_COMMON_DIR"):
             self.assertFalse(name in env, name)  # never assertNotIn: its message prints the whole environment
+
+    def test_an_object_folder_kept_elsewhere_is_still_read(self):
+        store = os.path.join(self.other, "store")
+        with mock.patch.dict(os.environ, {**self.clean, "GIT_OBJECT_DIRECTORY": store}, clear=True):
+            self.assertEqual(loop_md.read_env(self.repo).get("GIT_OBJECT_DIRECTORY"), store)
 
     def test_a_git_dir_naming_the_folders_own_repo_keeps_its_work_tree(self):
         own = os.path.join(self.repo, ".git")

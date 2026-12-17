@@ -20,8 +20,8 @@ Version 0.3.51.
     when every such path is trusted (10, 11).
   - A `file://` address keeps its `?query` in the path, as git does, so `file://<trusted>?evil` is no longer the
     trusted path (9).
-  - `loop_md` reads drop a caller's `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY` unless `GIT_DIR`
-    names the folder's own repository (13).
+  - `loop_md` reads drop a caller's `GIT_WORK_TREE` and `GIT_COMMON_DIR` unless `GIT_DIR` names the folder's own
+    repository (13). `GIT_OBJECT_DIRECTORY` is kept: objects kept elsewhere are a supported setup with its own test.
   - A specs repo whose path holds `:` (or `;` on Windows), or starts with a double quote, runs git: the alternates
     entry is quoted as git reads it (3).
   - A sparse checkout is kept: `info/sparse-checkout` and the two sparse flags of `config.worktree` are given to the

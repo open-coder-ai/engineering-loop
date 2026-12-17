@@ -257,7 +257,8 @@ ALLOWED_KEYS = re.compile(
     r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
     r"|engineeringloop\..+)$",  # the loop's own marks of a dry run (dry_run.py): a flag and a sandbox path
     re.IGNORECASE)
-SPARSE_FLAGS = re.compile(r"^core\.(?:sparsecheckout|sparsecheckoutcone)$", re.IGNORECASE)  # the two a config.worktree adds
+# the two settings of a config.worktree that the private copy takes
+SPARSE_FLAGS = re.compile(r"^core\.(?:sparsecheckout|sparsecheckoutcone)$", re.IGNORECASE)
 LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
 HELPER = re.compile(r"(?:^|[\s'\"])[A-Za-z0-9+._-]+::")  # `ext::sh -c ...` or any `<helper>::` address
 CONFIG_FILES = ("config", "config.worktree")
@@ -947,10 +948,11 @@ class Snapshot:
                 below.close(descriptor)
 
     def carry_info(self, root, real, common):
-        """Give git the files of `info/` it reads for the work tree: the patterns of a sparse checkout (in the worktree's
-        own git folder) and `attributes` (in the common one), copied and never carried back; and, when the repository
-        keeps a config.worktree (extensions.worktreeConfig), its two sparse flags and no other setting of that file.
-        Without them a checkout the loop runs writes files outside the patterns, and `add` skips the attributes."""
+        """Give git the files of `info/` it reads for the work tree: the patterns of a sparse checkout (in the
+        worktree's own git folder) and `attributes` (in the common one), copied and never carried back; and, when the
+        repository keeps a config.worktree (extensions.worktreeConfig), its two sparse flags and no other setting of
+        that file. Without them a checkout the loop runs writes files outside the patterns, and `add` skips the
+        attributes."""
         for base, shown, name in ((real, self.real, "sparse-checkout"), (common, self.common, "attributes")):
             if "info" not in below.listdir(base):
                 continue

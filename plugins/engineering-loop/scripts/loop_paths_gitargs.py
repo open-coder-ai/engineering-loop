@@ -263,9 +263,9 @@ def option_addresses(argv, at):
 
 
 def alternates_value(path):
-    """Return a path as one entry of GIT_ALTERNATE_OBJECT_DIRECTORIES. The list splits at the path separator (`:`, `;` on
-    Windows), so an entry that holds one, or starts with a double quote, is written the way git reads it: in double
-    quotes, with a backslash before a backslash or a quote."""
+    """Return a path as one entry of GIT_ALTERNATE_OBJECT_DIRECTORIES. The list splits at the path separator (`:`, or
+    `;` on Windows), so an entry that holds one, or starts with a double quote, is written the way git reads it: in
+    double quotes, with a backslash before a backslash or a quote."""
     if os.pathsep not in path and not path.startswith('"'):
         return path
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
