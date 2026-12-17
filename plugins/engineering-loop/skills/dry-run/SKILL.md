@@ -78,14 +78,15 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
 1. Build the sandbox with `dry_run.py start --case project-three-items` (add `--permissions strict` to run the item
    sessions under the strict allow list; the case's own preflight says auto; add `--lead agent` for an agent-led
    run). `start` prints the project folder line and the `permissions:` line. **Tell the person, in your own words:**
-   - the script approved the project folder for this sandbox only; a real project is approved by a person in their
-     own terminal (`check_backlog.py approve`), never by a script or an agent;
+   - the script approved the project folder for this sandbox only; a real project is approved by a person's Allow
+     at the app's permission prompt (`check_backlog.py approve`), never by a script or on an agent's say-so;
    - the project branch does not exist yet; the driver (or the lead step `project_step.py start`) makes it;
    - every item runs in a real agent session and spends real agent time.
-2. Give the person the command to run in their own terminal; do not run it yourself.
+2. Say what the run does and that it spends real agent time, then, when the person says to go ahead, run the command
+   yourself as a background command and watch it as `project-lead` step 2 says (a driver runs long).
    - Driver-led: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start --repo [production repo]
      --preflight "python ${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py preflight __FOLDER__"`, written as
-     one command in the person's shell (quote paths with spaces; PowerShell starts it with `&`). The `--preflight`
+     one command in your shell (quote paths with spaces; PowerShell starts it with `&`). The `--preflight`
      value swaps the real preflight (it asks GitHub and probes a live agent) for a sandbox one that checks only the
      approval. The real driver command takes neither `--preflight` nor `--gate-check`; they are test and sandbox
      overrides that skip the real checks. The driver makes the project branch; it moves the branch only by
@@ -93,7 +94,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    - Agent-led (`--lead agent`): `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" lead`. One agent session runs
      the `engineering-loop:project-lead` skill, which moves the project branch only through `project_step.py`
      steps; each item still runs as its own session.
-   Then tell them to run `dry_run.py report` when it ends. The driver prints the final record's path and the check
+   Watch it to its end. The driver prints the final record's path and the check
    to run.
 3. When the driver ends it has written the draft `project-verify.md`, committed that draft in the specs repo, left the
    production clone on the project branch and printed what to do next. Judge each stub row of that record from the

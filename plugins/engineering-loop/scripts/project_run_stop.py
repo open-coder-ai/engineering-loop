@@ -189,8 +189,7 @@ def stop_requested(ctx, status):
     if person:
         status[PERSON_STOP] = {"at": now()}
     raise Stopped("a stop request was left by a person" if person else "a stop request was left",
-                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it "
-                  "at the app's "
+                  f"the person to run project_run.py resume --lift-stop {WHERE} at the app's "
                   "permission prompt; then resume" if person else "a person to resume")
 
 

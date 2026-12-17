@@ -2143,7 +2143,7 @@ def person_stop(ctx, status, doing):
         return
     if ctx.get("sync") or check_backlog.agent_signal():
         raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
-                      f"project_run.py resume --lift-stop {WHERE} in their own terminal, or allows it at the app's "
+                      f"project_run.py resume --lift-stop {WHERE}, which the agent runs at the app's "
                       "permission prompt")
     status.pop(PERSON_STOP)
 

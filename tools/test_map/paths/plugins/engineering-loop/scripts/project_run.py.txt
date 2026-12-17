@@ -100,6 +100,7 @@ test_specs_round7
 test_state_integrity
 test_suite_clone
 test_toolchain
+test_typed2
 test_verify_checkout
 test_verify_foreground
 test_windows_portability

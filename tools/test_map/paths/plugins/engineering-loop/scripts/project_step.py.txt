@@ -44,3 +44,4 @@ test_project_unpark
 test_run_trace
 test_skill_commands
 test_tip_box
+test_typed2
