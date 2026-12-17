@@ -42,6 +42,20 @@ def record(self, *args, **kwargs):
 subprocess.Popen.__init__ = record
 script, report = sys.argv[1], sys.argv[2]
 before = peak_mb()  # the peak, in MB, before the script runs: what this launcher itself costs
+import threading, time, traceback
+main_thread, jumps = threading.get_ident(), []
+def watch():
+    seen = before  # every 5 ms: when the peak has grown by 8 MB or more, note where the main thread is
+    while True:
+        now = peak_mb()
+        if now >= seen + 8:
+            frame = sys._current_frames().get(main_thread)
+            where = " < ".join(f"{os.path.basename(f.filename)}:{f.lineno}:{f.name}"
+                               for f in reversed(traceback.extract_stack(frame)[-7:])) if frame else "?"
+            jumps.append(f"{seen}->{now} MB at {where}")
+            seen = now
+        time.sleep(0.005)
+threading.Thread(target=watch, daemon=True).start()
 sys.argv = [script] + sys.argv[3:]
 sys.path.insert(0, os.path.dirname(script))
 code = 0
@@ -58,7 +72,7 @@ if os.path.exists("/proc/self/status"):
 else:  # Windows: this process's own peak and the largest peak of the processes it started, in KB
     own, kids = peak_mb() * 1024, max([peak_mb(child) for child in spawned], default=0) * 1024
 with open(report, "w", encoding="ascii") as handle:
-    handle.write(f"{max(own, kids)} {own} {kids} {before}")
+    handle.write(f"{max(own, kids)} {own} {kids} {before}" + chr(10) + chr(10).join(jumps[-12:]))
 os._exit(code)
 """
 
@@ -67,10 +81,11 @@ class Peak(int):
     """A peak in KB that says, when a bound on it fails, what the script itself held, what its git child held, and
     what the launcher held before the script ran."""
 
-    def __new__(cls, peak, own, kids, before):
-        """Return the peak, with the three parts it was taken from."""
+    def __new__(cls, peak, own, kids, before, jumps=""):
+        """Return the peak, with the parts it was taken from and where the script was as its peak grew."""
         found = super().__new__(cls, peak)
-        found.detail = f"script {own} KB, git child {kids} KB, launcher before the script {before} MB"
+        found.detail = (f"script {own} KB, git child {kids} KB, launcher before the script {before} MB; "
+                        f"growth of 8 MB or more, and where the script was:\n{jumps}")
         return found
 
 
@@ -88,8 +103,9 @@ def run_measured(*args, env=None):
                                 check=False)
         seconds = time.monotonic() - start
         with open(report, encoding="ascii") as handle:
-            peak, own, kids, before = (int(word) for word in handle.read().split())
-    return result.returncode, result.stdout, result.stderr, seconds, Peak(peak, own, kids, before)
+            first, _, jumps = handle.read().partition("\n")
+        peak, own, kids, before = (int(word) for word in first.split())
+    return result.returncode, result.stdout, result.stderr, seconds, Peak(peak, own, kids, before, jumps)
 
 
 class SelectChecks(RepoCase):
