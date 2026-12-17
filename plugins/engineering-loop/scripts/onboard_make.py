@@ -74,6 +74,7 @@ def default_branch(root):
 def git_init(plan, undo):
     """Make the production folder a git repository; undo removes the .git folder this run made."""
     path = os.path.join(plan["root"], ".git")
+    plan["root_made"] = True
     code, _, error = loop_paths.run_git(plan["root"], "init", "-q")
     undo.remove_tree("the .git folder made in the project folder", path)
     if code != 0:
@@ -95,6 +96,7 @@ def specs_repo(plan, undo):
         os.makedirs(path, exist_ok=True)
         if made:
             undo.remove_tree("the specs folder", made)
+        plan["specs_made"] = True
         code, _, error = loop_paths.run_git(path, "init", "-q")
         if code != 0:
             raise StepFailed(f"git init in the specs folder {path} failed: {error}")
@@ -114,6 +116,12 @@ def identity(plan):
     """Stop when git names no author or committer in the production clone or the specs clone."""
     code, said = quiet(loop_paths.main, "identity", "--repo", plan["root"])
     if code != 0:
+        made = [path for key, path in (("root_made", plan["root"]), ("specs_made", plan["specs"])) if plan.get(key)]
+        if made:  # the run takes these back: a setting in them would go with them, so the fix is the account's
+            said = said.partition("Commit nothing as the agent.")[0].rstrip() + (
+                f"\nThis run made {' and '.join(made)} and takes it back, so set the identity for your account, "
+                'then run again: git config --global user.name "Their Name" && git config --global user.email '
+                '"them@example.com"')
         raise StepFailed(said)
 
 
@@ -121,6 +129,8 @@ def settings_file(plan, paths, undo):
     """Write the complete settings file, claim the project folder; return the files to commit (specs-relative)."""
     if not os.path.isdir(paths["folder"]):
         undo.remove_tree("the project folder in the specs repo", first_missing_parent(paths["folder"]))
+    undo.restore_file("the claim of the project folder", os.path.join(paths["folder"], loop_paths.CLAIM))
+    undo.restore_file("the settings file", paths["settings"])  # a folder that was there keeps what it held before
     os.makedirs(paths["folder"], exist_ok=True)
     claim = loop_paths.claim_folder(paths)
     with open(check_settings.TEMPLATE, encoding="utf-8") as handle:

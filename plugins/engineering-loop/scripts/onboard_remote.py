@@ -14,6 +14,7 @@ FIX = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:
 FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `file` transport is off): "
             "`--remote local` is the offline choice ({local}), or use an ssh remote")
 LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 SCP = re.compile(r"^[\w.-]+@[\w.-]+:")
 
@@ -56,11 +57,23 @@ def owner():
     return login if code == 0 and login.replace("-", "").replace("_", "").isalnum() else None
 
 
+def name_problem(name):
+    """Return why GitHub would not take this as a repository name (it reads `?` as a query, escapes a space and keeps
+    only letters, digits, `.`, `_` and `-`, at most 100, never `.` or `..`), or None when it takes it."""
+    if not NAME.match(name) or name in (".", "..") or len(name) > 100:
+        return (f"{name!r} is not a name GitHub takes for a repository (letters, digits, `.`, `_` and `-`, at most "
+                "100 characters)")
+    return None
+
+
 def make_github(plan, name=None):
     """Create the private repository `<owner>/<name>` (default `<project>-specs`; or take an empty one that is there);
     return its clone address. Raises StepFailed's message as ValueError when it cannot."""
     login = plan["github_owner"]
     name = name or f"{plan['name']}-specs"
+    if (problem := name_problem(name)):
+        raise ValueError(f"{problem}: rename the folder, or pass --specs <a clone with an ssh remote> and leave out "
+                         "--project-remote github")
     code, out, err = gh("api", f"repos/{login}/{name}", "--jq", ".size,.clone_url")
     if code == 0:
         size, _, url = out.partition("\n")
@@ -95,16 +108,26 @@ def readable(folder, address):
         return False
 
 
+def is_github_helper_key(key):
+    """Say whether a git config key sets a credential helper that applies to github.com: the global one, or the one
+    scoped to https://github.com (what `gh auth setup-git` writes). A helper scoped to any other host is not."""
+    key = key.lower()
+    return key == "credential.helper" or (key.startswith("credential.https://github.com") and key.endswith(".helper")
+                                          and key[len("credential.https://github.com"):-len(".helper")] in ("", "/"))
+
+
 def gh_helper_missing():
-    """Say whether the account's git config names no credential helper that is gh's (`gh auth setup-git` writes it):
-    the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote needs it."""
+    """Say whether the account's git config names no credential helper that is gh's for github.com (`gh auth
+    setup-git` writes it): the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote
+    needs it. A helper scoped to another host does not count."""
     try:
         done = subprocess.run(["git", "config", "--global", "--includes", "--get-regexp",
-                               r"^credential\.(.+\.)?helper$"], capture_output=True, text=True, encoding="utf-8",
+                               r"^credential\..*helper$"], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", check=False, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
-    return not any(loop_paths_gh.is_gh_helper(row.partition(" ")[2]) for row in done.stdout.splitlines())
+    rows = (row.partition(" ") for row in done.stdout.splitlines())
+    return not any(is_github_helper_key(key) and loop_paths_gh.is_gh_helper(value) for key, _, value in rows)
 
 
 def form(folder, url):
@@ -138,5 +161,5 @@ def push(plan):
     if code != 0:
         raise RemoteKept(f"the settings are committed in {plan['specs']} but the push to {remote} failed "
                          f"({err[:200]}): " + fix(plan["specs"], remote)
-                         + "; then `git -C <specs> push -u origin HEAD`")
+                         + f"; then `git -C {plan['specs']} push -u origin HEAD`")
     return True

@@ -92,7 +92,7 @@ def status(args):
     except loop_paths.NotSet:
         pass
     try:
-        plan = project(args.repo, git_init=True)
+        plan = project(args.repo, args.specs, git_init=True)
     except make.StepFailed as error:
         print(f"onboard: stopped: {error}", file=sys.stderr)
         return 2
@@ -135,6 +135,11 @@ def checked(args):
                               "gh), --specs "
                               "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
     plan = project(args.repo, args.specs, args.git_init)
+    for used, repo_name in ((args.remote == "github", f"{plan['name']}-specs"),
+                            (args.project_remote == "github", plan["name"])):
+        if used and (problem := remote.name_problem(repo_name)):
+            raise make.StepFailed(f"{problem}: rename the folder, or pass --specs <a clone with an ssh remote> and "
+                                  "leave out --project-remote github")
     plan["remote"], plan["github_owner"], plan["project_remote"] = args.remote, None, args.project_remote
     if "github" in (args.remote, args.project_remote):
         plan["github_owner"] = remote.owner()
@@ -152,6 +157,20 @@ def checked(args):
         raise make.StepFailed(f"{paths['settings']} already exists: a person edits it (run `check_settings.py check`)")
     plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
+
+
+def pushes(plan):
+    """Push the specs repo and the project, each on its own: one failing never skips the other. Return (whether the
+    specs went to a remote, the project's line, what was kept: one message for each push that failed)."""
+    pushed, project_line, kept = False, "", []
+    for step in (remote.push, project_repo.push):
+        try:
+            result = step(plan)
+        except remote.RemoteKept as error:
+            kept.append(str(error))
+        else:
+            pushed, project_line = (result, project_line) if step is remote.push else (pushed, result)
+    return pushed, project_line, kept
 
 
 def run(args):
@@ -182,11 +201,7 @@ def run(args):
             make.git_hooks(plan, undo)
         make.github_remote(plan)
         make.commit(plan, paths, files)
-        pushed = remote.push(plan)
-        project_line = project_repo.push(plan)
-    except remote.RemoteKept as error:
-        print(f"onboard: committed, not pushed: {error}", file=sys.stderr)
-        return 1
+        pushed, project_line, kept = pushes(plan)
     except Exception as error:  # noqa: BLE001 - whatever stops a step, what it made is taken back
         left = undo.rollback()
         print(f"onboard: failed: {error}", file=sys.stderr)
@@ -198,6 +213,14 @@ def run(args):
                   "reuses it", file=sys.stderr)
         print("nothing was kept: " + ("nothing was made, or all of it was removed" if not left else
               "could not remove: " + "; ".join(left) + " (remove these by hand)"), file=sys.stderr)
+        return 1
+    if kept:
+        for line in kept:
+            print(f"onboard: committed, not pushed: {line}", file=sys.stderr)
+        if project_line:
+            print(f"onboard: {project_line}", file=sys.stderr)
+        print("onboard: stopped with the pushes above left: the settings file is made and committed, so do not run "
+              "setup again; run the commands named above", file=sys.stderr)
         return 1
     print(f"onboard: done: specs repo {plan['specs']}, settings file {paths['settings']}")
     print("onboard: specs remote: " + (f"pushed to origin over {plan.get('specs_form') or 'the saved form'}" if pushed
@@ -214,6 +237,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("status", help="say whether setup is done, and what it would make")
+    shw.add_argument("--specs", help="the folder of a clone to use as the specs repo (what a run would be given)")
     shw.set_defaults(run=status)
     doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix",
                               allow_abbrev=False)  # an abbreviated --fix would skip the permission prompt

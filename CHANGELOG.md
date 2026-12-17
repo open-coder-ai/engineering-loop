@@ -9,7 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.35.
+Version 0.3.39.
+
+- ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
+  failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
+  the message names both repositories and the command that finishes each (the specs one named a placeholder, not the
+  folder). A project folder already in the specs repo no longer keeps the settings file after a later step fails
+  ("all of it was removed" was false, and the next run was refused). An identity failure no longer sends the person to
+  set it "in that clone" when the run has just removed the clone: it names the account's own setting. A folder name
+  GitHub would not take (`?`, a space, `#`, `%`) is refused before any call, since gh reads `?` as a query and
+  escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
+  to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
+  folder can be taken.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

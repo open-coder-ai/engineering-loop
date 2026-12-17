@@ -59,7 +59,8 @@ def push(plan):
             code, _, error = loop_paths.run_git(root, *words)
             if code != 0:
                 raise remote.RemoteKept(f"could not {what} in {root} ({error[:200]}): the private GitHub repository "
-                                        f"{plan['project_created']} was made and stays empty and the specs are done; "
+                                        f"{plan['project_created']} was made and stays empty and the specs are "
+                                        "committed; "
                                         f"finish with `git -C {root} add -A`, `git -C {root} commit -m \"{FIRST}\"` "
                                         f"and `git -C {root} push -u origin HEAD`")
     code, _, error = loop_paths.run_git(root, "push", "-q", "-u", "origin", "HEAD")
