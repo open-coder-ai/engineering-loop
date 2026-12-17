@@ -4,6 +4,7 @@ import re
 import sys
 
 LINES, WIDTH = 12, 200  # the console shows at most this many lines of this many characters
+TAIL = 10  # and, beneath a fail line, at most this many of its indented lines (a failed command's output tail)
 FAIL = re.compile(r"^fail\s+(\d+)\s+([A-Za-z][A-Za-z ]*?):")
 
 
@@ -16,6 +17,8 @@ def report(sessions_dir, label, said):
     lines = [line.rstrip() for line in (said or "").splitlines()]
     fails = [line for line in lines if FAIL.match(line)]
     shown = fails or [line for line in lines if line.strip()][-3:]
+    tails = [line for index, line in enumerate(lines) if line.startswith("    ") and line.strip()
+             and any(FAIL.match(before) for before in lines[:index][-TAIL - 1:])][:TAIL]
     summary = [line for line in lines if re.match(r"\w+: \d+ pass, \d+ fail", line)]
     name = re.sub(r"[^A-Za-z0-9]+", "-", label.split()[0]) + "-output.txt"
     try:
@@ -27,6 +30,8 @@ def report(sessions_dir, label, said):
     except OSError:
         saved = "; its output could not be saved"
     for line in [*shown, *summary][:LINES] or ["(it printed nothing)"]:
+        print(f"{label}: {line[:WIDTH]}", file=sys.stderr)
+    for line in tails:
         print(f"{label}: {line[:WIDTH]}", file=sys.stderr)
     named = [f"check {match.group(1)}: {match.group(2)}" for match in map(FAIL.match, fails) if match]
     return f" ({', '.join(named[:LINES]) if named else 'no check named: it crashed or printed no check line'}){saved}"

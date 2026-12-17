@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.68.
+Version 0.3.69.
 
 - GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's
   own command that is refused now (it passed on main), and a test that the everyday form still passes.
@@ -33,6 +33,18 @@ Version 0.3.68.
     `gh repo create --source <specs repo>` is refused, as `git remote add` is.
   - Not done here, listed in the handoff: C-R R9 (gate_step_env), and the person-step text of G4-4 (person_step_text.py),
     which belong to GATE-FIX.
+
+Version 0.3.68.
+
+- CHECK6-CAUSE (cloud test S1a, B2): preflight check 6 failed every start on a correct project, and showed no cause.
+  - Cause, measured: check 6 puts the loop's python venv (under `~/.engineering-loop/venvs`) first on PATH, and the
+    verify box read only that venv's `bin/`. Its python died at start (`PermissionError ... pyvenv.cfg`), exit 1, so
+    `python3 -m pytest -q` failed with pytest installed and the network not involved. The box now also reads the venv
+    folder beside a PATH `bin/` (a `pyvenv.cfg` and only the names a venv makes, never the home folder itself).
+  - A failed command's last 8 lines (160 characters each) now follow the check-6 fail line, on the console and in
+    `preflight-output.txt`, never in the published stop reason.
+  - The fail line names a plain cause when the output shows one: a module only the user site holds (and the venv
+    fix), a module nobody has, a command that needs the network, a python that cannot start in the box.
 
 Version 0.3.67.
 

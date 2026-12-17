@@ -116,14 +116,18 @@ def holds_secret(folder, words, names, depth=SCAN_DEPTH):
 
 
 def path_folders(home, secrets, path_env, words, names, granted=()):
-    """Return (folders, notes) for PATH (a string): the folders below the home folder that the box may read and run
-    from, and one note for each it will not (a listed secret in it or around it, a secret-like entry in it). A folder
-    the policy already grants (granted) is left to it."""
+    """Return (folders, notes) for PATH (a string): the folders below the home folder, and a python venv's bin folder
+    and root wherever they are, that the box may read and run from, and one note for each it will not (a listed
+    secret in it or around it, a secret-like entry in it). A folder the policy already grants (granted) is left
+    to it."""
     found, notes = [], []
     parents = {os.path.dirname(secret) for secret in secrets if os.path.dirname(secret) != home}
     for entry in path_env.split(os.pathsep):
         folder = os.path.realpath(entry) if os.path.isabs(entry) else ""
-        if not (folder and folder != home and inside(folder, home) and os.path.isdir(folder)) or folder in found:
+        if not (folder and folder != home and os.path.isdir(folder)) or folder in found:
+            continue
+        root = venv_root(folder, home, secrets)  # a venv's own folders are granted wherever the loop home is
+        if not (inside(folder, home) or root):
             continue
         if any(inside(folder, base) for base in granted):
             continue
@@ -140,7 +144,28 @@ def path_folders(home, secrets, path_env, words, names, granted=()):
                          "run in the box")
         else:
             found.append(folder)
+            if root and root not in found:
+                found.append(root)  # a venv's python reads pyvenv.cfg and lib/ beside its bin folder
     return found, notes
+
+
+VENV_NAMES = {"bin", "lib", "lib64", "include", "share", "scripts", "pyvenv.cfg", ".gitignore", ".loop-toolchain.json"}
+
+
+def venv_root(folder, home, secrets):
+    """Return the python venv folder whose bin folder is `folder`, else "": a pyvenv.cfg beside it, never the home
+    folder itself, holding nothing but the names a venv makes and no listed secret. Its packages are not looked
+    through (a venv holds thousands of files): the box reads them, and writes nothing there."""
+    root = os.path.dirname(folder)
+    if os.path.basename(folder).lower() not in ("bin", "scripts") or inside(home, root):
+        return ""
+    if any(inside(secret, root) or inside(root, secret) for secret in secrets):
+        return ""
+    try:
+        names = {name.lower() for name in os.listdir(root)}
+    except OSError:
+        return ""
+    return root if "pyvenv.cfg" in names and names <= VENV_NAMES else ""
 
 
 def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=()):
