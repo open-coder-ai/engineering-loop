@@ -61,7 +61,9 @@ class HookSeenCount(StateGateBase):
             except Exception as error:  # noqa: BLE001 - a failed thread is reported by the assertion below
                 failed.append(error)
 
-        with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}):
+        noticed = io.StringIO()  # the hook says on stderr why a call was not counted: shown if the total is short
+        with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}), \
+                mock.patch.object(sys, "stderr", noticed):
             threads = [threading.Thread(target=call) for _ in range(200)]
             for thread in threads:
                 thread.start()
@@ -69,7 +71,8 @@ class HookSeenCount(StateGateBase):
                 thread.join(timeout=300)
         self.assertEqual(failed, [])
         entry = self.entry()
-        self.assertEqual((entry["calls"], entry["item_session"]), (200, {"yes": 200, "no": 0}))
+        self.assertEqual((entry["calls"], entry["item_session"]), (200, {"yes": 200, "no": 0}),
+                         sorted(set(noticed.getvalue().splitlines()))[:5])
         self.assertEqual(sorted(os.listdir(os.path.dirname(self.note()))),
                          sorted(name for name in os.listdir(os.path.dirname(self.note()))
                                 if not name.startswith("hook-seen.json.")))

@@ -15,7 +15,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 import helpers
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, bashed, run_script, write
 from test_gate_plain_work import BRANCH, Round4
 
 sys.path.insert(0, SCRIPTS)
@@ -56,7 +56,7 @@ class Cells:
     def fill(self, command):
         """Return the command with the cell's paths in place of the __NAME__ words."""
         for word, path in self.places().items():
-            command = command.replace(word, path)
+            command = command.replace(word, bashed(path))  # bash reads an unquoted backslash as an escape
         return command
 
     def asked(self, command, env, kind_env):
@@ -136,7 +136,7 @@ class SpecsInside(Cells, Round4):
         mine = tempfile.TemporaryDirectory()
         self.addCleanup(mine.cleanup)
         self.mine = os.path.realpath(mine.name)
-        self.homed = {"HOME": self.mine}
+        self.homed = {"HOME": self.mine, "USERPROFILE": self.mine}  # Windows reads ~ from USERPROFILE
         self.loop_home = os.path.join(self.mine, ".engineering-loop")
         self.inside = os.path.join(self.loop_home, "specs")
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")

@@ -107,5 +107,23 @@ class LoopHomeDefault(Run3):
             'echo "${ENGINEERING_LOOP_HOME:-x}"', ": ${ENGINEERING_LOOP_NO_PROBE:-x}"])
 
 
+class AcceptCommandPrinted(unittest.TestCase):
+    """WIN-E: the accept-config line the refusal prints on Windows is one the prompt's reading takes (no backslash)."""
+
+    def test_the_printed_line_on_windows_names_its_paths_with_forward_slashes_and_is_read_as_the_step(self):
+        import gate_confread_read
+        import loop_gate_hookio
+        with mock.patch.object(gate_confread_read.os, "name", "nt"):
+            printed = gate_confread_read.accept_command("C:\\Users\\p\\repo")
+        self.assertIn('--repo "C:/Users/p/repo"', printed)
+        self.assertNotIn("\\", printed)
+        self.assertIsNotNone(loop_gate_hookio.ACCEPT_CONFIG.fullmatch(printed), printed)
+
+    def test_a_line_with_a_backslash_in_a_quoted_path_is_still_not_read_as_the_step(self):
+        import loop_gate_hookio
+        line = 'python3 "D:\\a\\loop_gate.py" accept-config --repo "C:\\Users\\p"'
+        self.assertIsNone(loop_gate_hookio.ACCEPT_CONFIG.fullmatch(line))
+
+
 if __name__ == "__main__":
     unittest.main()

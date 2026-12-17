@@ -90,7 +90,7 @@ class Layout2(StepLayout2):
             for pid in (one["pid"], (one.get("session") or {}).get("pid")):
                 if pid:
                     try:
-                        os.kill(pid, signal.SIGKILL)
+                        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows has no signal 9: TERM ends it too
                     except OSError:
                         pass
         for process in processes:

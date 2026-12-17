@@ -2,6 +2,7 @@
 import atexit
 import json
 import os
+import pathlib
 import re
 import shlex
 import shutil
@@ -112,14 +113,26 @@ def allow_remote(path, home=None):
     return path
 
 
+def bashed(path):
+    """Return a path as a bash command line must spell it: forward slashes (an unquoted backslash is an escape)."""
+    return path.replace("\\", "/")
+
+
+def file_url(path):
+    """Return the file: address of a path (file://C:\\x is no address on Windows)."""
+    return pathlib.Path(os.path.abspath(path)).as_uri()
+
+
 def run_script(name, *args, cwd=None, env=None, stdin=None):
-    """Run a script as the orchestrator agent would and return (exit code, stdout, stderr)."""
+    """Run a script as the orchestrator agent would and return (exit code, stdout, stderr).
+
+    A text stdin is sent as its UTF-8 bytes: text mode would turn each newline into CRLF on Windows."""
     result = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=cwd, check=False,
-        env={**os.environ, **(env or {})}, input=stdin,
+        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, cwd=cwd, check=False,
+        env={**os.environ, **(env or {})}, input=None if stdin is None else stdin.encode("utf-8", errors="replace"),
     )
-    return result.returncode, result.stdout, result.stderr
+    return result.returncode, *(text.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                                for text in (result.stdout, result.stderr))
 
 
 def review_plan(folder):

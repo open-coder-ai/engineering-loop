@@ -12,7 +12,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+<<<<<<< HEAD
 from helpers import SCRIPTS, own_scripts, run_script
+=======
+from helpers import SCRIPTS, file_url, run_script
+>>>>>>> origin/main
 import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
@@ -427,8 +431,7 @@ class Cli(unittest.TestCase):
                 handle.write("#!/bin/sh\n" + body)
             os.chmod(path, 0o700)
         self.env = {"PATH": self.bin, "LOG": self.log, "ENGINEERING_LOOP_HOME": os.path.join(self.top, "home"),
-                    "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
-                        SCRIPTS, "..", ".claude-plugin", "plugin.json"),
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": file_url(os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json")),
                     "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 
     def calls(self):

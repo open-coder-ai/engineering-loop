@@ -16,6 +16,8 @@ import suite_box  # noqa: E402
 import suite_clone  # noqa: E402
 import verify_box  # noqa: E402
 
+EXE = sys.executable.replace("\\", "/")  # a command names the interpreter with / (a backslash is an escape to bash)
+
 
 def boxed(tree, *words):
     """Return the whole argv a suite command is started as: through the box launcher where the box is available."""
@@ -35,7 +37,7 @@ class RunAsJudged(unittest.TestCase):
         return popen.call_args[0][0]
 
     def test_a_plain_program_runs_as_an_argv_and_anything_else_through_bash(self):
-        python = shutil.which("python3")
+        python = shutil.which("python3").replace("\\", "/")  # a backslash is an escape to bash: plain only with /
         tree = tempfile.gettempdir()
         self.assertEqual(self.popen_argv(f"{python} -m unittest -q"), boxed(tree, python, "-m", "unittest", "-q"))
         for command in ('FOO=1 python3 -m unittest', "python3 -m unittest | tee x", 'python3 -c "print(1)"',
@@ -43,14 +45,14 @@ class RunAsJudged(unittest.TestCase):
             argv = self.popen_argv(command)
             self.assertEqual(argv[:len(boxed(tree))], boxed(tree), command)  # through the box where there is one
             words = argv[len(boxed(tree)):]
-            self.assertEqual((os.path.basename(words[0]), words[1:]), ("bash", ["-c", command]), command)
+            self.assertEqual((os.path.splitext(os.path.basename(words[0]))[0], words[1:]), ("bash", ["-c", command]), command)
 
     def test_a_bash_only_command_and_a_normal_command_pass_in_the_suite(self):
         tree = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tree, True)
         command = '[[ -n "$BASH_VERSION" ]]'
         self.assertIsNone(project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tree))
-        self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{sys.executable} -c pass"], "hours": 1}}, tree))
+        self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{EXE} -c pass"], "hours": 1}}, tree))
 
     def test_bash_off_path_is_found_where_it_usually_is_and_sh_is_never_used(self):
         empty = {"PATH": tempfile.gettempdir()}
@@ -62,14 +64,14 @@ class RunAsJudged(unittest.TestCase):
                     self.assertEqual(suite_clone.shell(empty), expected, present)
 
     def test_with_no_bash_a_redirect_that_sh_would_pass_is_not_run_and_a_plain_command_still_runs(self):
-        failing = f'{sys.executable} -c "import sys; sys.exit(1)" &> out.log'
+        failing = f'{EXE} -c "import sys; sys.exit(1)" &> out.log'
         tree = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tree, True)
         with mock.patch.object(suite_clone, "shell", return_value=None):
             with self.assertRaises(project_run.Refused) as refused:
                 project_run.run_suite({"cfg": {"suite": [failing], "hours": 1}}, tree)
             self.assertIn("could not run", str(refused.exception))
-            self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{sys.executable} -c pass"], "hours": 1}},
+            self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{EXE} -c pass"], "hours": 1}},
                                                     tree))
         self.assertEqual(project_run.run_suite({"cfg": {"suite": [failing], "hours": 1}}, tree), failing)
 
@@ -97,8 +99,8 @@ class RunAsJudged(unittest.TestCase):
         found = {"git": "/Git/cmd/git.exe", "bash": "/Windows/System32/bash.exe"}
         with mock.patch.object(suite_clone.os, "name", "nt"), \
                 mock.patch.object(suite_clone.shutil, "which", side_effect=lambda name, path=None: found[name]), \
-                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: p == "/Git/bin/bash.exe"):
-            self.assertEqual(suite_clone.shell({"PATH": "x"}), "/Git/bin/bash.exe")
+                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: p.replace("\\", "/") == "/Git/bin/bash.exe"):
+            self.assertEqual(suite_clone.shell({"PATH": "x"}).replace("\\", "/"), "/Git/bin/bash.exe")
 
     def test_check_six_runs_the_command_as_judged(self):
         with patch_preflight("run", return_value=(0, "")) as ran, \

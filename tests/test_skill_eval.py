@@ -554,7 +554,7 @@ class Suites(unittest.TestCase):
                     json.dump(suite, handle)
             if prepare:
                 prepare(root)
-            found = skill_eval.check(root)
+            found = [line.replace("\\", "/") for line in skill_eval.check(root)]  # a path the way the words spell it
         for which, case_id, _, words in changes:
             with self.subTest(words=words, case=case_id):
                 self.assertTrue(any(words in line and (case_id is None or case_id in line or "Bad Id" in line)

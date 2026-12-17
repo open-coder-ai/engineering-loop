@@ -1,5 +1,9 @@
+<<<<<<< HEAD
+=======
+>>>>>>> origin/main
 test_figure
 test_gate_confread
 test_gate_fix_l1
+test_gate_windows_forms
 test_git_routing
 test_skill_commands

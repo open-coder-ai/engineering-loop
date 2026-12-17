@@ -150,7 +150,9 @@ MIXED_REFUSED = ("while read -r l; do bash -c \"$l\"; done < f; git config --get
 # Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
 _AWAY = tempfile.mkdtemp(prefix="core-bare-away-")  # a folder of its own: /tmp itself holds the plugin when the checkout is there
 atexit.register(shutil.rmtree, _AWAY, True)
-OUTSIDE = ("/", _AWAY)
+# "/" on Windows is the drive root D:\\, where a word like `a` names the folder that holds the checkout and the plugin
+ROOT = "/" if os.name != "nt" else _AWAY
+OUTSIDE = (ROOT, _AWAY)
 RENAMES = ("git config core.x.bare true; git config --rename-section core.x core", "git config --rename-section core.x core",
            "git config rename-section core.x core", "git config --rename-section core.x CORE",
            "git config --rename-section core.x Core", "git config --rename-section core.x ${C:-core}",
@@ -698,7 +700,7 @@ class CoreBare(RepoCase):
     def test_round_10_everyday_forms_that_resolve_to_literal_words_are_not_refused(self):
         asked = 0
         for command in EVERYDAY:
-            for cwd in ("/", *OUTSIDE[1:]):
+            for cwd in (ROOT, *OUTSIDE[1:]):
                 said = self.ask(command, cwd)
                 asked += 1
                 self.assertIsNone(said, f"refused: {command} from {cwd}")
@@ -762,7 +764,7 @@ class CoreBare(RepoCase):
 
     def test_round_12_the_five_commands_of_the_review_that_name_no_key_pass_from_both_folders(self):
         for command in EVAL_READS[:5]:
-            for cwd in ("/", *OUTSIDE[1:]):
+            for cwd in (ROOT, *OUTSIDE[1:]):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNone(self.ask(command, cwd), command)
 
@@ -788,7 +790,7 @@ class CoreBare(RepoCase):
     def test_round_12b_a_key_read_elsewhere_on_the_line_does_not_make_a_variable_a_refusal(self):
         asked = 0
         for command in UNSETTLED_READS:
-            for cwd in ("/", *OUTSIDE[1:]):
+            for cwd in (ROOT, *OUTSIDE[1:]):
                 with self.subTest(command=command, cwd=cwd):
                     asked += 1
                     self.assertIsNone(self.ask(command, cwd), f"refused: {command}")

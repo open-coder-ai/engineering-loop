@@ -10,7 +10,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, bashed, write
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -44,13 +44,15 @@ class PluginBase(TrustBase):
 
     def refused(self, command, skill=True, **names):
         """Say whether the gate refuses a command as a write to the plugin, with CLAUDE_SKILL_DIR set or unset."""
-        values = {"CLAUDE_SKILL_DIR": self.skill, "CLAUDE_PLUGIN_ROOT": self.root, **names} if skill else names
+        values = {"CLAUDE_SKILL_DIR": bashed(self.skill), "CLAUDE_PLUGIN_ROOT": bashed(self.root), **names} if skill \
+            else names  # as a bash line holds them: a backslash in a variable's value is the gate's to read as a path
         with mock.patch.dict(os.environ, values):
             for name in ("CLAUDE_SKILL_DIR", "CLAUDE_PLUGIN_ROOT"):
                 if not skill and name not in names:
                     os.environ.pop(name, None)
             return any(MARK in item for item in self.refusals(command.format(
-                scripts=self.scripts, spec=self.spec, file=self.file, root=self.root, skill=self.skill), self.repo))
+                scripts=bashed(self.scripts), spec=bashed(self.spec), file=self.file, root=bashed(self.root),
+                skill=bashed(self.skill)), self.repo))
 
 
 

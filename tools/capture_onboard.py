@@ -5,6 +5,7 @@ Usage: python3 tools/capture_onboard.py            prints the onboard captures a
 (tools/make_videos.mjs calls it; tests/test_videos.py compares it)"""
 import json
 import os
+import pathlib
 import re
 import shutil
 import stat
@@ -66,7 +67,7 @@ def capture():
         config = os.path.join(home, ".gitconfig")
         env = {**os.environ, "HOME": home, "USERPROFILE": home, "GIT_CONFIG_GLOBAL": config,
                "ENGINEERING_LOOP_HOME": os.path.join(top, "loop-home"), "ENGINEERING_LOOP_MARKETPLACE_URL":
-               "file://" + os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")}
+               pathlib.Path(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json").as_uri()}
         with open(config, "w", encoding="utf-8") as handle:
             handle.write("[user]\n\tname = Demo\n\temail = demo@example.com\n")
         repos = {name: bare(top, f"{name}.git", env) for name in ("my-app-specs", "my-app")}

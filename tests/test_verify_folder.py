@@ -368,7 +368,7 @@ class Anchor(RecordBase):
         path = os.path.join(self.state, "log.jsonl")
         with open(path, encoding="utf-8") as source:
             lines = source.readlines()
-        with open(path, "w", encoding="utf-8") as out:
+        with open(path, "w", encoding="utf-8", newline="\n") as out:  # a hashed log keeps its bytes
             out.writelines(lines[:-1])
 
     def test_prepare_without_an_anchor_is_refused(self):

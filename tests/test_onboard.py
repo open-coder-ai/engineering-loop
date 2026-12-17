@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, file_url, run_script
 
 import sys
 sys.path.insert(0, SCRIPTS)
@@ -32,8 +32,7 @@ class Onboard(unittest.TestCase):
             handle.write("[user]\n\tname = Test Person\n\temail = person@example.com\n")
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.top, "loop-home"), "GIT_CONFIG_GLOBAL": config,
                     "HOME": os.path.join(self.top, "home"), "USERPROFILE": os.path.join(self.top, "home"),
-                    "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
-                        SCRIPTS, "..", ".claude-plugin", "plugin.json")}  # the doctor reads no network in a test
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": file_url(os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json"))}  # the doctor reads no network in a test
         self.project = os.path.join(self.top, "proj")
         os.mkdir(self.project)
 
@@ -78,8 +77,8 @@ class Onboard(unittest.TestCase):
         with open(os.path.join(self.project, ".gitignore"), encoding="utf-8") as handle:
             self.assertIn("__pycache__/", handle.read())
         self.assertEqual(self.git(self.project, "log", "--format=%s").strip(), "")
-        shutil.rmtree(os.path.join(self.top, "proj-specs"), ignore_errors=True)
-        shutil.rmtree(os.path.join(self.top, "loop-home"), ignore_errors=True)
+        helpers.rmtree(os.path.join(self.top, "proj-specs"))
+        helpers.rmtree(os.path.join(self.top, "loop-home"))
         self.git(self.project, "add", "-A")
         self.git(self.project, "commit", "-q", "-m", "first")
         code, out, err = self.onboard("run", "--remote", "local")
@@ -129,7 +128,7 @@ class Onboard(unittest.TestCase):
             with self.subTest(step=step):
                 shutil.rmtree(self.project)
                 os.mkdir(self.project)
-                shutil.rmtree(os.path.join(self.top, "proj-specs"), ignore_errors=True)
+                helpers.rmtree(os.path.join(self.top, "proj-specs"))
                 with mock.patch.dict(os.environ, self.env), \
                         mock.patch.object(onboard_make, step, side_effect=onboard_make.StepFailed("boom")):
                     code = onboard.main(["run", "--repo", self.project, "--remote", "local", "--git-init", "--git-hooks", "yes", *MODELS])

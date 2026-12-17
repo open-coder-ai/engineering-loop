@@ -81,7 +81,7 @@ class Layout(unittest.TestCase):
             os.makedirs(os.path.join(self.base, name))
         self.checkout, self.home = os.path.join(self.base, "checkout"), os.path.join(self.base, "home")
         shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
-        self.env = {**os.environ, "HOME": self.home, "TMPDIR": os.path.join(self.base, "tmp")}
+        self.env = {**os.environ, "HOME": self.home, "USERPROFILE": self.home, "TMPDIR": os.path.join(self.base, "tmp")}
         for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL", *verify_box_env.credential_names(self.env, POLICY_DATA)):
             self.env.pop(name, None)  # credential names too: the box removes them and adds a clause to its line
 
@@ -396,7 +396,7 @@ class Cleanup(Layout):
         self.gone()
 
     def test_the_folder_is_removed_when_the_box_is_not_available_for_the_home_folder(self):
-        self.env["HOME"] = os.path.join(self.checkout, "home")
+        self.env["HOME"] = self.env["USERPROFILE"] = os.path.join(self.checkout, "home")
         os.makedirs(self.env["HOME"])
         self.run_command(["true"])
         self.gone()
@@ -910,7 +910,7 @@ class GitConfig(Layout):
                 else:
                     self.write(path, text)
                     os.chmod(os.path.join(self.home, path), 0o700)
-            self.env["HOME"] = self.home
+            self.env["HOME"] = self.env["USERPROFILE"] = self.home
             self.env.pop("XDG_CONFIG_HOME", None)
             self.env.pop("GIT_CONFIG_GLOBAL", None)
             if path_named := ("xdg/git/config" in files and "xdg") or ("conf.ini" in files and "conf.ini"):
@@ -925,7 +925,7 @@ class GitConfig(Layout):
     def test_a_home_whose_name_holds_git_gets_no_secret_through_git(self):
         self.home = os.path.join(self.base, "gitpod")
         os.makedirs(self.home)
-        self.env["HOME"] = self.home
+        self.env["HOME"] = self.env["USERPROFILE"] = self.home
         self.write(".gitconfig", f"[core]\n\texcludesFile = {self.home}/.pypirc\n[include]\n"
                                  f"\tpath = {self.home}/.config/gcloud/x\n\tpath = {self.home}/.config/git/token\n"
                                  f"\tpath = {self.home}/.gitlab_token\n")
@@ -943,7 +943,7 @@ class GitConfig(Layout):
     def test_a_home_whose_own_name_holds_the_words_gets_no_path_refused_for_it(self):
         self.home = os.path.join(self.base, "secrets", "credentials", "token")
         os.makedirs(self.home)
-        self.env["HOME"] = self.home
+        self.env["HOME"] = self.env["USERPROFILE"] = self.home
         self.write(".gitconfig", "[user]\n\tname = T\n\temail = t@example.invalid\n[core]\n"
                                  "\texcludesFile = ~/ignore\n\thooksPath = ~/hooks\n[include]\n\tpath = ~/work.inc\n")
         for path in ("ignore", "hooks/README", "work.inc"):
@@ -1153,7 +1153,7 @@ class NotAvailable(Layout):
                          "verify box: not available (stubbed: no Landlock); the command ran without it\n")
 
     def test_a_home_folder_inside_the_checkout_is_refused_before_anything_runs(self):
-        self.env["HOME"] = os.path.join(self.checkout, "home")
+        self.env["HOME"] = self.env["USERPROFILE"] = os.path.join(self.checkout, "home")
         os.makedirs(self.env["HOME"])
         result = self.run_command([sys.executable, "-c", "print('ran')"])
         self.assertEqual((result.returncode, result.stdout), (2, ""))
@@ -1247,7 +1247,9 @@ class Policy(unittest.TestCase):
 
     def test_writes_are_granted_only_to_the_checkout_the_temp_folder_dev_and_the_listed_caches(self):
         policy = verify_box.load_policy()
-        rules = verify_box.grants("/nonexistent-checkout", policy, "/nonexistent-home", 7)
+        here = os.path.dirname(tempfile.gettempdir())  # beside the temp folder: on its drive, not holding it or in it
+        rules = verify_box.grants(os.path.join(here, "nonexistent-checkout"), policy,
+                                  os.path.join(here, "nonexistent-home"), 7)
         writable = [path for path, rights in rules if rights & verify_box.WRITE_FILE]
         self.assertEqual(writable, [os.path.realpath(tempfile.gettempdir()), os.path.realpath("/dev")]
                          if os.path.exists("/dev") else [os.path.realpath(tempfile.gettempdir())])
