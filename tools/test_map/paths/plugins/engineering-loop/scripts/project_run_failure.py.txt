@@ -1,3 +1,4 @@
+test_check6_cause
 test_figure
 test_project_run_check_output
 test_skill_commands

@@ -1,3 +1,4 @@
+test_check6_cause
 test_command_census
 test_confirmation2_commands
 test_figure
