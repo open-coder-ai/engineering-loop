@@ -28,7 +28,8 @@ class Writes(Case):
                 code, _, error = self.publish(self.stage(kind), out)
                 self.assertEqual(code, 0, error)
                 self.assertEqual(tree(out), tree(os.path.join(EXPECTED, kind)))
-                self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
+                if os.name != "nt":  # Windows keeps no permission bits: its folders always read 0o777
+                    self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
 
     def test_the_six_files_are_written_to_an_existing_folder_and_nothing_else_is_touched(self):
         out = os.path.join(self.tmp, "held")

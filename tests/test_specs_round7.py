@@ -233,10 +233,11 @@ class SigningHome(RepoCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         home = os.path.realpath(folder.name)
-        write(home, ".gitconfig", "[user]\n\tname = P\n\temail = p@e.x\n\tsigningkey = " + home + "/key.pub\n"
-              "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = " + home + "/missing-signer\n"
+        slashed = home.replace("\\", "/")  # a backslash is an escape in a git config value
+        write(home, ".gitconfig", "[user]\n\tname = P\n\temail = p@e.x\n\tsigningkey = " + slashed + "/key.pub\n"
+              "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = " + slashed + "/missing-signer\n"
               "[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n")
-        settings = {"HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": os.path.join(home, ".gitconfig"),
+        settings = {"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": os.path.join(home, ".gitconfig"),
                     "ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": os.path.join(home, "loop")}
         with mock.patch.dict(os.environ, settings):
             for name, runner in (("loop_paths", loop_paths.run_git), ("project_run", project_run.run_git),

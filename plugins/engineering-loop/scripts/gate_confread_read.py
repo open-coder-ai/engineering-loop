@@ -64,6 +64,8 @@ def unsettled(state, old, now):
 def accept_command(folder):
     """Return the command text that records a repo's settings, with this machine's interpreter and the script's path."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_gate.py")
+    if os.name == "nt":  # bash reads a backslash in a path as an escape, and the prompt's reading takes none in a word
+        script, folder = script.replace("\\", "/"), folder.replace("\\", "/")
     return f'{interpreter.command()} "{script}" accept-config --repo "{folder}"'
 
 
