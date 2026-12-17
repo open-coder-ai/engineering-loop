@@ -28,6 +28,7 @@ test_project_step
 test_project_step_layout2
 test_project_step_parallel
 test_project_step_record
+test_project_step_repair_split
 test_run_trace
 test_skill_commands
 test_tip_box
