@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, bashed, run_script
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -15,7 +15,7 @@ from helpers import person_only  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
-COMMAND = f"python3 {SCRIPTS}/dry_run.py clean /work/sandbox --failed-too"  # the plugin's own script
+COMMAND = f"python3 {bashed(SCRIPTS)}/dry_run.py clean /work/sandbox --failed-too"  # the plugin's own script
 
 
 class TheHook(unittest.TestCase):

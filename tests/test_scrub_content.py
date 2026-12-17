@@ -24,7 +24,7 @@ def scrub(data):
     """Run the script on text or bytes and return (exit code, stdout bytes, stderr text)."""
     raw = data if isinstance(data, bytes) else data.encode("utf-8")
     done = subprocess.run([sys.executable, SCRIPT], input=raw, capture_output=True, check=False)
-    return done.returncode, done.stdout, done.stderr.decode("utf-8")
+    return done.returncode, done.stdout, done.stderr.decode("utf-8").replace("\r\n", "\n")  # stderr is text: CRLF on Windows
 
 
 def scrub_module():

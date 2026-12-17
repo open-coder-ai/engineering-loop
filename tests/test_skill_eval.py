@@ -137,6 +137,8 @@ class PlatformSamples(unittest.TestCase):
         """Return the committed report's (correct, graded PASS, wrong, graded FAIL) of the chmod sample's case."""
         return committed_report()[1][self.CASE][:4]
 
+    @unittest.skipIf(os.name == "nt", "the sample runs chmod, which sets no permission bits on Windows: it is graded "
+                                      "there as not applicable (the next test), never run as posix")
     def test_a_posix_only_sample_runs_and_is_graded_wrong_on_posix(self):
         with mock.patch.object(skill_eval_copy, "platform_here", return_value="posix"):
             report = skill_eval.check_report()
