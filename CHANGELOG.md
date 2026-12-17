@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.70.
+Version 0.3.72.
 
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
@@ -29,6 +29,19 @@ Version 0.3.70.
     grant is one use), and a person's own terminal is unchanged. The driver's `resume`, every lead step and `retry` also refuse, in an agent's shell, an item parked for approval until a person's `unpark` (`approval_hold`). `status.json` records such a stop with `person`.
   - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
     leaves the feature's entry restored.
+
+- CHECK6-2 (cloud test S1b, S1a F1).
+  - Check 6: an Install answered from pip's cache failed in the box with `Permission denied` on the loop's venv and no
+    cause. Cause, measured: pip finds the wheel in its cache (`Using cached`), then writes `site-packages` in the
+    loop's venv, which the box only reads; a download fails earlier, on the network. The box is unchanged (a write
+    grant on the venv would let a boxed command change the python the loop and its sessions run). The line now says
+    the command writes into the loop's python environment and to put what it installs in `requirements.txt` or
+    `pyproject.toml`, which the loop installs before the box. A test pins that the venv stays unwritable and that a
+    secret and a file in the home folder stay unreadable.
+  - Setup: after a failed push the message no longer says "then run this again" beside "do not run setup again". It
+    names the push to finish, once.
+
+Version 0.3.69.
 
 - GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's
   own command that is refused now (it passed on main), and a test that the everyday form still passes.

@@ -10,6 +10,8 @@ TAIL, WIDTH = 8, 160  # lines and characters of a failed command's output that t
 MISSING = re.compile(r"No module named '?([A-Za-z_][\w.]*)")
 NETWORK = re.compile(r"name resolution|resolve|connection (?:refused|reset|error|aborted)|network is unreachable|"
                      r"timed out|max retries|no matching distribution|could not find a version", re.IGNORECASE)
+WRITE = re.compile(r"Errno 13\]? Permission denied.*site-packages|PermissionError.*site-packages|"
+                   r"could not install packages due to an oserror.*permission denied", re.IGNORECASE | re.DOTALL)
 NO_START = re.compile(r"failed to import the site module|init_import_site|pyvenv\.cfg", re.IGNORECASE)
 
 
@@ -47,6 +49,10 @@ def cause(command, output, env, tree):
     text = output or ""
     if NO_START.search(text) and "ermission denied" in text:
         return "python could not start inside the verify box: it cannot read its own environment"
+    if WRITE.search(text):
+        return ("the command writes into the loop's python environment, which the box only reads (it writes in the "
+                "clone and the temp folder alone), so a cached install fails there as a downloading one does; put "
+                "what it installs in requirements.txt or pyproject.toml, which the loop installs before the box")
     found = MISSING.search(text)
     if found:
         module = found.group(1)
