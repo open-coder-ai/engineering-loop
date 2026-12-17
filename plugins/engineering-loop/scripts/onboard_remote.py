@@ -66,6 +66,15 @@ def name_problem(name):
     return None
 
 
+def names_problem(name, remote, project_remote):
+    """Return the refusal for a folder name GitHub would not take, for the repositories a run is to make, or None."""
+    for used, repo_name in ((remote == "github", f"{name}-specs"), (project_remote == "github", name)):
+        if used and (problem := name_problem(repo_name)):
+            return (f"{problem}: rename the folder, or pass --specs <a clone with an ssh remote> and leave out "
+                    "--project-remote github")
+    return None
+
+
 def make_github(plan, name=None):
     """Create the private repository `<owner>/<name>` (default `<project>-specs`; or take an empty one that is there);
     return its clone address. Raises StepFailed's message as ValueError when it cannot."""
