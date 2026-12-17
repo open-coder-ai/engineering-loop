@@ -13,6 +13,7 @@ from test_state_integrity import MARKER, StateGateBase
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 ORIGIN = "https://github.com/acme/prod.git"
 CONFIG = "the git settings of a known production repo"
@@ -112,6 +113,7 @@ class KnownByTheSavedLink(TrustBase):
         yield "core.worktree set above the specs repo"
         self.git("config", "--unset", "core.worktree")
 
+    @person_only
     def test_after_each_change_a_force_push_and_a_state_write_are_still_refused(self):
         for change in self.changes():
             for env in ({}, self.unset_specs()):
@@ -293,6 +295,7 @@ class ReviewRoundOne(TrustBase):
 class ReviewRoundTwo(TrustBase):
     """Security review round 2 of #114: a core.hooksPath outside the repo is guarded, wherever it points."""
 
+    @person_only
     def test_an_absolute_or_home_hooks_path_is_guarded_from_file_tools_one_liners_and_shell_writes(self):
         outside = tempfile.mkdtemp()
         self.addCleanup(loop_paths.rmtree, outside, True)

@@ -22,4 +22,5 @@ test_python_version
 test_run_in_checkout
 test_skill_commands
 test_skills_es8
+test_step_ancestry
 test_toolchain

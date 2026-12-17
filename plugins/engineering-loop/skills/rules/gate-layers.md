@@ -201,10 +201,37 @@ Each class of evasion found in the review rounds that is still open, once, with 
   - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.
   - Still holds: a grant is not deleted when the person denies the prompt (whether Claude Code reports a denied prompt
     to any hook is unmeasured, and the plugin registers none).
+  - Holds now, best-effort (STEP-ANCESTRY): clearing the markers no longer takes a step. Besides the markers the step
+    reads its parent chain (`process_ancestry.py`): a `claude` process, or another listed agent (`codex`, `copilot`,
+    `cursor-agent`, `droid`, `gemini`, `kimi`, `opencode`), among its ancestors is an agent's shell, whatever the
+    environment says, so code that clears the markers without naming them (a name built from parts, `os.execve` with a
+    fresh environment) still needs the hook's grant. In a person's own terminal, with no such ancestor, nothing
+    changes. The read fails safe: a parent that exists and cannot be read (no `/proc` entry, no `ps`, no Windows
+    snapshot), a chain that loops or is longer than 64, counts as an agent's. It reads `/proc` on Linux, `ps` on macOS
+    and a toolhelp snapshot on Windows (a `node.exe` or other runtime ancestor is read by its command line, and one
+    whose command line cannot be read counts as an agent's). Where a chain ends at pid 0 or 1 it also asks whether
+    something hides what is above: a `/proc` that is not the kernel's procfs (checked by statfs), one that belongs to
+    another PID namespace (`/proc/self` is not this process's own pid: root's `unshare -pf` with no new `/proc`) or has
+    a mount over a process's own entries (`/proc/<pid>`, `/proc/self`), a user namespace that is not the host's
+    (`unshare -U`, `-Urpf`, `-Urm`, and a rootless container's shell: a person there runs the step from the host), or
+    a `/proc/1` in another PID namespace. Any of these counts as an agent's; the host's own namespaces, a rootful
+    container's and a person's terminal do not. This is best-effort against an agent that builds a fake process
+    environment, and it is not a boundary: root can bind-mount over `/proc`, or give a PID namespace its own `/proc`
+    (`unshare -pf --mount-proc`), and the reads then say what it wrote. Code loaded into the step's own Python (`PYTHONPATH` with a `sitecustomize` module, `PYTHONSTARTUP`,
+    `LD_PRELOAD`) can replace the check itself: the same cooperating-agent class, named and not fixed. The other layers still stand: the person's
+    prompt and the one-use grant (a step with no grant is refused in the markers' own case), the gate's refusal of a
+    write to the grant folder and of a command that names a step with the markers cleared, and the person's review at
+    merge. Left, too: a step started so that no agent is among its parents is not seen (`tmux new-session -d`,
+    `screen -dm`, `setsid`, `nohup ... &` and `systemd-run`, which the system gives to its reaper); with `/proc`
+    mounted `hidepid=1` a person whose parent another user owns (sshd's privileged child, `su`, `sudo -u`) is refused
+    with "parent process N could not be read" and the way out, because a root agent could `su nobody` and remount
+    `/proc`: the person runs the step from a shell whose parents they own, or as the parent's user; and a step run
+    with an environment that has no `CLAUDE_CODE_SESSION_ID` finds no grant to use, so it is refused even after an
+    Allow.
   - Still holds: a session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant,
-    runs the step where the hook does not see it within ten minutes of a prompt the person denied, or unsets
-    `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the step without the person; so does a person's own allow
-    rule that Claude Code applies over the hook's `ask` (undocumented).
+    or runs the step where the hook does not see it within ten minutes of a prompt the person denied, takes the step
+    without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`
+    (undocumented).
   - Still holds: the person's review of the project branch at merge.
 - **A feature session in specs layout 2.** The driver runs each feature in its own checkout
   (`<loop home>/work/<project>/<feature>/`) and the app's `CLAUDE_PROJECT_DIR` names it. The gate judges a call as that
@@ -738,7 +765,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   option a newer git adds is refused until they are regenerated. Still holds: the step's own checks
   before it merges, the final gate, and the person who merges the final pull request.
 - **A step's own records and environment.** Everywhere, a command that runs `project_step.py` or `project_run.py` is refused
-  when the command sets `ENGINEERING_LOOP_HOME` or `ENGINEERING_LOOP_SPECS` to anything but the session's own value:
+  when the command sets `ENGINEERING_LOOP_HOME` or `ENGINEERING_LOOP_SPECS` to anything but the session's own value (and
+  `run_in_checkout.py` with `ENGINEERING_LOOP_ALLOWED`, `run_in_worktree.py` with `ENGINEERING_LOOP_FEATURE` or
+  `CLAUDE_PROJECT_DIR`, the names the driver sets for an item session: a value that is the session's own passes, the
+  plain command passes):
   as a prefix, through `env` (`env -u` and `env -i` too), or by an earlier assignment, `export` or `unset` in the
   same command line. Where the session sets no `ENGINEERING_LOOP_HOME`, the loop's home is a folder in the person's
   home folder, so `HOME` (and `USERPROFILE`) set to another folder for such a command is refused the same way. Not
