@@ -40,3 +40,4 @@ test_project_step_retry
 test_run_trace
 test_skill_commands
 test_tip_box
+test_typed2

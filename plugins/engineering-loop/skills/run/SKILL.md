@@ -61,5 +61,5 @@ the groups, the precedence and the orchestrator agent's own model. With no flag 
 Models line, ask once (`models.md`) and record the answers with `run_models.py record` (`models.md` gives the command);
 never edit the settings file's Models line yourself.
 
-Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (a layout-1 project;
-for a split, its folder `[project]/[split]`) before the split starts (`project-lead`).
+Project mode: run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` yourself (a layout-1 project;
+for a split, its folder `[project]/[split]`) before the split starts (`project-lead` step 1), and report each `fail`.

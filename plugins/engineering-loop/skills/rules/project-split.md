@@ -5,7 +5,7 @@ Read by intake (`idea-to-pr`, `amend` included) and by the project lead, beside 
 ## Split folder (in progress)
 A split is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]`, one
 feature with `check [project]/[split]/[feature]`. Approval has two levels, and a person gives each at the app's
-permission prompt (`SECURITY.md`, "A person's step from inside the agent app") or in their own terminal:
+permission prompt (`SECURITY.md`, "A person's step from inside the agent app"):
 `approve [project]/[split] --by [name]` approves the split's documents;
 `approve [project]/[split] --features [a,b] --by [name]` approves them and the named features in one step (a feature
 not named is not approved, so the person sees each name in the command); `approve [project]/[split]/[feature] --by
@@ -54,7 +54,7 @@ item. The limit of an agent that can rewrite the specs repo is stated plainly un
 The limits of the route:
 - `approve`, `amend` (and `amend --cancel`), `resume --approval HASH` and `accept` are a person's steps by the same one-use grant. That is
   a speed bump, not a lock: it stops an agent that runs one by mistake. An agent that unsets `CLAUDECODE`, `AI_AGENT` and
-  `CHOCK_AGENT_COMMIT` in its own shell can run them. Only the person's own terminal and the final pull request a
+  `CHOCK_AGENT_COMMIT` in its own shell can run them. Only a person's own machine and the final pull request a
   person merges are the control.
 - An item run that proposes or makes an amendment parks: it has no grant for `amend`, `amend --cancel` or `resume --approval HASH`, and an
   edit of a split document fails `verify-approval` at delivery.
@@ -66,8 +66,8 @@ The limits of the route:
   is not `A<n>` naming the pin as its Previous approval; or the split (its features' documents too), without that block, differs
   from what the pin approved (it names the files; the person restores them, for example from git, and cancels again). A hand edit of
   `status.json` and then `accept` is no longer needed.
-- The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, in the
-  person's own terminal. `approve` prints the HASH (`approved content: <12 hex>`) and, with an amendment open, the
+- The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, which the
+  person reads in the app. `approve` prints the HASH (`approved content: <12 hex>`) and, with an amendment open, the
   whole `resume --approval HASH` command; nobody computes or guesses it. `resume --approval HASH` prints the amendment's What and the changed files after it re-pins.
 - The `amending` mark in `status.json` is a refusal flag the record does not vouch for: a hand edit can set or clear
   it, which only adds or removes the one-line refusal; it cannot move the approval.
