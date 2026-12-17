@@ -118,6 +118,8 @@ def make_work(ctx, status, feature):
 def write_item(ctx, status, feature):
     """Write and commit the feature's item.json (feature, base, both approved contents) before its session starts."""
     folder = run.spec_dir(ctx, feature)
+    if run.registered_repair(status, feature):  # the driver's own item: no approved folder exists, so it makes one
+        os.makedirs(folder, exist_ok=True)
     try:
         content = loop_paths.approved_content(os.path.join(folder, loop_paths.APPROVAL_FILE))
     except loop_paths.NotSet as error:

@@ -117,11 +117,12 @@ class Layout2(StepLayout2):
         for name in ("alpha", "beta", "gamma"):
             self.ok("run", "--feature", name, split=False, code=1)
         got, out, err = self.step("retry", "--feature", "alpha", split=False)
-        self.assertEqual(got, 2, out + err)
-        self.assertEqual(err.count("\n"), 1, err)
-        self.assertIn("the run stopped after 3 failed or parked features (alpha, beta, gamma)", err)
-        self.assertIn("a person runs project_step.py resume", err)
-        self.ok("run", "--feature", "alpha", split=False, code=2)  # the stop holds for a run too
+        self.assertEqual(got, 1, out + err)  # a stop, as the project-lead skill's exit list says: exit 1, named
+        self.assertEqual(out.count("\n"), 1, out)
+        self.assertEqual(err, "")
+        self.assertIn("stopped: the run stopped after 3 failed or parked features (alpha, beta, gamma)", out)
+        self.assertIn("then run project_step.py resume --lift-stop", out)
+        self.ok("run", "--feature", "alpha", split=False, code=1)  # the stop holds for a run too
         out = self.ok("resume")
         self.assertIn("the Stop after stop is lifted: alpha, beta, gamma no longer count", out)
         status = self.status()

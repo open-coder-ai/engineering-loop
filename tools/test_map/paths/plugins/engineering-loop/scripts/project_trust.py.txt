@@ -24,3 +24,4 @@ test_project_unpark
 test_record_placeholders
 test_run_in_checkout
 test_skill_commands
+test_tip_cause

@@ -97,6 +97,7 @@ test_no_git
 test_onboard_fix
 test_person_step
 test_preflight
+test_preflight_driver_real
 test_project_deliver
 test_project_driver_fixes
 test_project_final

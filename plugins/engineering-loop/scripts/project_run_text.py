@@ -53,21 +53,21 @@ def count(value, unit):
 
 def read_preflight(text):
     """Return what the driver acts on from the approved preflight.md, or raise Refused naming what is wrong."""
+    problems = []  # every line wrong or missing, named in one refusal
     branch = (field(text, "Project branch") or "").strip("[]` ")
     if not loop_paths.PROJECT_BRANCH.match(branch):
-        raise Refused("preflight.md has no 'Project branch:' naming a branch such as project/demo (project/ then "
-                      f"lowercase letters, digits, single hyphens: what item sessions accept); got {branch!r}")
+        problems.append("preflight.md has no 'Project branch:' naming a branch such as project/demo (project/ then "
+                        f"lowercase letters, digits, single hyphens: what item sessions accept); got {branch!r}")
     default = (field(text, "Default branch") or "main").strip("[]` ")
     if not BRANCH.match(default):
-        raise Refused(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
+        problems.append(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
     hours = check_backlog.item_hours(field(text, "Time limit per item"))
     if hours is None:
-        raise Refused("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
+        problems.append("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
     budget = setting(text, "Budget")
-    if budget is None:
-        raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n] sessions \u00b7 "
-                      "[n or none] tokens \u00b7 [n or none] hours' line")
-    problems = check_backlog.budget_problems(budget)  # the approval's own parse: one verdict for both
+    problems += check_backlog.budget_problems(budget) if budget is not None else [  # the approval's own parse
+        "preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n] sessions \u00b7 "
+        "[n or none] tokens \u00b7 [n or none] hours' line"]
     if problems:
         raise Refused("; ".join(problems))
     limits = {unit: check_backlog.budget_count(budget, unit) for unit in ("sessions", "tokens", "hours")}
