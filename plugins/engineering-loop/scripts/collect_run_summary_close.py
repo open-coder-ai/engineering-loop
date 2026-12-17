@@ -36,7 +36,8 @@ def close_saved(spec_dir, rel, counts):
         for task, file in runs:
             if agent in SHELLLESS and file == rel:
                 start = next(event for event in reversed(events) if event["kind"] == "start" and all(
-                    event.get(name) == value for name, value in (("stage", stage), ("agent", agent), ("task", task))))
+                    event.get(name) == value for name, value in (("stage", stage), ("agent", agent), ("task", task),
+                                                                 ("findings_file", rel))))
                 values = {"stage": stage, "agent": agent, "task": task, "model": start.get("model"), "read": rel,
                           "blocking": counts[0], "non_blocking": counts[1]}
                 values.update({"head": start["head"]} if start.get("head") else {})  # close_review.py reads it

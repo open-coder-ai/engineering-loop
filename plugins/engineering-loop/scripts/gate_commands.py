@@ -26,6 +26,9 @@ COMMAND_ENV = ("GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "EDITO
 # The editors and pagers that may be given a value that runs nothing: exactly one of INERT.
 QUIET_KEYS = re.compile(r"^(?:core\.(?:editor|pager)|pager\..+|sequence\.editor)$", re.IGNORECASE)
 QUIET_ENV = ("GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "EDITOR", "VISUAL")
+HOOK_FREE = ("status", "log", "diff", "show", "rev-parse", "ls-files", "cat-file", "blame", "grep", "ls-tree", "branch",
+             "tag", "remote", "describe", "shortlog", "config", "help", "version", "fetch", "ls-remote", "show-ref",
+             "clone", "init")  # the git commands that run no hook
 INERT = ("", "true", ":", "cat")
 BOOLEAN = ("true", "false", "yes", "no", "on", "off", "1", "0", "")
 KEY_REFUSAL = ("git setting {key} names a command git runs, a script the gate does not read: where the loop judges "
@@ -94,3 +97,58 @@ def passed(name, value):
 def quiet(name, value):
     """Say whether an environment variable names an editor or pager that runs nothing (true, :, cat or empty)."""
     return name in QUIET_ENV and value is not None and value.strip() in INERT
+
+
+ENV_COMMAND = re.compile(r"""(?:^|[\s;&|(])(%s)=("[^"]*"|'[^']*'|[^\s;&|]*)""" % "|".join(COMMAND_ENV))
+
+
+def unquoted(value):
+    """Return the value without one pair of quotes around it."""
+    return value[1:-1] if len(value) > 1 and value[:1] in "\"'" and value[-1:] == value[:1] else value
+
+
+def given_settings(args, text):
+    """Return [(key, value)] for git's -c key=value, -ckey=value and --config-env key=VAR (--config-env=key=VAR); the
+    value of --config-env is VAR's assignment in the command's text, None when VAR is not assigned there."""
+    found, index = [], 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        follow = args[index] if index < len(args) else ""
+        if word in ("-c", "--config-env"):
+            setting, index = follow, index + 1
+        elif word.startswith(("-c", "--config-env=")) and not word.startswith("--"):
+            setting = word[2:]
+        elif word.startswith("--config-env="):
+            setting = word[len("--config-env="):]
+        else:
+            continue
+        key, equals, value = setting.partition("=")
+        if word.startswith("--config-env"):
+            assigned = re.search(r"""(?:^|[\s;&|(])%s=("[^"]*"|'[^']*'|[^\s;&|]*)""" % re.escape(value), text)
+            value = assigned.group(1) if assigned and not re.search(r"[$`]", assigned.group(1)) else None
+            value = unquoted(value) if value else value
+        if equals:
+            found.append((key, value))
+    return found
+
+
+def command_values(args, text):
+    """Return (the command lines a git command runs through its settings, the keys whose command cannot be read): the
+    value of each -c or --config-env key that names a command (runs), and each GIT_SSH_COMMAND=, GIT_PAGER= ... in the
+    command's text. Each is judged as a command of its own; an alias is read elsewhere."""
+    found, unreadable = [], []
+    for key, value in given_settings(args, text):
+        if not ALIAS.match(key) and runs(key, value if value is not None else "?"):
+            (found if value is not None and value.strip() else unreadable if value is None else []).append(
+                value if value is not None and value.strip() else key)
+    for match in ENV_COMMAND.finditer(text):
+        value = unquoted(match.group(2))
+        if value.strip():
+            found.append(value)
+    return found, unreadable
+
+
+def hooks_values(args, text):
+    """Return the values the command gives core.hooksPath (None for one that cannot be read)."""
+    return [value for key, value in given_settings(args, text) if key.lower() == "core.hookspath"]

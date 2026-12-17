@@ -12,6 +12,8 @@ from collect_run_summary_findings import (
     digest,
     file_lines,
     findings_rel,
+    inside_handoff,
+    plain_count_line,
 )
 from collect_run_summary_log import add_event, load_or_empty
 from collect_run_summary_record import pack_item_refusal
@@ -53,6 +55,10 @@ def recheck(args):
             print(f"recheck: REFUSED, nothing recorded (--{label} {os.path.basename(path)} is not a general reviewer "
                   "findings file, findings-review*.md; only those findings are ever withdrawn)")
             return 1
+        if not inside_handoff(args.spec_dir, path):
+            print(f"recheck: REFUSED, nothing recorded (--{label} {path} is not under {args.spec_dir}/.run/handoff, "
+                  "where the findings files of this run are saved)")
+            return 1
     refusal = pack_item_refusal(args)
     if refusal:
         print(f"recheck: REFUSED, nothing recorded ({refusal})")
@@ -62,7 +68,7 @@ def recheck(args):
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
             for line in event.get("lines", [])}
     withdrawn, stood = [], []
-    for number, raw in enumerate(file_lines(read_text(args.reply)), 1):
+    for number, raw in enumerate(file_lines(plain_count_line(read_text(args.reply))), 1):
         line = raw.strip()
         if not line or COUNT_LINE.match(line):
             continue
@@ -101,6 +107,10 @@ def send_back(args):
     """Record the blocking findings sent back to their reviewer, before the reviewer's reply exists."""
     if not REVIEW_FILE.fullmatch(os.path.basename(args.findings)):
         print("send-back: REFUSED, nothing recorded (only findings-review*.md findings are sent back)")
+        return 1
+    if not inside_handoff(args.spec_dir, args.findings):
+        print(f"send-back: REFUSED, nothing recorded (--findings {args.findings} is not under "
+              f"{args.spec_dir}/.run/handoff, where the findings files of this run are saved)")
         return 1
     rows = blocking_lines(read_text(args.findings))
     events = load_or_empty(args.spec_dir)
