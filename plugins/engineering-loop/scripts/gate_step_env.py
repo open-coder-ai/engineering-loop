@@ -47,6 +47,19 @@ def long_form(word, full):
     return len(name) >= 3 and name.startswith("--") and full.startswith(name)
 
 
+def short_cluster(word):
+    """Return (the option letters of a cluster of env's short options, the value of its -u) for a word such as -i,
+    -0i, -iu or -uNAME; a letter that takes a value (u, C, S, a) ends the letters, and what follows it is its value."""
+    if not re.fullmatch(r"-[0-9A-Za-z_]+", word):
+        return "", ""
+    letters = ""
+    for at, char in enumerate(word[1:], 1):
+        letters += char
+        if char in "uCSa":
+            return letters, word[at + 1:] if char == "u" else ""
+    return letters, ""
+
+
 def prefixes(full):
     """Return a regex that matches the long option `full` and each abbreviation of it down to --x (GNU env)."""
     return "(?:" + "|".join(re.escape(full[:size]) for size in range(3, len(full) + 1)) + ")(?![\\w-])"
@@ -79,12 +92,12 @@ def changed(raw, tokens, env, variables):
             return called[0], name
     if raw and os.path.basename(raw[0]).lower() in ("env", "env.exe"):
         for at, word in enumerate(raw[1:], 1):
-            if word in ("-i", "-") or long_form(word, "--ignore-environment"):
+            letters, value = short_cluster(word)
+            if word == "-" or "i" in letters or long_form(word, "--ignore-environment"):
                 return called[0], NAMES[0]
             unsets = long_form(word, "--unset")
-            named = raw[at + 1] if (word == "-u" or unsets and "=" not in word) and at + 1 < len(raw) else \
-                word.partition("=")[2] if unsets and "=" in word else \
-                word[2:] if word.startswith("-u") and len(word) > 2 else None
+            named = raw[at + 1] if ("u" in letters and not value or unsets and "=" not in word) \
+                and at + 1 < len(raw) else word.partition("=")[2] if unsets and "=" in word else value or None
             if named in names:
                 return called[0], named
             if word.partition("=")[0] in names and not same(*word.partition("=")[::2]):
@@ -97,8 +110,8 @@ def changed(raw, tokens, env, variables):
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
 CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[A-Za-z]*i[A-Za-z]*\b|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
-    r"|\benv\b[^|;&\n]*\s(?:-[A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
+    r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
+    r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )

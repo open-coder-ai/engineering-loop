@@ -19,7 +19,8 @@ Version 0.3.47.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option; a commit or pull-request
+  message that mentions the variable in prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
   failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
   the message names both repositories and the command that finishes each (the specs one named a placeholder, not the

@@ -7741,6 +7741,12 @@
   "test_gate_fix_l1.EnvOptionsAreRead.test_the_hook_refuses_the_records_command": 0.435,
   "test_gate_fix_l1.ThePushIsOneSimpleCommand.test_a_newline_in_the_push_is_not_the_push": 1.481,
   "test_gate_fix_l1.ThePushIsOneSimpleCommand.test_the_one_line_push_with_spaces_or_tabs_still_reaches_the_prompt": 1.321,
-  "test_person_step.Hook.test_the_module_form_is_no_way_to_the_prompt": 0.173
+  "test_person_step.Hook.test_the_module_form_is_no_way_to_the_prompt": 0.173,
+  "test_gate_step_env.EnvOptionsAreRead.test_a_step_run_with_the_home_unset_or_cleared_by_any_form_is_seen": 0.198,
+  "test_gate_step_env.EnvOptionsAreRead.test_an_env_that_changes_nothing_of_the_home_is_not_seen": 0.202,
+  "test_gate_step_env.EnvOptionsAreRead.test_an_env_that_clears_nothing_is_not_refused": 0.222,
+  "test_gate_step_env.EnvOptionsAreRead.test_each_clearing_form_is_refused_with_xargs_and_with_the_step_itself": 0.243,
+  "test_gate_step_env.EnvOptionsAreRead.test_the_hook_refuses_the_records_command": 0.388,
+  "test_gate_fix_l1.AMentionOfTheHomeInDataIsNotACommand.test_a_message_that_mentions_the_home_passes": 0.23
  }
 }

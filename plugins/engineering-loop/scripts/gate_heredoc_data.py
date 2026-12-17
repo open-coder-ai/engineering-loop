@@ -11,7 +11,7 @@ READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "dif
            "base64", "md5sum", "sha1sum", "sha256sum")
 _AFTER = r"\b[^;|&()`$<]*<<-?\s*(['\"]?)(\w+)\1[^;|&()`$<]*$"
 DATA_HEREDOC = re.compile(r"^\s*(?:" + "|".join(READERS) + r")" + _AFTER)
-PYTHON_HEREDOC = re.compile(r"^\s*python[\d.]*" + _AFTER)
+PYTHON_HEREDOC = re.compile(r"^\s*(?:python[\d.]*|git\s+commit|gh\s+\w+\s+\w+)" + _AFTER)  # python, a message
 OPERATOR = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([\w.-]+))""")
 EXPANDS = re.compile(r"[$`]")
 
@@ -60,7 +60,7 @@ def body(lines, start, heredoc):
 
 def without_data_heredocs(command, python=False):
     """Return the command with the body of each heredoc removed that a plain reader (cat, tee...) takes alone on a
-    top-level line, and with python=True those python takes: the text of such a body is data. A quoted delimiter's body
+    top-level line, and with python=True those python, `git commit` and `gh <noun> <verb>` take (a program or a message): the text of such a body is data. A quoted delimiter's body
     goes; an unquoted one's goes only when it holds no $ or backtick (the shell would expand it). A heredoc fed to
     a shell or anything else, one that is not at the top level, a line with a pipe, a list, a substitution or a
     variable, and every line after an unreadable delimiter stay as they are."""

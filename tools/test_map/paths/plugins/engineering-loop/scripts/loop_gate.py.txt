@@ -62,6 +62,7 @@ test_gate_seen_labels
 test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
+test_gate_step_env
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item

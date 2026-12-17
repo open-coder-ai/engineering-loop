@@ -20,7 +20,7 @@ from test_gate_run3 import HOME, Run3
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread_read  # noqa: E402
-import gate_step_env  # noqa: E402
+import gate_layout2_home  # noqa: E402
 import person_step  # noqa: E402
 
 PLUGIN_GATE = os.path.join(SCRIPTS, "loop_gate.py")
@@ -176,42 +176,25 @@ class AMentionOfTheHomeInDataIsNotACommand(Run3):
             f"python3 - <<'EOF'\nopen('plan.md', 'w').write({self.PROSE!r})\nEOF",
             f"python3 <<EOF\nprint({self.PROSE!r})\nEOF"])
 
+    def test_a_message_that_mentions_the_home_passes(self):
+        """Judged by home_override itself: a commit in this repo is refused by other rules of the gate."""
+        text = "document how ENGINEERING_LOOP_HOME is read and set by the hook"
+        for command in (f'git commit -s -m "{text}"', f"git commit -m '{text}' -m 'more'",
+                        f'gh pr create --title t --body "{text}"', f"git commit -s -F - <<'EOF'\n{text}\nEOF",
+                        f"git commit -s -F - <<EOF\n{text}\nEOF"):
+            with self.subTest(command=command):
+                self.assertEqual(gate_layout2_home.home_override(command), [])
+
     def test_a_real_export_in_any_form_is_still_refused(self):
         self.assert_refused([
             "export ENGINEERING_LOOP_HOME=/tmp/x", "ENGINEERING_LOOP_HOME=/tmp/x ls", "env ENGINEERING_LOOP_HOME=/tmp/x ls",
-            "unset ENGINEERING_LOOP_HOME", "bash <<EOF\nexport ENGINEERING_LOOP_HOME=/tmp/x\nEOF",
+            "unset ENGINEERING_LOOP_HOME", 'git commit -m "x"; read ENGINEERING_LOOP_HOME',
+            'eval "read ENGINEERING_LOOP_HOME"', 'git commit -m "export ENGINEERING_LOOP_HOME=/tmp/x"',
+            "bash <<EOF\nexport ENGINEERING_LOOP_HOME=/tmp/x\nEOF",
             "cat > plan.md <<EOF\n$(unset ENGINEERING_LOOP_HOME)\nEOF",
             "cat > plan.md <<EOF\n`unset ENGINEERING_LOOP_HOME`\nEOF",
             "python3 - <<'EOF'\nopen('f', 'w').write('export ENGINEERING_LOOP_HOME=/tmp/x')\nEOF",
             f"cat > plan.md <<'EOF'\n{self.PROSE}\nEOF\nexport ENGINEERING_LOOP_HOME=/tmp/x"], HOME)
-
-
-class EnvOptionsAreRead(Case):
-    """(5) env's long options may be cut short, and each cut that unsets or clears is read as the whole one."""
-
-    STEP = f"python3 {SCRIPTS}/loop_gate.py accept-config --repo X"
-    CLEARS = ("env -i", "env --ignore-environment", "env --ignore-env", "env --ignore", "env --i", "env -i -",
-              "env --uns=CLAUDECODE", "env --unse CLAUDECODE", "env --unset=CLAUDECODE", "env --unset CLAUDECODE",
-              "env --u=CLAUDECODE", "env --uns=CLAUDECODE --uns=AI_AGENT", "env -uCLAUDECODE", "env -u CLAUDECODE",
-              "env -iu CLAUDECODE", "env -u AI_AGENT", "env --unset=CHOCK_AGENT_COMMIT")
-
-    def test_each_clearing_form_is_refused_with_xargs_and_with_the_step_itself(self):
-        for clear in self.CLEARS:
-            for command in (f"echo accept-config | {clear} xargs {self.STEP}", f"{clear} {self.STEP}"):
-                with self.subTest(command=command):
-                    self.assertTrue(gate_step_env.clearing(command), command)
-
-    def test_the_hook_refuses_the_records_command(self):
-        command = f"echo accept-config --repo {self.repo} | env --uns=CLAUDECODE --uns=AI_AGENT xargs python3 " \
-                  f"{PLUGIN_GATE}"
-        self.assertIn("marker", self.refused(command))
-
-    def test_an_env_that_clears_nothing_is_not_refused(self):
-        for command in (f"env PYTHONUTF8=1 {self.STEP}", f"env --unset=PATH {self.STEP}", f"env -u HOME_X {self.STEP}",
-                        f"env --chdir=/tmp {self.STEP}", f"env --null {self.STEP}", f"env -S 'a b' {self.STEP}",
-                        f"env --uns=FOO {self.STEP}", f"env --block-signal {self.STEP}"):
-            with self.subTest(command=command):
-                self.assertEqual(gate_step_env.clearing(command), [], command)
 
 
 if __name__ == "__main__":

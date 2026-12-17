@@ -57,11 +57,20 @@ EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
 READ_OF_LOOP = re.compile(r"\$\{#?ENGINEERING_LOOP\w*(?::?[-+][^}$`]*)?\}|\$ENGINEERING_LOOP\w*")
 
 
+MESSAGE_TEXT = re.compile(r"""(\s(?:-m|--message|--body|-b|--title|-t|--notes)(?:=|\s+))(?:"[^"$`\\]*"|'[^']*')""")
+
+
+def without_messages(command):
+    """Return the command with each quoted message that follows -m, --message, --body, --title or --notes (a commit's
+    or a pull request's text, with no $ or backtick) emptied: its words are prose, not commands."""
+    return MESSAGE_TEXT.sub(lambda found: found.group(1) + '""', command)
+
+
 def home_override(command, how="a command"):
     """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
     unsets it, or builds its name (export $E=, ENGINEERING_LOOP_${X}HOME=, eval, declare, printf -v, env), or sets HOME
     or USERPROFILE in a command that mentions a person's step script."""
-    command, prose = without_data_heredocs(command), without_data_heredocs(command, python=True)
+    command, prose = without_data_heredocs(command), without_messages(without_data_heredocs(command, python=True))
     own = os.path.realpath(person_step.home())
     found = []
     for value in HOME_ASSIGN.findall(command) + HOME_DEFAULT.findall(command):
