@@ -123,8 +123,8 @@ class SavedReplyKeepsItsTokens(Case):
         self.begin("spec-critic-agent", None, "spec", "--findings-file", target)
         self.assertEqual(self.run_summary("save-findings", self.spec, target, stdin=CLEAN)[0], 0)
         code, out = self.begin("planner-agent", "T01", "plan")
-        self.assertEqual(code, 0, out)  # BUDGET-FIX-2: unknown usage is said, and the run goes on
-        self.assertIn("1 agent run(s) reported no token count", out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("token budget cannot be checked", out)
 
     def test_tokens_seen_for_another_findings_file_are_not_taken(self):
         target = self.findings_path("findings-spec.md")

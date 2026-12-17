@@ -29,9 +29,8 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
     records no return then. Its completion notice is in the session transcript, and the next Agent call's hook (before
     or after) records the return from it, with the tokens and run time the notice reports ("unmeasured" when it
     reports none), as it does a foreground return, and once only: a return recorded by hand or by `collect_run_summary.py save-findings`
-    first is not recorded again (a notice that arrives after it adds only its tokens, as a `usage` event). Unknown usage
-    is said by `budget` and `begin` and does not stop the run, unless the settings file's `Budget per run` line ends
-    `· hard stop`. A background agent that failed or was stopped has its start `cancelled`. Never type
+    first is not recorded again (a notice that arrives after it adds only its tokens, as a `usage` event). A return whose usage is truly unknown still stops the
+    budget, naming the agent. A background agent that failed or was stopped has its start `cancelled`. Never type
     the `end` for a background agent that has a notice; run it only for one whose line the hook printed as not recorded.
   - It prints one line each time, which the person sees: `[plan] planner started (model sonnet)` (the model only when
     the call names one) and `[plan] planner done 12m30s`.

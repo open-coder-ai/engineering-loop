@@ -52,12 +52,6 @@ def limits(spec_dir, settings):
     return limit_value(found.group(1), "agent runs", path), limit_value(found.group(2), "tokens", path)
 
 
-def hard_stop(spec_dir, settings):
-    """Say whether the person chose to stop on unknown usage: `hard stop` after the tokens on the budget line."""
-    line = re.search(r"Budget per run:(.*)", read_or_empty(settings or settings_file(spec_dir)))
-    return bool(line and re.search(r"tokens\s*·\s*\[?\s*hard stop\s*\]?\s*$", line.group(1).strip(), re.IGNORECASE))
-
-
 def read_or_empty(path):
     """Return a file's text, or nothing when it is absent."""
     try:
@@ -104,18 +98,17 @@ def budget_state(spec_dir, runs, tokens, settings):
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
-    hard = max_tokens is not None and unmeasured and hard_stop(spec_dir, settings)
-    if hard:  # only a person's own word makes unknown usage a stop: otherwise it is said below and the run goes on
-        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: "
-                    "this host reported no usage: remove `hard stop` from the settings file's Budget per run line "
+    if max_tokens is not None and unmeasured:
+        who = ", ".join(f"{run.get('agent')} ({run.get('stage')})" for run in done if "tokens" not in run)
+        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: {who}; this host "
+                    "reported no usage: set the token budget to none in the settings file "
                     "(a person's change), or record each agent's tokens")
     token_limit = f"{max_tokens:,}" if max_tokens else "no limit"
     shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {token_limit} tokens"
     if used_runs > len(done):
         shown += f" ({used_runs - len(done)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
-        shown += f" ({unmeasured} agent run(s) reported no token count: their tokens are unknown" + (
-            ", and the token limit is checked on the others only)" if max_tokens is not None else ")")
+        shown += f" ({unmeasured} agent run(s) reported no token count)"
     return over, shown
 
 

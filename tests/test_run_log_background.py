@@ -98,7 +98,7 @@ class Background(Case):
         """Return the kinds of the events in the run log, the lead's record apart."""
         return [event["kind"] for event in self.log() if event["kind"] != "lead"]
 
-    def test_a_token_count_a_subagent_wrote_in_its_result_is_not_kept_and_the_run_goes_on_with_it_unmeasured(self):
+    def test_a_token_count_a_subagent_wrote_in_its_result_is_not_kept_and_the_limit_still_refuses(self):
         write(os.path.dirname(self.spec), "engineering-loop.md", "- Budget per run: [none] agent runs · [1,000,000] tokens\n")
         name = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
         _, prompt = self.launch(stage="build", agent="reviewer-agent", extra=f" findings={name}")
@@ -114,8 +114,8 @@ class Background(Case):
         self.assertNotIn("tokens", self.log()[-1])
         code, out, _ = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "plan", "--agent",
                                   "planner-agent", "--model", MODEL)
-        self.assertEqual(code, 0, out)  # unknown usage is said, not a stop (BUDGET-FIX-2)
-        self.assertIn("reported no token count", out)
+        self.assertEqual(code, 1, out)  # the count is unknown: the stop stays
+        self.assertIn("token budget cannot be checked", out)
 
     def test_a_header_count_is_kept_for_an_unsaved_reply(self):
         name = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
