@@ -151,5 +151,59 @@ class SyncBack(Base):
         self.assertEqual(self.plain(checkout, "branch", "--show-current").stdout.strip(), "other")
 
 
+    def staged_beside_a_branch(self):
+        """Return a checkout on `work` with b.txt staged and a branch `other` that commits the same b.txt (the staged
+        file is one git takes for unchanged against the commit a checkout makes, so a reset to `work` removes it)."""
+        checkout = self.on_main()
+        self.plain(checkout, "checkout", "-q", "-b", "other")
+        write(checkout, "b.txt", "new\n")
+        self.plain(checkout, "add", "b.txt")
+        self.plain(checkout, "commit", "-qm", "b on other")
+        self.plain(checkout, "checkout", "-q", "work")
+        write(checkout, "b.txt", "new\n")
+        self.plain(checkout, "add", "b.txt")
+        return checkout
+
+    def refuse_head(self):
+        """Make the sync-back fail when it writes HEAD, which is what a checkout of a branch changes."""
+        real = loop_paths.write_below
+
+        def write_below(descriptor, rel, data, shown):
+            """Raise on HEAD; write every other file."""
+            if rel == "HEAD":
+                raise PermissionError(13, "Permission denied", rel)
+            return real(descriptor, rel, data, shown)
+        return mock.patch.object(loop_paths, "write_below", write_below)
+
+    def test_a_checkout_refused_at_sync_back_keeps_the_staged_file_the_target_branch_also_holds(self):
+        checkout = self.staged_beside_a_branch()
+        before = self.state(checkout)
+        self.assertIn("A  b.txt", before[1])
+        with self.refuse_head(), self.assertRaises(OSError):
+            loop_paths.run_in(checkout, ["checkout", "-q", "other"], capture_output=True, text=True, check=False)
+        with open(os.path.join(checkout, "b.txt"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "new\n")
+        self.assertEqual(self.state(checkout), before)
+        self.assertEqual(self.plain(checkout, "branch", "--show-current").stdout.strip(), "work")
+
+    def test_a_refused_checkout_leaves_an_unstaged_edit_of_the_staged_file_alone(self):
+        checkout = self.staged_beside_a_branch()
+        write(checkout, "b.txt", "new\nand more\n")
+        before = self.state(checkout)
+        with self.refuse_head(), self.assertRaises(OSError):
+            loop_paths.run_in(checkout, ["checkout", "-q", "other"], capture_output=True, text=True, check=False)
+        with open(os.path.join(checkout, "b.txt"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "new\nand more\n")
+        self.assertEqual(self.state(checkout), before)
+
+    def test_the_same_checkout_that_goes_through_keeps_the_staged_file_on_the_other_branch(self):
+        checkout = self.staged_beside_a_branch()
+        done = loop_paths.run_in(checkout, ["checkout", "-q", "other"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.plain(checkout, "branch", "--show-current").stdout.strip(), "other")
+        self.assertTrue(os.path.exists(os.path.join(checkout, "b.txt")))
+        self.assertEqual(self.plain(checkout, "status", "--porcelain").stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()

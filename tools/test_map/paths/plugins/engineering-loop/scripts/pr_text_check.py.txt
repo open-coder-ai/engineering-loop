@@ -1,5 +1,6 @@
 test_figure
 test_gate_commit_attribution
+test_loop_paths_nits_b
 test_pr_text_check
 test_skill_commands
 test_verify_fix_pr_text
