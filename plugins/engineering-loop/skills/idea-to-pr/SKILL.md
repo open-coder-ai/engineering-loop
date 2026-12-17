@@ -210,8 +210,9 @@ and the challenger judge the finished folder.
    of an approved split use `approve [specs repo]/[project]/[split]/[feature] --by [name]`. Never run one in a permission mode that does
    not prompt (the gate refuses it there) and never with an agent marker unset; a refusal is reported, not worked around.
    `approve` writes `approval.json` and the settings lines
-   and commits nothing: once it exits 0, commit `[project]/[split]/approval.json`, each approved feature's
-   `[project]/[split]/[feature]/approval.json`, and the settings file `[project]/[split]/engineering-loop.md`, by file, as
+   and commits nothing: once it exits 0, commit `[specs repo]/[project]/[split]/approval.json`, each approved feature's
+   `[specs repo]/[project]/[split]/[feature]/approval.json`, and the settings file
+   `[specs repo]/[project]/[split]/engineering-loop.md`, by file, as
    above. Never edit the folder after it.
 11. **Lead the project.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
     verify-approval [specs repo]/[project]/[split]`, then the same `verify-approval` for each approved
