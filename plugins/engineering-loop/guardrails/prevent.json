@@ -11,7 +11,7 @@
     "pull requests"
   ],
   "scope": {
-    "secret-file": "Refused on a commit, an add or a push in an item session (any repo, any branch) and in any session on a loop branch of a known project, and at check pr and check merge for the files the branch added; a person's own terminal, or a session that is not an item session on another branch (feature-x, say), is not refused.",
+    "secret-file": "Refused on a commit in an item session (any repo, any branch), counting a git add in the same command; on a loop branch of a known project, in any session, refused on a commit, a push, check pr and check merge, which read the files the branch added; a person's own terminal, or a session that is not an item session on another branch (feature-x, say), is not refused.",
     "verify-no-proof": "Refused at check pr and check merge, which read verify.md; it is not refused when the pass row is written."
   },
   "refuses": [

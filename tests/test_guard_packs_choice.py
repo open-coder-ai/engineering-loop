@@ -234,8 +234,8 @@ class Prevent(unittest.TestCase):
         ids = {row["id"] for row in listing["refuses"]}
         self.assertEqual(set(listing["scope"]), {"secret-file", "verify-no-proof"})
         self.assertLessEqual(set(listing["scope"]), ids)
-        for words in ("item session (any repo, any branch)", "loop branch of a known project", "feature-x",
-                      "own terminal"):
+        for words in ("on a commit in an item session (any repo, any branch)", "loop branch of a known project",
+                      "a commit, a push, check pr and check merge", "feature-x", "own terminal"):
             self.assertIn(words, listing["scope"]["secret-file"])
         self.assertIn("check pr", listing["scope"]["verify-no-proof"])
         self.assertIn("check merge", listing["scope"]["verify-no-proof"])

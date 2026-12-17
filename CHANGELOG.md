@@ -12,9 +12,9 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.106.
 
 - GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
-  `secret-file` (on a commit, add or push in an item session in any repo and on any branch, and in any session on a
-  loop branch of a known project, and at check pr and check merge; a person's own terminal, or a session that is not an
-  item session on another branch, is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass
+  `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
+  on a commit, a push, check pr and check merge; a person's own terminal, or a session that is not an item session on
+  another branch, is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass
   row is written); `refuses` is unchanged and still equals the gate rows of `never_rules.json`.
   `guardrails/data/SOURCES.md` names `home_folder.json`, `limits.json` and `checks.json` among the files written for
   the loop, and a test holds that every data file is in its table or that list. The reference's person-step list names
