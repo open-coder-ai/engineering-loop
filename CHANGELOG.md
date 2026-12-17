@@ -38,7 +38,9 @@ Version 0.3.86.
     and `systemd-run -p WorkingDirectory=` reach the plugin as a path does. A git `-c core.sshCommand=`, `core.pager`,
     `core.editor`, `core.fsmonitor`, `sequence.editor`, `diff.external` (and `GIT_SSH_COMMAND=` and the other command
     variables) is judged as a command of its own, so `ssh -i key` passes. A read-only `busybox` applet passes, and a
-    `find -exec` command is judged as the command it is (`grep` reads, `rm` writes). `--verbatim-files-from` turns off `-C` lines
+    `find -exec` command is judged as the command it is (`grep` reads, `rm` writes). A git `--config-env=<command key>=VAR` is judged as the value `VAR` is assigned in the same command
+    line, and refused when it cannot be read; `git -c core.hooksPath=<dir>` is refused for a command that runs hooks
+    unless it is the repo's own hooks folder (or empty, or the null device), where the loop judges git's settings. `--verbatim-files-from` turns off `-C` lines
     only for a `-T` after it, so each `-T` is judged where it stands. `TAR_OPTIONS` (in the command's text, through
     `env` or `export`, or in the hook's environment) is read as options first, and an unreadable value is refused.
     `--remove-files` deletes what a create archives, so the operands and `-C` folders of such a create count as

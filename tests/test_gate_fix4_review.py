@@ -1,6 +1,7 @@
 """GATE-FIX-4, security review of b3667f0: a shell word after a command's own words, a -T list read before a later
 --verbatim-files-from, TAR_OPTIONS, --remove-files, and cpio, pax and 7z; each refused case with a correct form."""
 import os
+import subprocess
 from unittest import mock
 
 from test_gate_plugin_holes import OnItemBranch
@@ -176,3 +177,47 @@ class ReadOnlyLaunches(OnItemBranch):
                         f"find {s} -type f -exec sed -i s/a/b/ {{}} \\;", f"find {s} -exec sh -c 'rm {{}}' ';'",
                         f"find {s} -delete", f"find {self.outside} -exec cp {{}} {s}/ ';'"):
             self.assertTrue(self.refused(command, self.outside), command)
+
+
+class ConfigEnvAndHooksPath(OnItemBranch):
+    """--config-env names a variable whose value is the setting, and core.hooksPath names scripts git runs."""
+
+    def judged(self, command, cwd):
+        """Say whether the gate refuses the command for any reason (these refusals are not the plugin's)."""
+        return bool(self.refusals(command, cwd))
+
+    def plain_repo(self):
+        """Return a git repo the loop knows nothing of, in the folder outside."""
+        folder = os.path.join(self.outside, "plain")
+        os.makedirs(folder, exist_ok=True)
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        return folder
+
+    def test_a_command_given_through_config_env_is_judged(self):
+        s = os.path.join(self.root, "scripts")
+        plain = self.plain_repo()
+        for command in (f"X='rm -rf {s}' git --config-env=core.sshCommand=X fetch",
+                        f"X='rm -rf {s}' git --config-env core.pager=X log",
+                        "git --config-env=core.sshCommand=X fetch", "git --config-env core.pager=Y log -1",
+                        'X="$(cat y)" git --config-env=core.sshCommand=X fetch'):
+            self.assertTrue(self.judged(command, plain), command)
+
+    def test_a_harmless_setting_passes(self):
+        plain = self.plain_repo()
+        self.assertFalse(self.judged("git -c core.sshCommand='ssh -i key' fetch", self.outside))
+        for command in ("git -c core.editor=true commit --allow-empty -m x", "git -c user.name=N log -1"):
+            self.assertFalse(self.judged(command, plain), command)
+
+    def test_a_hooks_path_outside_the_repo_is_refused_for_a_command_that_runs_hooks(self):
+        plain = self.plain_repo()
+        for command in (f"git -c core.hooksPath={self.outside} commit -m x", "git -c core.hooksPath=/x merge main",
+                        "git --config-env=core.hooksPath=X rebase main", f"git -c core.hooksPath={self.outside} push"):
+            self.assertTrue(self.judged(command, plain), command)
+
+    def test_the_repos_own_hooks_and_a_command_that_runs_none_pass(self):
+        plain = self.plain_repo()
+        own = os.path.join(plain, ".git", "hooks")
+        for command in (f"git -c core.hooksPath={own} commit --allow-empty -m x",
+                        f"git -c core.hooksPath={self.outside} status", f"git -c core.hooksPath={self.outside} log -1",
+                        "git commit --allow-empty -m x"):
+            self.assertFalse(self.judged(command, plain), command)

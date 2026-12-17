@@ -8,6 +8,7 @@ import gate_trust
 import gate_unread
 import gate_wrappers
 import person_step
+import os
 import re
 import shlex
 from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS, SCRIPT_DEPTH
@@ -51,13 +52,29 @@ class JudgeCoreSimple:
         if program == "find" and words:
             words, found = gate_launchers.split_exec(words)  # each -exec command is judged as a command of its own
             lines = [shlex.join(line) for line in found]
+        refusals = []
         if program == "git":  # a setting or variable that names a command git runs: judged as that command
-            lines = gate_commands.command_values(tokens[1:], source)
-        inner = [finding for line in lines if depth < SCRIPT_DEPTH
-                 for finding in self.run(line, folder, depth + 1, hops)]
+            lines, unread = gate_commands.command_values(tokens[1:], source)
+            if judges_config(folder):  # an item session, or a known repo: a person's own repo is left alone
+                refusals = [gate_commands.KEY_REFUSAL.format(key=key) for key in unread]
+                refusals += self.hooks_path_refusals(git_word, tokens[1:], folder, source)
+        inner = refusals + [finding for line in lines if depth < SCRIPT_DEPTH
+                            for finding in self.run(line, folder, depth + 1, hops)]
         reach = [] if words is None or not self.feeds and gate_trust.reads_only(program, words, git_word) else \
             gate_trust.plugin_words(program, words, folder, source)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
+
+    @staticmethod
+    def hooks_path_refusals(word, args, folder, source):
+        """Return the refusal for a git command that runs hooks with a core.hooksPath other than the repo's own."""
+        if word is None or word in gate_commands.HOOK_FREE:
+            return []
+        own = gate_trust.git_places(folder)[1]
+        own = os.path.realpath(os.path.join(own, "hooks")) if own else None
+        return [f"git setting core.hooksPath={value} runs the scripts of a folder other than the repo's own hooks, as "
+                f"the person; it is not set by an agent (git {word})." for value in gate_commands.hooks_values(
+                    args, source) if value is None or value.strip() not in ("", os.devnull, "NUL")
+                and os.path.realpath(os.path.join(folder, value)) != own]
 
     def simple_rules(self, tokens, folder, text, depth, hops, source):
         """Return the findings of the loop's rules for one simple command."""
