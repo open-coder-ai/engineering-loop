@@ -29,14 +29,15 @@ def holds(lock):
 
 
 def keep_fresh(lock, stop):
-    """Touch the lock file every LOCK_BEAT seconds until stopped or until it is no longer this holder's."""
+    """Touch the lock file every LOCK_BEAT seconds until stopped or until it is no longer this holder's; one failed
+    touch (a file another process holds open for a moment) is tried again at the next beat."""
     while not stop.wait(LOCK_BEAT):
         if not holds(lock):
             return
         try:
             os.utime(lock)
         except OSError:
-            return
+            continue
 
 
 def alive(pid):
@@ -63,18 +64,30 @@ def holder_alive(path):
 
 
 def take_over(path):
-    """Remove a lock nobody has refreshed for LOCK_STALE seconds and whose holder is gone, if it is still the file
-    that was seen stale."""
+    """Remove a lock nobody has refreshed for LOCK_STALE seconds and whose holder is gone. The file is moved aside first
+    and looked at there: when it was refreshed in the meantime (or is another file) it is put back, so a refresh that
+    lands between the check and the removal never loses the lock."""
     try:
         if holder_alive(path):
             return
         seen = os.stat(path)
-        if time.time() - seen.st_mtime > LOCK_STALE:
-            now = os.stat(path)
-            if (now.st_ino, now.st_mtime_ns) == (seen.st_ino, seen.st_mtime_ns):
-                os.remove(path)
+        if time.time() - seen.st_mtime <= LOCK_STALE:
+            return
+        moved = f"{path}.{uuid.uuid4().hex[:8]}.taken"
+        os.rename(path, moved)
+    except OSError:
+        return
+    try:
+        now = os.stat(moved)
+        if (now.st_ino, now.st_mtime_ns) != (seen.st_ino, seen.st_mtime_ns):
+            os.link(moved, path)  # refused when a new lock is there already: that one stays
     except OSError:
         pass
+    finally:
+        try:
+            os.remove(moved)
+        except OSError:
+            pass
 
 
 def locked(folder):

@@ -10,6 +10,7 @@ from loop_features_git import (
     project_rel,
     read_json,
     read_text,
+    upstream_where,
 )
 from loop_md import clean_text as shown
 from loop_paths import Failed, git, run_git
@@ -125,9 +126,17 @@ def clear_untracked_candidates(paths):
 
 
 def new_release(paths):
-    """Return the next release-N name: the highest existing one plus one."""
-    taken = [int(m.group(1)) for m in (RELEASE.match(name) for name in loop_paths.split_dirs(paths)) if m]
+    """Return the next release-N name: the highest one plus one, among the splits here and those the upstream holds (a
+    clone behind its upstream has not pulled the others yet)."""
+    names = set(loop_paths.split_dirs(paths)) | upstream_where(paths)[1]
+    taken = [int(m.group(1)) for m in (RELEASE.match(name) for name in names) if m]
     return f"release-{max(taken, default=0) + 1}"
+
+
+def pull_hint(paths, name, upstream):
+    """Return what to add to a "taken" refusal when the name is held only by the upstream: this clone has not pulled."""
+    held = name in loop_paths.split_dirs(paths) or any(found == name for found, _, _ in loop_paths.feature_dirs(paths))
+    return "" if held or not upstream else "; the upstream has it and this clone is behind: pull first"
 
 
 def rows(paths, only_split=None, only_open=False):

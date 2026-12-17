@@ -27,6 +27,7 @@ from loop_features_state import (
     clear_untracked_candidates,
     live_claim,
     new_release,
+    pull_hint,
     reservations,
     state_of,
     status_of,
@@ -124,7 +125,8 @@ def make_split(paths, name, kind):
         raise Failed(f"{os.path.join(paths['folder'], name)} exists already")
     features, splits = upstream_where(paths)
     if name in splits or name in features or any(found == name for found, _, _ in loop_paths.feature_dirs(paths)):
-        raise Failed(f"taken: {name} is already a split or a feature name in this project")
+        why = pull_hint(paths, name, name in splits or name in features)
+        raise Failed(f"taken: {name} is already a split or a feature name in this project{why}")
     folder = os.path.join(paths["folder"], name)
     os.makedirs(folder)
     write_atomic(os.path.join(folder, loop_paths.SPLIT_FILE), f"kind: {kind}\n")
