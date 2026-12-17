@@ -9,7 +9,28 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.58.
+Version 0.3.63.
+
+- PATHS-FIX-A2 (review C-L 4, 5, 8, 14, 15, 16 and #634 nit 2): the rest of PATHS-FIX-A. Each item has a test that fails
+  on main (run before the fix) and a control that the normal path still works.
+  - `git branch -m` keeps the branch's upstream (`branch.<new>.remote` and `.merge`), and `branch --unset-upstream` works:
+    `branch` is among the commands that run on the repository's own checked config file.
+  - Another process writing an allowed config key (`branch.x.description`) while a command runs no longer locks the
+    specs repo out ("a config of the repository was replaced", "a program may have run"): a change whose settings all
+    pass the allow-list is taken as the new base, and the command's own settings merge into it. A key outside the list,
+    a changed hook or a config that cannot be read still refuses, as before.
+  - Reflogs (`logs/HEAD`, `logs/refs/**`), `FETCH_HEAD` and `ORIG_HEAD` are carried into the command's private git folder
+    and back (new `loop_paths_keep.py`), so `HEAD@{1}`, `merge FETCH_HEAD` and `reset ORIG_HEAD` work and a commit the
+    loop makes is in the reflog plain git reads.
+  - `loop_migrate.py`'s dry run refuses what `--apply` stops at part-way (new `loop_migrate_check.py`): a split named
+    `single` beside single-run folders, a feature named like a file or folder already in project/, a spec folder named
+    like one, and a project-verify.md of project/'s own. A backlog.md that starts with a byte order mark keeps its first
+    item (the BOM hid its heading, so `--apply` deleted the file without it).
+  - `split add` with no name numbers release-N among the splits here and the upstream's, and a name taken only upstream
+    says "pull first".
+  - The reservation lock's refresh survives one failed touch (it ended the refresh, so the lock went stale while held),
+    and a taker moves a stale lock aside and looks again before removing it, so a refresh landing between the check
+    and the removal keeps the lock.
 
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
