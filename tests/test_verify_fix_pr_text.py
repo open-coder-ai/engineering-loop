@@ -62,10 +62,11 @@ class MarkedUpAttribution(unittest.TestCase):
             self.assertTrue(pr_text_check.attribution_hit(f"{TRAILER}: {who}"), who)
 
     def test_a_session_link_in_disguise_is_found(self):
-        links = (f"https://{HOST}/code/session_" + "0" * 24, f"https://claude&#46;ai/code/session_" + "0" * 24,
-                 "https://claude%2Eai/code/session_" + "0" * 24, "https://claude&period;ai/code/session_" + "0" * 24,
-                 f"https://{HOST}/code/sess\u200bion_" + "0" * 24, f"https://{HOST}/code/session&#95;" + "0" * 24,
-                 f"https://{HOST}/code/<!-- -->session_" + "0" * 24)
+        path = "/code/" + "session" + "_" + "0" * 24  # an all-zero id, built here so no link is in the source
+        links = ("https://" + HOST + path, "https://claude" + "&#46;" + "ai" + path, "https://claude" + "%2E" + "ai" + path,
+                 "https://claude" + "&period;" + "ai" + path, "https://" + HOST + path.replace("ses", "ses\u200b"),
+                 "https://" + HOST + path.replace("session", "session&#95;", 1).replace("&#95;_", "&#95;"),
+                 "https://" + HOST + "/code/<!-- -->" + path[len("/code/"):])
         for link in links:
             self.assertTrue(pr_text_check.attribution_hit(link), link)
 

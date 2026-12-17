@@ -9,8 +9,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.42.
+Version 0.3.45.
 
+- VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
+  C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real
+  one; an HTML comment is not read as a table or a heading, and a heading's runs of spaces count as one; a row that
+  starts `||` has an empty first cell; a "Ran and passed" cell is read without invisible characters, a word that mixes
+  alphabets is not a pass, `exitcode=1` is a nonzero exit, and "1 passed out of 5" is not a pass; a verify.md or
+  spec.md that is not UTF-8 is a refusal, not a crash. `verify_checkout.py status` names a tracked file git is told
+  to ignore (skip-worktree, assume-unchanged), reads the recorded commit from the record in the loop's home (the marker
+  inside the checkout must agree, and `run_in_checkout.py` asks the same), and in folder mode names a planted `.pyc`
+  with no source, a link and a pipe. `keep_run_log.py --remove-run` deletes `.run/` only when the kept log holds what
+  the live log would keep. `close_review.py` reads the latest round of each findings file and a row open in any is
+  open. Ship's scrub compares a copied file the baseline held with its baseline text, so a token added to it is
+  refused. `pr_text_check.py` reads a body as GitHub shows it (comments, entities, escapes, tags, invisible characters)
+  and a vendor list in a trailer. `approval_chain.own_spec` no longer crashes on a status item that is not a table.
+  SECURITY.md names the verify box's `/etc` read and `/dev` grants, and what `check pr` does with a close review.
 - CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
   line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
   four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.

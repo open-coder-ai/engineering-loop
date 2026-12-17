@@ -24,4 +24,5 @@ test_verify_folder
 test_verify_forged_record
 test_verify_record
 test_verify_record_dogfood
+test_verify_record_fix
 test_windows_portability
