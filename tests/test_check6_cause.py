@@ -142,10 +142,9 @@ class Shown(unittest.TestCase):
         self.assertEqual(preflight_commands_why.tail(""), [])
 
     def test_report_prints_the_tail_and_the_reason_holds_no_output_line(self):
-        """The console shows the indented tail under the fail line; the file holds all; the reason holds neither."""
-        secret = "ghp_" + "a1b2c3d4" * 4
+        """The console shows the indented tail under the fail line; the file holds all; the reason holds no line."""
         said = ("pass     2 repo: ok\nfail     6 commands: `t` exited 1: cause\n    output of `t`:\n"
-                f"    | Traceback {secret}\n    | boom\npreflight: 1 pass, 1 fail, 0 skipped\n")
+                "    | Traceback (most recent call last)\n    | boom\npreflight: 1 pass, 1 fail, 0 skipped\n")
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as err:
             reason = project_run_failure.report(folder, "preflight", said)
             with open(os.path.join(folder, "preflight-output.txt"), encoding="utf-8") as handle:
@@ -154,7 +153,7 @@ class Shown(unittest.TestCase):
         self.assertIn("output of `t`", err.getvalue())
         self.assertEqual(saved, said)
         self.assertNotIn("boom", reason)
-        self.assertNotIn("ghp_", reason)
+        self.assertNotIn("Traceback", reason)
         self.assertIn("check 6: commands", reason)
 
     def test_report_caps_the_tail_lines(self):
