@@ -44,10 +44,17 @@ class RealPreflight(Case):
 
     def test_start_passes_the_real_preflight_a_hand_run_passes(self):
         """No --preflight stub: start runs preflight.py with the default argv, and the probe is recorded."""
+        self.set_preflight(**{"Unit tests": f'`python3 -c "{SameEnvironment.SEES}"`'})  # exits 7 unless NOUSERSITE=1,
+        write(self.folder, "backlog.md", BACKLOG)  # DONTWRITEBYTECODE=1 and no pycache prefix: the same by hand
+        self.approve()
         code, out = self.hand(self.env)
         self.assertEqual(code, 0, out)
         overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
-        wrapper = write(self.tools, "w.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
+        # project_step.py's __main__ puts these in os.environ for its children before anything runs; a wrapper that
+        # imports it as a module skips that, so set them here exactly as it does
+        start_up = ("import os, sys\nsys.path.insert(0, %r)\nimport project_trust\n"
+                    "os.environ.update(project_trust.NO_CACHE)\n" % SCRIPTS)
+        wrapper = write(self.tools, "w.py", start_up + WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
         done = subprocess.run([sys.executable, wrapper, "start", "--repo", self.repo, "--specs", self.specs,
                                *MODEL_FLAGS], cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
