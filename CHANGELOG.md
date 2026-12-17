@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.70.
+Version 0.3.71.
 
 - CHECK6-2 (cloud test S1b, S1a F1).
   - Check 6: an Install answered from pip's cache failed in the box with `Permission denied` on the loop's venv and no
