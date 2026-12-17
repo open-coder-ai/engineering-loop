@@ -184,6 +184,7 @@ LIBRARIES = (
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
+    "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and word order; imported, no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
     "verify_folder.py",  # TEMPORARY (SC-3e): library of verify_checkout.py, run_in_checkout.py and verify_record.py; not drawn

@@ -54,7 +54,7 @@ item. The limit of an agent that can rewrite the specs repo is stated plainly un
 The limits of the route:
 - `approve`, `amend` (and `amend --cancel`), `resume --approval HASH` and `accept` are a person's steps by the same one-use grant. That is
   a speed bump, not a lock: it stops an agent that runs one by mistake. An agent that unsets `CLAUDECODE`, `AI_AGENT` and
-  `CHOCK_AGENT_COMMIT` in its own shell can run them. Only a person's own machine and the final pull request a
+  `CHOCK_AGENT_COMMIT` in its own shell can run them. Only the person's own terminal and the final pull request a
   person merges are the control.
 - An item run that proposes or makes an amendment parks: it has no grant for `amend`, `amend --cancel` or `resume --approval HASH`, and an
   edit of a split document fails `verify-approval` at delivery.

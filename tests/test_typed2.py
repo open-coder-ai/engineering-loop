@@ -33,9 +33,15 @@ def text_of(name):
 
 
 def terminal_sentences(text):
-    """Return each sentence that sends a person to a terminal (their own, a terminal, their shell)."""
+    """Return each sentence that sends a person to a terminal to do something (their own, a terminal, their shell).
+
+    A sentence that only says where a control is not an instruction ("Only the person's own terminal and the final pull
+    request a person merges are the control"), so a terminal needs a verb of doing beside it.
+    """
+    doing = r"\b(?:run|runs|type|types|open|give|approve|approves|take|start|starts|written)\b"
     return [sentence for sentence in re.split(r"(?<=\.)\s", re.sub(r"\s+", " ", text))
-            if re.search(r"own terminal|in a terminal|their terminal|your terminal|person's shell", sentence)]
+            if re.search(r"own terminal|in a terminal|their terminal|your terminal|person's shell", sentence)
+            and re.search(doing, sentence, re.IGNORECASE)]
 
 
 class TheScan(unittest.TestCase):
@@ -46,6 +52,10 @@ class TheScan(unittest.TestCase):
                     "Give the person the command to run in their own terminal; do not run it yourself.",
                     "Run it in a terminal.", "written as one command in the person's shell."):
             self.assertTrue(terminal_sentences(bad), bad)
+
+    def test_a_sentence_that_only_says_where_the_control_is_passes(self):
+        self.assertEqual(terminal_sentences("Only the person's own terminal and the final pull request a person merges "
+                                            "are the control."), [])
 
     def test_the_form_that_names_the_prompt_passes(self):
         for good in ("A person allows `project_run.py unpark --feature x` at the app's permission prompt.",

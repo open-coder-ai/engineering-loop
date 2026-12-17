@@ -1,4 +1,5 @@
 test_check_tests_locked_folder
+test_command_census
 test_figure
 test_folder_backend
 test_folder_lock
@@ -12,6 +13,7 @@ test_folder_scripts
 test_folder_specs
 test_gate_plugin_subcommand
 test_gate_snapshot
+test_headless_rules
 test_loop_paths_folder
 test_project_folder
 test_ship_folder
