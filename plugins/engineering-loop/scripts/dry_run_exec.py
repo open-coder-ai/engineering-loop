@@ -9,6 +9,7 @@ this machine's dry_run.py started, with a record in the person's own loop home, 
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import sys
 import gate_unread
 import loop_paths
 import model_choice
+import person_step
 from dry_run_agent import MARKER
 from dry_run_home import HOME_FOLDER, Stop, inside_a_sandbox, person_home, person_record, sandbox_home
 
@@ -73,11 +75,48 @@ def script_path(name):
     return os.path.join(HERE, name)
 
 
+COMMAND_OPTIONS = ("--agent-command", "--preflight", "--gate-check", "--backlog-check")  # a command the step would run
+
+
+def inside(path, sandbox):
+    """Say whether a path, with links resolved, is the sandbox or in it."""
+    real = os.path.realpath(path)
+    return real == sandbox or real.startswith(sandbox + os.sep)
+
+
+def refuse_unsafe(script, words, sandbox):
+    """Stop unless exec may run this script and these words: a person's step is never run here (its grant is read
+    from the sandbox's loop home, which a session can write), the folder it runs in and every path it is given are in
+    the sandbox, the sandbox's specs repo is one of its own, and no word hands the step a command to run."""
+    named = [word for word in words if word in person_step.STEPS.get(script, ())]
+    if named:
+        raise Stop(f"{script} {named[0]} is a person's step: exec never runs it (a person runs it at the app's "
+                   "permission prompt)")
+    if not inside(os.getcwd(), sandbox):
+        raise Stop(f"exec runs only in the sandbox: the current folder {os.getcwd()} is not in {sandbox}")
+    for word in words:
+        head = word.partition("=")[0]
+        if head in COMMAND_OPTIONS:
+            raise Stop(f"{head} hands a step a command to run: exec does not take it (drive runs the driver)")
+        for part in re.split("=", word):
+            where = os.path.join(os.getcwd(), os.path.expanduser(part))
+            if part and (os.sep in part or part[0] in "~." or os.path.exists(where)) and not inside(where, sandbox):
+                raise Stop(f"{part} is outside the sandbox {sandbox}: exec acts only on the sandbox's own files")
+    try:
+        specs = loop_paths.resolve(os.path.join(sandbox, "production")).get("specs")
+    except loop_paths.NotSet:
+        specs = None
+    if specs and not inside(specs, sandbox):
+        raise Stop(f"the sandbox's specs repo is {specs}, outside it: its record was changed; exec is refused")
+
+
 def run_script(args, dry):
     """exec: run one plugin script in the current folder with the sandbox's loop home; return its exit status."""
     path = script_path(args.script)
     sandbox = sandbox_for(args, dry)
     proven(sandbox)
+    with dry.inside_home(sandbox):  # the specs repo the sandbox's own record names
+        refuse_unsafe(args.script, args.words, sandbox)
     return subprocess.run([sys.executable, path, *args.words], env=child_env(sandbox), check=False).returncode
 
 

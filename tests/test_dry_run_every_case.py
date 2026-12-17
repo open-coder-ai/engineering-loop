@@ -1,11 +1,18 @@
 """Every built-in dry-run case, from start to report to clean, in a session that has no person's grant.
 
-The cloud scenario S2c ran each case as a headless session and none reached a passing end. Here each case is run the way
-that session has to run it: the agent's markers are set (a person's step is refused), the person's own loop home is
-a folder the run never writes beyond the sandbox's record and pointer, no command sets ENGINEERING_LOOP_HOME, and the
-sandbox goes away with a plain `clean`, never `clean --failed-too`. The agent's own work is a stand-in (no model runs),
-as in the other dry-run tests; the loop's scripts, the gate and the report are the real ones. All seven cases run in CI
-(about two minutes in all)."""
+The cloud scenario S2c ran each case as a headless session and none reached a passing end. Here each case is started,
+reported and cleaned the way that session must: the agent's markers are set (a person's step is refused), the person's
+own loop home is never written beyond the sandbox's record and pointer, and the sandbox goes away with a plain
+`clean`, never `clean --failed-too`. The agent's own work is a stand-in (no model runs); the loop's scripts, the gate
+and the report are the real ones. All seven cases run in CI (about a minute in all).
+
+What reaches the loop's scripts differs by case, and only the first kind goes through the new commands:
+- word-count, login-attempts, csv-totals and injected-request: the run's scripts go through `dry_run.py exec`.
+- project-three-items (driver-led): the driver runs with the sandbox's own loop home in the child's environment, as
+  `drive` gives it. `drive` itself is proven here only up to the driver's first session (test_dry_run_fix2.Drive);
+  driver-led `drive` end to end is unproven, and so is the driver-led layout-2 case.
+- feature-overlap and project-guarded: run through the lead's steps; the home comes from the Stepper's env, as
+  `dry_run.py lead` gives it to the lead session, not from exec or drive."""
 import json
 import os
 import subprocess
@@ -93,10 +100,10 @@ class EveryCase(Sandbox):
         agent = write(self.sandbox, "agent.py", project.AGENT)
         preflight = f"{PY} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
         done = subprocess.run(
-            [sys.executable, os.path.join(SCRIPTS, "dry_run.py"), "exec", "project_run.py", "start", "--repo",
-             self.production, "--agent-command", f"{PY} {agent} __PROMPT__ __MODE__", "--preflight", preflight,
+            [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.production,
+             "--agent-command", f"{PY} {agent} __PROMPT__ __MODE__", "--preflight", preflight,
              "--gate-check", f"{PY} -c pass", *MODEL_FLAGS], capture_output=True, text=True, check=False,
-            env={**self.agent, "WORLD": self.env["WORLD"]}, cwd=self.production, timeout=300)
+            env={**self.env, **AGENT_SIGNAL}, cwd=self.production, timeout=300)  # self.env: the sandbox's own loop home
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         project.ProjectDryRun.judge(self)
         self.end()

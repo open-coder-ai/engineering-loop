@@ -107,15 +107,74 @@ class Exec(Sandbox):
         self.assertEqual(code, 2, out)
         self.assertIn("refused in a loop item session", out)
 
-    def test_exec_is_no_way_round_a_person_step(self):
-        self.begin("project-three-items")
-        agent = {**self.person, **AGENT_SIGNAL}
-        code, out = self.run_exec("check_backlog.py", "approve", os.path.join(self.specs, "project-three-items", "project"),
-                                  env=agent)
-        self.assertNotEqual(code, 0, out)
-        self.assertNotIn("approved", out.lower().replace("not approved", ""))
-        code, out = self.run_exec("dry_run.py", "clean", "--failed-too", env=agent)  # dry_run's own scripts: no exec
+    def test_exec_never_runs_a_persons_step_whatever_grant_sits_in_the_sandbox(self):
+        real = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, real, True)
+        project = os.path.join(real, "specs", "proj", "project")
+        os.makedirs(project)
+        grants = os.path.join(self.sandbox, "loop-home", "person-step-grants")
+        os.makedirs(grants)
+        write(grants, "forged.json", json.dumps({"forged": True}))  # a grant a session wrote into the sandbox's home
+        steps = (("check_backlog.py", "approve", project, "--by", "agent"), ("loop_gate.py", "accept-config"),
+                 ("project_run.py", "accept", "--repo", self.production), ("project_step.py", "reopen"),
+                 ("project_step.py", "resume", "--lift-stop"), ("loop_features.py", "ship"),
+                 ("close_review.py", "accept-finding"), ("onboard.py", "doctor", "--fix"),
+                 ("specs_remote.py", "add"), ("folder_backend.py", "snapshot"), ("preflight_accept.py", "accept-check"))
+        for words in steps:
+            for cwd in (self.production, real):  # from the sandbox, and from a folder outside it
+                with self.subTest(step=words[:2], cwd=os.path.basename(cwd)):
+                    code, out = self.run_exec("--dir", self.sandbox, *words, cwd=cwd)
+                    self.assertEqual(code, 2, out)
+                    self.assertTrue("is a person's step" in out or "outside the sandbox" in out, out)
+        self.assertFalse(os.path.exists(os.path.join(project, "approval.json")))
+
+    def test_exec_refuses_a_folder_outside_the_sandbox_to_run_in_and_a_path_into_a_real_project(self):
+        real = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, real, True)
+        code, out = self.run_exec("--dir", self.sandbox, "loop_paths.py", "show", cwd=real)
         self.assertEqual(code, 2, out)
+        self.assertIn("exec runs only in the sandbox", out)
+        for word in (real, os.path.join(real, "specs"), f"--specs={real}", "../../..", "~"):
+            with self.subTest(word=word):
+                code, out = self.run_exec("loop_paths.py", "set", "--specs", word)
+                self.assertEqual(code, 2, out)
+                self.assertIn("outside the sandbox", out)
+        link = os.path.join(self.production, "to-real")
+        os.symlink(real, link)  # a link in the sandbox to a folder outside it is outside
+        code, out = self.run_exec("loop_paths.py", "set", "--specs", link)
+        self.assertEqual(code, 2, out)
+
+    def test_exec_hands_no_step_a_command_to_run(self):
+        for option in ("--agent-command", "--preflight", "--gate-check", "--backlog-check"):
+            with self.subTest(option=option):
+                code, out = self.run_exec("project_run.py", "start", option, "true")
+                self.assertEqual(code, 2, out)
+                self.assertIn("hands a step a command to run", out)
+
+    def test_exec_is_refused_when_the_sandboxs_specs_repo_was_changed_to_one_outside_it(self):
+        real = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, real, True)
+        path = os.path.join(self.sandbox, "loop-home", "repos.json")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn(self.specs, text)
+        code, out = self.run_exec("loop_paths.py", "show")
+        self.assertEqual(code, 0, out)  # as start made it: the correct case
+        write(os.path.dirname(path), "repos.json", text.replace(self.specs, real))  # what a session that writes it can do
+        code, out = self.run_exec("loop_paths.py", "show")
+        self.assertEqual(code, 2, out)
+        self.assertIn("outside it", out)
+
+    def test_a_record_rewritten_in_place_keeps_the_sandbox_though_no_name_changed(self):
+        self.begin("project-guarded")
+        home = os.path.join(self.sandbox, "loop-home")
+        record = next(os.path.join(home, name) for name in sorted(os.listdir(home))
+                      if os.path.isfile(os.path.join(home, name)))
+        with open(record, "a", encoding="utf-8") as handle:
+            handle.write(" ")
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.agent)
+        self.assertEqual(code, 2, out + err)
+        self.assertTrue(os.path.isdir(self.sandbox))
 
     def test_the_gate_lets_exec_and_drive_run_and_still_refuses_any_command_that_sets_the_home(self):
         home = self.person["ENGINEERING_LOOP_HOME"]

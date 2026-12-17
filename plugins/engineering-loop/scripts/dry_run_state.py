@@ -71,6 +71,9 @@ def state_of(sandbox):
              for name in BUILT}
     state["changes"] = [git(os.path.join(sandbox, name), "status", "--porcelain") for name in ("production", "specs")]
     state["names"] = [sorted(os.listdir(folder)) for folder in (sandbox, sandbox_home(sandbox))]
+    state["files"] = [[[name, *(lambda one: [one.st_size, one.st_mtime_ns])(os.lstat(os.path.join(folder, name)))]
+                       for name in sorted(os.listdir(folder)) if not os.path.isdir(os.path.join(folder, name))]
+                      for folder in (sandbox, sandbox_home(sandbox))]  # a record rewritten in place changes these
     return state
 
 

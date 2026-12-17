@@ -19,9 +19,12 @@ Version 0.3.103.
     loop home, and new `dry_run.py drive` runs the project driver of a driver-led project case with the sandbox's own
     preflight and loop home (layout 2: `--split`; the four model flags, as for `start`; `--dry` prints the command). Both
     work only on a sandbox `start` made: the marker's token must match the record in the person's own loop home, and
-    the sandbox's loop home must be a real folder in it. Neither runs in an item session, nor a script that is not in the
-    plugin's scripts folder or is a dry_run script, and neither is a way round a person's step (the agent's marker is in
-    the child's environment, and the gate refuses `exec check_backlog.py approve`). The skill says to use them and never
+    the sandbox's loop home must be a real folder in it. Neither runs in an item session. `exec` runs only a script in the
+    plugin's scripts folder that is not a dry_run script, and refuses (security review): every person's step
+    (`person_step.STEPS`, the words checked; a grant forged in the sandbox's loop home changes nothing), a current
+    folder or a path word that is not in the sandbox (links resolved), an option that hands a step a command
+    (`--agent-command`, `--preflight`, `--gate-check`, `--backlog-check`), and a sandbox whose specs repo record points
+    outside it. The gate is unchanged. The skill says to use them and never
     to set the variable or write a `--preflight` value (a quoted `--preflight "python .../dry_run.py ..."` followed by a
     redirect was refused: "dry_run.py is in the engineering-loop plugin this gate runs from").
   - B3: on layout 2 a feature that finishes after the project branch moved gets the branch merged into it, by the driver
