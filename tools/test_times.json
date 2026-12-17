@@ -7977,6 +7977,9 @@
   "test_gate_step_env.EnvOptionsAreRead.test_a_clearing_for_a_program_that_is_no_step_and_a_correct_env_still_pass": 0.223,
   "test_gate_step_env.EnvOptionsAreRead.test_a_step_under_another_name_is_still_the_step": 1.855,
   "test_gate_step_env.EnvOptionsAreRead.test_a_correct_env_still_passes": 0.209,
-  "test_gate_step_env.EnvOptionsAreRead.test_any_clearing_is_refused_whatever_runs": 1.972
+  "test_gate_step_env.EnvOptionsAreRead.test_any_clearing_is_refused_whatever_runs": 1.972,
+  "test_gate_step_env.EnvOptionsAreRead.test_reading_a_marker_and_code_that_does_not_name_one_still_pass": 0.211,
+  "test_gate_step_env.EnvOptionsAreRead.test_the_other_ways_to_clear_a_marker_are_refused": 2.163,
+  "test_gate_fix_l1.AcceptConfigIsOneCommand.test_the_printed_line_in_the_form_windows_prints_passes_the_check": 0.142
  }
 }

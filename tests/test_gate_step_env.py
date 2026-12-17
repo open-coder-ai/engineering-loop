@@ -95,3 +95,23 @@ class EnvOptionsAreRead(Case):
                         "unset FOO", "env -C /tmp ls", "env -C . git status", "env FOO=1 git status"):
             with self.subTest(command=command):
                 self.assertEqual(gate_step_env.clearing(command), [], command)
+
+    def test_the_other_ways_to_clear_a_marker_are_refused(self):
+        """Review L1 recheck: export -n, declare/typeset +x or -n, and an interpreter's own code that pops a marker."""
+        plugin = PLUGIN_GATE
+        for command in ("export -n CLAUDECODE AI_AGENT; python3 " + plugin + " accept-config",
+                        "declare +x CLAUDECODE AI_AGENT; ls", "typeset +x AI_AGENT; ls", "declare -n CLAUDECODE",
+                        "export -n CHOCK_AGENT_COMMIT",
+                        f"python3 -c \"import os,runpy; os.environ.pop('CLAUDECODE'); runpy.run_path('{plugin}')\"",
+                        "python3 - <<'EOF'\nimport os\nos.environ.pop('AI_AGENT')\nEOF",
+                        "node -e \"delete process.env.CLAUDECODE\"", "bash <<'EOF'\nunset CLAUDECODE\nEOF",
+                        "echo \"os.environ.pop('CLAUDECODE')\" | python3 -"):
+            with self.subTest(command=command):
+                self.assertTrue(gate_step_env.clearing(command), command)
+                self.assertIn("marker", self.refused(command))
+
+    def test_reading_a_marker_and_code_that_does_not_name_one_still_pass(self):
+        for command in ("echo $CLAUDECODE", "printenv AI_AGENT", 'python3 -c "print(1)"', "export FOO=1", "declare -x FOO",
+                        "export CLAUDECODE=1", "env | grep CLAUDECODE", "echo $AI_AGENT | python3 x.py"):
+            with self.subTest(command=command):
+                self.assertEqual(gate_step_env.clearing(command), [], command)

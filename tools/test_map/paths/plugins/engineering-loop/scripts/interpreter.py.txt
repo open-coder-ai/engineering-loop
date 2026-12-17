@@ -5,6 +5,7 @@ test_gate_bootstrap
 test_gate_confread
 test_gate_plugin_script_run
 test_gate_positional_writes
+test_gate_step_env
 test_gate_trust
 test_git_routing
 test_interpreter

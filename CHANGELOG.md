@@ -23,7 +23,8 @@ Version 0.3.62.
   clearing or unsetting of CLAUDECODE, AI_AGENT or CHOCK_AGENT_COMMIT is refused whatever the command runs (owner
   decision: a wrapper script, a link or copy of a step, xargs, and `env -i git commit`, which hides the agent from the
   loop's git hooks, were ways round it); `env -u CLAUDECODE python3 other.py` and `env -iC . git push` were allowed
-  before and are refused now. A commit or pull-request message, a search pattern or an echo that mentions
+  before and are refused now. So are `export -n`, `declare` or `typeset` with `+x` or `-n` on a marker, and an
+  interpreter's inline code, heredoc or piped script that names one (`python3 -c "os.environ.pop('CLAUDECODE')..."`). A commit or pull-request message, a search pattern or an echo that mentions
   `ENGINEERING_LOOP_HOME` in prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as

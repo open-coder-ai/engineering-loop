@@ -113,8 +113,15 @@ CLEARING = re.compile(
     r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
     r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
+    r"|\bexport\b[^|;&\n]*\s-[A-Za-z]*n[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # export -n NAME
+    r"|\b(?:declare|typeset)\b[^|;&\n]*\s(?:\+[A-Za-z]*x|-[A-Za-z]*n)[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # +x, -n
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )
+_INTERPRETER = r"(?:python[\d.]*|py|node(?:js)?|ruby|perl|php|deno|bun|lua|bash|sh|zsh|dash|ksh)"
+CODE_NAMING = re.compile(
+    r"\b" + _INTERPRETER + r"\b[^|;&\n]*\s-[A-Za-z]*[ceE]\b"  # inline code: python -c, node -e, perl -e, bash -c
+    r"|\b" + _INTERPRETER + r"\b[^;&\n]*<<"  # a heredoc or here-string fed to an interpreter
+    r"|\|\s*" + _INTERPRETER + r"\b(?:\s+-\S*)*\s*(?:[;&|\n]|\Z)")  # a script piped into an interpreter's stdin
 CLEARING_REFUSAL = ("person step: this command clears or changes the marker that tells a person's step it runs in an "
                     "agent's shell ({marker}); a person's step ({step}) is a person's, at a terminal, and no "
                     "agent command needs it. Run it without setting, blanking or unsetting {marker} (env -u, env -i, "
@@ -148,6 +155,8 @@ def clearing(command):
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
     found = CLEARING.search(command or "")
+    if not found and CODE_NAMING.search(command or ""):
+        found = re.search(_M, command or "")  # an interpreter's code that names a marker can pop it
     if not found:
         return []
     step = next((name for name in person_step.STEPS if name in command), None) or linked_step(command) or "any step"
