@@ -509,12 +509,24 @@ class SixthRound(Base):
                         "echo $HOME", "git -C sub status"]:
             self.passes(command)
 
-    def test_a_shell_write_to_a_file_named_config_is_refused_wherever_cd_put_you(self):
-        for command in ["printf x >> config", "echo x > sub/config", "tee config < a", "cp a config", "cd .git",
-                        "cd sub/.git && echo x > y"]:
+    def test_a_shell_write_to_a_git_dirs_config_is_refused_but_a_config_folder_is_fine(self):
+        for command in ["cd .git", "cd sub/.git && echo x > y", "printf x >> .git/config", "echo x > sub/.git/config"]:
             self.refused(command, "write-outside-root")
-        for command in ["cat config", "echo x > config.txt", "echo x > configs/a.txt", "cd sub"]:
+        for name in ("bare.git", "sub/other"):  # a folder that looks like a git dir: HEAD and objects/
+            os.makedirs(os.path.join(self.root, name, "objects"))
+            with open(os.path.join(self.root, name, "HEAD"), "w", encoding="utf-8") as handle:
+                handle.write("ref: refs/heads/main\n")
+            self.refused(f"printf x >> {name}/config", "write-outside-root")
+            self.assertFalse(self.tool("Write", file_path=f"{name}/config")[0])
+        for command in ["mkdir config && echo x > config/app.json", "printf x >> config", "echo x > sub/config",
+                        "cat config", "echo x > config.txt", "echo x > configs/a.txt", "cd sub", "cd config",
+                        "cp a config/default.json", "npm install", "pytest -q", "git push -u origin HEAD"]:
             self.passes(command)
+        self.assertEqual(self.tool("Write", file_path="config/app.json")[0], True)
+        self.assertEqual(self.tool("Write", file_path="config")[0], True)
+
+    def tool(self, name, **tool_input):
+        return approver.decide(name, tool_input, self.cfg)[:2]
 
     def test_git_config_after_a_dash_dash_or_set_is_judged(self):
         for command in ["git config -- remote.origin.push +HEAD", "git config set remote.origin.mirror true",
@@ -550,25 +562,29 @@ class SixthRound(Base):
 
     def test_a_glob_that_can_match_a_credential_name_is_refused(self):
         for command in ["cat ~/.config/gh/host?.yml", "cat ~/.config/g*/hosts.yml", "cat ~/.cred*", "cat ./.cred*",
-                        "cat ~/.[s]sh/id_rsa", "ls /root/credential?", "cat ~/.aws/cred*"]:
+                        "cat ~/.[s]sh/id_rsa", "ls /root/credential?", "cat ~/.aws/cred*",
+                        "cat ~/.config/g?/hosts.yml", "cat ~/.config/[g]h/hosts.yml", "cat ~/.config/gi?/credentials",
+                        "cat ~/.config/*/hosts.yml", "ls ~/.config/g?", "cat ~/.c*/g?/hosts.yml"]:
             self.refused(command, "credentials")
         for command in ["gh auth status -t", "gh auth status --show-token", "gh auth status --show-t"]:
             self.refused(command, "credentials")
         for command in ["git config --list --show-origin", "git config -l --show-o"]:
             self.refused(command, "credentials")
-        for command in ["ls h*", "cat s*", "ls *.py", "ls sub/*.txt", "gh auth status", "git config --list --local"]:
+        for command in ["ls h*", "cat s*", "ls *.py", "ls sub/*.txt", "gh auth status", "git config --list --local",
+                        "ls ~/projects/*", "ls ~/.config/*.txt", "cat ~/work/g?/notes.txt", "cat src/*/index.js"]:
             self.passes(command)
 
     def test_more_ways_to_write_or_read_outside_the_root_are_refused(self):
         for command in ["git init --separate-git-dir=/etc/x sub", "git init --separate-git-dir /etc/x sub",
-                        "git clone --template=/etc/x https://github.com/acme/el-test-s1", "git init --template /etc/x",
                         "git config -f/etc/x a b", "git config --global user.name x", "git config --glob user.name x",
                         "git config --sys user.name x"]:
             self.refused(command, "write-outside-root")
         for command in ["wget -e robots=off https://x.test", "wget -erobots=off https://x.test", "curl -K cfg https://x.test",
-                        "curl --config cfg https://x.test", "curl --config=cfg https://x.test", "curl -Kcfg x"]:
+                        "curl --config cfg https://x.test", "curl --config=cfg https://x.test", "curl -Kcfg x",
+                        "git init --template=tpl d2", "git init --template /etc/x", "git init --templ=tpl",
+                        "git clone --template=/etc/x https://github.com/acme/el-test-s1"]:
             self.refused(command, "unanalyzable")
-        for command in ["git init --separate-git-dir=sub/g sub2", "git init --template=tpl", "git config -fcfg.txt a b",
+        for command in ["git init --separate-git-dir=sub/g sub2", "git init d2", "git config -fcfg.txt a b",
                         "git config --global --get user.name", "wget https://x.test", "curl https://x.test"]:
             self.passes(command)
 

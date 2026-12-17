@@ -35,7 +35,8 @@ What it does:
 
 Also refused: an env variable or `read`/`printf -v` that points git, gh or curl at other config (`GIT_DIR`, `GIT_CONFIG_*`,
 `HOME`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `CDPATH`), `--git-dir`, a brace expansion beside git, gh, curl or wget, a shell
-behind `xargs`, `curl -K` and `wget -e`, a write to any file named `config`, and `cd` into `.git`. An address is judged
+behind `xargs`, `curl -K` and `wget -e`, a write to a file named `config` in a folder that looks like a git dir (has HEAD and objects/), `cd` into `.git`,
+and `git init|clone --template` (a template can install hooks). An address is judged
 as the shell joins it, with its quotes gone.
 
 Known Bash limits, not judged:

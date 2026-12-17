@@ -17,9 +17,11 @@ GITHUB_SLUG = re.compile(r"(?<!api\.)github\.com\.?[:/]+([\w.-]+)/([\w.-]+)", re
 REPO_BY_ID = re.compile(r"(?:^|[\s'\"/])repositories/\d", re.I)
 DOT_PATH = re.compile(r"(?:github\.com\.?[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*/\.\.(?:/|$|[\s'\"])", re.I)
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL|PRIVATE_?KEY", re.I)
-CREDENTIAL_NAMES = (".ssh", ".aws", ".gnupg", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker",
-                    ".kube", ".claude", ".claude.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "hosts.yml",
-                    "credentials", "shadow", "environ", "gcloud", ".credentials.json", "config.json")
+CREDENTIAL_PATHS = tuple(tuple(path.split("/")) for path in (
+    ".ssh", ".aws", ".aws/credentials", ".gnupg", ".config/gh", ".config/gh/hosts.yml", ".config/git/credentials",
+    ".config/gcloud", ".docker", ".docker/config.json", ".kube", ".kube/config", ".netrc", "_netrc", ".git-credentials",
+    ".npmrc", ".pypirc", ".claude", ".claude/.credentials.json", ".claude.json", ".credentials.json", "hosts.yml",
+    "credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "shadow", "environ"))
 API_SLUG = re.compile(r"(?:^|[\s'\"/])repos/([\w.-]+)/([\w.-]+)", re.I)
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 SILENT = ("/dev/null", "/dev/stdout", "/dev/stderr")
@@ -99,8 +101,8 @@ class Config:
                 return f"{path!r} is outside the test root"
             parts = resolved[len(self.root):].split(os.sep)
             if git and (".git" in parts or ".gitconfig" in parts or parts[-2:] == [".config", "gh"]
-                        or ".config/gh/" in resolved or parts[-1] == "config"):
-                return f"{path!r} is inside .git/ or is a config file, which a write must not change"
+                        or ".config/gh/" in resolved or (parts[-1] == "config" and looks_like_git_dir(resolved))):
+                return f"{path!r} is inside .git/ or is a git dir's config file, which a write must not change"
         return None
 
     def in_git(self, path):
@@ -136,6 +138,12 @@ class Config:
                 if not self.repo_allowed(owner, name):
                     return f"{owner}/{name} is not a repository this test was started with"
         return None
+
+
+def looks_like_git_dir(config_path):
+    """Return True when the folder holding this path has HEAD and objects/ (a git dir, bare or not)."""
+    folder = os.path.dirname(config_path)
+    return os.path.isfile(os.path.join(folder, "HEAD")) and os.path.isdir(os.path.join(folder, "objects"))
 
 
 def credential_places(home):
@@ -180,11 +188,23 @@ def credential_problem(text):
 
 
 def glob_credential(word):
-    """Return why a word with a glob in it could match a credential file or folder, or None."""
+    """Return why a word with a glob in it could match a credential file or folder, or None.
+
+    The word's parts are matched against each credential path part by part (a folder part too), at any depth: so
+    ~/.config/g?/hosts.yml and ~/.config/*/hosts.yml are caught, and a prefix such as ~/.config/g? is, since it can
+    name the folder.
+    """
     if not re.search(r"[*?\[]", word) or not ("/" in word or word.startswith((".", "~"))):
         return None  # a bare pattern like h* in the test root cannot reach a credential
-    for part in word.split("/"):
-        if re.search(r"[*?\[]", part) and part.strip("*?") and any(
-                fnmatch.fnmatchcase(name, part) for name in CREDENTIAL_NAMES):
-            return f"the pattern {part!r} can match a credential file or folder"
+    parts = [part for part in word.split("/") if part not in ("", ".", "~")]
+    for credential in CREDENTIAL_PATHS:
+        for start in range(len(parts)):
+            length = min(len(credential), len(parts) - start)
+            window = parts[start:start + length]
+            if (length == len(credential) or start + length == len(parts)) and any(
+                    re.search(r"[*?\[]", part) for part in window) and (
+                    len(credential) > 1 or window[0].strip("*?")) and all(
+                    fnmatch.fnmatchcase(credential[k], window[k])  # a shell glob never matches a leading dot by itself
+                    and (window[k].startswith(".") or not credential[k].startswith(".")) for k in range(length)):
+                return f"the pattern {word!r} can match the credential path {'/'.join(credential)}"
     return None

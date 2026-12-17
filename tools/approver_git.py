@@ -90,6 +90,8 @@ def git_rules(words, cfg):
             if why:
                 return "write-outside-root", f"git {sub} would change a repository: {why}"
     flags = short_flags(rest)
+    if sub in ("init", "clone") and any(abbrev(w, ("--template",), 4) for w in rest):
+        return "unanalyzable", "a template can install hooks (code git runs later), so it is not judged"
     if sub in NET_GIT:
         if any(UNKNOWN.search(w) for w in rest):
             return "unanalyzable", f"git {sub} has a word only known at run time ($ or a backtick)"
@@ -129,7 +131,7 @@ def git_rules(words, cfg):
     targets = output_targets(sub, rest)
     for index, word in enumerate(rest):
         head, equal, value = word.partition("=")
-        if head in ("--separate-git-dir", "--template"):
+        if head == "--separate-git-dir":
             targets.append(value if equal else (rest[index + 1] if index + 1 < len(rest) else ""))
         elif sub == "config" and re.match(r"^-f.", word):
             targets.append(word[2:])
