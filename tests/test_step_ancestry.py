@@ -155,6 +155,91 @@ class Steps(RepoCase):
         code, out = self.in_plain_terminal()
         self.assertEqual(json.loads(out)[0], 0, out)
 
+    @POSIX
+    def test_a_chain_of_two_programs_that_are_no_agent_is_a_persons_terminal(self):
+        """A real chain, step <- shell-like <- editor <- (the person's session, which has ended), with no agent in it."""
+        shell, editor = (os.path.join(self.root, "bin", name) for name in ("shell-like", "editor"))
+        for path in (shell, editor):
+            os.symlink(sys.executable, path)
+        inner = self.spec()
+        middle = json.dumps({"command": [shell, "-c", SPAWN, inner], "env": dict(os.environ), "cwd": self.work})
+        self.command, self.cleared = [editor, "-c", SPAWN, middle], dict(os.environ)
+        code, out = self.in_plain_terminal()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(json.loads(out)[1])[0], 0, out)
+
+    @POSIX
+    def test_a_new_pid_namespace_does_not_hide_the_agent(self):
+        """`unshare -Urpf` runs the step with its parent read as 0, with or without its own /proc: refused, not passed."""
+        if subprocess.run(["unshare", "-Urpf", "true"], capture_output=True, check=False).returncode != 0:
+            self.skipTest("this system lets no process make a PID namespace (unshare -Urpf)")
+        step = self.command
+        for extra in ([], ["--mount-proc"]):
+            with self.subTest(extra=extra):
+                self.command = ["unshare", "-Urpf", *extra, *step]
+                code, out = self.under_agent()
+                self.assertEqual(code, 1, out)
+                self.assertIn("could not be read", out)
+                self.assertNotIn("recorded", out)
+                self.assertFalse(self.baseline())
+
+    @POSIX
+    def test_a_user_namespace_alone_is_a_persons_terminal(self):
+        """`unshare -Ur` (no PID namespace) from a person's terminal still runs the step: nothing is hidden."""
+        if subprocess.run(["unshare", "-Ur", "true"], capture_output=True, check=False).returncode != 0:
+            self.skipTest("this system lets no process make a user namespace (unshare -Ur)")
+        self.command = ["unshare", "-Ur", *self.command]
+        code, out = self.in_plain_terminal()
+        self.assertEqual(code, 0, out)
+        self.assertIn("accept-config: recorded", out)
+
+
+class Namespaces(unittest.TestCase):
+    """The end of a chain at pid 0 or 1, read against the namespaces (mocked facts; the real ones are in Steps)."""
+
+    HOST = process_ancestry.INITIAL_PID_NAMESPACE
+
+    def hides(self, facts):
+        """Return namespace_hides for these facts: (PID namespace inode, /proc/1 differs, own user namespace)."""
+        with mock.patch.object(process_ancestry, "namespace_facts", return_value=facts):
+            return process_ancestry.namespace_hides()
+
+    def test_the_hosts_own_namespaces_and_a_containers_hide_nothing(self):
+        self.assertFalse(self.hides((self.HOST, False, False)))  # a person's terminal
+        self.assertFalse(self.hides((self.HOST, False, True)))  # a user namespace alone
+        self.assertFalse(self.hides((4026532500, False, False)))  # a container (its own PID namespace, the host's users)
+        self.assertFalse(self.hides(None))  # no /proc namespaces (macOS, Windows): nothing to read
+
+    def test_a_pid_namespace_with_its_own_users_or_another_proc_1_hides_the_parents(self):
+        self.assertTrue(self.hides((4026532500, False, True)))  # unshare -Urpf, with --mount-proc
+        self.assertTrue(self.hides((4026532500, True, False)))  # /proc/1 is in another namespace
+        self.assertTrue(self.hides((4026532500, True, True)))  # unshare -Urpf, without it
+
+    def test_the_chain_ends_clear_or_unreadable_by_the_namespace(self):
+        table = Table({10: (1, ["bash"]), 1: (0, ["init"])})
+        self.assertEqual(process_ancestry.walk(table, 10, hides=lambda: False), (None, None))
+        self.assertEqual(process_ancestry.walk(table, 10, hides=lambda: True), ("unreadable", 0))
+        self.assertEqual(process_ancestry.walk(Table({}), 0, hides=lambda: True), ("unreadable", 0))  # getppid() is 0
+        self.assertEqual(process_ancestry.walk(Table({}), 0, hides=lambda: False), (None, None))
+        self.assertEqual(process_ancestry.walk(Table({10: (1, ["bash"])}, unreadable=(1,)), 10, hides=lambda: True),
+                         ("unreadable", 1))
+
+    def test_a_namespace_that_cannot_be_read_is_never_a_pass(self):
+        table = Table({10: (1, ["bash"]), 1: (0, ["init"])})
+        with mock.patch.object(process_ancestry, "namespace_facts", side_effect=process_ancestry.Unreadable("x")):
+            self.assertEqual(process_ancestry.walk(table, 10), ("unreadable", 0))
+
+    def test_a_gone_parent_is_not_asked_of_the_namespace(self):
+        """An ended parent is the daemon case (the docs name it), not a namespace one: no namespace read happens."""
+        with mock.patch.object(process_ancestry, "namespace_facts", side_effect=AssertionError("read")):
+            self.assertEqual(process_ancestry.walk(Table({10: (4242, ["bash"])}), 10), (None, None))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "/proc")
+    def test_this_process_reads_its_own_namespace_facts(self):
+        facts = process_ancestry.namespace_facts()
+        self.assertIsInstance(facts[0], int)
+        self.assertEqual(len(facts), 3)
+
 
 class Reads(unittest.TestCase):
     """The walk of the chain on any system, from a table: found, ended, and failing safe."""
@@ -239,6 +324,28 @@ class Reads(unittest.TestCase):
                 process_ancestry.ps_read(7)
         with ps(error=FileNotFoundError("ps")), mock.patch.object(process_ancestry, "proc_read", return_value=False):
             self.assertIn("could not be read", process_ancestry.signal())
+
+    def test_windows_reads_the_script_of_a_node_run_agent_and_never_passes_one_it_cannot_read(self):
+        lines = {301: '"C:\\Program Files\\nodejs\\node.exe" C:\\u\\@anthropic-ai\\claude-code\\cli.js --x',
+                 302: 'node.exe C:\\u\\npm\\gemini.js', 303: '"C:\\n\\node.exe" C:\\u\\opencode', 304: "node.exe C:\\app\\server.js"}
+        for pid, agent in ((301, "claude"), (302, "gemini"), (303, "opencode"), (304, None)):
+            table = {400: (pid, "bash.exe"), pid: (200, "node.exe"), 200: (4, "explorer.exe")}
+            with self.subTest(pid=pid), mock.patch.object(os, "name", "nt"), \
+                    mock.patch.object(process_ancestry, "windows_table", return_value=table), \
+                    mock.patch.object(process_ancestry, "windows_command_line", side_effect=lambda p: lines[p]):
+                result = process_ancestry.walk(process_ancestry.reader(), 400, hides=lambda: False)
+                self.assertEqual(result, ("agent", agent) if agent else (None, None))
+        table = {400: (301, "bash.exe"), 301: (200, "node.exe"), 200: (4, "explorer.exe")}
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(process_ancestry, "windows_table",
+                                                                     return_value=table), \
+                mock.patch.object(process_ancestry, "windows_command_line",
+                                  side_effect=process_ancestry.Unreadable("denied")):
+            self.assertEqual(process_ancestry.walk(process_ancestry.reader(), 400, hides=lambda: False),
+                             ("unreadable", 301))
+
+    def test_the_words_of_a_windows_command_line(self):
+        self.assertEqual(process_ancestry.command_words('"C:\\a b\\node.exe" x.js "y z"'),
+                         ["C:\\a b\\node.exe", "x.js", "y z"])
 
     def test_windows_reads_the_chain_from_a_snapshot_and_a_snapshot_that_fails_is_never_a_pass(self):
         table = {400: (300, "bash.exe"), 300: (200, "claude.exe"), 200: (4, "explorer.exe")}

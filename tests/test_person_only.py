@@ -21,7 +21,10 @@ class Verdict(unittest.TestCase):
     def test_under_an_agent_it_is_skipped_and_in_ci_it_fails(self):
         self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci=""), "skip")
         self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci="false"), "skip")
-        self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci="true"), "fail")
+        for ci in ("true", "True", "TRUE", "1", "yes", "Yes", "on", " true "):
+            self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci=ci), "fail", ci)
+        for ci in ("", "0", "false", "no", None):
+            self.assertEqual(helpers.person_only_verdict(agent=AGENT, ci="" if ci is None else ci), "skip", ci)
 
     def test_the_decorator_skips_with_the_reason_and_the_guard_fails_loudly(self):
         def sample(self):
@@ -41,7 +44,7 @@ class Verdict(unittest.TestCase):
             self.assertIs(helpers.person_only(sample), sample)
 
     def test_in_ci_no_person_only_test_was_skipped(self):
-        if os.environ.get("CI") != "true":
+        if os.environ.get("CI", "").strip().lower() not in helpers.CI_VALUES:
             self.skipTest("the guard's own check: CI only")
         self.assertEqual(helpers.PERSON_ONLY_SKIPPED, [])
         self.assertIsNone(helpers.under_an_agent())

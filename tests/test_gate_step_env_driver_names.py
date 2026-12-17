@@ -54,6 +54,22 @@ class DriverNames(FirstSight):
                     why = self.refused(form)
                     self.assertIn(f"the driver sets {name} for an item session", why)
 
+    def test_a_name_built_by_printf_read_or_a_function_prefix_is_refused(self):
+        for name, value, script in CASES:
+            for form in (f"printf -v {name} x; {script}", f"read {name} <<< x; {script}",
+                         f"f() {{ {script}; }}; {name}=x f", f"function f {{ {script}; }}; {name}=x f"):
+                with self.subTest(form=form):
+                    self.assertIn("sets what the driver sets", self.refused(form))
+
+    def test_a_read_a_function_and_a_value_of_its_own_pass(self):
+        own = {"ENGINEERING_LOOP_ALLOWED": '["python3 -m pytest -q"]', "ENGINEERING_LOOP_FEATURE": "001-export",
+               "CLAUDE_PROJECT_DIR": self.repo}
+        for name, _, script in CASES:
+            for form in (f"read line; {script}", f"printf -v line x; {script}", f"f() {{ {script}; }}; f",
+                         f"echo ${name}; {script}", f"echo ${{{name}:-none}}; {script}"):
+                with self.subTest(form=form):
+                    self.assertIsNone(self.hook(form, env=own), form)
+
     def test_the_plain_command_and_a_value_that_is_the_sessions_own_pass(self):
         own = {"ENGINEERING_LOOP_ALLOWED": '["python3 -m pytest -q"]', "ENGINEERING_LOOP_FEATURE": "001-export",
                "CLAUDE_PROJECT_DIR": self.repo}

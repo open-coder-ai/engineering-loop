@@ -23,6 +23,12 @@ Version 0.3.81.
   - Tests: a test whose step is a person's is marked `helpers.person_only`. Run under an agent (the product's own
     `process_ancestry` reads an agent among the parents) it is skipped with "person step: runs in CI or a person's
     terminal, not under an agent"; in CI (`CI=true`) an agent among the parents fails the test, so CI never skips one.
+  - Review of #650: a step in a new PID namespace with its own user namespace (`unshare -Urpf`, with or without
+    `--mount-proc`) reads as an agent's, not as a clear chain; a Windows `node.exe` (or bun, deno, python) ancestor is
+    read by its command line, and one that cannot be read counts as an agent's; `printf -v`, `read` and a function's
+    prefix cannot set `ENGINEERING_LOOP_ALLOWED`, `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for
+    `run_in_checkout.py` or `run_in_worktree.py`; the detached-process limit names tmux, screen and the like; CI=1,
+    yes and on fail a person-only test like CI=true.
   - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
     `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.

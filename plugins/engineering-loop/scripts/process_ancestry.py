@@ -13,12 +13,13 @@ is how a daemonised process leaves its parents, and it is a limit of this check 
 """
 import errno
 import os
+import re
 import subprocess
 
 # the agents' own programs, as gate_agents.AGENTS names them; Cursor's editor is not one (its terminal is a person's):
 # its agent is cursor-agent
 AGENT_PROGRAMS = ("claude", "codex", "copilot", "cursor-agent", "droid", "gemini", "kimi", "opencode")
-RUNTIMES = ("node", "nodejs", "bun", "deno", "python", "python3", "py")  # a program that runs an agent's script
+RUNTIMES = ("node", "nodejs", "bun", "deno", "python", "python3", "py", "pythonw")  # run an agent's script
 SUFFIXES = (".exe", ".js", ".mjs", ".cjs", ".py")
 MAX_HOPS = 64
 
@@ -144,6 +145,39 @@ def windows_table():
     return table
 
 
+def windows_command_line(pid):
+    """Return a process's command line (Windows, NtQueryInformationProcess, ProcessCommandLineInformation); Unreadable
+    when it cannot be read: a runtime such as node.exe is no agent's name, its script is."""
+    try:
+        import ctypes
+        kernel, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise Unreadable(f"process {pid} cannot be opened to read its command line")
+        try:
+            size = ctypes.c_ulong(0)
+            ntdll.NtQueryInformationProcess(ctypes.c_void_p(handle), 60, None, 0, ctypes.byref(size))  # sizes it
+            buffer = ctypes.create_string_buffer(max(size.value, 16))
+            status = ntdll.NtQueryInformationProcess(ctypes.c_void_p(handle), 60, buffer, len(buffer),
+                                                     ctypes.byref(size))
+            if status != 0:
+                raise Unreadable(f"process {pid}'s command line was refused (status {status & 0xFFFFFFFF:#x})")
+            length = int.from_bytes(buffer.raw[:2], "little")  # a UNICODE_STRING: Length, MaximumLength, Buffer
+            pointer = int.from_bytes(buffer.raw[ctypes.sizeof(ctypes.c_void_p):2 * ctypes.sizeof(ctypes.c_void_p)],
+                                     "little")
+            return ctypes.wstring_at(pointer, length // 2) if pointer else ""
+        finally:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+    except (OSError, AttributeError, TypeError, ValueError, ImportError) as error:
+        raise Unreadable(f"process {pid}'s command line could not be read: {error}") from error
+
+
+def command_words(line):
+    """Return the words of a Windows command line: a quoted part is one word."""
+    return [quoted or plain for quoted, plain in re.findall(r'"([^"]*)"|(\S+)', line)]
+
+
 def reader():
     """Return the function that reads one process on this system: pid -> (parent pid, [names]), None when gone."""
     if os.name == "nt":
@@ -154,7 +188,10 @@ def reader():
             if pid not in table:
                 return None
             parent, exe = table[pid]
-            return parent, [agent_name([exe]) or program(exe)]
+            words = [exe]
+            if program(exe) in RUNTIMES:  # node.exe runs claude's script: its name is in the command line
+                words = command_words(windows_command_line(pid))[:3] or [exe]
+            return parent, [agent_name(words) or program(exe)]
 
         return windows_read
 
@@ -166,20 +203,69 @@ def reader():
     return posix_read
 
 
-def walk(read, start):
+INITIAL_PID_NAMESPACE = 4026531836  # PROC_PID_INIT_INO: the inode of the host's own PID namespace
+INITIAL_USER_MAP = ("0", "0", "4294967295")  # /proc/self/uid_map of the host's own user namespace
+
+
+def namespace_facts():
+    """Return (this process's PID namespace inode, whether /proc/1's PID namespace link reads and differs from this
+    process's, whether its user namespace is not the host's), or None where /proc has no namespaces to read."""
+    if not os.path.isdir("/proc/self/ns"):
+        return None
+    try:
+        mine = os.readlink("/proc/self/ns/pid")
+        inode = int(mine.partition("[")[2].rstrip("]"))
+    except (OSError, ValueError):
+        raise Unreadable("this process's PID namespace cannot be read") from None
+    try:
+        differs = os.readlink("/proc/1/ns/pid") != mine
+    except OSError:
+        differs = False  # another user's init: a person's own terminal cannot read it, so it says nothing
+    try:
+        with open("/proc/self/uid_map", encoding="ascii") as handle:
+            lines = [line.split() for line in handle.read().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        raise Unreadable("this process's user namespace cannot be read") from None
+    return inode, differs, lines != [list(INITIAL_USER_MAP)]
+
+
+def namespace_hides():
+    """Say whether a PID namespace hides this process's parents where its chain ends at pid 0 or 1: `unshare -pf` (an
+    agent starts the step in a new PID namespace, so its parent reads as 0) as a person without privilege must also make
+    a user namespace (`-U`). A host's own namespace, a container's (its own user namespace is the host's) and a
+    person's terminal read as clear; a PID namespace that is not the host's and a user namespace that is not the host's,
+    or a /proc/1 in another PID namespace, read as hiding, and a namespace that cannot be read does too."""
+    facts = namespace_facts()
+    if facts is None:
+        return False
+    inode, differs, own_user_space = facts
+    return inode != INITIAL_PID_NAMESPACE and (differs or own_user_space)
+
+
+def walk(read, start, hides=None):
     """Return ("agent", name) for the first agent among the ancestors from pid `start`, ("unreadable", pid) when a
-    link cannot be read or the chain is too long or loops, and (None, None) when the chain ends with no agent."""
+    link cannot be read or the chain is too long or loops, and (None, None) when the chain ends with no agent. A chain
+    that ends at pid 0 or 1 inside a namespace that hides the real parents (namespace_hides) is "unreadable"."""
+    hides = namespace_hides if hides is None else hides
+
+    def ended(at):
+        """Return the end of a chain at pid 0 or 1: clear, or unreadable when a namespace hides what is above."""
+        try:
+            return ("unreadable", at) if hides() else (None, None)
+        except Unreadable:
+            return "unreadable", at
+
     pid, seen = start, set()
     for _ in range(MAX_HOPS):
         if pid <= 0:
-            return None, None
+            return ended(pid)
         if pid in seen:
             return "unreadable", pid
         seen.add(pid)
         try:
             found = read(pid)
         except Unreadable:
-            return (None, None) if pid <= 1 else ("unreadable", pid)
+            return ended(pid) if pid <= 1 else ("unreadable", pid)
         if found is None:
             return None, None
         pid, names = found[0], found[1]

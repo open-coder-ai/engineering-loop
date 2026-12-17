@@ -125,6 +125,7 @@ def file_url(path):
 
 
 PERSON_ONLY_REASON = "person step: runs in CI or a person's terminal, not under an agent"
+CI_VALUES = ("true", "1", "yes", "on")  # what CI is set to on the hosted runners and in other systems
 PERSON_ONLY_SKIPPED = []  # the tests this process skipped as person-only (none in CI: there a skip is a failure)
 _UNDER_AN_AGENT = []
 
@@ -142,10 +143,10 @@ def under_an_agent():
 
 def person_only_verdict(agent=None, ci=None):
     """Return "run", "skip" or "fail" for a person-only test: it runs where no agent is a parent; under an agent it is
-    skipped, and where CI is "true" it fails, so CI can never skip one without anyone knowing."""
+    skipped, and where CI is set (true, 1, yes, on, in any case) it fails, so CI can never skip one without anyone knowing."""
     agent = under_an_agent() if agent is None else agent
     ci = os.environ.get("CI") if ci is None else ci
-    return "run" if not agent else "fail" if ci == "true" else "skip"
+    return "run" if not agent else "fail" if str(ci).strip().lower() in CI_VALUES else "skip"
 
 
 def person_only(test):

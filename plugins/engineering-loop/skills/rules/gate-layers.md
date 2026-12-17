@@ -208,10 +208,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
     still needs the hook's grant. In a person's own terminal, with no such ancestor, nothing changes. The read fails
     safe: a parent that exists and cannot be read (no `/proc` entry, no `ps`, no Windows snapshot), a chain that loops
     or is longer than 64, counts as an agent's. It reads `/proc` on Linux, `ps` on macOS and a toolhelp snapshot on
-    Windows. Still holds, as the limit that is left: a step started so that no agent is among its parents (a process
-    the agent detaches, which the system gives to its reaper, with the markers cleared) is not seen, and a step run
-    with an environment that has no `CLAUDE_CODE_SESSION_ID` finds no grant to use, so it is refused even after an
-    Allow; the person's prompt is what holds those.
+    Windows (a `node.exe` or other runtime ancestor is read by its command line, and one whose command line cannot be
+    read counts as an agent's). A chain that ends at pid 0 or 1 inside a PID namespace that is not the host's, with a
+    user namespace that is not the host's (`unshare -Urpf`, with or without `--mount-proc`: the parent reads as 0) or a
+    `/proc/1` in another PID namespace, counts as an agent's too; a container's own namespace and a user namespace
+    alone do not. Still holds, as the limits that are left: a step started so that no agent is among its parents is not
+    seen (`tmux new-session -d`, `screen -dm`, `setsid`, `nohup ... &` and `systemd-run`, which the system gives to its
+    reaper; a root `unshare -p` with no user namespace and `--mount-proc`; a rootless container's own shell reads as
+    hiding, so a person there runs the step from the host), and a step run with an environment that has no
+    `CLAUDE_CODE_SESSION_ID` finds no grant to use, so it is refused even after an Allow; the person's prompt is what
+    holds those.
   - Still holds: a session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant,
     or runs the step where the hook does not see it within ten minutes of a prompt the person denied, takes the step
     without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`

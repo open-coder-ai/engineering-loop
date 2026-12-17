@@ -51,6 +51,14 @@ COMPUTED_NAME = re.compile(r"\b(?:export|declare|typeset|readonly|env)\b[^;&|\n]
                            r"[\"']?\S*(?:\$\{?\w+\}?|`[^`]*`|\$\([^)]*\))\S*=")
 LOOP_NAME = re.compile(r"ENGINEERING_LOOP(?!_SPECS|_ITEM|_ALLOWED|_FEATURE)")
 NAME_VERBS = re.compile(r"\b(?:eval|declare|typeset|printf\s+-v|read|export|unset|env|set|source)\b|(?:^|\s)\.\s")
+DRIVER_NAMES = r"(?:ENGINEERING_LOOP_ALLOWED|ENGINEERING_LOOP_FEATURE|CLAUDE_PROJECT_DIR)"  # what the driver sets
+DRIVER_SCRIPT = re.compile(r"run_in_checkout|run_in_worktree")
+DRIVER_BUILT = re.compile(r"\bprintf\s+-v\s+" + DRIVER_NAMES + r"\b|\bread\b[^;&|\n]*\b" + DRIVER_NAMES + r"\b")
+DRIVER_PREFIX = re.compile(r"(?<![\w-])" + DRIVER_NAMES + "=")
+SHELL_FUNCTION = re.compile(r"\(\s*\)\s*\{|\bfunction\s+\w+")
+DRIVER_REFUSAL = ("loop settings: {how} sets what the driver sets for an item session (ENGINEERING_LOOP_ALLOWED, "
+                  "ENGINEERING_LOOP_FEATURE, CLAUDE_PROJECT_DIR) by printf -v, read or a function's prefix, and runs "
+                  "run_in_checkout.py or run_in_worktree.py: run the script without setting them.")
 EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
 # a read of any loop variable: $NAME, ${NAME}, ${#NAME}, ${NAME+x}, ${NAME:+x}, ${NAME-x}, ${NAME:-x} (a default that
 # holds no $ or backtick); ${NAME=x}, ${NAME:=x} assign and are not matched (HOME_DEFAULT judges the home's)
@@ -87,6 +95,9 @@ def home_override(command, how="a command"):
         if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
             found.append(value)
     bare = READ_OF_LOOP.sub("", EXPANSION_OF_HOME.sub("", prose))  # a mention in python's data is no command
+    if DRIVER_SCRIPT.search(command) and (DRIVER_BUILT.search(prose)
+                                          or SHELL_FUNCTION.search(prose) and DRIVER_PREFIX.search(prose)):
+        return [DRIVER_REFUSAL.format(how=how)]
     if found or HOME_UNSET.search(command) or COMPUTED_NAME.search(command) \
             or LOOP_NAME.search(bare) and NAME_VERBS.search(bare) and not (HOME_ASSIGN.search(command) and not found) \
             or HOME_VARIABLE.search(command) and STEP_SCRIPT.search(command):
