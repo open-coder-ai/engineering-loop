@@ -69,6 +69,7 @@ test_gate_wrappers
 test_git_routing
 test_hook_seen_count
 test_hook_seen_env
+test_intake_fix
 test_lazy_fetch_paths
 test_lock_strict
 test_loop_gate
@@ -100,6 +101,7 @@ test_readme_contracts
 test_repin_gate_layout2
 test_run_log_hook
 test_run_trace
+test_runlog_fix
 test_select_tests
 test_skill_commands
 test_skill_eval

@@ -32,6 +32,7 @@ test_no_git
 test_project_close_finish
 test_run_log_background
 test_run_log_hook
+test_runlog_fix
 test_save_file_input
 test_save_findings_mentions
 test_save_findings_tidy

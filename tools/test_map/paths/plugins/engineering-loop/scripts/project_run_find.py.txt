@@ -1,0 +1,3 @@
+test_figure
+test_runlog_fix
+test_skill_commands

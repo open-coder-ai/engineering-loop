@@ -13,6 +13,7 @@ test_gate_unread_item
 test_git_routing
 test_guard_packs_choice
 test_headless_rules
+test_intake_fix
 test_lazy_fetch_paths
 test_loop_migrate
 test_preflight

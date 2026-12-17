@@ -120,8 +120,9 @@ def wait_for(process, command, seconds):
     """Wait for the command's leader for at most seconds, then sweep its group; return its exit code."""
     import project_run
     project_run.join_job(process)
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))  # so the cleanup below runs
+    for name in ("SIGTERM", "SIGHUP"):  # a terminate or a hang-up of this helper ends the command too
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, _frame: sys.exit(128 + number))  # so cleanup runs
     try:
         project_run.wait_leader(process, seconds)
     except subprocess.TimeoutExpired:

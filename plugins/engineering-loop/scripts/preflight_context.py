@@ -31,7 +31,8 @@ def build_context(args, words):
     folder = os.path.abspath(path if split else check_backlog.folder_of(path))
     pre = read(os.path.join(folder, "preflight.md"))
     if pre is None:
-        raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
+        raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}; name the split folder in full, "
+                       "[specs repo]/[project]/[split], the folder the specs repo holds (a path is read from here)")
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
             "folder_mode": loop_paths.production_root(root) is None,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": requires_checks,

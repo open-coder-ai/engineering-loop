@@ -99,6 +99,7 @@ test_project_verify_layout2
 test_record_lock
 test_repin_gate_layout2
 test_run_in_worktree
+test_runlog_fix
 test_session_environment
 test_skill_commands
 test_skill_eval

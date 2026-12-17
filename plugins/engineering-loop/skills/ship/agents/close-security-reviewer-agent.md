@@ -31,7 +31,7 @@ findings file, to confirm each earlier row is fixed. No other agent's findings.
 - Soften a finding because the code is internal, behind a login, or "only a test"
 - Skip a file because it is large, generated, or looks reviewed; report each changed file you could not read as a `non-blocking:` row whose text starts `not read: [path]`
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
-  and run it in the same command (the gate refuses each)
+  and run it in the same command (the gate may refuse these)
 
 ## Red flags
 No line yet: none has a recorded source.
