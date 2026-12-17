@@ -18,10 +18,13 @@ Version 0.3.88.
     Windows, then `~/.config/gh`: the first one set, not the first that exists (n25). `origin_key` reads a UNC path
     (`\\server\share\prod`) as the local path git reads, so two spellings of one repository are one key (n26).
     `file:///C:\x` is the path `C:\x`, not `C:\C:\x` (n27).
-  - A backlog.md or feature.md that is not UTF-8 stops with exit 2 (`loop_md`) or a NotSet (`loop_features`) naming the
-    file, not a traceback (n28). `command_value` on Windows quotes an empty argument and one that starts with a quote,
-    so `split_command` reads each back; an argument with both quote kinds has no such spelling and raises ValueError
-    instead of coming back changed (n31).
+  - A feature.md that is not UTF-8 stops `loop_features` with exit 2 and an error that names the file (a NotSet from
+    `loop_features_git.read_text`), not a traceback; `loop_md.read_text` raises `NotUtf8`, a UnicodeDecodeError whose
+    message names the file (callers that take such bytes for a cut record catch it as before). The check scripts that
+    read backlog.md still end with a traceback that now names the file, not exit 2: that needs a catch in
+    `check_backlog.py`, left to CHECKS-FIX-2 (n28). `command_value` on Windows quotes an empty argument and one that
+    starts with a quote, so `split_command` reads each back; an argument with both quote kinds has no such spelling and
+    raises ValueError instead of coming back changed (n31).
   - The way back of a half-migrated folder adds the step a failed step before its commit needs: `restore --staged
     --worktree --source=HEAD` puts the staged moves back (n29); `refuse_half_migrated` moved to `loop_migrate_check`
     (`loop_migrate.py` 498 to 481 lines, its baseline lowered).

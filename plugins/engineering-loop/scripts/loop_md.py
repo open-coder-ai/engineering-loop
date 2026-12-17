@@ -107,14 +107,26 @@ def read_bounded(descriptor):
     return b"".join(chunks)
 
 
+class NotUtf8(UnicodeDecodeError):
+    """The bytes of a file are not UTF-8 text; its message names the file. It stays a UnicodeDecodeError (a ValueError),
+    so a caller that takes such bytes for a cut record or an unreadable one still catches it as before."""
+
+    def __init__(self, path, error):
+        super().__init__(error.encoding, error.object, error.start, error.end, error.reason)
+        self.path = path
+
+    def __str__(self):
+        return f"cannot check {shown(self.path)}: it is not UTF-8 text ({super().__str__()}); save it as UTF-8"
+
+
 def read_text(path):
     """Return the file's text; stop (cannot check) naming it when it is a directory, over 2 MB or gives no data in 5 s.
 
     Every caller needs the file for its verdict, so none skips an unreadable one. Any type but a directory is read, as
     before (a pipe, a device, /dev/stdin, a process substitution), but never past 2 MB and never waiting on a stalled
     writer: the descriptor is non-blocking and the whole read has a 5 s deadline. A FIFO nobody writes to reads as
-    empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 stop (cannot check), naming the
-    file.
+    empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 raise NotUtf8, a
+    UnicodeDecodeError that names the file.
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
@@ -137,8 +149,8 @@ def read_text(path):
         stop(f"cannot check {shown(path)}: it is over {MAX_BYTES // 1024 // 1024} MB")
     try:
         return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    except UnicodeDecodeError:
-        stop(f"cannot check {shown(path)}: it is not UTF-8 text; save it as UTF-8, then run it again")
+    except UnicodeDecodeError as error:
+        raise NotUtf8(path, error) from None
 
 
 def write_atomic(path, text):

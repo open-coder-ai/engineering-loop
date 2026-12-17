@@ -20,6 +20,7 @@ from helpers import SCRIPTS, run_script, write
 from test_verify_checkouts_p5c import Base
 
 sys.path.insert(0, SCRIPTS)
+import loop_features  # noqa: E402
 import loop_features_git  # noqa: E402
 import loop_features_state  # noqa: E402
 import loop_md  # noqa: E402
@@ -155,7 +156,9 @@ class FileUrl(unittest.TestCase):
 
 
 class NotUtf8(unittest.TestCase):
-    """Item 28: a backlog.md or feature.md that is not UTF-8 stops with exit 2 naming the file, not a traceback."""
+    """Item 28: a backlog.md or feature.md that is not UTF-8 is named in the error, not met with a bare
+    UnicodeDecodeError. loop_features stops with exit 2 (NotSet); loop_md's read raises a UnicodeDecodeError that names
+    the file, because callers (the run summary's cut records, pr_text_check) catch it and decide for themselves."""
 
     def setUp(self):
         """Make a folder with a file of Latin-1 bytes and one of UTF-8."""
@@ -169,13 +172,14 @@ class NotUtf8(unittest.TestCase):
         with open(self.good, "wb") as handle:
             handle.write("caf\u00e9\n".encode("utf-8"))
 
-    def test_loop_md_names_the_file_and_exits_2(self):
-        with mock.patch.object(sys, "stderr") as err, self.assertRaises(SystemExit) as raised:
+    def test_loop_md_raises_a_unicode_error_that_names_the_file(self):
+        with self.assertRaises(UnicodeDecodeError) as raised:
             loop_md.read_text(self.bad)
-        self.assertEqual(raised.exception.code, 2)
-        shown = "".join(call.args[0] for call in err.write.call_args_list)
-        self.assertIn("backlog.md", shown)
-        self.assertIn("UTF-8", shown)
+        self.assertIsInstance(raised.exception, loop_md.NotUtf8)
+        self.assertEqual(raised.exception.path, self.bad)
+        self.assertIn(self.bad, str(raised.exception))
+        self.assertIn("not UTF-8", str(raised.exception))
+        self.assertIsInstance(raised.exception, ValueError)  # a caller that caught ValueError still does
 
     def test_the_features_reader_names_the_file_in_a_notset(self):
         with self.assertRaises(loop_paths.NotSet) as raised:
@@ -183,7 +187,7 @@ class NotUtf8(unittest.TestCase):
         self.assertIn(self.bad, str(raised.exception))
         self.assertIn("UTF-8", str(raised.exception))
 
-    def test_a_feature_md_that_is_not_utf8_refuses_the_drop_naming_the_file(self):
+    def test_a_feature_md_that_is_not_utf8_refuses_the_drop_naming_the_file_and_the_command_exits_2(self):
         folder = os.path.join(self.root, "feature")
         os.makedirs(folder)
         with open(os.path.join(folder, "feature.md"), "wb") as handle:
@@ -191,17 +195,26 @@ class NotUtf8(unittest.TestCase):
         with self.assertRaises(loop_paths.NotSet) as raised:
             loop_features_state.is_dropped(folder)
         self.assertIn(os.path.join(folder, "feature.md"), str(raised.exception))
-
-    def test_a_script_that_reads_it_exits_2_with_no_traceback(self):
-        code, out, err = run_script("check_backlog.py", self.bad)
-        self.assertEqual(code, 2, out + err)
-        self.assertNotIn("Traceback", err)
-        self.assertIn("backlog.md", err)
+        with mock.patch.object(loop_features, "run", side_effect=raised.exception), \
+                mock.patch.object(sys, "stderr") as err:
+            self.assertEqual(loop_features.main(["drop", "x"]), 2)
+        self.assertIn("feature.md", "".join(call.args[0] for call in err.write.call_args_list))
 
     def test_a_utf8_file_and_a_missing_one_read_as_before(self):
         self.assertEqual(loop_md.read_text(self.good), "caf\u00e9\n")
         self.assertEqual(loop_features_git.read_text(self.good), "caf\u00e9\n")
         self.assertEqual(loop_features_git.read_text(os.path.join(self.root, "none.md")), "")
+
+    def test_the_run_summary_still_takes_a_cut_log_for_a_cut_log(self):
+        import collect_run_summary_log
+        log = os.path.join(self.root, "run-log.jsonl")
+        with open(log, "wb") as handle:
+            handle.write(b'{"kind": "x"}\n{"kind": "caf\xc3')  # cut inside a multibyte character
+        with mock.patch.object(collect_run_summary_log, "log_path", return_value=log), \
+                mock.patch.object(sys, "stderr") as err, self.assertRaises(SystemExit) as raised:
+            collect_run_summary_log.load(self.root)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("'repair'", "".join(call.args[0] for call in err.write.call_args_list))
 
 
 class WindowsCommand(unittest.TestCase):

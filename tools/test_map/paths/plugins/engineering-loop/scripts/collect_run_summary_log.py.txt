@@ -14,6 +14,7 @@ test_guard_scan
 test_keep_run_log
 test_lock_contention
 test_loop_md_bounded
+test_loop_paths_nits_b
 test_models
 test_no_git
 test_run_log_hook
