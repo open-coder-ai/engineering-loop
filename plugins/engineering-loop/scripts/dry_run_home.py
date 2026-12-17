@@ -10,6 +10,7 @@ import loop_paths
 import person_step
 from dry_run_agent import MARKER
 
+RUNNING = "running"  # last_report of a run that started and has not reported
 SANDBOXES = "dry-run-sandboxes.json"
 LAST = "dry-run.json"  # the pointer to the last sandbox started, in the person's own loop home
 HOME_FOLDER = "loop-home"  # in the sandbox: its own loop home (checkouts, grants, records, hook logs)
@@ -147,8 +148,10 @@ def record_sandbox(sandbox, token, lead="driver"):
     in the sandbox's own home, which the gate reads for its sessions and which clean does not trust.
 
     The record also holds who leads it, as the person passed it to start: a session in the sandbox can rewrite the
-    sandbox's marker file, so the report reads the lead from here."""
-    entry = None if token is None else {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
+    sandbox's marker file, so the report reads the lead from here. A started run is "running" until a report
+    overwrites it, so a run cut off or never reported is kept like a failed one."""
+    entry = None if token is None else {"token": token, "parent": os.path.dirname(sandbox), "lead": lead,
+                                        "last_report": RUNNING}
     write_record(person_home(), sandbox, entry)
     if token is not None:
         write_record(loop_paths.home(), sandbox, entry)
@@ -162,9 +165,11 @@ def in_home(sandbox, function, *args):
 
 
 def refuse_failed(sandbox, failed_too):
-    """Stop when the sandbox's last report failed, unless the person passed --failed-too: a failed run is evidence."""
-    if person_record().get(sandbox, {}).get("last_report") == "fail" and not failed_too:
-        raise Stop(f"{sandbox} has a failed dry run, which is evidence: left alone; a person removes it with "
+    """Stop when the sandbox's last report failed or never came, unless --failed-too: such a run is evidence."""
+    last = person_record().get(sandbox, {}).get("last_report")
+    if last in ("fail", RUNNING) and not failed_too:
+        what = "a failed dry run" if last == "fail" else "a dry run that never reported (cut off, or not finished)"
+        raise Stop(f"{sandbox} has {what}, which is evidence: left alone; a person removes it with "
                    "clean --failed-too")
 
 
