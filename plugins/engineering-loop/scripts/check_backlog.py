@@ -619,10 +619,7 @@ def approve_refusals(scope, folder, approving=None):
 
 
 def approval_findings(folder, files_read=None):
-    """Return the findings from comparing a project folder with its approval.json; raise ValueError if unreadable.
-
-    With `files_read` (a list), the number of files the one walk hashed is appended, so a caller need not walk again.
-    """
+    """Return the findings from comparing a project folder with its approval.json; raise ValueError if unreadable."""
     target = os.path.join(folder, APPROVAL)
     if not os.path.isfile(target):
         return [f"{APPROVAL} is missing: the folder has not been approved"]
@@ -633,8 +630,7 @@ def approval_findings(folder, files_read=None):
     except (ValueError, KeyError, TypeError):
         raise ValueError(f"{target} is not an approval record (no 'files' hashes)") from None
     now, links = tracked_files(folder)
-    if files_read is not None:
-        files_read.append(len(now))
+    files_read is None or files_read.append(len(now))  # verify counts a pass from this walk, not from another
     findings = link_findings(links)
     findings += [f"{shown(name)} was approved and is now missing" for name in approved if name not in now]
     findings += [f"{shown(name)} was changed after approval" for name in approved
@@ -648,7 +644,6 @@ def feature_approval_findings(folder, allowed=None, files_read=None):
 
     With `allowed` (a set of split contents: the approvals of a run that was amended), a feature approved with any of
     them stands, and one approved with another is not in the approval chain. None: the split as approved now.
-    With `files_read` (a list), the number of files the one walk hashed is appended.
     """
     target = os.path.join(folder, APPROVAL)
     split = os.path.dirname(folder)
@@ -662,8 +657,7 @@ def feature_approval_findings(folder, allowed=None, files_read=None):
     except (ValueError, KeyError, TypeError):
         raise ValueError(f"{target} is not a feature approval record (no 'files' hashes and 'split_content')") from None
     now, links = feature_files(folder)
-    if files_read is not None:
-        files_read.append(len(now))
+    files_read is None or files_read.append(len(now))
     findings = link_findings(links)
     if record.get("feature") != os.path.basename(folder):
         findings.append(f"the approval is of feature {record.get('feature')!r}, not {os.path.basename(folder)!r}: a "
@@ -696,10 +690,9 @@ def verify(path):
     if refused:
         print(f"REFUSED: {refused}")
         return 1
-    read = []  # the files the one walk hashed: a pass is counted from it, not from a second walk of the folder
+    read = []
     try:
-        findings = (feature_approval_findings(folder, files_read=read) if scope == "feature"
-                    else approval_findings(folder, read))
+        findings = (feature_approval_findings if scope == "feature" else approval_findings)(folder, files_read=read)
         count = read[0] if read and not findings else 0
     except (ValueError, OSError) as error:  # a file that cannot be read is "could not check" (2), not "changed" (1)
         stop(str(error))
