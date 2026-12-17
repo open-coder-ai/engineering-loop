@@ -1,1 +1,3 @@
 test_check6_tmpdir
+test_figure
+test_skill_commands

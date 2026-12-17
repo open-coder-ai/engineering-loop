@@ -1182,24 +1182,30 @@ class Regressions(Special):
             shutil.rmtree(folder, ignore_errors=True)
 
     def test_a_file_made_in_the_private_folder_by_another_process_is_a_refusal_not_a_traceback(self):
-        import tempfile
         checkout = self.prepare()
-        before = set(os.listdir(tempfile.gettempdir()))
+        own = self.own_temp_folder()
         with mock.patch.object(loop_paths.Snapshot, "fill", side_effect=FileExistsError(17, "File exists", "HEAD")):
             with self.assertRaises(loop_paths.NotSet):
                 loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
-        left = [name for name in set(os.listdir(tempfile.gettempdir())) - before if name.startswith("loop-git-")]
-        self.assertEqual(left, [])
+        self.assertEqual(os.listdir(own), [])
 
     def test_with_no_writer_no_private_folder_is_left_behind_after_fifty_calls(self):
-        import tempfile
         checkout = self.prepare()
-        before = {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("loop-git-")}
+        own = self.own_temp_folder()
         for _ in range(50):
             loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
             loop_paths.run_in(checkout, ["rev-parse", "HEAD"], capture_output=True, check=False)
-        after = {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("loop-git-")}
-        self.assertEqual(after - before, set())
+        self.assertEqual(os.listdir(own), [])
+
+    def own_temp_folder(self):
+        """Make the system temp folder, for this test only, a new empty one: what it holds is only this test's."""
+        import tempfile
+        own = tempfile.mkdtemp(prefix="loop-own-tmp-")
+        self.addCleanup(shutil.rmtree, own, True)
+        patcher = mock.patch.object(tempfile, "tempdir", own)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return own
 
     def own_checkout(self, name):
         """A repository the user owns (not a specs repo or a verify checkout), with one commit on `main`."""

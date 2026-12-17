@@ -15,9 +15,15 @@ Version 0.3.82.
   that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
   stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
   `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
-  suite. The box now reads those two files alone (`verify_box_scan.venv_configs`): a plain, small file named
+  suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
   pyvenv.cfg, no link, no listed secret; never the folder around it, so never the home folder. Measured on Linux
   (Landlock ABI 7); macOS runs no box (unmeasured there).
+- TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
+  retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
+  filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two
+  tests that counted the system temp folder count only their own. The test selector's map now refreshes its hook,
+  skill and template entries as well as the scripts' (a hooks change selected 4 of the 17 modules that name it), five
+  test modules no longer leave temp folders behind, and `tools/test_times.json` holds the times of the tests it lacked.
 - WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
   with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
   no longer lstats the root, so a spec folder that is a link or junction is read on the by-path walk. The runner probe

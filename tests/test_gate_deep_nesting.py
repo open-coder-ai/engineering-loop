@@ -80,7 +80,8 @@ class TooDeepToRead(unittest.TestCase):
 
     def test_watching_command_is_true_when_reading_overflows(self):
         with patch_gate("programs", mock.Mock(side_effect=RecursionError)):
-            self.assertTrue(gate_gitrepo.watching_command("echo hi", tempfile.mkdtemp()))
+            with tempfile.TemporaryDirectory() as folder:
+                self.assertTrue(gate_gitrepo.watching_command("echo hi", folder))
 
 
 class OrdinaryNesting(unittest.TestCase):
