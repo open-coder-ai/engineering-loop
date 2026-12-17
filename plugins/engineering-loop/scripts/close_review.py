@@ -19,6 +19,7 @@ import collect_run_summary as crs
 import gate_records
 import loop_paths
 import person_step
+from collect_run_summary_findings import round_family
 from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck
 from loop_md import console_replace, read_text, shown, stop
@@ -52,15 +53,22 @@ def accepted_rows(spec_dir):
     return {(row.get("head"), row.get("digest")): row.get("reason") for row in rows}
 
 
-def review(spec_dir, head):
-    """Return (the findings file's text, its path, its recorded counts) of the head's latest close review, or None."""
+def reviews(spec_dir, head):
+    """Return [(the findings file's text, its path, its recorded counts)]: for each findings file family, its latest
+    round's review of the head (the last recorded of a tie); [] when none. A family is the file name without -roundN,
+    and round numbers compare only within one: a review saved under another name is not an earlier or later round."""
     returns = [event for event in crs.load_or_empty(spec_dir) if event["kind"] == "agent" and event.get("head") == head
                and event.get("agent") == AGENT and event.get("task") == TASK and event.get("read")]
-    if not returns:
-        return None
-    event = max(returns, key=lambda found: crs.round_number(found["read"]))  # the latest round; the last of a tie
-    path = crs.findings_target(spec_dir, os.path.join(spec_dir, event["read"]))
-    return read_text(path), path, (event.get("blocking"), event.get("non_blocking"))
+    latest = {}
+    for position, event in enumerate(returns):  # the log's order is the order of the returns
+        family = round_family(event["read"])
+        if family not in latest or (crs.round_number(event["read"]), position) >= latest[family][0]:
+            latest[family] = ((crs.round_number(event["read"]), position), event)
+    found = []
+    for _, event in sorted(latest.values(), key=lambda item: item[0][1]):
+        path = crs.findings_target(spec_dir, os.path.join(spec_dir, event["read"]))
+        found.append((read_text(path), path, (event.get("blocking"), event.get("non_blocking"))))
+    return found
 
 
 def row_ids(rows):
@@ -74,17 +82,20 @@ def row_ids(rows):
 
 def open_rows(spec_dir, head):
     """Return ([(id, row)] open, why it cannot say or None); a row is open until a person accepts it for head."""
-    found = review(spec_dir, head)
-    if found is None:
+    found = reviews(spec_dir, head)
+    if not found:
         return [], f"no close security review is recorded for head {head}"
-    text, path, recorded = found
-    counts, message = crs.check_findings(text, path)
-    if counts is None:
-        stop(message)
-    if counts != recorded:
-        return [], f"{os.path.basename(path)} no longer matches the count recorded at end; a person reads it"
-    taken = accepted_rows(spec_dir)
-    return [(ident, row) for ident, row in row_ids(crs.blocking_lines(text)) if (head, ident) not in taken], None
+    taken, rows = accepted_rows(spec_dir), {}
+    for text, path, recorded in found:
+        counts, message = crs.check_findings(text, path)
+        if counts is None:
+            stop(message)
+        if counts != recorded:
+            return [], f"{os.path.basename(path)} no longer matches the count recorded at end; a person reads it"
+        for ident, row in row_ids(crs.blocking_lines(text)):
+            if (head, ident) not in taken:
+                rows.setdefault(ident, row)
+    return list(rows.items()), None
 
 
 def artefacts(spec_dir, events):

@@ -31,7 +31,7 @@ def human_problems(text, inner):
     found += [f"{heading}: {name} has more than one row." for name in dict.fromkeys(ids) if ids.count(name) > 1]
     found += [f"{heading}: the row of {cells[0]} has {len(cells)} cells; it must have 3 (ID, check, items)."
               for cells in rows if len(cells) > 3]
-    lines = section(text, "Human checks still to do")
+    lines = section(text, "Human checks still to do", raw=True)  # as written: a comment is what it looks for
     hidden = [("a code fence", any(line.strip().startswith(("```", "~~~")) for line in lines)),
               ("<details>", any(re.match(r"\s*<details\b", line, re.I) for line in lines)),
               ("<pre>", any(re.match(r"\s*<pre\b", line, re.I) for line in lines)),

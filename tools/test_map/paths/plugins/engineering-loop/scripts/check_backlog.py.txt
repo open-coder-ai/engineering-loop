@@ -22,6 +22,7 @@ test_gate_own_spec2
 test_git_routing
 test_guard_packs_choice
 test_headless_rules
+test_intake_fix
 test_loop_migrate
 test_names_convention
 test_person_step
