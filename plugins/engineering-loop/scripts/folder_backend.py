@@ -309,8 +309,7 @@ def do_verify(args):
 def pair(args):
     """Return (state, A's files, B's files) for the two snapshots named."""
     entries = chain(args.state)
-    first = pick(entries, args.a)
-    second = pick(entries, args.b or "latest")
+    first, second = pick(entries, args.a), pick(entries, args.b or "latest")
     return manifest_of(args.state, first), manifest_of(args.state, second), first["n"], second["n"], second
 
 
@@ -341,10 +340,8 @@ def do_changed(args):
 
 def text_of(data):
     """Return the text of bytes that are text (no NUL, valid UTF-8), else None."""
-    if b"\0" in data:
-        return None
     try:
-        return data.decode("utf-8")
+        return None if b"\0" in data else data.decode("utf-8")
     except UnicodeDecodeError:
         return None
 
@@ -415,10 +412,10 @@ def do_checkout(args):
 def parser():
     """Return the command-line parser."""
     top = argparse.ArgumentParser(description="Snapshot a plain folder and compare snapshots; best-effort, see the "
-                                              "module text for what it does not promise.")
+                                              "module text for what it does not promise.", allow_abbrev=False)
     top.add_argument("--state", required=True, help="the folder that holds the store")
     sub = top.add_subparsers(dest="command", required=True)
-    one = sub.add_parser("snapshot", help="take a snapshot of a folder")
+    one = sub.add_parser("snapshot", help="take a snapshot of a folder", allow_abbrev=False)
     one.add_argument("root")
     one.add_argument("--label", help="a note kept in the log entry")
     one.add_argument("--max-file-bytes", type=int, default=MAX_FILE_BYTES)
@@ -445,6 +442,9 @@ def main(argv=None):
     console_replace()
     args = parser().parse_args(argv)
     try:
+        if args.command == "snapshot":
+            import folder_step  # here, not at the top: only `snapshot` is a person's step
+            folder_step.check(sys.argv[1:] if argv is None else argv, Stop)
         COMMANDS[args.command](args)
     except Stop as error:
         print(f"error: {error}", file=sys.stderr)
