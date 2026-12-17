@@ -63,4 +63,4 @@ Models line, ask once (`models.md`) and record the answers with `run_models.py r
 never edit the settings file's Models line yourself.
 
 Project mode: run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` yourself (a layout-1 project;
-for a split, its folder `[project]/[split]`) before the split starts (`project-lead` step 1), and report each `fail`.
+for a split, its folder `[specs repo]/[project]/[split]`) before the split starts (`project-lead` step 1), and report each `fail`.

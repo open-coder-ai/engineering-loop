@@ -172,7 +172,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   after the prompt is the next prompt. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
-  `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
+  `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A step is the plugin's own script, by its real path: another file with a

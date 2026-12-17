@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.60.
+Version 0.3.66.
+
+- SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
+  (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
+  Allow prompt names the address and the specs repo, and the step runs in an agent's shell only on that grant, once. It
+  never changes or removes a remote, takes no path, `file:`, `ext::` or password address, and contacts nothing. The gate
+  still refuses `git remote add` in a specs repo, so the step is the only way. idea-to-pr names it when preflight check 3
+  fails for want of a remote (check 3's message names it too), and the short folder form at project-lead step 1 and run
+  is `[specs repo]/[project]/[split]`.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
