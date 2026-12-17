@@ -54,7 +54,8 @@ class Undo(unittest.TestCase):
         found = []
         snap = object.__new__(loop_paths.Snapshot)
         snap.top, snap.folder, snap.originals, snap.word = os.getcwd(), os.getcwd(), {"HEAD": b"a"}, "merge"
-        with mock.patch.object(loop_paths, "RAW_RUN", lambda argv, **kw: found.append((argv, kw["env"]))), \
+        with mock.patch.object(loop_paths, "RAW_RUN", lambda argv, **kw: found.append((argv, kw["env"])) or
+                                  subprocess.CompletedProcess(argv, 1, b"", b"")), \
                 mock.patch.object(loop_paths.Snapshot, "env", return_value={"GIT_DIR": "x"}), \
                 mock.patch.object(loop_paths.Snapshot, "resolve", side_effect=["aaa", "bbb"]), \
                 mock.patch.object(loop_paths.Snapshot, "private_now", return_value={}), \
