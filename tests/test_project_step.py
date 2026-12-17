@@ -1262,17 +1262,27 @@ class ParkAndUnpark(StepHarness):
                               env={**os.environ, **self.env, **person}, timeout=300)
         return done.returncode, done.stdout + done.stderr
 
+    def lead(self, *argv):
+        """Run a project_step.py step in an agent's shell (the lead's); return (exit code, output)."""
+        done = subprocess.run(self.argv(*argv), capture_output=True, text=True, check=False, timeout=300,
+                              env={**os.environ, **self.env, "CLAUDECODE": "1"})
+        return done.returncode, done.stdout + done.stderr
+
     def test_unpark_resume_and_run_deliver_the_parked_item_and_without_unpark_run_is_refused(self):
         self.ok("run", "--item", "W001")
         out = self.ok("run", "--item", "W002", code=1)
         self.assertIn("W002 is parked: changes an earlier item's locked test tests/test_w1.py", out)
         self.assertIn("project_run.py unpark --item W002", out)
         self.assertIn("the project is stopped", self.ok("run", "--item", "W002", code=2))
-        self.ok("resume")
-        self.assertIn("W002 cannot run now (parked)", self.ok("run", "--item", "W002", code=2))
+        self.assertTrue(self.status()["stopped"]["needs"].startswith("a person"), self.status()["stopped"])
+        got, out = self.lead("resume")  # F-644-1: its change needs approval, so the lead never resumes around it
+        self.assertEqual(got, 2, out)
+        self.assertIn("only a person lifts it", out)
+        self.assertIsNotNone(self.status()["stopped"])
         code, out = self.person("unpark", "--item", "W002")
         self.assertEqual(code, 0, out)
-        self.ok("resume")
+        self.assertEqual(self.lead("resume")[0], 0)  # unparked: the park no longer stands, the lead goes on
+        self.assertIsNone(self.status()["stopped"])
         self.ok("run", "--item", "W002")
         self.assertEqual(self.states()["W002"], "merged")
         self.assertEqual(self.head(), self.status()["items"]["W002"]["commit"])

@@ -16,7 +16,8 @@ WHAT = {
               "runs again",
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
                      "check first that no agent session of that item is still running",
-    "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "resume": "lift the stop that waits on you in {target} (one you made, the Stop after brake or an approval park), "
+              "so the agent's next resume carries the project on",
     "resume --approval": "re-pin the run of {target} to the amended approval, so every later feature runs under it "
                          "and no longer under the one it began with; read the amendment and what it changed first",
     "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "

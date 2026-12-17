@@ -17,10 +17,10 @@ class Refused(Exception):
 class Stopped(Exception):
     """A stop condition holds: exit 1, with what is needed."""
 
-    def __init__(self, reason, needs):
-        """Keep the reason and what the person must do."""
+    def __init__(self, reason, needs, person=False, item=None):
+        """Keep the reason and what is needed; `person` marks a stop only a person lifts (approval park, brake)."""
         super().__init__(reason)
-        self.reason, self.needs = reason, needs
+        self.reason, self.needs, self.person, self.item = reason, needs, person, item
 
 
 class NotNow(Refused):
@@ -103,5 +103,10 @@ def note_tip(status, tip):
 
 
 def stop_entry(stop):
-    """Return what status.json records for a stop: its reason and what is needed."""
-    return {"reason": stop.reason, "needs": stop.needs}
+    """Return what status.json records for a stop: its reason, what is needed, and whether only a person lifts it."""
+    entry = {"reason": stop.reason, "needs": stop.needs}
+    if getattr(stop, "person", False):
+        entry["person"] = True
+        if getattr(stop, "item", None):
+            entry["item"] = stop.item
+    return entry

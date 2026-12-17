@@ -21,10 +21,13 @@ import json
 import signal
 import traceback
 
+import check_backlog
 import dry_run_agent
 import folder_context
 import model_choice
+import person_step
 import project_run as run
+import project_run_stop
 import project_sync as sync
 import project_trust
 import tip_box
@@ -58,10 +61,33 @@ def start(ctx, backlog, args):
     return 0
 
 
+def held_by_a_person(ctx, status, args):
+    """Refuse an agent's resume of a stop only a person lifts (the `Stop after` brake, an approval park that stands):
+    only `resume --lift-stop`, run with the person's Allow at the app's prompt, lifts it. A person's own terminal is
+    free."""
+    signal = check_backlog.agent_signal()
+    if not signal:
+        return
+    held = project_run_stop.person_hold(status)
+    if not held and status["streak"]:  # the brake holds before any step records it
+        run.check_project(ctx, status["approval"])
+        if status["streak"] >= ctx["cfg"]["stop_after"]:
+            held = f"{run.STREAK_WORDS} {status['streak']} failed or parked features"
+    if not held:
+        return
+    if not args.lift_stop:
+        raise run.Refused(f"{held}: only a person lifts it, so run `project_step.py resume --lift-stop` at the app's "
+                          "permission prompt (the person's Allow), or report it and stop; never resume around it")
+    why = person_step.use_grant("project_step.py", getattr(args, "words", None) or ["resume", "--lift-stop"])
+    if why:
+        raise run.Refused(person_step.refusal("resume", signal, why))
+
+
 def resume(ctx, backlog, args):
     """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
     with run.synced(ctx):
         status = run.reopen_project(ctx, backlog)  # refuses on a person's stop, and while a session or run lives
+        held_by_a_person(ctx, status, args)
         status["stopped"] = None
         return guarded(ctx, status, lambda: resumed(ctx, status))
 
@@ -170,6 +196,10 @@ def main(argv=None):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         model_choice.add_flags(sub)  # start names them; resume, tip and run use the recorded answer unless given again
+        if name == "resume":
+            sub.add_argument("--lift-stop", action="store_true", help="a person's step: lift a stop only a person "
+                             "lifts (the Stop after brake, an approval park); an agent runs it only with the person's "
+                             "grant")
         sub.add_argument("--split", help="layout 2: the split to drive (start and reopen name it; a run finds it from "
                                          "the feature; tip, resume and finish take the only started one)")
         if name == "run":

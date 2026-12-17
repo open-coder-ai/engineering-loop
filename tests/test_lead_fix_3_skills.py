@@ -40,11 +40,13 @@ class ParkedRetry(unittest.TestCase):
         self.assertRegex(FAILED, rf"parked.{{0,600}}{RESUME}.{{0,100}}the same `retry`")
 
     def test_the_park_stop_is_the_leads_to_resume_not_the_persons(self):
-        self.assertRegex(STOPS, rf"is parked: to run it again from the start.{{0,300}}{RESUME}.{{0,200}}yourself")
+        self.assertRegex(STOPS, rf"the lead: project_step\.py resume, then project_step\.py retry.{{0,300}}{RESUME}.{{0,200}}yourself")
+        self.assertRegex(STOPS, r"a person \.\.\. unpark.{0,200}report it and stop")
+        self.assertIn("project_step.py resume --lift-stop", STOPS)
 
     def test_the_stop_after_run_and_a_persons_stop_are_still_the_persons(self):
         """Control: the brake and a stop a person made stay theirs to lift."""
-        self.assertIn("only the person's `resume` lifts it", STOPS)
+        self.assertIn("never resume around it", STOPS)
         self.assertIn("A stop the person made themselves", STOPS)
 
 
