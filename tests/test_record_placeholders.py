@@ -110,7 +110,7 @@ class NoPlaceholder(unittest.TestCase):
                 self.assertEqual(hidden_text.hiding(one), [])
         park = [one for one in found if "a person must look" in one][0]
         self.assertIn("a person runs project_run.py unpark --item W002 --repo PATH [--split SPLIT], then "
-                      "project_run.py resume --repo PATH [--split SPLIT]", park)
+                      "project_step.py resume or project_run.py resume (the committed lock's sha256 ", park)
         self.assertNotIn("tests_accepted", park)
         self.assertNotIn("accept --repo", park)
 
