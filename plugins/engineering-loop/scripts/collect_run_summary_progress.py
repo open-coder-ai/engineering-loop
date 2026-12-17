@@ -78,6 +78,16 @@ def backup_path(spec_dir):
 BACKUP_LIMIT = 64 * 1024
 
 
+RULED_LINE = re.compile(r"(- T\d+ \| [^|]* \| )(.*)", re.DOTALL)
+
+
+def cut_reason(line):
+    """Return a copy's line cut the way a live one is (only its reason, to RULED_LIMIT); a line of no known form is cut
+    whole, so the copy of a long line is the line itself and the two are one entry."""
+    found = RULED_LINE.fullmatch(line)
+    return found.group(1) + found.group(2)[:RULED_LIMIT] if found else line[:RULED_LIMIT]
+
+
 def backup_lines(spec_dir):
     """Return the lines of the copy; stop (exit 2) when it is no regular file or over 64 KB; a missing one is empty."""
     path = backup_path(spec_dir)
@@ -100,7 +110,7 @@ def backup_lines(spec_dir):
         data = os.read(descriptor, BACKUP_LIMIT)
     finally:
         os.close(descriptor)
-    return [line[:RULED_LIMIT] for line in data.decode("utf-8", "replace").splitlines()]
+    return [cut_reason(line) for line in data.decode("utf-8", "replace").splitlines()]
 
 
 def file_ruled_out(spec_dir):
@@ -198,10 +208,6 @@ def progress(args):
     """Refresh the facts line and Ruled out: block of .run/progress.md (the agent writes the rest), or compare it."""
     if args.compare:
         return compare_progress(args)
-    if args.state and not args.task:
-        stop("--state needs --task")
-    if args.state and args.state not in TASK_STATES:
-        stop(f"--state is one of {', '.join(TASK_STATES)}")
     if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
         stop("--ruled-out needs --task T[nn] and the approach with its reason")
     if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):

@@ -4,9 +4,9 @@ import sys
 
 from loop_md import console_replace
 from collect_run_summary_agent import begin, end, save_evidence, save_findings
-from collect_run_summary_budget import budget, budget_lock, commit_id, whole  # noqa: F401
+from collect_run_summary_budget import budget, budget_lock, commit_id, positive, whole  # noqa: F401
 from collect_run_summary_findings import (  # noqa: F401
-    blocking_lines, check_findings, digest, findings, findings_rel, findings_target, round_number,
+    blocking_lines, check_findings, digest, findings, findings_rel, findings_target, plain_count_line, round_number,
 )
 from collect_run_summary_log import (  # noqa: F401
     MODEL_GROUPS, PLUGIN_DIR, REQUIRED, REVIEWERS, STAGES, load_or_empty, repair,
@@ -53,7 +53,7 @@ def main(argv=None):
     rec.add_argument("--reproduced", type=int, help="finding-check: blocking findings you reproduced (0 if none)")
     rec.add_argument("--security-routed", type=int, help="finding-check: security findings routed without reproduction")
     rec.add_argument("--sent-back", type=int, help="finding-check: findings you did not reproduce and sent back")
-    rec.add_argument("--count", type=int, help="question: how many were asked in the batch (default 1)")
+    rec.add_argument("--count", type=positive, help="question: how many were asked in the batch (default 1)")
     rec.add_argument("--pack-item", action="append", help="finding-check: the check-pack item of a finding; repeat")
     rec.set_defaults(run=record)
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
@@ -150,8 +150,7 @@ def main(argv=None):
     prg.add_argument("spec_dir", help="the spec folder in the specs repo")
     prg.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     prg.add_argument("--stage", choices=STAGES, help="the stage now running; seeds a new file, the agent keeps it")
-    prg.add_argument("--task", help="task ID of --ruled-out or --state")
-    prg.add_argument("--state", help=f"that task's state, checked: {', '.join(TASK_STATES)}")
+    prg.add_argument("--task", help="task ID of --ruled-out")
     prg.add_argument("--ruled-out", help="an approach tried and ruled out, with its reason; needs --task")
     prg.add_argument("--fingerprint", help="the failing output's fingerprint for --ruled-out")
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
