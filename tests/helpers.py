@@ -52,7 +52,7 @@ SH = shutil.which("sh") or "/bin/sh"
 
 
 PEAK_MB_SOURCE = """
-def peak_mb():
+def peak_mb(process=None):
     try:
         import resource
     except ImportError:
@@ -69,10 +69,11 @@ def peak_mb():
         call = ctypes.windll.psapi.GetProcessMemoryInfo
         call.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
         ctypes.windll.kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-        call(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(info), info.cb)
+        handle = ctypes.windll.kernel32.GetCurrentProcess() if process is None else int(process._handle)
+        call(handle, ctypes.byref(info), info.cb)  # a child's handle still answers once the child has exited
         return info.peak // 1048576
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
-"""  # source for a child process: the peak size of the process in MB, where `resource` exists or not (Windows)
+"""  # source for a child process: the peak size in MB of this process, or of a Popen's child on Windows (where `resource` is missing)
 
 
 def mkfifo(path):

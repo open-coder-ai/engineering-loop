@@ -85,7 +85,7 @@ ALIAS_DEPTH = 5
 
 # 4: a missing gate script refuses on loop/* and project/* too; 3: project/* refused with no python too;
 # 2: any name under loop/ is a loop branch; 1 (no line) knew loop/NNN-* only
-HOOK_VERSION = 4
+HOOK_VERSION = 5
 
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"

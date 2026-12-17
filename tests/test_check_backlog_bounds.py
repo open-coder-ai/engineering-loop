@@ -1,9 +1,11 @@
 """W2-01: check_backlog.py lists and reads the project folder bounded: tracked files, the mock folder, design/."""
 import contextlib
+import cProfile
 import hashlib
 import io
 import json
 import os
+import pstats
 import random
 import stat
 import subprocess
@@ -403,6 +405,22 @@ def put(folder, name, data):
         handle.write(data)
 
 
+def sparse_truncate(path, size):
+    """Truncate a file to `size`; on Windows mark it sparse first, so NTFS does not allocate and zero the whole length
+    (the 1 TiB the test names came out as 29 GB on the hosted runner: a disk cost that is not what the test times)."""
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        call = ctypes.WinDLL("kernel32").DeviceIoControl
+        call.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID,
+                         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        with open(path, "r+b") as handle:
+            call(msvcrt.get_osfhandle(handle.fileno()), 0x900C4, None, 0, None, 0, ctypes.byref(wintypes.DWORD(0)),
+                 None)  # FSCTL_SET_SPARSE; a refusal leaves the file as before
+    os.truncate(path, size)
+
+
 MB = 2 ** 20
 BIG_FILES = {  # review-217 H1: single files over 2 MB that main approved and verified
     "a 5 MB PNG": {"notes/mock.png": 5 * MB},
@@ -553,12 +571,40 @@ class Edges(Runs):
     def test_files_past_the_hash_cap_stop_the_walk_without_reading(self):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
-        os.truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        profile = cProfile.Profile()
         start = time.monotonic()
+        profile.enable()
+        inner = time.monotonic()
         code, out = self.in_process("approve", folder, "--by", "Ann")
+        inner = time.monotonic() - inner
+        profile.disable()
+        seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
-        self.assertLess(time.monotonic() - start, QUICK)
+        if seconds >= QUICK:  # name where the time went: the calls that took the longest, not a guess
+            shown = io.StringIO()
+            pstats.Stats(profile, stream=shown).sort_stats("cumulative").print_stats(14)
+            lines = [line[:150] for line in shown.getvalue().splitlines() if line.strip()]
+            self.fail(f"{seconds:.1f} s in all, {inner:.1f} s in the approve call; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}\n" + "\n".join(lines))
+
+    def sizes(self, folder, name):
+        """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
+        entry = next(entry for entry in os.scandir(folder) if entry.name == name)
+        start = time.monotonic()
+        os.close(os.open(entry.path, os.O_RDONLY | getattr(os, "O_BINARY", 0)))
+        return (f"listing size {entry.stat(follow_symlinks=False).st_size}, lstat size {os.lstat(entry.path).st_size}, "
+                f"an open takes {time.monotonic() - start:.1f} s")
+
+    def test_the_listing_says_the_size_a_file_was_truncated_to(self):
+        """Records, where this system can say, whether a listing holds a file's current size (the failure names both)."""
+        folder = self.build()
+        put(folder, "notes/grown.bin", b"")
+        path = os.path.join(folder, "notes", "grown.bin")
+        sparse_truncate(path, 2 ** 40)
+        entry = next(entry for entry in os.scandir(os.path.dirname(path)) if entry.name == "grown.bin")
+        self.assertEqual(entry.stat(follow_symlinks=False).st_size, os.lstat(path).st_size,
+                         f"listing {entry.stat(follow_symlinks=False).st_size}, lstat {os.lstat(path).st_size}")
 
     def test_a_file_the_listing_says_is_past_the_hash_cap_is_never_opened(self):
         folder = self.build()
@@ -634,6 +680,18 @@ class FollowUps(Runs):
             code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
         self.assertTrue(swapped)
         return code, out
+
+    @LINKS
+    def test_a_spec_folder_reached_through_a_link_is_read_on_either_walk(self):
+        """L4 finding 1: the folder asked for may itself be a link or junction; only what is listed below is checked."""
+        folder = self.build()
+        linked = os.path.join(os.path.dirname(folder), "spec-link")
+        os.symlink(folder, linked)
+        for fd_walk in (True, False) if check_backlog.FD_WALK else (False,):
+            with self.subTest(fd_walk=fd_walk), mock.patch.object(check_backlog, "FD_WALK", fd_walk):
+                code, out = self.in_process("approve", linked, "--by", "Ann", cap=CAP)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("changed while it was read", out)
 
     @LINKS
     def test_a_subfolder_swapped_for_a_link_before_it_is_listed_is_not_walked(self):

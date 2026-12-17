@@ -1,4 +1,5 @@
 test_diff_text_hardened
 test_figure
 test_loop_md_bounded
+test_pipe_read_chunks
 test_skill_commands
