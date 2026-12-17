@@ -9,7 +9,26 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.56.
+Version 0.3.57.
+
+- TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
+  - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
+    `pip-compile --generate-hashes` writes it) passes the preflight, and an option hidden on a continuation line is
+    still refused. An edit to a file that `-r` names is in the stamp, so the venv is updated, not reused. A changed
+    interpreter or version makes a new venv (`venv --clear`) and the line says "rebuilt on the new interpreter". "No
+    matching distribution" and "could not find a version" are named as a package or version not found, not as a network
+    failure (a dead network, which ends with the same words after its retries, is still one). A comment that names
+    pytest no longer counts as having it, and a nested `-r` file does.
+  - Folder mode: a status publish takes its snapshot when `--specs` names a folder below the recorded specs folder
+    (the names were taken under the wrong folder). A `--state` equal to the root no longer snapshots its own store.
+  - Scrub keeps a `<!` or `<?` that opens no comment, declaration or processing instruction (`List<? extends X>`,
+    ``a<!b`` in a code span, a fenced `(?<!\\)`), and a declaration with no closing `>`; it removed them, and the text
+    to the next `>` or to the end. The import check accepts `-->` in a table cell and `a < b`, `< !--` and `-- >` in a
+    feature's item title (the skill's own escapes); a tag, `<!`, `-->` and `--!>` in a title are still refused.
+  - `hidden_text.hiding` names a link-definition comment (`[//]: # (x)`, `[x]: <> "y"`), which GitHub does not show.
+    Its code-span reading is linear (a line of backtick runs of growing length took 6.57 s at 320 KB).
+  - `ignore_build_output.py` no longer counts a root-anchored `/x` as the unanchored `x`; `guard_scan.py` prints the
+    JSON "not run" line for `--format=json` too.
 
 - WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
   Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer

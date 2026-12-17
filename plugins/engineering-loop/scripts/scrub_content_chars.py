@@ -67,24 +67,38 @@ def drop_entities(text, found):
     return ENTITY.sub(swap, text)
 
 
+OPENER = re.compile(r"<!--|<!\[CDATA\[|<![A-Za-z]|<\?[A-Za-z_:]")  # a comment or a declaration, as Markdown reads one
+
+
 def drop_comments(text, found):
-    """Remove HTML comments (an unterminated one to the end) and other <!...> or <?...> declarations."""
-    out, position, other = [], 0, -2
+    """Remove HTML comments (an unterminated one to the end) and declarations, CDATA and processing instructions.
+
+    A `<!` or `<?` that opens none of those (`<!\\`, `<? extends`, `a<!b` in a code span) is text and stays; so does a
+    declaration with no closing `>`, as Markdown shows it as written. A declaration cannot hold a backtick.
+    """
+    out, position, close_at, tick = [], 0, {}, -2
     while True:
         check_clock()
-        start = text.find("<!", position)
-        if other != -1 and other < position:
-            other = text.find("<?", position)
-        if other != -1 and (start == -1 or other < start):
-            start = other
-        if start == -1:
+        opener = OPENER.search(text, position)
+        if opener is None:
             out.append(text[position:])
             return "".join(out)
+        start, kind = opener.start(), opener.group(0)
+        close = "-->" if kind == "<!--" else "]]>" if kind.endswith("[") else ">"
+        if close not in close_at or close_at[close] < start + 2:
+            close_at[close] = text.find(close, start + 2)  # the next close at or after here: found once, not per opener
+        end = close_at[close]
+        if end == -1 and kind != "<!--":
+            out.append(text[position:])
+            return "".join(out)
+        if tick != -1 and tick < start:
+            tick = text.find("`", start)  # the next backtick at or after here: found once, not per opener
+        if end != -1 and kind != "<!--" and -1 != tick < end:
+            out.append(text[position:start + 2])
+            position = start + 2
+            continue
         out.append(text[position:start])
-        close = "-->" if text.startswith("<!--", start) else ">"
-        end = text.find(close, start + 2)
         found["html_comment"] = found.get("html_comment", 0) + 1
         if end == -1:
             return "".join(out)
         position = end + len(close)
-
