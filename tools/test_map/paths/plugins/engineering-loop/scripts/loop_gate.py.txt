@@ -49,6 +49,7 @@ test_gate_own_specs
 test_gate_parse
 test_gate_plain_corpus
 test_gate_plain_work
+test_gate_plugin_holes
 test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_project_active

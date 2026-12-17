@@ -121,16 +121,16 @@ DEFAULTED = re.compile(r"\$\{" + NAME + r":?[-=+]")
 
 
 def ansi(body):
-    """Return the text bash makes of the body of a $'...' word."""
+    """Return the text bash makes of the body of a $'...' word: it ends at the first NUL escape, as a C string does."""
     def made(found):
         number = found.group(1) or found.group(2) or found.group(3)
         if number or found.group(4):
             code = int(number, 16) if number else int(found.group(4), 8) % 256
-            return chr(code) if 0 < code < 0x110000 else ""
+            return chr(code) if 0 < code < 0x110000 else "\0" if code == 0 else ""
         if found.group(5):
             return chr(ord(found.group(5)) & 31)
         return ESCAPES.get(found.group(6), found.group(6) if found.group(6) in "\\'\"?" else found.group(0))
-    return CODED.sub(made, body)
+    return CODED.sub(made, body).split("\0")[0]
 
 
 def literal(command):

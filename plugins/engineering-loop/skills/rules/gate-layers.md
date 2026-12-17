@@ -815,19 +815,23 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   counts as a write, for any program that does not only read (the read-only list, `find` without an action that
   writes or runs, and git's reads are in SECURITY.md), and so do the words of a command piped into `xargs` or
   `parallel` running a writer. An interpreter or shell reads its script, a copy reads its sources, tar counts the
-  folder it extracts into and the archive it writes, a copy's or move's destination above the folder counts only
+  folder it extracts into (`-C dir`, `-Cdir`, `--directory=dir`, any unique prefix of a long option, a bundle such as
+  `-xvC dir`, and the cwd when there is no `-C`) and the archive it writes, a copy's or move's destination above the folder counts only
   when what it copies would land on the way (`cp -rT`, `x/.`, a source of that name), and `/` counts only for
   removers. An inline program's quoted literal that reaches the folder counts beside a write or remove call, with
   `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PLUGIN_ROOT}` filled from the hook's environment as the shell fills them. The
   arguments after a `sh|bash|dash|zsh|ksh -c` script are put in the script where it uses them (`$1`..`$9`, `${N}`,
   `"$@"`, `$@`, `$*`, `$0` where the script reads it) and the result is judged as any command, so an argument is the
-  word it becomes: a copy's source only reads, its destination and a redirect target (`>`, `>>`, `>|`) write. A script
+  word it becomes (an argument with a `"`, or a `"x$@"` word, is read as the script it cannot model): a copy's source only reads, its destination and a redirect target (`>`, `>>`, `>|`) write. A script
   it cannot model (`shift`, `set --`, `$#`, `${@:2}`, `${1:-x}`, `eval`, a function, a loop over the arguments, a
   variable set from one) is read as: every argument is an argument of each writer the script names (a copy, `tee`, a
   remover, an interpreter, a redirect to a positional). Both hold in any folder, known repo or not (best effort: a
   script that builds the argument's name, or rereads it through a variable it sets, is not seen). A git
   `checkout`, `restore`, `reset`, `stash`, `clean`, `merge`, `pull` and the like in a repo inside or holding the
-  folder is refused, unless every pathspec lands elsewhere. When the folder is inside the repo the command runs in
+  folder is refused, unless every pathspec lands elsewhere (a `:/` or `:(top)` pathspec counts from the repo top,
+  a `:!` one only excludes, a list with no path selects all, and `--pathspec-from-file` is read, or refused when it
+  cannot be). A Windows device prefix (`\\?\`, `//?/`, `\\.\`) and a name's case or trailing dots are read as the
+  file system reads them. When the folder is inside the repo the command runs in
   and that repo is off an item branch, the writes are the plugin's own development and pass. Another folder that is
   only named `plugins/engineering-loop` is not guarded. Limits: a path built at run time (`$(echo <plugin>)`,
   `/proc/self/cwd` from inside it), a folder that arrives on stdin (`xargs -I{} env -C {} ...`) and a program's own
