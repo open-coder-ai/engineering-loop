@@ -114,7 +114,8 @@ def within(place, top, windows=None):
     if os.name == "nt" if windows is None else windows:
         top = os.path.realpath(top)
     place, top = os.path.normcase(place), os.path.normcase(top)
-    return place == top or place.startswith(top + os.sep)
+    below = top if top.endswith((os.sep, "/")) else top + os.sep  # a drive or filesystem root already ends in one
+    return place == top or place.startswith(below)
 
 
 def git_dirs(top, contained=True):

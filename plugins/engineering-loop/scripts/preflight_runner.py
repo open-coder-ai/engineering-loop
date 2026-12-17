@@ -32,6 +32,26 @@ def session_env(ctx, found):
     return toolchain.with_venv(env, ctx["root"])
 
 
+def made(root, program):
+    """Return the program to run, or None when a path the install makes is not there yet; a bare name is as it is.
+
+    A test command names a venv interpreter as `.venv/bin/python` on every system; where the separator is a backslash
+    the same venv holds `.venv/Scripts/python.exe` (the Windows layout), so that is looked for too."""
+    if "/" not in program and os.sep not in program:
+        return program
+    here = os.path.join(root, program)
+    if os.path.exists(here):
+        return program
+    if os.sep == "\\":
+        parts = program.replace("\\", "/").split("/")
+        base = parts[-1] if parts[-1].lower().endswith(".exe") else parts[-1] + ".exe"
+        tail = ["Scripts" if part == "bin" else part for part in parts[:-1]] + [base]
+        for choice in (tail, parts[:-1] + [base]):
+            if os.path.exists(os.path.join(root, *choice)):
+                return os.path.join(root, *choice)
+    return None
+
+
 def probe_runner(ctx, commands):
     """Probe each distinct test runner the commands name; return (status, line) where status is pass, fail or skipped.
 
@@ -49,14 +69,21 @@ def probe_runner(ctx, commands):
         env = session_env(ctx, project_run.read_preflight(ctx["pre"]))
     except project_run.Refused as error:
         return "fail", f"cannot build the item session's environment ({error}); a person must correct it"
+    notes, passed = [], []
     for name, argv in runners.items():
         program = argv[0]
-        if ("/" in program or os.sep in program) and not os.path.exists(os.path.join(ctx["root"], program)):
-            return "skipped", f"runner `{name}` not probed: {program} does not exist yet (the Install command makes it)"
-        code, out = run([toolchain.resolve(program, env), *argv[1:]], ctx["root"], min(ctx["timeout"], 120), env=env)
+        found = made(ctx["root"], program)
+        if found is None:
+            notes.append(f"runner `{name}` not probed: {program} does not exist yet (the Install command makes it)")
+            continue
+        code, out = run([toolchain.resolve(found, env), *argv[1:]], ctx["root"], min(ctx["timeout"], 120), env=env)
         if code != 0:
             last = [line for line in (out or "").splitlines() if line.strip()][-1:] or ["no output"]
             return "fail", (f"`{name}` does not run under PYTHONNOUSERSITE=1, the environment every item session gets "
                             f"({last[0].strip()[:100]}); install {name} in the interpreter's own site-packages or "
                             "the project's venv (the Install command), not the user site, then run preflight again")
-    return "pass", f"{', '.join(runners)} imported under PYTHONNOUSERSITE=1, as in an item session"
+        passed.append(name)
+    if not passed:
+        return "skipped", notes[0]
+    line = f"{', '.join(passed)} imported under PYTHONNOUSERSITE=1, as in an item session"
+    return "pass", line + "".join(f"; {note}" for note in notes)

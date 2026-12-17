@@ -102,6 +102,60 @@ class Runner(Case):
         self.assertEqual(status, "skipped")
         self.assertIn("not probed", message)
 
+    def venv_python(self, *folders):
+        """Make an empty file at this path under the repo (never run: the probe's run is replaced) and return it."""
+        path = os.path.join(self.repo, *folders)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8"):
+            pass
+        return path
+
+    def probe_with_separator(self, separator, commands):
+        """Probe these commands with os.sep as given and the runner call recorded, not made; return (answer, argvs)."""
+        argvs = []
+
+        def recording(argv, *args, **kwargs):
+            """Record the program the probe would run and say it imported."""
+            argvs.append(argv)
+            return 0, ""
+
+        with mock.patch.object(preflight_runner.os, "sep", separator), mock.patch.object(preflight_runner, "run", recording):
+            return preflight_runner.probe_runner(self.ctx(), commands), argvs
+
+    def test_a_windows_venv_has_its_interpreter_in_scripts_not_bin(self):
+        """L4 finding 4: where the separator is a backslash, `.venv/bin/python` is `.venv/Scripts/python.exe`."""
+        made = self.venv_python(".venv", "Scripts", "python.exe")
+        answer, argvs = self.probe_with_separator("\\", [".venv/bin/python -m pytest"])
+        self.assertEqual(answer, ("pass", "pytest imported under PYTHONNOUSERSITE=1, as in an item session"))
+        self.assertEqual([os.path.normcase(os.path.normpath(argv[0])) for argv in argvs],
+                         [os.path.normcase(os.path.normpath(made))])
+
+    def test_the_bin_form_is_not_taken_for_a_windows_venv_where_the_separator_is_a_slash(self):
+        self.venv_python(".venv", "Scripts", "python.exe")
+        answer, argvs = self.probe_with_separator("/", [".venv/bin/python -m pytest"])
+        self.assertEqual(answer[0], "skipped")
+        self.assertEqual(argvs, [])
+
+    def test_with_no_windows_interpreter_either_the_probe_is_skipped_and_names_the_path_it_was_given(self):
+        with mock.patch.object(preflight_runner.os, "sep", "\\"):
+            status, message = preflight_runner.probe_runner(self.ctx(), [".venv/bin/python -m pytest"])
+        self.assertEqual(status, "skipped")
+        self.assertIn(".venv/bin/python does not exist yet", message)
+
+    def test_a_runner_not_made_yet_does_not_hide_the_ones_after_it(self):
+        """The first runner's interpreter is missing: the second is still probed, and its failure is reported."""
+        status, message = preflight_runner.probe_runner(
+            self.ctx(), [".venv/bin/python -m pytest", "python3 -m el_env_missing_runner"])
+        self.assertEqual(status, "fail")
+        self.assertIn("`el_env_missing_runner` does not run", message)
+
+    def test_a_runner_that_passes_after_a_skipped_one_is_a_pass_that_names_what_was_not_probed(self):
+        status, message = preflight_runner.probe_runner(
+            self.ctx(), [".venv/bin/python -m pytest", "python3 -m json"])
+        self.assertEqual(status, "pass")
+        self.assertIn("json imported under PYTHONNOUSERSITE=1", message)
+        self.assertIn("runner `pytest` not probed: .venv/bin/python does not exist yet", message)
+
 
 class LatestRun(unittest.TestCase):
     """The newest CI run on a branch is success, failure, blocked, none or unknown, and a run never read is unknown."""

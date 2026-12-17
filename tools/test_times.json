@@ -8343,6 +8343,23 @@
   "test_dry_run_running.RunningRun.test_a_report_overwrites_running_with_its_result": 1.626,
   "test_dry_run_running.RunningRun.test_a_run_cut_off_before_any_report_is_kept_by_a_plain_clean": 0.61,
   "test_dry_run_running.RunningRun.test_a_run_that_reported_a_pass_is_cleaned_as_before": 1.515,
-  "test_dry_run_running.RunningRun.test_start_records_running": 0.381
+  "test_dry_run_running.RunningRun.test_start_records_running": 0.381,
+  "test_check_backlog_bounds.Edges.test_the_listing_says_the_size_a_file_was_truncated_to": 0.001,
+  "test_check_backlog_bounds.FollowUps.test_a_spec_folder_reached_through_a_link_is_read_on_either_walk": 0.008,
+  "test_git_hook_py_launcher.PyLauncher.test_a_py_that_cannot_run_python_3_is_not_used_and_a_loop_branch_refuses": 0.027,
+  "test_git_hook_py_launcher.PyLauncher.test_only_py_on_path_runs_the_gate_with_minus_3_on_a_loop_branch": 0.037,
+  "test_git_hook_py_launcher.PyLauncher.test_python3_and_python_come_first_and_get_no_minus_3": 0.025,
+  "test_git_hook_py_launcher.PyLauncher.test_the_gate_stopping_through_py_is_the_hooks_exit": 0.013,
+  "test_loop_paths_windows.Names.test_a_device_namespace_path_is_returned_as_written_not_made_a_share_on_a_server_named_dot": 0.0,
+  "test_loop_paths_windows.Names.test_a_filesystem_root_contains_what_is_below_it": 0.0,
+  "test_loop_paths_windows.Names.test_a_specs_repo_at_a_drive_root_contains_its_own_git_folder": 0.0,
+  "test_preflight_runner.Runner.test_a_runner_not_made_yet_does_not_hide_the_ones_after_it": 0.317,
+  "test_preflight_runner.Runner.test_a_runner_that_passes_after_a_skipped_one_is_a_pass_that_names_what_was_not_probed": 0.303,
+  "test_preflight_runner.Runner.test_a_windows_venv_has_its_interpreter_in_scripts_not_bin": 0.326,
+  "test_preflight_runner.Runner.test_the_bin_form_is_not_taken_for_a_windows_venv_where_the_separator_is_a_slash": 0.312,
+  "test_preflight_runner.Runner.test_with_no_windows_interpreter_either_the_probe_is_skipped_and_names_the_path_it_was_given": 0.254,
+  "test_select_checks.SelectChecks.test_the_diff_is_read_line_by_line_as_io_stringio_read_it_without_holding_it_again": 0.036,
+  "test_pipe_read_chunks.Chunks.test_the_bytes_under_at_and_over_the_cap_come_back_as_one_read_gave_them": 0.677,
+  "test_pipe_read_chunks.Chunks.test_a_cap_of_256_mb_never_asks_for_more_than_1_mb": 0.0
  }
 }

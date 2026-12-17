@@ -42,7 +42,10 @@ def real_folder(entry):
 
 
 def under(path, root, dir_fd):
-    """Stop when, with no folder descriptor, the file is a link or a folder from it up to root became one."""
+    """Stop when, with no folder descriptor, the file or a folder from it up to (not counting) root became a link.
+
+    root is the folder the walk was asked to read, as the descriptor walk opens it: a root that is itself a link or a
+    junction is the person's own choice, so only what the walk listed below it is checked."""
     if dir_fd is not None:
         return
     here = path
@@ -51,7 +54,7 @@ def under(path, root, dir_fd):
             if is_link(os.lstat(here)):
                 changed(path)
             above = os.path.dirname(here)
-            if root is None or above == here or len(above) < len(root):
+            if root is None or above == here or len(above) <= len(root):
                 return
             here = above
     except OSError:
