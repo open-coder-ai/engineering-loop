@@ -28,3 +28,17 @@ def launcher_command(tokens, program):
 def runs_later(tokens, program):
     """Say whether the words are at or batch running a job (not listing or removing one)."""
     return program(tokens[0]) in LATER and (tokens[1:2] or [""])[0] not in LATER_READS
+
+
+LAUNCHERS = ("git", "busybox", "xargs", "parallel", "find", "direnv", "ssh", "nix-shell", "npx", "npm", "docker",
+             "podman")
+
+
+def launches(tokens, program):
+    """Say whether the command is itself a program that runs another command (a wrapper, a shell, git, a launcher): its
+    own words are then the other command's, judged where that one is. Any other program keeps its own words judged,
+    whatever shell word or git word a later argument is."""
+    name = program(tokens[0])
+    import gate_wrappers  # read when called: it imports this module
+    return name in gate_wrappers.SPECS or name in gate_wrappers.SHELLS or name in gate_wrappers.FOLDER_PROGRAMS \
+        or name in LAUNCHERS or launcher_command(tokens, program) is not None
