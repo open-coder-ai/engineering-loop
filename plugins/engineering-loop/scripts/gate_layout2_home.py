@@ -60,10 +60,19 @@ READ_OF_LOOP = re.compile(r"\$\{#?ENGINEERING_LOOP\w*(?::?[-+][^}$`]*)?\}|\$ENGI
 MESSAGE_TEXT = re.compile(r"""(\s(?:-m|--message|--body|-b|--title|-t|--notes)(?:=|\s+))(?:"[^"$`\\]*"|'[^']*')""")
 
 
+SEARCH_TEXT = re.compile(
+    r"""(?<![\w-])((?:grep|egrep|fgrep|rg|ag|ack|echo|printf)(?:\s+-[-\w=]+)*\s+|--grep(?:=|\s+))"""
+    r"""(?:"[^"$`\\]*"|'[^']*')""")
+RUNS_TEXT = re.compile(r"\b(?:eval|bash|sh|zsh|dash|ksh|source|exec|xargs|python[\d.]*|perl|ruby|node|ssh|su|sudo)\b|"
+                       r"(?:^|\s)\.\s")
+
+
 def without_messages(command):
     """Return the command with each quoted message that follows -m, --message, --body, --title or --notes (a commit's
-    or a pull request's text, with no $ or backtick) emptied: its words are prose, not commands."""
-    return MESSAGE_TEXT.sub(lambda found: found.group(1) + '""', command)
+    or a pull request's text, with no $ or backtick) and each quoted pattern or text a search or echo takes emptied:
+    its words are prose, not commands. A command that also runs text (a shell, eval, xargs...) keeps its strings."""
+    command = MESSAGE_TEXT.sub(lambda found: found.group(1) + '""', command)
+    return command if RUNS_TEXT.search(command) else SEARCH_TEXT.sub(lambda found: found.group(1) + '""', command)
 
 
 def home_override(command, how="a command"):

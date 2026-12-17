@@ -7792,6 +7792,8 @@
   "test_gate_step_env.EnvOptionsAreRead.test_an_env_that_clears_nothing_is_not_refused": 0.222,
   "test_gate_step_env.EnvOptionsAreRead.test_each_clearing_form_is_refused_with_xargs_and_with_the_step_itself": 0.243,
   "test_gate_step_env.EnvOptionsAreRead.test_the_hook_refuses_the_records_command": 0.388,
-  "test_gate_fix_l1.AMentionOfTheHomeInDataIsNotACommand.test_a_message_that_mentions_the_home_passes": 0.23
+  "test_gate_fix_l1.AMentionOfTheHomeInDataIsNotACommand.test_a_message_that_mentions_the_home_passes": 0.23,
+  "test_gate_step_env.EnvOptionsAreRead.test_a_correct_env_or_assignment_still_passes": 1.385,
+  "test_gate_step_env.EnvOptionsAreRead.test_a_step_under_another_name_and_every_clearing_form_are_refused_whatever_the_command_names": 1.735
  }
 }

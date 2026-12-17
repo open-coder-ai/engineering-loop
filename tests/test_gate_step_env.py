@@ -54,3 +54,19 @@ class EnvOptionsAreRead(Case):
         for clear in ("env", "env -0", "env -C /tmp", "env --null", "env PYTHONUTF8=1", "env -u FOO", "env --uns=FOO"):
             with self.subTest(clear=clear):
                 self.assertIsNone(gate_step_env.changed(clear.split() + tokens, tokens, {}, {}))
+
+    def test_a_step_under_another_name_and_every_clearing_form_are_refused_whatever_the_command_names(self):
+        """The reviewer's line (a link to loop_gate.py run through xargs) and the plain forms."""
+        for command in (f"echo accept-config --repo R | env -u CLAUDECODE -u AI_AGENT xargs python3 /d/lg.py",
+                        "unset CLAUDECODE", "CLAUDECODE= ls", "AI_AGENT= ls", "env -i ls", "env --ignore-env ls",
+                        "env --unset=CLAUDECODE ls", "env -u CHOCK_AGENT_COMMIT ls", "unset AI_AGENT; ls"):
+            with self.subTest(command=command):
+                self.assertTrue(gate_step_env.clearing(command), command)
+                self.assertIn("marker", self.refused(command))
+
+    def test_a_correct_env_or_assignment_still_passes(self):
+        for command in ("env FOO=1 ls", "FOO=1 ls", "env PYTHONUTF8=1 python3 x.py", "env -u FOO ls", "CLAUDECODE=1 ls",
+                        "unset FOO", "env -C /tmp ls"):
+            with self.subTest(command=command):
+                self.assertEqual(gate_step_env.clearing(command), [], command)
+                self.assertNotIn("marker", self.hook(command) and self.refused(command) or "")

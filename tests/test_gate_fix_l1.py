@@ -179,7 +179,9 @@ class AMentionOfTheHomeInDataIsNotACommand(Run3):
     def test_a_message_that_mentions_the_home_passes(self):
         """Judged by home_override itself: a commit in this repo is refused by other rules of the gate."""
         text = "document how ENGINEERING_LOOP_HOME is read and set by the hook"
-        for command in (f'git commit -s -m "{text}"', f"git commit -m '{text}' -m 'more'",
+        for command in ("git commit -m 'docs: read ENGINEERING_LOOP_HOME once'", "grep -rn 'set ENGINEERING_LOOP_HOME' docs",
+                        "git log --grep='read ENGINEERING_LOOP_HOME'", "echo 'read ENGINEERING_LOOP_HOME'",
+                        f'git commit -s -m "{text}"', f"git commit -m '{text}' -m 'more'",
                         f'gh pr create --title t --body "{text}"', f"git commit -s -F - <<'EOF'\n{text}\nEOF",
                         f"git commit -s -F - <<EOF\n{text}\nEOF"):
             with self.subTest(command=command):
@@ -189,7 +191,8 @@ class AMentionOfTheHomeInDataIsNotACommand(Run3):
         self.assert_refused([
             "export ENGINEERING_LOOP_HOME=/tmp/x", "ENGINEERING_LOOP_HOME=/tmp/x ls", "env ENGINEERING_LOOP_HOME=/tmp/x ls",
             "unset ENGINEERING_LOOP_HOME", 'git commit -m "x"; read ENGINEERING_LOOP_HOME',
-            'eval "read ENGINEERING_LOOP_HOME"', 'git commit -m "export ENGINEERING_LOOP_HOME=/tmp/x"',
+            'eval "read ENGINEERING_LOOP_HOME"', "echo 'read ENGINEERING_LOOP_HOME' | bash",
+            "grep x f; read ENGINEERING_LOOP_HOME", "ENGINEERING_LOOP_HOME=/tmp/x grep a b", 'git commit -m "export ENGINEERING_LOOP_HOME=/tmp/x"',
             "bash <<EOF\nexport ENGINEERING_LOOP_HOME=/tmp/x\nEOF",
             "cat > plan.md <<EOF\n$(unset ENGINEERING_LOOP_HOME)\nEOF",
             "cat > plan.md <<EOF\n`unset ENGINEERING_LOOP_HOME`\nEOF",
