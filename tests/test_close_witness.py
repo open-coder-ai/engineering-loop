@@ -119,6 +119,8 @@ class Begin(Witness):
 
     def test_a_crafted_begin_leaves_the_accepted_rows_byte_identical(self):
         for name in ("begun", "x\n{\"begun\": 1}", "a b", "..", ACCEPTED):
+            if os.name == "nt" and "\n" in name:
+                continue  # Windows cannot name a folder with a line feed: there is nothing to craft
             folder = os.path.join(self.spec, name)
             os.makedirs(folder, exist_ok=True)
             code, out = self.begin(spec=folder, head=OTHER)

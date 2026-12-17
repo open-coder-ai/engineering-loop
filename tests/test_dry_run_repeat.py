@@ -250,7 +250,7 @@ class Runs(Repeat):
         code, out, started = self.run_k2()
         self.assertEqual(code, 0, out)
         self.assertEqual(len(started), 4)
-        self.assertTrue(all(argv[0] == sys.executable for argv in started))
+        self.assertTrue(all(os.path.normcase(argv[0]) == os.path.normcase(sys.executable) for argv in started))
         sandboxes = [one["sandbox"] for one in self.report()["runs"]]
         self.assertEqual(len(set(sandboxes)), 4)
         self.assertEqual([os.path.basename(one) for one in sandboxes],

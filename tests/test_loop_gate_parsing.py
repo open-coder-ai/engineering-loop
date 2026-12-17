@@ -26,6 +26,11 @@ UNREADABLE = base.UNREADABLE
 class Parsing(base.Blind):
     """The PreToolUse hook reads the common shapes of a command; each is judged like its plain form."""
 
+    def setUp(self):
+        """Spell the folders as a bash command line must: / (bash reads an unquoted backslash as an escape)."""
+        super().setUp()
+        self.repo, self.tools, self.plain = (path.replace("\\", "/") for path in (self.repo, self.tools, self.plain))
+
     def refused_from(self, command, says="spec first", cwd=None, names_repo=False):
         """The command, run from a folder, is refused with a reason, and silent where the loop knows no repo."""
         self.assertIn(says, self.hook(command, cwd=cwd) or "", command)

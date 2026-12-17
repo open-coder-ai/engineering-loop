@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, accept_config, run_script, write
+from helpers import SCRIPTS, RepoCase, accept_config, bashed, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import interpreter  # noqa: E402
@@ -174,7 +174,7 @@ class AcceptConfig(Case):
 
     def script(self):
         """Return the accept-config command line, written out."""
-        return f'python3 {os.path.join(SCRIPTS, "loop_gate.py")} accept-config --repo {self.repo}'
+        return f'python3 {bashed(os.path.join(SCRIPTS, "loop_gate.py"))} accept-config --repo {bashed(self.repo)}'
 
     def test_the_prompt_names_each_setting_it_records(self):
         self.change()

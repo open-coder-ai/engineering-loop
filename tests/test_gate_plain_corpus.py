@@ -136,7 +136,7 @@ class SpecsInside(Cells, Round4):
         mine = tempfile.TemporaryDirectory()
         self.addCleanup(mine.cleanup)
         self.mine = os.path.realpath(mine.name)
-        self.homed = {"HOME": self.mine}
+        self.homed = {"HOME": self.mine, "USERPROFILE": self.mine}  # Windows reads ~ from USERPROFILE
         self.loop_home = os.path.join(self.mine, ".engineering-loop")
         self.inside = os.path.join(self.loop_home, "specs")
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, bashed, write
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -50,7 +50,8 @@ class PluginBase(TrustBase):
                 if not skill and name not in names:
                     os.environ.pop(name, None)
             return any(MARK in item for item in self.refusals(command.format(
-                scripts=self.scripts, spec=self.spec, file=self.file, root=self.root, skill=self.skill), self.repo))
+                scripts=bashed(self.scripts), spec=bashed(self.spec), file=self.file, root=bashed(self.root),
+                skill=bashed(self.skill)), self.repo))
 
 
 
