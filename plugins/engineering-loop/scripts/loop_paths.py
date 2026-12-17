@@ -13,7 +13,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unicodedata
 import uuid
@@ -46,6 +45,7 @@ from loop_paths_snapfiles import (
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
 )
 import loop_paths_restore as restore
+from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
 from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
@@ -56,7 +56,6 @@ ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
-LOCK = ".reserve.lock"
 RECORD_LOCK = ".record.lock"
 RECORD_LOCK_TRIES = 1200
 
@@ -1204,66 +1203,10 @@ class Snapshot:
                 return line.split(" ", 1)[0]
         return None
 
-    def git_out(self, args, index=None, data=None):
-        """Run git on the private folder for the rollback; return its stdout, or None when it failed."""
-        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
-        if index:
-            env["GIT_INDEX_FILE"] = index
-        done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top,
-                        *args], capture_output=True, check=False, timeout=GIT_LIMIT, env=env, input=data)
-        return done.stdout if done.returncode == 0 else None
-
-    def keep_staged(self, before, after):
-        """After `reset --keep` to `before`, put back each file the person had staged that the reset rewrote or
-        removed (git saw it as unchanged against the commit the command made); return what could not be put back."""
-        old = os.path.join(self.folder, "index.before")
-        with open(old, "wb") as handle:
-            handle.write(self.originals.get("index") or b"")
-        listing = ["ls-files", "-s", "-z"]
-        wanted = restore.to_restore(
-            restore.index_entries(self.git_out(listing, index=old)),
-            restore.index_entries(self.git_out(listing)),
-            restore.tree_entries(self.git_out(["ls-tree", "-r", "-z", before])),
-            restore.tree_entries(self.git_out(["ls-tree", "-r", "-z", after])))
-
-        def checkout(paths):
-            """Write these files from the index the command started with."""
-            return self.git_out(["checkout-index", "-f", "-z", "--stdin"], index=old,
-                                data=b"\0".join(paths) + b"\0") is not None
-        return restore.put_back(self.top, wanted, checkout)
-
     def rollback(self):
-        """Undo what git did to the work tree when its result cannot be applied: where a command that moves the work
-        tree moved HEAD, put the work tree and the (private) index back to the commit HEAD was at, keeping any local
-        change (`reset --keep`) and every staged file. A command that does not touch the work tree (commit) needs no
-        reset. Return what is left that could not be put back (the caller says it)."""
-        left = []
-        try:
-            before, after = self.resolve(self.originals), self.resolve(self.private_now())
-            if before and before != after and self.word in MOVERS:
-                env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
-                done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C",
-                                self.top, "reset", "--keep", "-q", before], capture_output=True, check=False,
-                               timeout=GIT_LIMIT, env=env)
-                if done.returncode != 0:
-                    left.append("the work tree is as the command left it (a local change stopped the reset)")
-                else:
-                    left.extend(f"{name} (staged, not put back)" for name in self.keep_staged(before, after or before))
-        except (NotSet, OSError, subprocess.SubprocessError):
-            left.append("the work tree was not verified")
-        self.restore_modes()
-        return left
-
-    def undo_applied(self, applied, real, common):
-        """Write the original bytes back to every real file the sync-back already wrote; return the names that could
-        not be put back."""
-        left = []
-        for rel in reversed(applied):
-            try:
-                write_below(real if in_git_folder(rel) else common, rel, self.originals.get(rel), self.base(rel))
-            except (NotSet, OSError):
-                left.append(rel)
-        return left
+        """Undo what git did to the work tree when its result cannot be applied (see loop_paths_restore); return
+        what is left that could not be put back."""
+        return restore.rolled_back(self)
 
     def undone(self):
         """Return what can be said after an undo: checked against the state before the command, never assumed."""
@@ -1340,14 +1283,7 @@ class Snapshot:
                         applied.append(rel)  # a write that fails half way is put back too
                         self.sync(rel, data, descriptor)
                 except (NotSet, OSError, subprocess.TimeoutExpired) as error:
-                    left = [f"{rel} (git's file, not put back)" for rel in self.undo_applied(applied, real, common)]
-                    left += self.rollback()
-                    if left:
-                        note = f"; left as it is: {', '.join(left)}"
-                        if isinstance(error, NotSet):
-                            raise NotSet(f"{error}{note}") from error
-                        sys.stderr.write(f"loop: git {self.word} in {self.top} was rolled back{note}\n")
-                    raise
+                    raise restore.failed(self, error, applied, real, common)
             finally:
                 below.close(real)
                 below.close(common)
@@ -1805,87 +1741,6 @@ def save(args):
             return 2
     print(f"saved: specs for {key} go to {folder}")
     return 0
-
-
-LOCK_STALE = 120  # seconds with no refresh after which a reservation lock is taken to have no holder
-LOCK_BEAT = 20  # seconds between the holder's refreshes of its lock's time
-LOCK_TRIES = 1200  # tries, 0.05 s apart, to take a reservation lock
-
-
-class Held(str):
-    """The path of a held reservation lock; `token` is what the file holds (only the holder removes it) and `beat` the
-    thread that refreshes the file's time while it is held."""
-    token = ""
-    stop = None
-
-
-def holds(lock):
-    """True when the lock file still holds this holder's token."""
-    try:
-        with open(lock, encoding="utf-8") as handle:
-            return handle.read(64) == lock.token
-    except (OSError, ValueError):
-        return False
-
-
-def keep_fresh(lock, stop):
-    """Touch the lock file every LOCK_BEAT seconds until stopped or until it is no longer this holder's."""
-    while not stop.wait(LOCK_BEAT):
-        if not holds(lock):
-            return
-        try:
-            os.utime(lock)
-        except OSError:
-            return
-
-
-def take_over(path):
-    """Remove a lock nobody has refreshed for LOCK_STALE seconds, if it is still the file that was seen stale."""
-    try:
-        seen = os.stat(path)
-        if time.time() - seen.st_mtime > LOCK_STALE:
-            now = os.stat(path)
-            if (now.st_ino, now.st_mtime_ns) == (seen.st_ino, seen.st_mtime_ns):
-                os.remove(path)
-    except OSError:
-        pass
-
-
-def locked(folder):
-    """Take the project folder's reservation lock, so two runs on one machine cannot pick the same number. The lock
-    holds its holder's token and is refreshed while held, so only a lock whose holder is gone is taken over; return it
-    (a path) and give it to `unlock`."""
-    path, last, token = os.path.join(folder, LOCK), None, uuid.uuid4().hex
-    for _ in range(LOCK_TRIES):
-        try:
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except OSError as error:
-            if not lock_busy(error):
-                raise
-            last = error
-            take_over(path)
-            time.sleep(0.05)
-            continue
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(token)
-        held = Held(path)
-        held.token, held.stop = token, threading.Event()
-        threading.Thread(target=keep_fresh, args=(held, held.stop), daemon=True).start()
-        return held
-    raise Failed(lock_message(path, last, f"another reservation holds {path}; remove it if no run is reserving a "
-                                          "number"))
-
-
-def unlock(lock):
-    """Let go of a reservation lock: remove the file only when it still holds this holder's token (a lock taken over
-    after this holder stalled belongs to its new holder)."""
-    if getattr(lock, "stop", None) is not None:
-        lock.stop.set()
-    if holds(lock) if isinstance(lock, Held) else True:
-        try:
-            os.remove(lock)
-        except FileNotFoundError:
-            pass
 
 
 @contextlib.contextmanager

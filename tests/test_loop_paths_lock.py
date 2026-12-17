@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "engineering-loop",
                                 "scripts"))
 import loop_paths  # noqa: E402
+import loop_paths_lock  # noqa: E402
 
 
 class ReservationLock(unittest.TestCase):
@@ -19,7 +20,7 @@ class ReservationLock(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.folder = holder.name
-        patch = mock.patch.object(loop_paths, "LOCK_TRIES", 4)
+        patch = mock.patch.object(loop_paths_lock, "LOCK_TRIES", 4)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -29,7 +30,7 @@ class ReservationLock(unittest.TestCase):
         os.utime(path, (then, then))
 
     def test_a_held_lock_older_than_the_stale_time_is_not_taken_over_while_its_holder_is_alive(self):
-        with mock.patch.object(loop_paths, "LOCK_BEAT", 0.05):
+        with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 0.05):
             first = loop_paths.locked(self.folder)
             try:
                 self.age(first, 121)
@@ -42,7 +43,7 @@ class ReservationLock(unittest.TestCase):
         self.assertFalse(os.path.exists(first))
 
     def test_a_lock_whose_holder_is_gone_is_taken_over_once_stale(self):
-        with mock.patch.object(loop_paths, "LOCK_BEAT", 3600):
+        with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 3600):
             first = loop_paths.locked(self.folder)
             self.age(first, 121)
             second = loop_paths.locked(self.folder)
@@ -52,7 +53,7 @@ class ReservationLock(unittest.TestCase):
         self.assertFalse(os.path.exists(first))
 
     def test_the_first_holder_does_not_delete_the_lock_of_the_one_who_took_over(self):
-        with mock.patch.object(loop_paths, "LOCK_BEAT", 3600):
+        with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 3600):
             first = loop_paths.locked(self.folder)
             self.age(first, 121)
             second = loop_paths.locked(self.folder)
