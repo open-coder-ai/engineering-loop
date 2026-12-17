@@ -9,7 +9,7 @@ import re
 import stat
 import sys
 
-import approval_chain, hidden_text
+import approval_chain
 import loop_paths
 import person_step
 from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
@@ -24,7 +24,7 @@ from check_backlog_command import (
 )
 from check_backlog_mock import (
     DESIGN_DIR, MOCK_ADDRESS, MOCK_BARRED, MOCK_COMMENT, MOCK_IMAGE_ATTRS, MOCK_IMAGE_TAGS, MockScan, css_problems,
-    mock_problems, screen_sections, through_link,
+    design_text, mock_problems, screen_sections, through_link,
 )
 import check_backlog_links as links
 from check_backlog_amend import (
@@ -341,8 +341,8 @@ def design_findings(folder):
             if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
         return found + ([f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"]
                         if os.path.lexists(os.path.join(folder, TOKENS)) else [])
-    text = hidden_text.drop_comments(read_text(path))
-    found, named = [], set()
+    text, found = design_text(read_text(path), DESIGN)
+    named = set()
     for token, parts in screen_sections(text.splitlines()):
         mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts.get("mock", []) if line.strip()), "")
         if mock and mock.lower() != "none":

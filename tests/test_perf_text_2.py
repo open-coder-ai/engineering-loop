@@ -100,6 +100,13 @@ class SameReading(unittest.TestCase):
         found = " ".join(check_backlog.design_findings(folder))
         self.assertIn("missing.html", found)
         self.assertNotIn("other.html", found)
+        self.assertIn("design.md: a comment is never closed", found)  # what is hidden is said, never silent
+
+    def test_a_closed_comment_or_one_in_a_code_span_makes_no_such_finding(self):
+        folder = tempfile.mkdtemp(prefix="el-perf-text-2-")
+        for text in ("<!-- a -->", "a <!-- b --> c <!-- d -->", "`<!--` x", "x <!-- a -->\n<!-- b -->"):
+            write(folder, "design.md", text)
+            self.assertNotIn("never closed", " ".join(check_backlog.design_findings(folder)), text)
 
     def test_a_mock_comment_never_closed_still_leaves_its_opener_to_be_noticed(self):
         self.assertTrue(any("comment" in each or "markup" in each for each in mock("<html><!-- a")))

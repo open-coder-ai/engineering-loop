@@ -3,6 +3,8 @@ import os
 import re
 from html.parser import HTMLParser
 
+import hidden_text
+
 
 DESIGN_DIR = "design"
 MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
@@ -31,6 +33,14 @@ def drop_between(text, opener, closer):
             return "".join(out) + text[pos:]
         out.append(text[pos:start.start()])
         pos = end.end()
+
+
+def design_text(raw, name):
+    """Return (the text with its comments dropped, [a finding when a comment is never closed]): the rest is hidden."""
+    text = hidden_text.drop_comments(raw)
+    never = any(not is_code and end == len(raw) and raw[-3:] != "-->" for _, end, is_code, _ in hidden_text.spans(raw))
+    return text, [f"{name}: a comment is never closed, so everything after it is hidden and not checked: close it"] \
+        if never else []
 
 
 def screen_sections(lines):
