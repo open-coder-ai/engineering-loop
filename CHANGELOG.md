@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.66.
+Version 0.3.67.
 
 - PATHS-FIX-A2 (review C-L 4, 5, 8, 14, 15, 16 and #634 nit 2): the rest of PATHS-FIX-A. Each item has a test that fails
   on main (run before the fix) and a control that the normal path still works.
@@ -32,6 +32,16 @@ Version 0.3.66.
   - The reservation lock's refresh survives one failed touch (it ended the refresh, so the lock went stale while held),
     and a taker moves a stale lock aside and looks again before removing it, so a refresh landing between the check
     and the removal keeps the lock.
+
+Version 0.3.66.
+
+- SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
+  (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
+  Allow prompt names the address and the specs repo (read with the script's own parser), and the step runs in an agent's
+  shell only on that grant, once. It never changes or removes a remote, takes no path, `file:`, `ext::`, password,
+  non-ASCII-host or `..` address, and contacts nothing. The gate still refuses `git remote add` in a specs repo, so the
+  step is the only way. idea-to-pr names it when preflight check 3 fails for want of a remote (check 3's message names
+  it too), and the short folder form at project-lead step 1 and run is `[specs repo]/[project]/[split]`.
 
 Version 0.3.65.
 
