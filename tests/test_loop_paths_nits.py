@@ -14,6 +14,7 @@ import loop_md_text  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_paths_files  # noqa: E402
 import loop_paths_gitargs  # noqa: E402
+import loop_paths_remotes  # noqa: E402
 import loop_paths_layout  # noqa: E402
 
 GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=T", "-c", "user.email=t@e.x"]

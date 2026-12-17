@@ -11,6 +11,7 @@ from helpers import SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import loop_paths_remotes  # noqa: E402
 
 NAMES = ("my:specs", 'quo"te', "back\\slash", "semi;colon", '"starts')
 
@@ -55,12 +56,12 @@ class Alternates(unittest.TestCase):
         self.assertEqual(shown.stdout, "b\n")
 
     def test_the_alternates_value_is_the_plain_path_when_it_needs_no_quoting(self):
-        self.assertEqual(loop_paths.alternates_value("/a/b/objects"), "/a/b/objects")
+        self.assertEqual(loop_paths_remotes.alternates_value("/a/b/objects"), "/a/b/objects")
 
     def test_the_alternates_value_is_quoted_as_git_reads_it_when_the_path_holds_the_separator_or_starts_with_a_quote(self):
-        self.assertEqual(loop_paths.alternates_value(f"/a{os.pathsep}b/objects"), f'"/a{os.pathsep}b/objects"')
-        self.assertEqual(loop_paths.alternates_value('"/a/objects'), '"\\"/a/objects"')
-        self.assertEqual(loop_paths.alternates_value('/a"b\\c/objects'), '/a"b\\c/objects')  # only an entry that needs it
+        self.assertEqual(loop_paths_remotes.alternates_value(f"/a{os.pathsep}b/objects"), f'"/a{os.pathsep}b/objects"')
+        self.assertEqual(loop_paths_remotes.alternates_value('"/a/objects'), '"\\"/a/objects"')
+        self.assertEqual(loop_paths_remotes.alternates_value('/a"b\\c/objects'), '/a"b\\c/objects')  # only an entry that needs it
 
 
 if __name__ == "__main__":

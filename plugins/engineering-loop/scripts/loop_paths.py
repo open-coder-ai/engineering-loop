@@ -39,8 +39,8 @@ from loop_paths_gitargs import (
     REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
     MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
-    address_named, option_addresses, alternates_value,
 )
+from loop_paths_remotes import address_named, option_addresses, alternates_value, sparse_flags
 from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
@@ -257,8 +257,6 @@ ALLOWED_KEYS = re.compile(
     r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
     r"|engineeringloop\..+)$",  # the loop's own marks of a dry run (dry_run.py): a flag and a sandbox path
     re.IGNORECASE)
-# the two settings of a config.worktree that the private copy takes
-SPARSE_FLAGS = re.compile(r"^core\.(?:sparsecheckout|sparsecheckoutcone)$", re.IGNORECASE)
 LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
 HELPER = re.compile(r"(?:^|[\s'\"])[A-Za-z0-9+._-]+::")  # `ext::sh -c ...` or any `<helper>::` address
 CONFIG_FILES = ("config", "config.worktree")
@@ -580,9 +578,8 @@ def plain_env(env, extra, argv=None, cwd=None):
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
-    process's) filtered, then `extra`, which the caller sets on purpose. A program run in a specs repo gets the
-    transports of the repo's own remotes (file only for a trusted path) and no lazy fetch too, for the git it starts.
-    Every git, in a specs repo or not, runs with
+    process's) filtered, then `extra`, which the caller sets on purpose. A program run in a specs repo gets the same
+    GIT_ALLOW_PROTOCOL and no lazy fetch for the git it starts. Every git, in a specs repo or not, runs with
     GIT_ALLOW_PROTOCOL at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote
     that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
     a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
@@ -949,26 +946,23 @@ class Snapshot:
 
     def carry_info(self, root, real, common):
         """Give git the files of `info/` it reads for the work tree: the patterns of a sparse checkout (in the
-        worktree's own git folder) and `attributes` (in the common one), copied and never carried back; and, when the
-        repository keeps a config.worktree (extensions.worktreeConfig), its two sparse flags and no other setting of
-        that file. Without them a checkout the loop runs writes files outside the patterns, and `add` skips the
-        attributes."""
+        worktree's own git folder) and `attributes` (in the common one), copied and never carried back; and, with
+        extensions.worktreeConfig, the two sparse flags of config.worktree and no other setting of it. Without them a
+        checkout the loop runs writes files outside the patterns, and `add` skips the attributes."""
         for base, shown, name in ((real, self.real, "sparse-checkout"), (common, self.common, "attributes")):
-            if "info" not in below.listdir(base):
-                continue
-            info = open_below(base, "info")
-            try:
-                data = read_below(info, name, os.path.join(shown, "info", name))
-            finally:
-                below.close(info)
-            if data is not None:
-                self.create(root, f"info/{name}", data)
-        if "config.worktree" in below.listdir(real) and any(
-                key.lower() == "extensions.worktreeconfig" and value.lower() in ("true", "1", "yes", "on")
-                for key, value in self.entries):
-            data = read_below(real, "config.worktree", os.path.join(self.real, "config.worktree"))
-            self.entries += [(key, value) for key, value in parsed_config(data or b"") or []
-                             if SPARSE_FLAGS.match(key)]
+            if "info" in below.listdir(base):
+                info = open_below(base, "info")
+                try:
+                    data = read_below(info, name, os.path.join(shown, "info", name))
+                finally:
+                    below.close(info)
+                if data is not None:
+                    self.create(root, f"info/{name}", data)
+        worktree = any(key.lower() == "extensions.worktreeconfig" and value.lower() in ("true", "1", "yes", "on")
+                       for key, value in self.entries)
+        if worktree and "config.worktree" in below.listdir(real):
+            self.entries += sparse_flags(parsed_config(read_below(real, "config.worktree", os.path.join(
+                self.real, "config.worktree")) or b""))
 
     def objects_info(self, common):
         """Refuse a file of the real objects/info that is not a regular file (git reads `alternates` there)."""
