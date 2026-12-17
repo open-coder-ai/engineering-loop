@@ -45,6 +45,7 @@ test_project_run
 test_project_run_layout2
 test_project_stall
 test_project_step
+test_project_step_exits
 test_project_step_record
 test_project_suite_reach
 test_project_sync_layout2

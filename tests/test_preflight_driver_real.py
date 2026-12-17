@@ -4,15 +4,18 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, stand_in, write
-from test_preflight import Case
+from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, stand_in, write
+from test_preflight import GH, WORKFLOW, Case, preflight_text
+from test_preflight_layout2 import Layout2
 from test_project_step import BACKLOG, WRAPPER
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
+import preflight_runner  # noqa: E402
 import project_run  # noqa: E402
 
 # a `claude` that answers the probe as a session whose hook refused the probe command
@@ -83,6 +86,151 @@ class RealPreflight(Case):
         self.assertIn(project_run.PROBE_OUT, seen["env"])
         self.assertEqual(seen["env"][project_run.ENV_SPECS if hasattr(project_run, "ENV_SPECS") else
                                      "ENGINEERING_LOOP_SPECS"], self.specs)
+
+
+    def test_a_start_whose_preflight_fails_says_start_again_not_resume(self):
+        """C-P1-1b: at start there is no status file, so `resume` is refused: the refusal must not send the person there."""
+        self.set_preflight(**{"Unit tests": '`python3 -c "import sys; sys.exit(3)"`'})
+        write(self.folder, "backlog.md", BACKLOG)
+        self.approve()
+        overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
+        wrapper = write(self.tools, "w.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
+        done = subprocess.run([sys.executable, wrapper, "start", "--repo", self.repo, "--specs", self.specs,
+                               *MODEL_FLAGS], cwd=self.repo, env=self.env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("preflight does not pass (check 6: commands)", done.stderr)
+        self.assertIn("then start again", done.stderr)
+        self.assertNotIn("resume", done.stderr)
+        self.assertNotIn("no longer passes", done.stderr)
+
+
+class TimeLimit(unittest.TestCase):
+    """C-P1-5: the driver lets the preflight run as long as check 6, its runner probes and check 11 may take."""
+
+    def ctx(self, suite, later=()):
+        """Return a context whose preflight.md names these test commands."""
+        return {"cfg": {"suite": list(suite), "later": list(later)}}
+
+    def test_each_distinct_runner_probe_adds_its_own_limit_and_a_repeated_runner_adds_nothing(self):
+        plain = project_run.preflight_seconds(self.ctx(["make test", "make lint"]))
+        self.assertEqual(plain, project_run.COMMAND_SECONDS * 4 + project_run.MARGIN_SECONDS)
+        named = ["pytest -q", "python3 -m ruff check", "python3 -m mypy ."]
+        self.assertEqual(project_run.preflight_seconds(self.ctx(named)),
+                         project_run.COMMAND_SECONDS * 5 + project_run.RUNNER_SECONDS * 3 + project_run.MARGIN_SECONDS)
+        again = named + ["pytest tests", "python3 -m ruff format --check"]
+        self.assertEqual(project_run.preflight_seconds(self.ctx(again)),
+                         project_run.COMMAND_SECONDS * 7 + project_run.RUNNER_SECONDS * 3 + project_run.MARGIN_SECONDS)
+
+    def test_a_runner_of_a_command_that_waits_for_the_skeleton_item_is_probed_and_so_counted(self):
+        base = project_run.preflight_seconds(self.ctx(["make test"]))
+        later = project_run.preflight_seconds(self.ctx(["make test"], ["python3 -m pytest"]))
+        self.assertEqual(later - base, project_run.RUNNER_SECONDS)
+
+    def test_the_limit_per_runner_is_the_limit_preflight_gives_each_probe(self):
+        """The constant is preflight_runner's own: a probe run under the driver's command limit gets exactly it."""
+        seen = []
+        ctx = {"root": "/", "timeout": project_run.COMMAND_SECONDS, "pre": preflight_text(), "agent": "claude"}
+        with mock.patch.object(preflight_runner, "run", lambda argv, cwd, timeout, env=None: seen.append(timeout)
+                               or (0, "")), mock.patch.object(preflight_runner, "made", lambda root, program: program):
+            preflight_runner.probe_runner(ctx, ["pytest -q", "python3 -m ruff check", "python3 -m mypy ."])
+        self.assertEqual(seen, [project_run.RUNNER_SECONDS] * 3)
+
+    def test_the_limit_covers_the_worst_case_of_six_lines_with_six_runners(self):
+        """Six check-6 lines of six runners: each line, the venv, check 11's probe, and 120 s for each runner probe."""
+        lines = ["pytest -q", "python3 -m ruff check", "python3 -m mypy .", "python3 -m black --check .",
+                 "python3 -m isort --check .", "python3 -m flake8"]
+        worst = project_run.COMMAND_SECONDS * (len(lines) + 2) + 120 * len(lines)  # 120: min(timeout, 120) a probe
+        self.assertGreaterEqual(project_run.preflight_seconds(self.ctx(lines)), worst + project_run.MARGIN_SECONDS)
+
+    def test_a_correct_preflight_is_never_given_less_than_before(self):
+        """Control: with no runner to probe the limit is what it was, so nothing is cut."""
+        self.assertEqual(project_run.preflight_seconds(self.ctx(["a", "b", "c"])), 900 * 5 + 600)
+
+
+class RealPreflightLayout2(Layout2):
+    """H-RUN4S2-10: a split of layout 2 that passes the real preflight by hand, started with no preflight stub."""
+
+    def setUp(self):
+        """Give the split the origin, specs remote, CI file, hooks and stand-in gh and claude the preflight reads."""
+        super().setUp()
+        os.rename(os.path.join(self.specs, os.path.basename(self.repo)), os.path.join(self.specs, "demo"))
+        self.split = os.path.join(self.specs, "demo", "release-1")  # the project is named by the origin, o/demo
+        self.project = os.path.dirname(self.split)
+        production, remote, home = (tempfile.TemporaryDirectory() for _ in range(3))
+        for one in (production, remote, home):
+            self.addCleanup(one.cleanup)
+        self.origin = os.path.join(production.name, "o", "demo.git")
+        self.git("init", "-q", "--bare", "-b", "main", self.origin)
+        self.git("remote", "add", "origin", self.origin)
+        self.git("push", "-q", "-u", "origin", "main")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        write(self.repo, ".github/workflows/ci.yml", WORKFLOW)
+        self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        self.git("remote", "add", "origin", remote.name, repo=self.specs)
+        allow_remote(self.origin, home.name)
+        allow_remote(remote.name, home.name)
+        patch = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home.name, "FAKE_AGENT": "hook"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        tools = tempfile.TemporaryDirectory()
+        self.addCleanup(tools.cleanup)
+        self.tools = tools.name
+        self.gh = stand_in(self.tools, "gh", GH)
+        stand_in(self.tools, "claude", CLAUDE)
+        subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "git-hooks", "install", "--repo",
+                        self.repo], check=True, capture_output=True)
+        self.env = {**os.environ, "PATH": self.tools + os.pathsep + os.environ["PATH"], **PERSON}
+        self.ready("`python3 -c pass`")
+
+    def ready(self, unit_tests):
+        """Write the split's preflight.md and rules, and approve the split and its two features, as a person."""
+        text = preflight_text(**{"Project branch": "project/release-1", "Unit tests": unit_tests})
+        write(self.split, "preflight.md", text.replace("# Preflight: demo", "# Preflight: Demo"))
+        write(self.split, "rules.md", "# Rules\n## Sensitive paths\nsecrets/**, .github/**\n")
+        self.approve("--features", "project-skeleton,lock-key")
+        with open(os.path.join(self.project, "engineering-loop.md"), "a", encoding="utf-8") as handle:
+            handle.write("- Sensitive paths: secrets/**, .github/**\n")
+
+    def hand(self):
+        """Run preflight.py by hand, as a person does, in the production repo; return (exit code, output)."""
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "preflight.py"), "check", self.split,
+                               "--specs", self.specs], cwd=self.repo, env=self.env, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def start(self):
+        """Run `start` for the split with the real preflight: only gh is the stand-in; return the process."""
+        overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
+        start_up = ("import os, sys\nsys.path.insert(0, %r)\nimport project_trust\n"
+                    "os.environ.update(project_trust.NO_CACHE)\n" % SCRIPTS)
+        wrapper = write(self.tools, "w.py", start_up + WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
+        return subprocess.run([sys.executable, wrapper, "start", "--repo", self.repo, "--specs", self.specs,
+                               "--split", "release-1", *MODEL_FLAGS], cwd=self.repo, env=self.env,
+                              capture_output=True, text=True)
+
+    def test_a_split_that_passes_by_hand_starts_with_the_real_preflight_and_records_its_probe(self):
+        code, out = self.hand()
+        self.assertEqual(code, 0, out)
+        done = self.start()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("started: project branch project/release-1", done.stdout)
+        with open(os.path.join(self.split, "status.json"), encoding="utf-8") as handle:
+            status = json.load(handle)
+        self.assertEqual((status["branch"], sorted(status["items"])), ("project/release-1", ["lock-key",
+                                                                                          "project-skeleton"]))
+        self.assertTrue(self.git("ls-remote", "--heads", self.origin, "project/release-1"))
+        sessions = [name for _, _, names in os.walk(os.environ["ENGINEERING_LOOP_HOME"]) for name in names]
+        self.assertTrue(any(name.startswith("preflight-probe-") for name in sessions), sessions)
+
+    def test_a_split_whose_command_fails_is_refused_at_start_by_the_real_preflight_naming_start(self):
+        """Control: the same fixture with a failing Unit tests command is refused: the real preflight is consulted."""
+        self.ready('`python3 -c "import sys; sys.exit(3)"`')
+        self.assertEqual(self.hand()[0], 1)
+        done = self.start()
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("preflight does not pass (check 6: commands)", done.stderr)
+        self.assertIn("then start again", done.stderr)
+        self.assertNotIn("resume", done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.split, "status.json")))
 
 
 class SameEnvironment(Case):

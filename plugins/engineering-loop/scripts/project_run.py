@@ -108,6 +108,7 @@ COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
 GRACE = 5
 DRAIN = 1.0  # seconds the pipe readers get after the leader exits, without os.waitid
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
+RUNNER_SECONDS = 120  # one runner probe of check 6 (preflight_runner.probe_runner), for each distinct test runner
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
 MINUTE = 60
@@ -1015,12 +1016,18 @@ def count_probes(ctx, status):
 
 
 def preflight_seconds(ctx):
-    """Return how long the driver lets the preflight run: its per-command limit for every test command and the probe.
+    """Return how long the driver lets the preflight run: check 6's own limits, check 11's probe, and a margin.
 
-    preflight.md has no per-command limit; preflight.py gives each command and the probe COMMAND_SECONDS, so the
-    driver allows that for each of them plus one more, and a margin for the checks that take no command.
+    preflight.md has no per-command limit; preflight.py gives COMMAND_SECONDS to each command of check 6 (every
+    line of SUITE that runs now), to its toolchain preparation and to check 11's probe session, and RUNNER_SECONDS
+    to each distinct runner it probes (the commands that wait for the skeleton item are probed too). The margin
+    is for the checks that take no command.
     """
-    return COMMAND_SECONDS * (len(ctx["cfg"]["suite"]) + 2) + MARGIN_SECONDS
+    import preflight_runner  # at the call: it imports this module
+    cfg = ctx["cfg"]
+    found = (preflight_runner.runner_of(command) for command in cfg["suite"] + cfg.get("later", []))
+    runners = len({one[1] for one in found if one})
+    return COMMAND_SECONDS * (len(cfg["suite"]) + 2) + RUNNER_SECONDS * runners + MARGIN_SECONDS
 
 
 def load_preflight(ctx):
@@ -2279,8 +2286,9 @@ def open_project(ctx, backlog):
     try:
         approval = check_project(ctx, None)
         run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
-    except Stopped as stop:
-        raise Refused(f"{stop.reason}; {stop.needs}")
+    except Stopped as stop:  # no status file yet: `resume` is refused, so the stop says to start again
+        needs = re.sub(r"\bresume\b", "start again", stop.needs)
+        raise Refused(f"{stop.reason.replace(' no longer passes', ' does not pass')}; {needs}")
     branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
     run_git(repo, "fetch", "--quiet", "origin")
     if run_git(repo, "rev-parse", "--verify", "--quiet", branch)[0] == 0 or run_git(
@@ -2880,7 +2888,7 @@ def refuse_live(ctx, status, doing):
 
 
 def final(args):
-    """Write the final record for a project whose items have run and print the pull request command; open nothing."""
+    """Write the final record for a project whose items have run; open nothing (the finish report names the PR)."""
     ctx, _ = prepare(args)
     take_lock(ctx)
     try:
@@ -2929,7 +2937,7 @@ def main(argv=None):
         ("clear-session", clear_session, "close, as a person, the session launch a killed run left for an item, "
                                          "once the run and its session have ended"),
         ("stop", stop, "ask the running driver to stop after the current item"),
-        ("finish", final, "write the final record and print the pull request command; it starts no session"),
+        ("finish", final, "write the final record; the finish report names the pull request command; no session"),
         ("reopen", reopen, "reverse a finish of a layout-2 split, as a person, so it takes runs again"),
         ("ship", ship, "record, as a person, that a layout-2 split's final pull request merged"),
     ):

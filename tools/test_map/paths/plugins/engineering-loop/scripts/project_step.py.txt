@@ -5,6 +5,7 @@ test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_repeat
 test_figure
+test_finish_text
 test_folder_context
 test_folder_mode_project_e2e
 test_gate_layout2
@@ -40,6 +41,7 @@ test_project_repin_layout2
 test_project_run
 test_project_step
 test_project_step_clone_restore
+test_project_step_exits
 test_project_step_layout2
 test_project_step_parallel
 test_project_step_person_hold

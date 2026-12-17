@@ -1,6 +1,7 @@
 test_amend_text
 test_approval_chain_layout2
 test_approve_prints_hash
+test_baseline_project_run
 test_budget_one_verdict
 test_check_backlog
 test_command_census
@@ -14,6 +15,7 @@ test_dry_run_project
 test_dry_run_strict
 test_figure
 test_final_round
+test_finish_text
 test_folder_lock
 test_folder_mode_catch_up_base
 test_folder_mode_deliver
@@ -38,6 +40,7 @@ test_person_step
 test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe
+test_preflight_missing_lines
 test_preflight_runner
 test_preflight_separation
 test_project_accept
@@ -75,6 +78,7 @@ test_project_stall
 test_project_state2
 test_project_step
 test_project_step_clone_restore
+test_project_step_exits
 test_project_step_parallel
 test_project_step_record
 test_project_step_repair_split

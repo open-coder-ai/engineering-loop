@@ -1,4 +1,5 @@
 test_figure
+test_preflight_driver_real
 test_preflight_runner
 test_skill_commands
 test_toolchain

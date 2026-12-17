@@ -9,7 +9,25 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.90.
+
+- LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
+  - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S
+    n5); a "Stop after" stop is a stop, so `tip`, `run` and `retry` print `stopped: ...; needed: ...` and exit 1, as the
+    project-lead skill's exit list says, where they were a refusal with exit 2 (C-S n6). Any other stopped project is
+    still a refusal.
+  - `finish` writes the final record and prints no pull request command; `merge-policy.md`, the `finish` help and
+    docstrings now say the finish report names it (C-S n7).
+  - A `start` whose preflight fails says "preflight does not pass ... then start again", not "no longer passes ... then
+    resume", which is refused when no status file exists (C-P1 1b).
+  - `preflight_seconds` adds `RUNNER_SECONDS` (120) for each distinct test runner check 6 probes, the commands that wait
+    for the skeleton item included. Six lines of six runners were allowed 7800 s against 7920 s at check 6's own limits
+    (C-P1 5); with no runner the limit is as before.
+  - `read_preflight` names every missing or wrong line (branch, default branch, time limit, budget) in one refusal
+    (S1b-N2). The trust sweep names, on stderr, the processes of another user it left alone (H-LF2 9.3).
+  - Tests: a foreign process under a foreign parent is told apart from one under the driver (H-LF2 4.4); a layout-2
+    split with the real preflight under `start` passes, and fails when its command fails (H-RUN4S2 10). The line
+    baseline of `project_run.py` is its line count (H-PREFLIGHT-6).
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

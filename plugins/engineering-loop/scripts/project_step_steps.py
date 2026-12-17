@@ -36,16 +36,13 @@ def load(ctx, backlog):
     status = run.reopen_project(ctx, backlog, one_session=False)
     ctx["sync_base"] = copy.deepcopy(status)
     if status.get("stopped"):
-        if status["stopped"]["reason"].startswith(run.STREAK_WORDS):  # the person's brake, one line
-            raise NotNow(f"{status['stopped']['reason']}; a person runs project_step.py resume --lift-stop to go on")
+        if status["stopped"]["reason"].startswith(run.STREAK_WORDS):  # the person's brake: a stop, named, exit 1
+            raise run.Stopped(status["stopped"]["reason"], status["stopped"]["needs"], person=True)
         raise NotNow(f"the project is stopped ({status['stopped']['reason']}); needed: "
                      f"{status['stopped']['needs']}; then project_step.py resume")
-    if status["streak"]:  # the brake holds before any step records it: one line, whoever asks
+    if status["streak"]:  # the brake holds before any step records it: a stop, named, whoever asks
         run.check_project(ctx, status["approval"])  # reads preflight.md: the `Stop after` number
-        try:
-            run.streak_stop(ctx, status)
-        except run.Stopped as halt:
-            raise NotNow(f"{halt.reason}; a person runs project_step.py resume --lift-stop to go on")
+        run.streak_stop(ctx, status)  # raises Stopped (person=True) at the number; nothing is recorded by it here
     return status
 
 
