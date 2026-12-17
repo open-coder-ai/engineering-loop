@@ -305,7 +305,11 @@ which is the list to read before you decide a refusal that did not happen is a v
   the home folder except listed tool caches and, read-only, the files git's global config names (never a listed
   credential store), new unix sockets and datagram socketpairs (`run_in_checkout.py` refuses the launcher's
   `--allow-unix-sockets` until a preflight line a person approved can carry it, so a verifier cannot grant it to
-  itself), and, from ABI 6, signals to processes outside the box.
+  itself), and, from ABI 6, signals to processes outside the box. It does not stop reads of the system folders it
+  grants (`/usr`, `/bin`, `/lib`, `/etc`, `/opt`, `/proc`: as root, `/etc/shadow` is readable inside the box, measured),
+  and `/dev` is granted read, write and rename, so a device the user may open can be used; whether root can read a disk
+  through `/dev` is unmeasured (the measuring container's device cgroup blocked raw devices even outside the box). Each
+  grant and its reason are in `verify_box.json`.
   Measured limits (Linux 6.18, ABI 7, one root user): `/proc/<pid>/cmdline` and `status` of the user's other
   processes stay readable; below ABI 6 other processes of the user can be signalled; a command the kernel cannot run exits 2 with the unboxed reason, except a script with a CRLF `#!` line, a file with a NUL byte or a binary format other than ELF, which exit 127; whatever the command leaves running, even out of its process group (a build tool's daemon), is ended when it returns, and a daemon already running outside the box (your own gradle) can hold a cache lock the boxed run cannot reach, so it fails; the checkout may sit in a hidden folder of the home
   folder that is not a listed secret; a git file whose path below the home folder has a part with `token`,
@@ -357,10 +361,14 @@ which is the list to read before you decide a refusal that did not happen is a v
   gate cannot read literally (a variable, a glob, `$'...'`, an unclosed quote), and a command whose folder the gate
   cannot see, which it reads as run in the repo: `su -l` or `su -` (they start in the user's home), `chroot` (it
   runs in its new root), and `find -execdir` or `-okdir` (they run in each found file's folder).
-- **The close-time security review is a procedure, not a refusal.** The ship skill starts the close security reviewer
-  agent and `close_review.py check` names each open blocking row for a head, but no gate rule or hook refuses a pull
-  request while a row is open. An agent can still append a clean round, or unset the agent markers and run
-  `accept-finding` itself (SEC-1a, SEC-1c, #389, #388).
+- **The close-time security review is a procedure, and the gate checks it only for a run that began one.** The ship
+  skill starts the close security reviewer agent and `close_review.py check` names each open blocking row for a head.
+  `loop_gate.py check pr` (`gate_rules.py`, through `close_review.pr_findings`) refuses a pull request for a standalone
+  run when a close review was begun and a blocking row of its latest review for the pull request's head is open, or no
+  review of that head is recorded; a run that never began one, with no trace of one, passes (an agent that never starts
+  the review is not caught). A review is read per findings file, by its latest round, and a person's accept covers
+  one row. An agent can still append a clean round, or unset the agent markers and run `accept-finding` itself
+  (SEC-1a, SEC-1c, #389, #388).
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.
 

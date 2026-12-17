@@ -1,11 +1,13 @@
 """Check a pull-request body file for secrets, home-folder paths and agent attribution; print line and rule."""
 import argparse
+import html
 import os
 import re
 import stat
 import sys
 import time
 import unicodedata
+import urllib.parse
 
 from guard_checks.base import ChangedFile, compiled, data
 from guard_checks.secrets import secret_lines
@@ -30,12 +32,63 @@ SESSION_LINKS = (
     AGENT_HOST + r"claude\.(?:ai|com)/code/[\w-]{16,}",  # a session id without its prefix
     AGENT_HOST + r"(?:chatgpt\.com|chat\.openai\.com)/(?:share|c)/[\w-]",
 )
+# markup GitHub does not show as text: these tags (the tag only, not its words), and a backslash before punctuation
+KNOWN_TAG = (r"</?(?:a|abbr|b|big|br|cite|code|del|div|em|font|i|ins|kbd|mark|p|q|s|small|span|strong|sub|sup|tt|u)"
+             r"\b[^<>]*>")
+ESCAPE = r"\\([!-/:-@\[-`{-~])"
+INVISIBLE = {"\u115f", "\u1160", "\u3164", "\uffa0"}  # Hangul fillers: letters that draw nothing
 HOME_FILE = "home_folder.json"  # in the guardrails data folder: the rule, the pattern and the generic names
 
 
 def visible(line):
     """Return the line without format characters (zero-width and the like), which would hide a path from the pattern."""
     return line if line.isascii() else "".join(char for char in line if unicodedata.category(char) != "Cf")
+
+
+def shown(line):
+    """Return the line as GitHub shows its text: entities decoded, known tags and escapes dropped, and every
+    character that draws nothing (format characters, combining marks, variation selectors) gone."""
+    if line.isascii() and "&" not in line and "<" not in line and "\\" not in line:
+        return line
+    line = "".join(text for _, text in logical([line])) if "<!--" in line else line
+    line = re.sub(ESCAPE, r"\1", re.sub(KNOWN_TAG, "", html.unescape(line), flags=re.IGNORECASE))
+    return "".join(char for char in line
+                   if unicodedata.category(char) not in ("Cf", "Mn", "Me") and char not in INVISIBLE)
+
+
+def plain(line):
+    """Return shown(line) without emphasis marks and percent codes, so a marked-up word reads as the word."""
+    line = re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", re.sub(r"[*`~]", "", shown(line)))
+    return urllib.parse.unquote(line) if "%" in line else line
+
+
+def logical(lines):
+    """Return (first line number, text) for each line of the body with its HTML comments cut out, as GitHub shows
+    it: a comment that spans lines joins the text around it into the first of them. An unclosed one hides the rest."""
+    out, buffer, first, hidden = [], None, 1, False
+    for number, line in enumerate(lines, 1):
+        at, parts = 0, []
+        while True:
+            if hidden:
+                end = line.find("-->", at)
+                if end < 0:
+                    break
+                at, hidden = end + 3, False
+            start = line.find("<!--", at)
+            if start < 0:
+                parts.append(line[at:])
+                break
+            parts.append(line[at:start])
+            at, hidden = start + 4, True
+        if buffer is None:
+            buffer, first = "", number
+        buffer += "".join(parts)
+        if not hidden:
+            out.append((first, buffer))
+            buffer = None
+    if buffer is not None:
+        out.append((first, buffer))
+    return out
 
 
 def home_hit(line, pattern, generic, route):
@@ -56,7 +109,8 @@ def model_name(name):
     """Say whether a name is a product or model name: tokens only, no pattern, so the time is linear in its length."""
     for mark in "([":
         name = name.split(mark, 1)[0]
-    tokens = name.lower().replace(".", " ").replace("_", " ").replace("-", " ").split()
+    tokens = re.split(r"[\s.,;:&+/_-]+", name.lower())
+    tokens = [token for token in tokens if token and token != "and"]
     if tokens[:1] == ["github"]:
         tokens = tokens[1:]
     if not tokens:
@@ -78,11 +132,17 @@ def named_as_a_model(who):
 
 
 def attribution_hit(line):
-    """Say whether a line is a co-author trailer for a model, or holds a link to an agent session.
+    """Say whether a line is a co-author trailer for a model, or holds a link to an agent session; the line as written
+    and as GitHub shows it (markup, entities, escapes, hidden characters and percent codes read through) are judged.
 
     The line may carry its trailer's folded continuation after a newline (see folded); links are read in the first
     line only, as the continuation lines are checked as lines of their own.
     """
+    return one_form(line) or (not line.isascii() or any(mark in line for mark in "&<\\*`~_%")) and one_form(plain(line))
+
+
+def one_form(line):
+    """Say whether one form of a line is a co-author trailer for a model, or holds a link to an agent session."""
     line, _, rest = visible(line).partition("\n")
     trailer = re.match(CO_AUTHOR, line, re.IGNORECASE)
     alone = trailer.group("who").strip() if trailer else ""
@@ -126,18 +186,27 @@ def pieces(lines, size_cap):
 
 def hits(text, deadline, clock=time.monotonic):
     """Return the sorted (line number, rule) pairs of a text; stop when clock() is past the deadline before a piece."""
-    rules, lines, found = data(HOME_FILE), text.split("\n"), set()
+    rules, lines, found = data(HOME_FILE), re.split(r"\r\n|\r|\n", text), set()
     home, route = compiled(HOME_FILE), rules["route_before"]
     generic = {name.lower() for name in rules["generic_names"]}
     found.update((number, rules["rule"]) for number, line in enumerate(lines, 1)
                  if home_hit(line, home, generic, route))
     found.update((number, ATTRIBUTION_RULE) for number in range(1, len(lines) + 1)
                  if attribution_hit(folded(lines, number - 1)))
-    for first, piece in pieces(lines, data("secret_patterns.json")["max_line"]):
-        if clock() > deadline:
-            stop(f"cannot check: the scan took over {MAX_SECONDS} s")
-        found.update((first + number - 1, SECRET_RULE)
-                     for number, _ in secret_lines(ChangedFile("body", None, piece, "added")))
+    cap = data("secret_patterns.json")["max_line"]
+    numbers, cut = [number for number, _ in logical(lines)], [line for _, line in logical(lines)]
+    if cut != lines:  # comments cut out: a trailer or a link they split is whole as GitHub shows it
+        found.update((numbers[index], ATTRIBUTION_RULE) for index in range(len(cut))
+                     if attribution_hit(folded(cut, index)))
+    cut = [shown(line) for line in cut]
+    for texts, where in ((lines, None), (cut, numbers)):
+        if texts == lines and where is not None:
+            continue  # nothing is hidden in this body: the first pass read it as shown
+        for first, piece in pieces(texts, cap):
+            if clock() > deadline:
+                stop(f"cannot check: the scan took over {MAX_SECONDS} s")
+            found.update(((first + number - 1) if where is None else where[first + number - 2], SECRET_RULE)
+                         for number, _ in secret_lines(ChangedFile("body", None, piece, "added")))
     if clock() > deadline:
         stop(f"cannot check: the scan took over {MAX_SECONDS} s")
     return sorted(found)
