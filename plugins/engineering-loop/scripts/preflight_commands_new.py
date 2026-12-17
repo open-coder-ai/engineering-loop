@@ -15,8 +15,8 @@ import toolchain
 ITEM = re.compile(r"^###\s+(W\d+)\b.*$", re.MULTILINE)
 SHELL = re.compile(r"[$*?{}()<>|&;`\\\"'=\[\]:~!#\n]")
 OPERATOR = re.compile(r"&&|\|\||[;|&`\n<>]|\$\(")
-NEGATED = re.compile(r"\b(?:not|never|no|none|without|out of scope|else|elsewhere|instead|leaves?|left|later|remov\w+|"
-                     r"delet\w+|drop\w*|exclud\w+|skip\w*)\b|n't", re.IGNORECASE)
+SKIPPED_LINE = re.compile(r"^[\s>*-]*(?:not doing|out of scope)\b", re.IGNORECASE)
+NEGATION = re.compile(r"\b(?:no|not|never|without|don't|doesn't|won't)\s+(?:\w+\s+)?$", re.IGNORECASE)
 
 
 def words_of(command):
@@ -44,7 +44,8 @@ def named_by(backlog, path, tree=None):
     """Return the ID of the item that names `path` as something to make, else "".
 
     Named: the path, a file inside it, or (when `tree` is given) a folder of two or more segments around it that the
-    clone lacks too. A line that says no, never, not or out of scope names nothing; neither does text outside an item.
+    clone lacks too. Text outside an item names nothing, nor does a "Not doing" or "Out of scope" line, nor a mention
+    with no, not, never or without directly before it (at most one word between).
     """
     wanted = path.removeprefix("./").rstrip("/")
     parts = wanted.split("/")
@@ -52,8 +53,10 @@ def named_by(backlog, path, tree=None):
                         if tree is not None and not os.path.exists(os.path.join(tree, around))]
     patterns = [re.compile(r"(?<![\w./-])" + re.escape(name) + r"(?![\w-])(?!\.\w)") for name in names if name]
     for item, lines in items_of(backlog):
-        if any(pattern.search(line) and not NEGATED.search(line) for line in lines for pattern in patterns):
-            return item
+        for line in (line for line in lines if not SKIPPED_LINE.match(line)):
+            found = [hit for pattern in patterns for hit in pattern.finditer(line)]
+            if any(not NEGATION.search(line[:hit.start()]) for hit in found):
+                return item
     return ""
 
 

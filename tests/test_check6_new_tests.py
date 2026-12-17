@@ -148,11 +148,11 @@ class NotYetThere(Folder):
         self.assertEqual(status, "pass", text)
         self.assertIn("(W003)", text)
 
-    def test_text_before_any_item_and_negated_prose_name_nothing(self):
-        """Review 2: a note above the first item, and "never add tests/e2e", are not a feature making it."""
+    def test_text_before_any_item_and_the_two_labelled_lines_name_nothing(self):
+        """Review 2: a note above the first item, a "Not doing" line and an "Out of scope" line are not making it."""
         for text in ("Notes: tests/e2e comes later.\n\n### W001: a\n- Goal: x\n",
-                     "### W001: a\n- Goal: never add tests/e2e here\n- Not doing: tests/e2e (W004)\n"
-                     "- Must:\n  - tests/e2e is out of scope; someone else's\n"):
+                     "### W001: a\n- Goal: x\n- Not doing: tests/e2e (W004)\n",
+                     "### W001: a\n- Goal: x\n- Must:\n  - Out of scope: tests/e2e\n"):
             write(self.folder, "backlog.md", text)
             status, why = self.check(Unit_tests=UNIT, End_to_end_tests=END_TO_END)
             self.assertEqual(status, "fail", f"{text!r}: {why}")
@@ -174,6 +174,23 @@ class Names(unittest.TestCase):
         self.assertEqual(named("### W001: x\nMakes tests/e2e.\n", "tests/e2e"), "W001")
         self.assertEqual(named("### W001: x\ntests/e2e.py\n", "tests/e2e"), "")
         self.assertEqual(named("", "tests/e2e"), "")
+
+    def test_ordinary_lines_name_a_path_and_a_negation_before_it_does_not(self):
+        """Round 2: later, without and a trailing negation are prose; no/not/never right before the path is not."""
+        named = preflight_commands_new.named_by
+        for line in ("adds tests/e2e for the login flow; later items extend it",
+                     "Without network, tests/e2e mocks the API",
+                     "tests/e2e proves login works without a network",
+                     "- Makes tests/e2e, then W004 skips nothing",
+                     "Adds tests/e2e/test_login.py for the flow",
+                     "Creates `tests/e2e` (not a unit test folder)",
+                     "tests/e2e: the whole flow, no mocks",
+                     "Not only unit tests: tests/e2e runs the whole flow",
+                     "Later, W005 uses tests/e2e too. Makes tests/e2e.",
+                     "The e2e tests (tests/e2e) never touch the network"):
+            self.assertEqual(named(f"### W001: x\n- {line}\n", "tests/e2e"), "W001", line)
+        for line in ("no tests/e2e", "not tests/e2e", "never tests/e2e", "never add tests/e2e here"):
+            self.assertEqual(named(f"### W001: x\n- {line}\n", "tests/e2e"), "", line)
 
     def test_a_folder_around_counts_only_when_the_clone_lacks_it(self):
         named = preflight_commands_new.named_by
