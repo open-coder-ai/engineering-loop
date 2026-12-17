@@ -9,8 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.72.
+Version 0.3.76.
 
+- WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
+  with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
+  no longer lstats the root, so a spec folder that is a link or junction is read on the by-path walk. The runner probe
+  looks for `Scripts/python.exe` where the separator is a backslash and probes every runner. `within` takes a drive
+  root, `extended` takes a device path as written, and the 8.3 claim in `loop_paths_win` says what the code does.
+  `select_checks_diff` reads the 32 MB diff line by line (an `io.StringIO` held it again at four bytes a character).
+  `loop_md_git.git` and `select_checks_diff` read a git pipe 1 MB at a time: one read of the 256 MB cap committed 256 MB
+  on Windows for a list of file names (a 272 MB peak, measured by a sampler in the launcher; the bound stays 200 MB).
+  The hash-cap test makes its huge file sparse on Windows.
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
     resume` and then `retry` (a park records a stop, so `retry` alone exits 2), and a park stop is the lead's to resume

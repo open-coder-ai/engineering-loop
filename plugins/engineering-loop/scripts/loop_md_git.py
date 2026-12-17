@@ -49,6 +49,21 @@ def run_git(repo, args, **options):
         stop(str(error))
 
 
+def read_pipe(stream, cap):
+    """Return up to cap + 1 bytes of a pipe (one past the cap says it was over), read 1 MB at a time.
+
+    One `read(cap + 1)` asks for the whole size at once, and on Windows that buffer is committed whatever the pipe
+    holds: 256 MB for a list of file names (a 272 MB peak measured on a hosted runner at this call)."""
+    chunks, total = [], 0
+    while total <= cap:
+        chunk = stream.read(min(1 << 20, cap + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
@@ -77,7 +92,7 @@ def git(repo, *args):
                 timer = threading.Timer(limit, expire)
                 timer.start()
                 try:
-                    data = process.stdout.read(MAX_GIT_BYTES + 1)
+                    data = read_pipe(process.stdout, MAX_GIT_BYTES)
                     if len(data) > MAX_GIT_BYTES:
                         process.kill()
                 finally:

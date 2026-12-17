@@ -34,8 +34,28 @@ PLAN = """# Plan 001: Export
 
 
 LAUNCHER = helpers.PEAK_MB_SOURCE + """
-import os, runpy, sys
+import os, runpy, subprocess, sys
+spawned, popen_init = [], subprocess.Popen.__init__
+def record(self, *args, **kwargs):
+    popen_init(self, *args, **kwargs)
+    spawned.append(self)  # kept, so a Windows process handle stays open to be asked for its peak
+subprocess.Popen.__init__ = record
 script, report = sys.argv[1], sys.argv[2]
+before = peak_mb()  # the peak, in MB, before the script runs: what this launcher itself costs
+import threading, time, traceback
+main_thread, jumps = threading.get_ident(), []
+def watch():
+    seen = before  # every 5 ms: when the peak has grown by 8 MB or more, note where the main thread is
+    while True:
+        now = peak_mb()
+        if now >= seen + 8:
+            frame = sys._current_frames().get(main_thread)
+            where = " < ".join(f"{os.path.basename(f.filename)}:{f.lineno}:{f.name}"
+                               for f in reversed(traceback.extract_stack(frame)[-7:])) if frame else "?"
+            jumps.append(f"{seen}->{now} MB at {where}")
+            seen = now
+        time.sleep(0.005)
+threading.Thread(target=watch, daemon=True).start()
 sys.argv = [script] + sys.argv[3:]
 sys.path.insert(0, os.path.dirname(script))
 code = 0
@@ -49,12 +69,24 @@ if os.path.exists("/proc/self/status"):
         own = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
     import resource
     kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-else:  # Windows: this process's own peak, in KB (its children are not counted)
-    own, kids = peak_mb() * 1024, 0
+else:  # Windows: this process's own peak and the largest peak of the processes it started, in KB
+    own, kids = peak_mb() * 1024, max([peak_mb(child) for child in spawned], default=0) * 1024
 with open(report, "w", encoding="ascii") as handle:
-    handle.write(f"{max(own, kids)}")
+    handle.write(f"{max(own, kids)} {own} {kids} {before}" + chr(10) + chr(10).join(jumps[-12:]))
 os._exit(code)
 """
+
+
+class Peak(int):
+    """A peak in KB that says, when a bound on it fails, what the script itself held, what its git child held, and
+    what the launcher held before the script ran."""
+
+    def __new__(cls, peak, own, kids, before, jumps=""):
+        """Return the peak, with the parts it was taken from and where the script was as its peak grew."""
+        found = super().__new__(cls, peak)
+        found.detail = (f"script {own} KB, git child {kids} KB, launcher before the script {before} MB; "
+                        f"growth of 8 MB or more, and where the script was:\n{jumps}")
+        return found
 
 
 def run_measured(*args, env=None):
@@ -71,8 +103,9 @@ def run_measured(*args, env=None):
                                 check=False)
         seconds = time.monotonic() - start
         with open(report, encoding="ascii") as handle:
-            peak = int(handle.read())
-    return result.returncode, result.stdout, result.stderr, seconds, peak
+            first, _, jumps = handle.read().partition("\n")
+        peak, own, kids, before = (int(word) for word in first.split())
+    return result.returncode, result.stdout, result.stderr, seconds, Peak(peak, own, kids, before, jumps)
 
 
 class SelectChecks(RepoCase):
@@ -502,7 +535,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn(path, err)
         self.assertLess(seconds, 2)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
         def make(path):
@@ -574,7 +607,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("/dev/zero: it is over 2 MB", err)
         self.assertLess(seconds, 2)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_manifest_that_is_a_directory_cannot_be_checked(self):
         self.cannot_check(os.mkdir)
@@ -684,6 +717,13 @@ class SelectChecks(RepoCase):
         os.symlink("/dev/zero", os.path.join(self.repo, "zero.txt"))
         self.assertIn("not read: zero.txt: a symbolic link to a file outside the checkout", self.quiet())
 
+    def test_the_diff_is_read_line_by_line_as_io_stringio_read_it_without_holding_it_again(self):
+        """The unread cause of the 282 MB peak: io.StringIO over a 32 MB text keeps it again at four bytes a character."""
+        import io
+        for text in ("", "\n", "a", "a\n", "a\nb", "a\n\nb\n", "\n\na", "x\r\ny\r\n", "é\n+ü\r\n"):
+            expected = [line.removesuffix("\n") for line in io.StringIO(text, newline="\n")]
+            self.assertEqual(list(select_checks_diff.lines_of(text)), expected, repr(text))
+
     def test_a_tracked_file_changed_by_150_mb_is_noted_not_diffed_in_memory(self):
         write(self.repo, "src/billing/huge.txt", "x\n")
         base = self.commit("a small file")
@@ -692,7 +732,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("not read: src/billing/huge.txt: beyond 2 MB", err)
         self.assertLess(seconds, 20)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def many_small_changes(self, count, size):
         """Commit `count` small files, then rewrite each to `size` lines; return the base commit."""
@@ -711,7 +751,7 @@ class SelectChecks(RepoCase):
         self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
         self.assertIn("checks (diff): ai, data, security\n", out)
         self.assertLess(seconds, 10)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_two_thousand_small_json_files_over_32_mb_in_all_are_cut_noted_and_the_run_goes_on(self):
         base = self.many_small_changes(1800, 2000)
@@ -719,7 +759,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
         self.assertLess(seconds, 10)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_git_command_past_the_deadline_is_killed_and_what_it_wrote_is_kept(self):
         slow = [sys.executable, "-c", "import sys, time\nprint('a\\nb\\npartial', end='')\nsys.stdout.flush()\ntime.sleep(60)"]
