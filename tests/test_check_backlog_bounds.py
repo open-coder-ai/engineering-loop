@@ -405,6 +405,22 @@ def put(folder, name, data):
         handle.write(data)
 
 
+def sparse_truncate(path, size):
+    """Truncate a file to `size`; on Windows mark it sparse first, so NTFS does not allocate and zero the whole length
+    (the 1 TiB the test names came out as 29 GB on the hosted runner: a disk cost that is not what the test times)."""
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        call = ctypes.WinDLL("kernel32").DeviceIoControl
+        call.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID,
+                         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        with open(path, "r+b") as handle:
+            call(msvcrt.get_osfhandle(handle.fileno()), 0x900C4, None, 0, None, 0, ctypes.byref(wintypes.DWORD(0)),
+                 None)  # FSCTL_SET_SPARSE; a refusal leaves the file as before
+    os.truncate(path, size)
+
+
 MB = 2 ** 20
 BIG_FILES = {  # review-217 H1: single files over 2 MB that main approved and verified
     "a 5 MB PNG": {"notes/mock.png": 5 * MB},
@@ -555,11 +571,13 @@ class Edges(Runs):
     def test_files_past_the_hash_cap_stop_the_walk_without_reading(self):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
-        os.truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
         profile = cProfile.Profile()
         start = time.monotonic()
         profile.enable()
+        inner = time.monotonic()
         code, out = self.in_process("approve", folder, "--by", "Ann")
+        inner = time.monotonic() - inner
         profile.disable()
         seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
@@ -568,7 +586,7 @@ class Edges(Runs):
             shown = io.StringIO()
             pstats.Stats(profile, stream=shown).sort_stats("cumulative").print_stats(14)
             lines = [line[:150] for line in shown.getvalue().splitlines() if line.strip()]
-            self.fail(f"{seconds:.1f} s; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}\n" + "\n".join(lines))
+            self.fail(f"{seconds:.1f} s in all, {inner:.1f} s in the approve call; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}\n" + "\n".join(lines))
 
     def sizes(self, folder, name):
         """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
@@ -583,7 +601,7 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/grown.bin", b"")
         path = os.path.join(folder, "notes", "grown.bin")
-        os.truncate(path, 2 ** 40)
+        sparse_truncate(path, 2 ** 40)
         entry = next(entry for entry in os.scandir(os.path.dirname(path)) if entry.name == "grown.bin")
         self.assertEqual(entry.stat(follow_symlinks=False).st_size, os.lstat(path).st_size,
                          f"listing {entry.stat(follow_symlinks=False).st_size}, lstat {os.lstat(path).st_size}")
