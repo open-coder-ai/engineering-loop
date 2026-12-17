@@ -91,7 +91,7 @@ class JudgeCoreRun:
                 hidden = gate_wrappers.hidden(tokens, program_name, command)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
-                                                                          outer=bool(hidden))
+                                                                          outer=hidden)
         if not first:
             return found
         covered = {word for tokens, _, _ in [*moves, *listing] for word in tokens}  # judged where they are written
