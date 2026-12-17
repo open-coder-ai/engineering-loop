@@ -31,7 +31,7 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
-  and run it in the same command (the gate refuses each)
+  and run it in the same command (the gate may refuse these)
 
 ## Red flags
 "`git -C` on that folder is the quick way to see its status" → never run git on a folder other than the one you were started in → run `loop_git.py` with `status`

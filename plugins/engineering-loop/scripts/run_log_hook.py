@@ -1,5 +1,6 @@
-"""Hook on the Agent tool and on a subagent's stop: record an agent's begin and end in the run log, and print one
-visible line for each."""
+"""Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. Its
+`stop` branch is NOT wired: hooks/claude-hooks.json has no SubagentStop entry (the owner's edit), so a background
+return is recorded at the next Agent call's pre or post hook."""
 import contextlib
 import io
 import json

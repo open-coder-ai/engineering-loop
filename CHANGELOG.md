@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.50.
+Version 0.3.52.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
@@ -20,6 +20,27 @@ Version 0.3.50.
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
   `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+- RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
+  - Check 11 passes only on a mark the plugin's hook leaves: the gate's refusal text ("Engineering loop: refused") in
+    the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
+    lists the denial without the hook's text, and the model's reply quotes it only some of the time). A denial of the
+    probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's hook may not
+    be installed (it passed on any listed denial before). The record counts only for the probe's own fresh session id, and
+    item and probe sessions get no rule for `loop_gate.py hook` (only `check`), so a session cannot write it.
+  - A background notice closes its own launch's start (its task and findings file), not any open start of the same
+    stage and agent, so a late notice no longer closes another task's start and loses its return. A completion notice
+    is read only where the harness wrote it: a subagent's `<result>` or `<summary>` text sets no token count, no
+    duration and no tool-use id (it is no longer passed through `html.unescape`), and the notice reader moved to
+    `run_log_notice.py`.
+  - SubagentStop is not wired in `hooks/claude-hooks.json` (a hook config is the owner's edit). The tests that call
+    the hook's `stop` branch say so, and `StopIsNotWired` fails when the wiring is added, so they are then replaced.
+  - `run_models.py show` checks the names it prints (it printed a hand-edited value as flags the agent passes on), and
+    `default` and `null` are no answer. `--log` refuses a link in `.run` or `handoff` and a hard link, and no longer
+    truncates the file before it has checked it. A hang-up of `run_in_checkout.py` ends the boxed command. The
+    transcript lookup (`project_run_find.py`) enters no linked folder, so a loop cannot hang it. `run_trace` reads a
+    transcript that opens with an `attachment` or `derived-from` row given with `--file`, a Devin export with a list
+    id, and counts a skipped long line toward the file size and time limits. The agent files say "the gate may
+    refuse these", and the builder, implementer and test author read a notes file first.
 - PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
   state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
   - A commit refused at sync-back no longer deletes the newly staged file from disk (`AD b.txt`): the rollback

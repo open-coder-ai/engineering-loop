@@ -50,6 +50,7 @@ import project_finish_folder
 import project_guard
 import project_run_folder
 import project_run_failure
+import project_run_find
 import project_run_floor
 import project_run_merge
 import project_net
@@ -237,22 +238,9 @@ def projects_root():
 
 
 def transcripts_of(session_id, since=None):
-    """Return the transcript files of a session: by its id in the path, then any other by the sessionId in its rows.
-
-    Claude Code keeps <projects>/<cwd with separators as '-'>/<sessionId>.jsonl and, for each sub-agent,
-    <projects>/<same>/<sessionId>/subagents/agent-<id>.jsonl. The cwd encoding differs between systems, so a
-    file whose path does not name the session is still taken when its rows do; `since` (a time) skips older ones.
-    """
-    root = glob.escape(projects_root())
-    found = set(glob.glob(os.path.join(root, "*", glob.escape(session_id) + ".jsonl")))
-    found.update(glob.glob(os.path.join(root, "*", glob.escape(session_id), "**", "*.jsonl"), recursive=True))
-    if since is not None:
-        for pattern in (("*", "*.jsonl"), ("*", "*", "subagents", "*.jsonl")):
-            for path in glob.glob(os.path.join(root, *pattern)):
-                with contextlib.suppress(OSError):
-                    if path not in found and os.path.getmtime(path) >= since and first_session(path) == session_id:
-                        found.add(path)
-    return sorted(found)
+    """Return the transcript files of a session: by its id in the path, then any other by the sessionId in its rows
+    (see project_run_find); `since` (a time) skips older ones. A link is never followed."""
+    return project_run_find.transcripts_in(projects_root(), session_id, since, first_session)
 
 
 def recover_usage(session_id, since=None):
