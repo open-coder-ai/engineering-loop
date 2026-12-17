@@ -415,7 +415,7 @@ def parser():
                                               "module text for what it does not promise.", allow_abbrev=False)
     top.add_argument("--state", required=True, help="the folder that holds the store")
     sub = top.add_subparsers(dest="command", required=True)
-    one = sub.add_parser("snapshot", help="take a snapshot of a folder")
+    one = sub.add_parser("snapshot", help="take a snapshot of a folder", allow_abbrev=False)
     one.add_argument("root")
     one.add_argument("--label", help="a note kept in the log entry")
     one.add_argument("--max-file-bytes", type=int, default=MAX_FILE_BYTES)

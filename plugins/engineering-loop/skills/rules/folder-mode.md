@@ -5,7 +5,7 @@ one for the stage you are in, and the stage's own text for everything it does no
 
 **Snapshot.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/folder_backend.py" --state [state folder] snapshot [project folder]`,
 the state folder being the one `loop_paths.py set --folder [project folder]` printed. It is a person's step: run it with your Bash
-tool, written out with no `$` in it, and the person's Allow at the app's permission prompt is the snapshot (`SECURITY.md`,
+tool, written out with no `$` in it, and the person's Allow at the app's permission prompt is the command's snapshot (the loop's own snapshots, at a lock and at delivery, are the loop's and take no prompt; `SECURITY.md`,
 "A person's step from inside the agent app"). The head it prints is the anchor: the person keeps it where the agent cannot write.
 
 ## spec

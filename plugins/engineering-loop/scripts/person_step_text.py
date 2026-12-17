@@ -70,9 +70,9 @@ def target(words):
         import onboard_fix  # here, not at the top: only this prompt needs the doctor's checks
         return onboard_fix.preview()
     if words[0] == "snapshot":
-        taken = (value("--label"), value("--state"), value("--max-file-bytes"), value("--max-entries"))
-        root = next((word for word in words[1:] if not word.startswith("-") and word not in taken), "?")
-        return f"{root} (store {value('--state') or '?'})"
+        import person_step_lead  # here, not at the top: only this prompt reads folder_backend's parser
+        found = person_step_lead.snapshot_args(words)
+        return f"{found[0]} (store {found[1]})" if found else "nothing: the script refuses these words"
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

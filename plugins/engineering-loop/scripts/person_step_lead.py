@@ -12,3 +12,23 @@ def lead_words(script, words):
     if flag and words and words[0].startswith(flag + "="):
         return list(words[1:]) + list(words[:1])
     return list(words)
+
+
+def snapshot_args(words):
+    """Return (root, store) as folder_backend's own parser reads a snapshot's words (led order), else None.
+
+    The prompt names what the script will snapshot, so it reads the line the way the script does, abbreviations and
+    all: one that the parser refuses names nothing.
+    """
+    import contextlib
+    import io
+    import folder_backend  # here, not at the top: only the snapshot prompt needs the parser
+    words = list(words)
+    state = [words.pop(-2), words.pop()] if len(words) > 2 and words[-2] == "--state" else (
+        [words.pop()] if words and words[-1].startswith("--state=") else [])
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            args = folder_backend.parser().parse_args(state + words)
+    except SystemExit:
+        return None
+    return args.root, args.state

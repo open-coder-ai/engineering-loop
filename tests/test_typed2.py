@@ -87,6 +87,18 @@ class TheScan(unittest.TestCase):
         self.assertIn("record the answers with `run_models.py record`", text)
 
 
+class TheRefusalsTheDriverPrints(unittest.TestCase):
+    """The driver's own refusal text offers the prompt, not a terminal."""
+
+    def test_a_person_stop_is_lifted_at_the_prompt_in_both_refusals(self):
+        for name in ("project_run.py", "project_run_stop.py"):
+            with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
+                text = re.sub(r"\s+", " ", handle.read())
+            self.assertIn("--lift-stop {WHERE}", text, name)
+            self.assertNotIn("{WHERE} in their own terminal", text, name)
+            self.assertNotIn("in their own terminal, or", text, name)
+
+
 class TheCommandsTheSkillsGive(unittest.TestCase):
     """What the skills now tell the agent to run itself, and the snapshot command they print."""
 
@@ -190,6 +202,17 @@ class TheHook(unittest.TestCase):
             said = self.answer("python3 ../scripts/folder_backend.py --state /work/store snapshot /work/proj", mode)
             self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny", mode)
 
+    def test_an_abbreviated_option_cannot_show_one_folder_and_snapshot_another(self):
+        shown = self.answer("python3 ../scripts/folder_backend.py --state /s snapshot --lab /shown /real", "auto")
+        self.assertIn("nothing: the script refuses these words", shown["permissionDecisionReason"])
+        shown = self.answer("python3 ../scripts/folder_backend.py --state /s snapshot --max-e 5 /real", "auto")
+        self.assertIn("nothing: the script refuses these words", shown["permissionDecisionReason"])
+
+    def test_the_prompt_names_the_folder_the_parser_reads_and_the_correct_form_passes(self):
+        said = self.answer("python3 ../scripts/folder_backend.py --state /s snapshot --label x --max-entries 5 /real",
+                           "auto")
+        self.assertIn("take a snapshot of /real (store /s)", said["permissionDecisionReason"])
+
     def test_the_other_commands_are_no_step(self):
         for command in ("head", "verify --anchor " + "a" * 64, "changed 1 2", "diff 1 2"):
             self.assertIsNone(self.answer(f"python3 ../scripts/folder_backend.py --state /work/store {command}", "auto"))
@@ -247,6 +270,16 @@ class TheScript(unittest.TestCase):
         for command in (["head"], ["verify"], ["changed", "1"]):
             code, out, err = run_script("folder_backend.py", "--state", self.state, *command, env={**self.env, **AGENT})
             self.assertEqual(code, 0, out + err)
+
+    def test_an_abbreviated_snapshot_option_is_refused_by_the_script(self):
+        for option in (["--lab", "x"], ["--max-e", "5"]):
+            code, _, err = run_script("folder_backend.py", "--state", self.state, "snapshot", *option, self.root,
+                                      env={**self.env, **PERSON})
+            self.assertEqual(code, 2, err)
+        self.assertFalse(self.stored())
+        code, out, err = run_script("folder_backend.py", "--state", self.state, "snapshot", "--label", "x",
+                                    "--max-entries", "5", self.root, env={**self.env, **PERSON})
+        self.assertEqual((code, err), (0, ""), out)
 
     def test_an_abbreviated_option_is_not_accepted(self):
         code, _, err = run_script("folder_backend.py", "--sta", self.state, "snapshot", self.root,

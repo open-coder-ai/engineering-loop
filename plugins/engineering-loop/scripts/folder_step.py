@@ -1,7 +1,9 @@
 """`folder_backend.py snapshot` is a person's step: in an agent's shell it runs only on the app's permission prompt.
 
-The person's Allow is the moment the snapshot is taken, and the head it prints (the anchor a person keeps) appears in
-front of them as it is made. In a person's own terminal it runs as it always has.
+The person's step is the command line's snapshot: the Allow is the moment it is taken, and the head it prints (the
+anchor a person keeps) appears in front of them. The loop's own snapshots (`check_tests_locked.py lock --folder` and the
+driver's, through `do_snapshot`) are the loop's and take no grant, or runs would stop. In a person's own terminal the
+command runs as it always has.
 """
 import person_step
 from check_backlog_scope import agent_signal
