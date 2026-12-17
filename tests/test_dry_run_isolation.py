@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, mark_reported, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -237,6 +237,7 @@ class Isolation(unittest.TestCase):
         write(os.path.dirname(pointer), "dry-run.json", "{")
         code, _, err = self.main("report")
         self.assertEqual(code, 2, err)
+        mark_reported(os.path.join(self.fake, ".engineering-loop"), sandbox)  # a run that never reported is kept
         code, out, err = self.main("clean", sandbox)  # a corrupt pointer must not stop the clean that is named
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(sandbox))

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, mark_reported, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -232,6 +232,7 @@ class CleanClosesFirst(Sandbox):
             self.assertEqual([h.name for h in handles if not h.closed and h.name == path], [], "removed while open")
             real_remove(path)
 
+        mark_reported(self.person["ENGINEERING_LOOP_HOME"], self.sandbox)  # a run that never reported is kept
         with mock.patch.dict(os.environ, self.person), mock.patch.object(dry_run, "open", tracked, create=True), \
                 mock.patch.object(dry_run.os, "remove", side_effect=remove), \
                 contextlib.redirect_stdout(io.StringIO()) as out:  # the pointer is in the person's own loop home

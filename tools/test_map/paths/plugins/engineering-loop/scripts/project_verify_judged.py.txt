@@ -7,6 +7,7 @@ test_gate_layout2
 test_headless_rules
 test_hostile_home
 test_lazy_fetch_direct
+test_perf_text
 test_project_final
 test_project_final_hidden
 test_project_final_records

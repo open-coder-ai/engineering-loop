@@ -25,27 +25,68 @@ def fence_marker(line, open_marker):
 TOP_HEADING = re.compile(r"^ {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 
 
-_COMMENT_PART = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)|<!--")
+_TICKS = re.compile(r"`+")
+
+
+def _closers(line):
+    """Return the line's runs of backticks as (start, length, closer): the run that can close a span opened on it.
+
+    A span of k ticks is closed by the first later run of at least k ticks, when that run has exactly k. One pass from
+    the right keeps the later runs, each longer than those before it; the last one popped for a run is its closer.
+    """
+    runs = [(one.start(), one.end() - one.start()) for one in _TICKS.finditer(line)]
+    stack, closer = [], [None] * len(runs)
+    for at in range(len(runs) - 1, -1, -1):
+        while stack and runs[stack[-1]][1] <= runs[at][1]:
+            closer[at] = runs[stack.pop()]
+        stack.append(at)
+    return [(start, size, closer[at]) for at, (start, size) in enumerate(runs)]
+
+
+def _code_span(start, size, closer):
+    """Return (start, end) of the code span that a run of ticks opens, or None; the span the old pattern matched.
+
+    The run is taken whole and ticks are given back until a closer of that length follows: the longest later run that
+    is no longer than this one and longer than half of it, else the run's own second half, else one tick later.
+    """
+    if closer is not None and size // 2 < closer[1]:
+        return start, closer[0] + closer[1]
+    if size % 2 == 0:
+        return start, start + size
+    return (start + 1, start + size) if size > 1 else None
 
 
 def _uncommented(line, in_comment):
-    """Return (the line without its HTML comments, whether a comment is still open at its end); code is literal."""
-    kept, at = [], 0
+    """Return (the line without its HTML comments, whether a comment is still open at its end); code is literal.
+
+    Linear in the line: the code spans are read from the runs of ticks once, and no search starts twice.
+    """
+    kept, at, pos, runs, index, opener = [], 0, 0, None, 0, -2  # opener: the next comment's start, -1 none, -2 unread
     while True:
         if in_comment:
             end = line.find("-->", at)
             if end < 0:
                 return "".join(kept), True
-            at, in_comment = end + 3, False
+            at = pos = end + 3
+            in_comment = False
             continue
-        for found in _COMMENT_PART.finditer(line, at):
-            if found.group(0) == "<!--":
-                kept.append(line[at:found.start()])
-                at, in_comment = found.end(), True
+        runs = _closers(line) if runs is None else runs
+        while True:  # pos moves past each code span, which stays in the line; at is where the kept text starts
+            if opener != -1 and opener < pos:
+                opener = line.find("<!--", pos)
+            while index < len(runs) and runs[index][0] < pos:
+                index += 1
+            if index == len(runs) or 0 <= opener < runs[index][0]:
                 break
-        else:
+            span = _code_span(*runs[index])
+            index += 1
+            pos = pos if span is None else span[1]
+        if opener < 0:
             kept.append(line[at:])
             return "".join(kept), False
+        kept.append(line[at:opener])
+        at = pos = opener + 4
+        in_comment = True
 
 
 def visible_lines(text):

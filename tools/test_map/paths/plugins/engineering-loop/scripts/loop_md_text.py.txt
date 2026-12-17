@@ -1,4 +1,5 @@
 test_figure
 test_input_limits
 test_loop_paths_nits
+test_perf_text
 test_skill_commands
