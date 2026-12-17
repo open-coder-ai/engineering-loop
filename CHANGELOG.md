@@ -9,7 +9,30 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.57.
+Version 0.3.62.
+
+- GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's
+  own command that is refused now (it passed on main), and a test that the everyday form still passes.
+  - Heredocs (G1-1, G1-3, G4-1): `gate_heredoc.py` finds a heredoc as bash does. A `<<EOF` inside quotes or a comment is
+    text; the delimiter is the whole word (`EOF.X`, `END-X`); `<<\EOF` is quoted, so its body is data and a note that
+    mentions a push is no longer refused. A backslash-newline in a quoted heredoc's body is kept, so the line after it
+    is read. The splitter and the continuation joiner use the same reader.
+  - A push after `git worktree add <dir> main && cd <dir>` is judged as a push of the repo (G1-2). `$((n+1))` passes when
+    the command set `n` to a number, and the refusal of other arithmetic says arithmetic (G1-4). `at` and `batch` are
+    refused where the loop works (G1-5).
+  - Launchers (C-C C-3): `direnv exec <dir> cmd`, `nix-shell --run|--command`, `npx -c|--call` and `npm exec -c|--call`
+    are read as the wrappers beside them. A bare `npx`, `uv run`, `docker run` and the like are named too broad as a
+    "Commands allowed without a prompt" prefix (C-4).
+  - Other agents (G4-2, G4-4): Gemini's `dir_path` and OpenCode's (and Codex's) `workdir` name the folder a shell call is
+    judged in, a value that is not text is refused; the OpenCode plugin throws an `ask` answer as a refusal with its text.
+  - `gh pr review --approve=<value>` is an approval for every value but the six false spellings (G4-3).
+  - `core.attributesFile` is refused in every scope (G2-2).
+  - Review C-S: a shell write of `.git/objects/info/alternates` is refused, as gate-layers.md says (S-R1); a layout-2
+    feature session may run `git pull --no-rebase [remote [branch]]` in the specs repo, as the rules tell it to (S-R2);
+    `git [-C <path>] rev-parse --git-dir` runs in a repo git cannot read, for the stuck-repo sub-agent (S-R3);
+    `gh repo create --source <specs repo>` is refused, as `git remote add` is.
+  - Not done here, listed in the handoff: C-R R9 (gate_step_env), and the person-step text of G4-4 (person_step_text.py),
+    which belong to GATE-FIX.
 
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as

@@ -14,7 +14,13 @@ BARE = ("git", "gh")
 INTERPRETER = re.compile(r"^python[0-9.]*$")
 OTHER_INTERPRETERS = ("perl", "node", "ruby", "php", "awk", "gawk", "nawk", "lua", "deno", "bun", "tclsh")
 WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec", "nohup", "time", "setsid", "stdbuf",
-            "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
+            "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script",
+            # launchers: each runs the program that follows it, fetched or contained as it may be
+            "npx", "uvx", "bunx", "nix-shell", "strace", "flock", "chrt", "taskset", "unbuffer", "firejail",
+            "systemd-run", "ssh")
+LAUNCHER_SUBCOMMANDS = (("uv", "run"), ("poetry", "run"), ("pipenv", "run"), ("pdm", "run"), ("hatch", "run"),
+                        ("conda", "run"), ("pixi", "run"), ("npm", "exec"), ("pnpm", "dlx"), ("yarn", "dlx"),
+                        ("pipx", "run"), ("mise", "exec"), ("direnv", "exec"), ("docker", "run"))
 
 
 def prefix_problem(entry):
@@ -26,6 +32,8 @@ def prefix_problem(entry):
         return f"'{first}' starts a shell or changes the environment of any command that follows"
     if first in WRAPPERS:
         return f"'{first}' runs whatever command follows it, so the prefix grants any command"
+    if (first, second) in LAUNCHER_SUBCOMMANDS and len(words_) == 2:
+        return f"'{entry}' runs whatever program follows it, so the prefix grants any command; name the program"
     if first in BARE:
         if not second or second.startswith("-"):
             return f"'{entry}' lets a session run any {first} command or change its configuration; name the subcommand"
