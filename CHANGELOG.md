@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.43.
+Version 0.3.46.
 
 - GATE-FIX-3 part 1: the plugin guard and the record deletes read what bash reads (review C-G3 rows 1-6, 9 and 15).
   - tar: `-C<dir>`, `--direc=`, `--dir <dir>`, `--extr`, `-xvC <dir>` and an extract into the cwd are read as the
