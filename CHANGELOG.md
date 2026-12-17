@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.111.
+Version 0.3.118.
 
 - GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
   `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
@@ -24,6 +24,19 @@ Version 0.3.111.
   and project pictures (regenerated) and in every page and alt text that counted three or called a merge the way in; a
   test reads every tracked .md and .json file for the old phrases. The GitHub render of the README and 18 docs pages
   was read through the API: no stray markdown, and every relative link and anchor resolves.
+
+- SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
+  question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
+  judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
+  person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
+  `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
+  `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
+  writes the named models, and `models.md` names it as the one writer of the settings line. `loop_migrate.py --apply`
+  "only when the person agrees" is labelled an instruction, not enforced. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
+  skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
+  reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
+  script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
+  works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
   - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S
@@ -53,19 +66,6 @@ Version 0.3.111.
   - Tests: a foreign process under a foreign parent is told apart from one under the driver (H-LF2 4.4); a layout-2
     split with the real preflight under `start` passes, and fails when its command fails (H-RUN4S2 10). The line
     baseline of `project_run.py` is its line count (H-PREFLIGHT-6).
-
-- SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
-  question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
-  judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
-  person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
-  `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
-  `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
-  writes the named models, and `models.md` names it as the one writer of the settings line. `loop_migrate.py --apply`
-  "only when the person agrees" is labelled an instruction, not enforced. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
-  skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
-  reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
-  script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
-  works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
 
 Version 0.3.101.
 
@@ -218,6 +218,16 @@ Version 0.3.101.
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
   - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
     "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
+- WIN-G: the Windows failures WIN-F left, read from a script-tests-windows run on main (72 distinct failing ids).
+  `check_backlog.verify` counted a passing folder by walking and hashing it a second time; it counts from the one walk
+  that compared it (the real-cap folder had 20 s on Windows for two reads of every file). `verify_box.main` ran its
+  command with `os.execvp`, which on Windows starts a new process, ends this one at once (no exit status) and does
+  not quote, so a word with a space was cut; it now runs the command and returns its status. Tests: the plugin path
+  in `own_scripts` has forward slashes (one cause of 36 hook ids), and the drive-root separator, CRLF on stderr, a real
+  folder for a launcher's folder, the user site read from `site`, the git bash path, the
+  not-read list, the clone destination, a short name, tar's `-C` form, git's connect message and a clock that ticks
+  every 15.6 ms are read as Windows has them. The ids that are the gate's, the person step's, the dry run's and the
+  judged-section text's are listed in the handoff, not changed.
 - CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
   that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
   stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
@@ -368,7 +378,6 @@ Version 0.3.65.
 Version 0.3.58.
 Version 0.3.59.
 
-
 - GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
   what git, bash and the programs read.
   - A plain `git commit` and the git pre-commit hook judge the index: a staged edit of a locked test is caught though
@@ -391,7 +400,6 @@ Version 0.3.59.
     GATE-FIX item's file); rows 12 and 16 belong to GATE-FIX.
 
 Version 0.3.51.
-
 
 Version 0.3.60.
 

@@ -1,6 +1,7 @@
 test_amend_text
 test_approval_chain_layout2
 test_approve_prints_hash
+test_backlog_contracts
 test_backlog_design
 test_backlog_pack_listing
 test_budget_one_verdict

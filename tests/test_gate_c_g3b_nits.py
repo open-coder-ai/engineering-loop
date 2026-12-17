@@ -50,7 +50,7 @@ class WindowsForms(unittest.TestCase):
         self.assertEqual(gate_layout2.folder_before("C:\\work\\", both), "C:\\work")
         self.assertEqual(gate_layout2.folder_before("C:\\work\\mine/big/d0", both), "C:\\work\\mine/big")
         self.assertEqual(gate_layout2.folder_before("/x/y"), "/x")
-        self.assertEqual(gate_layout2.folder_before("/x"), "/")
+        self.assertEqual(gate_layout2.folder_before("/x"), os.sep)  # the root, spelled as the system spells it
 
 
 class InlinePython(OnItemBranch):
