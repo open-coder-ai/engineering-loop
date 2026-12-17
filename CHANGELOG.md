@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.104.
+Version 0.3.106.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
   - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S

@@ -106,10 +106,11 @@ running git: the app asks about every such compound.
   the spec, and continue.
 - **A decision already made is never a question.** What the spec states, or the approved split's `decisions.md`
   states, is settled: do not ask whether to keep it. Only an architectural choice the planner makes beyond them is a
-  question.
+  question, and from the plan stage on it is answered by the next rule (take the recommendation), not asked.
 - **From the plan stage on, a question with a recommendation does not stop the run.** Take the recommendation and
-  go on. Append one line, `[stage]: [question] -> [recommendation taken]`, to `[spec-folder]/.run/assumed.md` with a
-  plain write. Ship lists every line in the pull request body under "Assumed while you were away", so the person
+  go on. Add one line, `[stage]: [question] -> [recommendation taken]`, to `[spec-folder]/.run/assumed.md`: read the
+  file first when it exists (the Write tool refuses a file it has not read), then write it back with the new line last.
+  Ship lists every line in the pull request body under "Assumed while you were away", so the person
   reviews it at merge. Only a hard stop (below) stops the run, and only for an action that is a person's alone: a
   merge, an Allow prompt.
 - **Exhausted fix rounds are not a question.** When the rounds of a stage (Limits) end with blocking findings left,
@@ -206,7 +207,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   tool or hook blocks an action, do not work around it (see `guardrails.md`).
 
 ## The loop's own rules (enforced by the plugin)
-Five rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
+Five rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and in every item session the driver starts (on any branch):
 1. **Tests are locked once fixed.** When a task's tests are settled they go into the lock file,
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file
    changes only through a recorded correction with a reason and an approver: the reviewer, security reviewer or verifier agent (`reviewer-agent`, `security-reviewer-agent`,
@@ -298,8 +299,8 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   - `feature.md`, `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the
     reservation): kept. `item.json` and `approval.json` are written for the project lead's runs and never edited.
   - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused by `loop_features.py`:
-    tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
-    `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
+    run `loop_migrate.py --repo [production repo]` yourself (it prints its plan and changes nothing; with
+    `--apply` it migrates, which you add only when the person agrees to the plan: an instruction, not something the plugin enforces) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
     numbered spec folders and their branches; a line marked layout 1 applies only there.
   - Migrating a layout-1 project (naming its items, showing the plan): `migration.md`, read only then.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs

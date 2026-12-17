@@ -31,8 +31,8 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    person can clear join the batch in the next step.
 3a. **Architectural decisions.** A decision the spec or the approved split's `decisions.md` already states is
    settled: it is never a question, and the planner agent does not mark it "architectural impact: yes". For each
-   decision it marks so beyond them, take its recommendation and record it as assumed (the rules, Autonomy: a question
-   from the plan stage on does not stop the run); ask nothing. With `item.json`: the inputs and park conditions are in
+   decision it marks so beyond them, take its recommendation and record it as assumed, one line of `[spec-folder]/.run/assumed.md` (the rules,
+   Autonomy: a question from the plan stage on does not stop the run); ask nothing. With `item.json`: the inputs and park conditions are in
    "Stages in item mode" in `project-mode.md`.
 4. **Check it yourself.** Start
    `engineering-loop:plan-reviewer-agent` with spec.md, plan.md, `scripts/check_areas.json`, the Sensitive paths line of
