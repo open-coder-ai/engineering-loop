@@ -39,19 +39,33 @@ def is_helper_file(data):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) \
             else []
         for target in targets:
-            names += target_names(target, attributes=node in tree.body)
+            names += target_names(target, adds_test(node, tree) if node in tree.body else None)
         if any(name.lower().startswith("test") for name in names):
             return False
     return True
 
 
+def adds_test(node, tree):
+    """Return a function that says whether an attribute target of this top-level assignment adds a test: the class is
+    a TestCase, or the value is a function or lambda. `Cfg.test_mode = True` on a plain class sets data."""
+    functions = {each.name for each in tree.body if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    cases = {each.name for each in tree.body if isinstance(each, ast.ClassDef) and any(
+        (getattr(base, "id", None) or getattr(base, "attr", "")).endswith("TestCase") for base in each.bases)}
+    value = getattr(node, "value", None)
+    callable_value = isinstance(value, ast.Lambda) or (isinstance(value, ast.Name) and value.id in functions)
+
+    def counts(target):
+        return callable_value or (isinstance(target.value, ast.Name) and target.value.id in cases)
+    return counts
+
+
 def target_names(target, attributes):
-    """Return the names an assignment target binds. `attributes`: a top-level `Checks.test_x = ...` adds a test to a
-    class, so its attribute counts; `self.test_dir = ...` inside a helper function sets data and does not."""
+    """Return the names an assignment target binds. `attributes` is None inside a function (an attribute there is
+    data: `self.test_dir = ...`), else adds_test's answer for an attribute target."""
     if isinstance(target, ast.Name):
         return [target.id]
     if isinstance(target, ast.Attribute):
-        return [target.attr] if attributes else []
+        return [target.attr] if attributes and attributes(target) else []
     if isinstance(target, (ast.Tuple, ast.List)):
         return [name for each in target.elts for name in target_names(each, attributes)]
     if isinstance(target, ast.Starred):

@@ -39,6 +39,13 @@ class HiddenTest(unittest.TestCase):
         self.assertTrue(check_tests_locked_red.is_helper_file(helper))
         self.assertTrue(check_tests_locked_red.is_helper_file(CLASS + b"Checks.data = 1\n"))
 
+    def test_data_on_a_plain_class_is_not_a_test_but_a_function_or_lambda_on_it_is(self):
+        plain = b"class Cfg:\n    pass\n\n\ndef run(self):\n    pass\n\n\n"
+        self.assertTrue(check_tests_locked_red.is_helper_file(plain + b"Cfg.test_mode = True\n"))
+        self.assertFalse(check_tests_locked_red.is_helper_file(plain + b"Cfg.test_mode = lambda self: None\n"))
+        self.assertFalse(check_tests_locked_red.is_helper_file(plain + b"Cfg.test_mode = run\n"))
+        self.assertFalse(check_tests_locked_red.is_helper_file(CLASS + b"Checks.test_mode = True\n"))
+
     def test_the_old_forms_still_count(self):
         self.assertFalse(check_tests_locked_red.is_helper_file(b"test_a = 1\n"))
         self.assertFalse(check_tests_locked_red.is_helper_file(b"def test_a():\n    pass\n"))
@@ -61,13 +68,20 @@ class SizeReport(unittest.TestCase):
 class InstallCause(unittest.TestCase):
     """H-C62-10.1: an Install denied outside the clone says why."""
 
-    def cause(self, command, output):
-        return preflight_commands_why.cause(command, output, {}, "")
+    def cause(self, command, output, tree=""):
+        return preflight_commands_why.cause(command, output, {}, tree)
 
     def test_a_denied_global_install_gets_a_cause_that_names_the_folder(self):
         text = self.cause("npm install", "npm ERR! Error: EACCES: permission denied, mkdir '/usr/lib/node_modules/x'")
         self.assertIn("/usr/lib/node_modules/x", text)
         self.assertIn("outside the clone", text)
+
+    def test_a_clone_that_lives_under_a_system_folder_is_still_inside_it(self):
+        for tree in ("/usr/src/app", "/opt/work/clone"):
+            text = f"npm ERR! Error: EACCES: permission denied, mkdir '{tree}/node_modules/x'"
+            self.assertEqual(self.cause("npm install", text, tree), "", tree)
+        other = "npm ERR! Error: EACCES: permission denied, mkdir '/usr/src/application/node_modules/x'"
+        self.assertIn("outside the clone", self.cause("npm install", other, "/usr/src/app"))
 
     def test_a_denial_inside_the_clone_or_another_command_gets_none(self):
         inside = "npm ERR! Error: EACCES: permission denied, mkdir '/work/clone/node_modules/x'"

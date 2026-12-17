@@ -5999,6 +5999,8 @@
   "test_checks_fix_2.SizeReport.test_the_spec_stage_does_not_say_skipped_for_a_small_class": 0.0,
   "test_checks_fix_2.TestNames.test_each_widened_form_is_a_test": 0.0,
   "test_checks_fix_2.TestNames.test_look_alikes_are_not": 0.0,
+  "test_checks_fix_2.HiddenTest.test_data_on_a_plain_class_is_not_a_test_but_a_function_or_lambda_on_it_is": 0.0,
+  "test_checks_fix_2.InstallCause.test_a_clone_that_lives_under_a_system_folder_is_still_inside_it": 0.0,
   "test_check_tests_locked_revisions.OptionLikeRevision.test_lock_commit_is_not_an_option": 0.123,
   "test_check_tool_configs.ToolConfigs.test_a_case_only_difference_does_not_count_when_the_declared_spelling_is_another_file": 0.13,
   "test_check_tool_configs.ToolConfigs.test_a_declaration_of_another_file_or_another_folder_does_not_declare_it": 0.215,
