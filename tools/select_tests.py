@@ -10,6 +10,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import select_tests_entries  # noqa: E402
 import test_shards  # noqa: E402  (the shard tool beside this one: module names and measured seconds)
 MAP = os.path.join(HERE, "test_map")  # a folder of small text files, one module per line (see load_map)
 FULL_SHARDS = 16  # the whole suite is always this many shards
@@ -204,8 +205,7 @@ def sized(result, everything, times):
 
 
 def derive(root=ROOT, extra=()):
-    """Return {path glob: [test modules that name that file]} for every file under MAPPED_ROOTS, and for each
-    path in `extra` (a key of the committed map beyond those roots, such as a hook, skill or template) that exists."""
+    """Return {path glob: [modules that name that file]} for each file under MAPPED_ROOTS and each `extra` key."""
     tests = os.path.join(root, "tests")
     sources = {}
     for name in sorted(os.listdir(tests)):
@@ -213,33 +213,15 @@ def derive(root=ROOT, extra=()):
             with open(os.path.join(tests, name), encoding="utf-8") as handle:
                 text = handle.read()
             sources[name[:-3]] = (text, set(re.findall(r"\w+", text)))
-    entries = []
-    for top in MAPPED_ROOTS:
-        entries += [(top, name) for name in sorted(os.listdir(os.path.join(root, top))) if name != "__pycache__"]
-    for key in sorted(extra):
-        top, _, name = key[:-3 if key.endswith("/**") else None].rpartition("/")
-        if os.path.exists(os.path.join(root, *top.split("/"), name)) and (top, name) not in entries:
-            entries.append((top, name))
     found = {}
-    for top, name in entries:
-        folder = os.path.isdir(os.path.join(root, *top.split("/"), name))
+    for top, name in select_tests_entries.entries(root, MAPPED_ROOTS, extra):
+        folder = os.path.isdir(os.path.join(root, top, name))
         word = name if folder else os.path.splitext(name)[0] if name.endswith(".py") else name
         pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)")
-        key = f"{top + '/' if top else ''}{name}" + ("/**" if folder else "")
+        key = f"{top}/{name}".lstrip("/") + ("/**" if folder else "")
         found[key] = [module for module, (text, words) in sources.items()
                       if (word in words if word.isidentifier() else word in text and pattern.search(text))]
     return found
-
-
-def mapped_beyond_roots(mapping):
-    """Return the committed map's keys that lie outside MAPPED_ROOTS: their entries are refreshed as well."""
-    return [key for key in mapping["paths"]
-            if not any(key.startswith(top + "/") for top in MAPPED_ROOTS)]
-
-
-def refreshed(mapping):
-    """Return the mapping with every entry it holds, under MAPPED_ROOTS or beyond, updated from the tests."""
-    return updated(mapping, derive(extra=mapped_beyond_roots(mapping)))
 
 
 def check_names(mapping):
@@ -316,7 +298,8 @@ def run(args, parser):
         print(json.dumps(derive(), indent=1))
         return 0
     if args.update_map:
-        write_map(refreshed(load_map()))
+        mapping = load_map()
+        write_map(updated(mapping, derive(extra=mapping["paths"])))
         return 0
     if not args.event:
         parser.error("--event is required")
@@ -325,7 +308,8 @@ def run(args, parser):
         with open(args.changed, "rb") as handle:
             changed = [item.decode("utf-8", "replace") for item in handle.read().split(b"\0") if item]
     everything = test_shards.modules()
-    mapping = refreshed(load_map())  # a test module added since the file was written still counts
+    mapping = load_map()
+    mapping = updated(mapping, derive(extra=mapping["paths"]))  # a test module added since still counts
     try:
         graph = importers()
     except (SyntaxError, ValueError, OSError):

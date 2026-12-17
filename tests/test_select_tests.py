@@ -691,6 +691,11 @@ class MapRefreshesBeyondItsRoots(unittest.TestCase):
 
     HOOKS = "plugins/engineering-loop/hooks/claude-hooks.json"
 
+    @staticmethod
+    def refreshed(mapping):
+        """Return the mapping as select_tests refreshes it: every key it holds is derived again."""
+        return select_tests.updated(mapping, select_tests.derive(extra=mapping["paths"]))
+
     def test_every_module_that_names_the_hooks_file_is_in_its_entry(self):
         named = sorted(name[:-3] for name in os.listdir(os.path.join(ROOT, "tests"))
                        if re.fullmatch(r"test_\w+\.py", name) and "claude-hooks.json" in open(
@@ -701,12 +706,12 @@ class MapRefreshesBeyondItsRoots(unittest.TestCase):
 
     def test_a_stale_entry_outside_the_roots_is_extended_not_replaced(self):
         mapping = {**MAPPING, "paths": {**MAPPING["paths"], self.HOOKS: ["test_loop_gate"]}}
-        entry = select_tests.refreshed(mapping)["paths"][self.HOOKS]
+        entry = self.refreshed(mapping)["paths"][self.HOOKS]
         self.assertIn("test_loop_gate", entry)
         self.assertIn("test_agent_hooks", entry)
 
     def test_a_path_the_map_does_not_hold_stays_unmapped_so_it_runs_the_whole_suite(self):
-        refreshed = select_tests.refreshed(MAPPING)["paths"]
+        refreshed = self.refreshed(MAPPING)["paths"]
         self.assertNotIn("plugins/engineering-loop/hooks/codex-hooks.json", refreshed)
 
 
@@ -714,7 +719,7 @@ class MapIsCurrent(unittest.TestCase):
     """tools/test_map/ is what --update-map writes now, so a new test that names a file cannot leave the map behind."""
 
     def test_the_committed_map_equals_a_fresh_update_map(self):
-        fresh = select_tests.render(select_tests.refreshed(select_tests.load_map()))
+        fresh = select_tests.render(select_tests.updated(select_tests.load_map(), select_tests.derive(extra=select_tests.load_map()["paths"])))
         base = select_tests.MAP
         on_disk = {os.path.relpath(os.path.join(top, name), base).replace(os.sep, "/")
                    for top, _, names in os.walk(base) for name in names}
