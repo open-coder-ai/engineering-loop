@@ -46,6 +46,7 @@ test_manifests
 test_model_choice
 test_never_rules
 test_on_demand_rules
+test_onboard_fix_2
 test_plan_pack_lines
 test_preflight
 test_project_desktop_run

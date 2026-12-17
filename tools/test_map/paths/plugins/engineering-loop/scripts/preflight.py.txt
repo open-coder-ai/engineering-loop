@@ -32,6 +32,7 @@ test_intake_fix
 test_lazy_fetch_paths
 test_loop_migrate
 test_names_convention
+test_onboard_fix_2
 test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe

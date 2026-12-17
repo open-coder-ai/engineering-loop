@@ -15,7 +15,7 @@ import loop_paths
 import onboard_remote
 from onboard_undo import first_missing_parent
 
-TO_DETECT = "[to detect]"  # the commands a run finds by reading the repo; the setup skill fills them in
+TO_DETECT = check_settings.TO_DETECT
 
 
 class StepFailed(Exception):
@@ -175,6 +175,8 @@ def commit(plan, paths, files):
         result[:] = [out, error]
         return code, error
     if loop_paths.waiting_out_index_lock(attempt)[0] != 0:
+        # the undo restores files, not the index
+        loop_paths.run_git(paths["specs"], "restore", "--staged", "--", *files)
         said = " ".join(text for text in result if text) or "git gave no reason"
         raise StepFailed(f"could not commit the settings file in {plan['specs']}: {said}")
 
@@ -200,7 +202,7 @@ def next_line(settings):
     """Return the closing line: how many commands the session fills in next (it is not the person's to edit)."""
     try:
         with open(settings, encoding="utf-8") as handle:
-            left = sum(TO_DETECT in row for row in handle.read().splitlines())
+            left = check_settings.undetected(handle.read())
     except OSError:
         left = 0
     if not left:
