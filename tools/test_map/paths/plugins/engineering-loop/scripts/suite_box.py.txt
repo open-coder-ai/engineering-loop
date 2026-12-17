@@ -7,3 +7,4 @@ test_project_run
 test_skill_commands
 test_suite_clone
 test_tip_box
+test_tip_cause

@@ -1,1 +1,2 @@
+test_baseline_project_run
 test_check_file_lines

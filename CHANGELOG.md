@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.109.
+Version 0.3.114.
 
 - DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
   C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
@@ -69,6 +69,35 @@ Version 0.3.109.
 
 Version 0.3.101.
 
+
+- LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
+  - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S
+    n5); a "Stop after" stop is a stop, so `tip`, `run` and `retry` print `stopped: ...; needed: ...` and exit 1, as the
+    project-lead skill's exit list says, where they were a refusal with exit 2 (C-S n6). Any other stopped project is
+    still a refusal.
+  - `finish` writes the final record and prints no pull request command; `merge-policy.md`, the `finish` help and
+    docstrings now say the finish report names it (C-S n7).
+  - A `start` whose preflight fails says "preflight does not pass ... then start again", not "no longer passes ... then
+    resume", which is refused when no status file exists (C-P1 1b).
+  - `preflight_seconds` adds `RUNNER_SECONDS` (120) for each distinct test runner check 6 probes, the commands that wait
+    for the skeleton item included. Six lines of six runners were allowed 7800 s against 7920 s at check 6's own limits
+    (C-P1 5); with no runner the limit is as before.
+  - `read_preflight` names every missing or wrong line (branch, default branch, time limit, budget) in one refusal
+    (S1b-N2). The trust sweep names, on stderr, the processes of another user it left alone (H-LF2 9.3).
+  - REPAIR-FIX (cloud S3): a red `tip` no longer crashes the repair. `run --feature repair-1` failed with a
+    FileNotFoundError because the repair item's folder was never made before its `item.json` was written; the driver
+    makes it now (B1b). A red `tip` prints the failing command, its exit and the last 10 lines it said on stderr
+    (B1a). `tip` had read `python3 -m compileall -q invkit tests` as red because the suite ran with the step's
+    `PYTHONPYCACHEPREFIX`, a path that cannot exist, and `compileall` exits 1 with it (measured: exit 1 with it, 0
+    without); check 6 already dropped that variable, which is why preflight passed and the tip did not. The suite
+    drops it too.
+  - B3 (cloud S6): `retry` cleared a feature's `own_spec` mark, so the next `run` counted the `spec.md` the feature's
+    own spec stage had written as a file added after approval and stopped for a person, though the park said the
+    lead could retry. The mark belongs to the approval (it was approved without a `spec.md`), so `retry` keeps it.
+    An approved file that was edited, or another file added, still stops the run.
+  - Tests: a foreign process under a foreign parent is told apart from one under the driver (H-LF2 4.4); a layout-2
+    split with the real preflight under `start` passes, and fails when its command fails (H-RUN4S2 10). The line
+    baseline of `project_run.py` is its line count (H-PREFLIGHT-6).
 
 - LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
   - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv

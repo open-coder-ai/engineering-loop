@@ -1,5 +1,7 @@
 """Tests for Grok's findings 1 to 3: a process name of any bytes is swept, and the anchor holds the pin and items."""
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -92,7 +94,7 @@ class OddName(unittest.TestCase):
         with first, second, third:
             self.assertNotIn(999999, project_trust.processes())
             self.assertFalse(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
-            with mock.patch.dict(project_trust.ADOPTED, {"on": True}):
+            with mock.patch.dict(project_trust.ADOPTED, {"on": True}), contextlib.redirect_stderr(io.StringIO()):
                 begun = time.monotonic()
                 self.assertTrue(project_trust.sweep_orphans())
                 self.assertLess(time.monotonic() - begun, project_trust_sweep.SETTLE / 2)
@@ -132,6 +134,58 @@ class OddName(unittest.TestCase):
             self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
             self.assertEqual(project_trust.ADOPTED["skipped"], [])
             self.assertTrue(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
+
+
+    def child_lists(self, driver, child, other):
+        """Patch glob so /proc/<pid>/task/*/children reads `driver` for this process, `child` for the pid in a list
+        item `[pid]` that is a real child of this process, and `other` for any other process: they are told apart."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = {}
+        for name, text in (("driver", driver), ("child", child), ("other", other)):
+            paths[name] = os.path.join(folder.name, name)
+            with open(paths[name], "w", encoding="ascii") as handle:
+                handle.write(text)
+        mine = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(mine.wait)
+        self.addCleanup(mine.kill)
+
+        def fake(pattern):
+            """Return the child list of the process the pattern names: three different files for three processes."""
+            pid = int(pattern.split("/")[2])
+            return [paths["driver"] if pid == os.getpid() else paths["child"] if pid == mine.pid else paths["other"]]
+        return mock.patch.object(project_trust_sweep.glob, "glob", side_effect=fake)
+
+    def test_a_foreign_process_under_a_foreign_parent_is_skipped_though_a_foreign_list_names_it(self):
+        """H-LF2-4.4: only the driver's child lists and those of the processes under it count, not any other."""
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.child_lists("1234", "5678", "999999"):
+            self.assertNotIn(999999, project_trust.processes())
+            self.assertEqual(project_trust.ADOPTED["skipped"], [999999])
+
+    def test_a_foreign_process_under_a_child_of_the_driver_is_counted_as_alive(self):
+        """The control of the test above: the same process, named in a list of a process under the driver."""
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.child_lists("1234", "999999", ""):
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertEqual(project_trust.ADOPTED["skipped"], [])
+
+    def test_the_sweep_names_the_processes_it_left_alone_on_stderr(self):
+        """H-LF2-9.3: a skipped process is in the sweep's report, with its pid."""
+        first, second, third = self.hidden(os.getuid() + 1)
+        said = io.StringIO()
+        with first, second, third, self.children_file("1234 5678"), contextlib.redirect_stderr(said):
+            with mock.patch.dict(project_trust.ADOPTED, {"on": True}):
+                self.assertTrue(project_trust.sweep_orphans())
+        self.assertIn("sweep: left 1 process(es) of another user alone", said.getvalue())
+        self.assertIn("pid 999999", said.getvalue())
+
+    def test_the_sweep_says_nothing_when_it_left_nothing_alone(self):
+        said = io.StringIO()
+        with mock.patch.dict(project_trust.ADOPTED, {"on": True}), contextlib.redirect_stderr(said):
+            self.assertTrue(project_trust.sweep_orphans())
+            skipped = project_trust.ADOPTED["skipped"]
+        self.assertEqual((skipped, said.getvalue()), ([], ""))
 
 
 class Anchor(unittest.TestCase):
