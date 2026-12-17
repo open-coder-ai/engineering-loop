@@ -39,7 +39,7 @@ class Marker(Base):
         hook = os.path.join(self.specs, ".git", "hooks")
         os.makedirs(hook, exist_ok=True)
         write(hook, "pre-commit", f"#!/bin/sh\necho ran >> {self.marker}\n")
-        os.chmod(os.path.join(hook, "pre-commit"), 0o755)
+        os.chmod(os.path.join(hook, "pre-commit"), 0o700)
         write(self.specs, "new.txt", "new\n")
         subprocess.run(["git", "-C", self.specs, "add", "new.txt"], check=True)
         return self.specs
