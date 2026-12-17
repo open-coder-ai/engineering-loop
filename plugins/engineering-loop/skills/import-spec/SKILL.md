@@ -62,8 +62,8 @@ In this text (nothing checks these, or only in part; they are yours):
 12. **Never approve.** You write no `approval.json` and no `.approved` or state file of the loop; the person approves.
 13. **Cleaned text.** In code: `publish` refuses a staged file with a control character (bidi, zero-width, soft hyphen, variation, tag and byte order mark characters too), a
     comment line that is not, whole, a line of the file's own template (a feature file: its one item comment, whose title is plain text of 200 characters at most, no `<` or `>`), a template token left in, or a table row whose cell count differs from its header, and it runs
-    `check_backlog.py check` on the staged files and refuses any finding but the `[to fill in]` ones (the format, the 6-Must limit
-    among it, is the backlog challenger's to read at intake). In this text: one line, `**` removed, nothing from the source opens a heading
+    `check_backlog.py check` on the staged files and refuses any finding it makes (the safety checks only; it passes a draft with
+    `[to fill in]` marks, and the format, the 6-Must limit among it, is the backlog challenger's to read at intake). In this text: one line, `**` removed, nothing from the source opens a heading
     (step 6).
 14. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog challenger blocks more at intake): keep
     the first 6 and ask the person to split it.
@@ -245,15 +245,15 @@ subfolders and exactly the names step 6 gives. Write them with a file-writing to
 `python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" publish [stage] --out [out]`. It checks the staged
 files (rules 4 to 10 and 13) and runs the backlog check on them: it refuses, and writes nothing, on a file that is
 empty, holds a control character, a stray comment or a template token, a table row with the wrong number of cells,
-or any `check_backlog.py` finding other than the `[to fill in]` ones. Exit 0 means every file was written and no
+or any `check_backlog.py` finding (a draft with `[to fill in]` marks has none). Exit 0 means every file was written and no
 other. Any other exit wrote nothing: show the person the message, fix the staged file it names (never the checks),
 and run it again, once. Then delete your scratch folder.
 
 ## 8. Report
 
-Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [out]` again on the published folder. It refuses an unfilled draft; the only
-findings expected are the `[to fill in]` ones (preflight budget and time limit, each rule's enforcement) and the
-`no working test command ... skeleton` one. Any other finding is a fault in your draft: fix it before the report. Then tell the person: the tool, the
+Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [out]` again on the published folder. It passes a draft with `[to fill in]` marks
+(preflight budget and time limit, each rule's enforcement are the person's to fill in): no script refuses an unfilled
+draft, so the report lists them. Any finding is a fault in your draft: fix it before the report. Then tell the person: the tool, the
 folder, the number of items, goals and open questions, `Nothing is approved: read the folder, answer the open
 questions at the end of brief.md, fill in preflight.md, then run check_backlog.py check and approve it yourself`, and
 where the source did not fit a mapping. The person approves, not you.
