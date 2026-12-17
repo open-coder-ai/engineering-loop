@@ -20,6 +20,7 @@ test_loop_paths_folder
 test_project_folder
 test_ship_folder
 test_skill_commands
+test_skills_text_2
 test_typed2
 test_verify_fix_checkout
 test_verify_fix_ship

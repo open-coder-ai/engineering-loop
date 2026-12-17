@@ -54,6 +54,15 @@ class Exec(Sandbox):
         self.assertEqual(code, 0, out)
         self.assertIn(self.specs, out)
 
+    def test_exec_drops_git_variables_from_the_childs_environment(self):
+        self.assertEqual(dry_run_exec.child_env(self.sandbox).get("GIT_DIR"), None)
+        with mock.patch.dict(os.environ, {"GIT_DIR": "/elsewhere", "GIT_WORK_TREE": "/x", "GIT_CONFIG_COUNT": "1",
+                                          "KEEP_ME": "yes"}):
+            env = dry_run_exec.child_env(self.sandbox)
+        self.assertEqual([name for name in env if name.startswith("GIT_")], [])
+        self.assertEqual(env["KEEP_ME"], "yes")  # the correct case: the rest of the environment stays
+        self.assertEqual(env["ENGINEERING_LOOP_HOME"], os.path.join(self.sandbox, "loop-home"))
+
     def test_exec_acts_on_the_sandbox_the_current_folder_is_in_not_the_last_one_started(self):
         other = os.path.join(os.path.dirname(self.sandbox), "other")
         self.assertEqual(run_script("dry_run.py", "start", "--dir", other, *MODELS, env=self.person)[0], 0)

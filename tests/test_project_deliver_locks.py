@@ -13,6 +13,7 @@ from test_project_deliver import DeliverCase, shell_of
 sys.path.insert(0, SCRIPTS)
 import check_tests_locked  # noqa: E402
 import project_run  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 TEST = "tests/test_export.py"
 
@@ -109,6 +110,7 @@ class Deliver(LockedItem):
         self.approve_change("reviewer-agent")
         self.parked("records 1 change(s) to a locked test", "approved by reviewer-agent", "a person must look")
 
+    @person_only
     def test_a_change_approved_by_a_person_name_parks_the_item_too(self):
         self.session_ended()
         self.approve_change("person:owner")
@@ -121,6 +123,7 @@ class Deliver(LockedItem):
         self.assertIsNone(self.deliver())
         self.assertEqual(self.project_head(), self.tip)
 
+    @person_only
     def test_an_acceptance_of_another_lock_still_parks(self):
         self.session_ended()
         self.approve_change("person:owner")  # an agent's approval no longer parks (B1); a person's still does
@@ -201,6 +204,7 @@ class Record(LockedItem):
             self.deliver()
         self.assertEqual(self.project_head(), self.project_tip)
 
+    @person_only
     def test_a_new_driver_reads_the_record_from_disk(self):
         self.session_ended()
         self.ctx.pop(project_run.ITEM_LOCKS)  # as after a resume

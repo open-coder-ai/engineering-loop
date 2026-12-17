@@ -63,6 +63,8 @@ def child_env(sandbox):
     """Return the environment of a script run for the sandbox: its own loop home, and no specs repo of the person's."""
     env = {**os.environ, loop_paths.ENV_HOME: sandbox_home(sandbox)}
     env.pop(loop_paths.ENV_SPECS, None)  # the sandbox's own record names its specs repo
+    for name in [name for name in env if name.startswith("GIT_")]:  # git's own variables name other repos and files
+        del env[name]
     return env
 
 

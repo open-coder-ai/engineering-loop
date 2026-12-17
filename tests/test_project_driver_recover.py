@@ -16,6 +16,7 @@ from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 FAIL = "import sys\nsys.exit(1)\n"
 
@@ -232,6 +233,7 @@ class Finish(ProjectHarness):
             self.assertEqual(handle.read(), "finish starts no session")
         self.assertEqual(self.status()["totals"]["sessions"], sessions)
 
+    @person_only
     def test_finish_refuses_while_an_items_lock_update_is_pending(self):
         self.assertEqual(self.driver("start")[0], 0)
         status = self.status()

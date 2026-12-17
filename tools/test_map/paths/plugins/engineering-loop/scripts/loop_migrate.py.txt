@@ -3,3 +3,4 @@ test_loop_features_p3c
 test_loop_migrate
 test_loop_migrate_a2
 test_loop_paths_nits_b
+test_skills_text_2

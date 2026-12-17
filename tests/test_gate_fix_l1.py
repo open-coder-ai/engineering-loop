@@ -23,6 +23,7 @@ import gate_confread_read  # noqa: E402
 import loop_gate_hookio  # noqa: E402
 import gate_layout2_home  # noqa: E402
 import person_step  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 PLUGIN_GATE = os.path.join(SCRIPTS, "loop_gate.py")
 
@@ -109,6 +110,7 @@ class AStepIsTheLoopsOwnScript(Case):
             out.write("print('the agent wrote this')\n")
         return folder
 
+    @person_only
     def test_a_look_alike_script_is_refused_and_not_sent_to_the_prompt(self):
         folder = self.foreign()
         with open(os.path.join(self.repo, "loop_gate.py"), "w", encoding="utf-8") as out:
@@ -120,16 +122,19 @@ class AStepIsTheLoopsOwnScript(Case):
             with self.subTest(command=command):
                 self.assertIn("look-alike", self.refused(command))
 
+    @person_only
     def test_the_prompt_shows_the_full_path_of_the_script(self):
         reason = self.asked(f"python3 {PLUGIN_GATE} accept-config --repo {self.repo}")
         self.assertIn(os.path.realpath(PLUGIN_GATE), reason)
         self.assertIn("a person's step (loop_gate.py accept-config)", reason)
 
+    @person_only
     def test_the_plugins_own_script_by_a_relative_or_dotted_path_still_reaches_the_prompt(self):
         for word in (PLUGIN_GATE, f"{SCRIPTS}/../scripts/loop_gate.py", f"'{PLUGIN_GATE}'", f'"{PLUGIN_GATE}"'):
             with self.subTest(word=word):
                 self.assertIn(os.path.realpath(PLUGIN_GATE), self.asked(f"python3 {word} accept-config"))
 
+    @person_only
     def test_own_script_resolves_a_word_against_the_folder_and_names_the_module_form_foreign(self):
         self.assertTrue(person_step.own_script(PLUGIN_GATE, "loop_gate.py", self.repo))
         self.assertTrue(person_step.own_script(os.path.relpath(PLUGIN_GATE, self.repo), "loop_gate.py", self.repo))
@@ -140,6 +145,7 @@ class AStepIsTheLoopsOwnScript(Case):
 class ThePushIsOneSimpleCommand(Case):
     """(3) The bootstrap push is named at the prompt only when the shell runs exactly that one command."""
 
+    @person_only
     def test_a_newline_in_the_push_is_not_the_push(self):
         self.draft()
         for command in ("git push origin\nmain", "git\npush origin main", "git push -u\norigin main",
@@ -148,6 +154,7 @@ class ThePushIsOneSimpleCommand(Case):
                 answer = self.hook(command) or {}
                 self.assertNotEqual(answer.get("permissionDecision"), "ask", answer)
 
+    @person_only
     def test_the_one_line_push_with_spaces_or_tabs_still_reaches_the_prompt(self):
         self.draft()
         for command in ("git push origin main", "git  push  origin  main", "git\tpush\torigin\tmain",

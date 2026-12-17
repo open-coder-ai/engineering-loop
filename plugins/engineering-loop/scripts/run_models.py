@@ -5,6 +5,8 @@ Usage: python run_models.py record SPEC_DIR --model-explore M --model-write M --
 
 `record` needs all four groups (flags given now replace what an earlier record held) and writes
 SPEC_DIR/.run/models.json, as project_step.py start records a project's answers in status.json.
+`record` checks that each value is a model name, not that the person gave it: the agent records only what the person
+answered, and nothing here enforces that (an instruction, `skills/rules/models.md`).
 `show` prints the recorded answers, one `--model-[group] [name]` flag per group, or exits 1 when none were recorded.
 """
 import argparse

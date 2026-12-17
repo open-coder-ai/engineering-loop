@@ -154,7 +154,7 @@ LIBRARIES = (
     "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
-    "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
+    "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "process_ancestry.py", "process_ancestry_read.py", "process_ancestry_ns.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",  # EL-STAT: read by project_run and project_step; not drawn
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)

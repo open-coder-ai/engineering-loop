@@ -97,10 +97,20 @@ def ask_reason(script, words, path=None):
             f"person: it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 
 
-def mode_refusal(mode):
-    """Return the refusal for a permission mode in which no prompt is assured, else None."""
+def mode_refusal(mode, agent=None, command=None):
+    """Return the refusal for a permission mode in which no prompt is assured, else None.
+
+    For an agent other than Claude Code (`agent` names it) the modes are not its own, so the text names none: the step
+    is run in the person's own terminal, and the command (shortened) is given.
+    """
     if mode in ASK_MODES:
         return None
+    if agent not in (None, "claude"):
+        shown = " ".join((command or "").split())
+        shown = shown if len(shown) <= 300 else shown[:297] + "..."
+        return (f"Engineering loop: refused. This is a person's step, approved only at a permission prompt, and the "
+                f"gate cannot send {agent}'s call to one. A person runs it in their own terminal"
+                + (f": {shown}" if shown else "."))
     return ("Engineering loop: refused. This is a person's step, approved only at the app's permission prompt, and "
             f"in permission mode {mode or 'unknown'} no prompt is assured. Switch to default, acceptEdits, auto or "
             "plan mode and run it again, or run it yourself in your own terminal.")

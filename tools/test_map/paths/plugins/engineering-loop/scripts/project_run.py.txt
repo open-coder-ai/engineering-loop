@@ -102,6 +102,7 @@ test_session_environment
 test_skill_commands
 test_skills_es8
 test_skills_followable
+test_skills_text_2
 test_specs_hooks
 test_specs_round7
 test_state_integrity

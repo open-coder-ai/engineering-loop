@@ -32,6 +32,7 @@ import gate_confread_lock  # noqa: E402
 import interpreter  # noqa: E402
 import gate_records  # noqa: E402
 import loop_gate  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 KEYS = (("core.bare", "true"), ("core.hooksPath", "/nonexistent-hooks"), ("core.fsmonitor", "./not-a-monitor"))
 # The forms of review-273r13 and the documented limits of W2-06: {c} is the whole `git config` command, {r} the repo.
@@ -332,6 +333,7 @@ class NotHiddenFromTheCheck(ReadBack):
 class AcceptingAChange(ReadBack):
     """A person records a change on purpose; an agent cannot."""
 
+    @person_only
     def test_a_person_records_the_change_then_the_stage_end_is_silent(self):
         """accept-config in a person's own terminal re-records the baseline."""
         self.start()
@@ -530,6 +532,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                     refused.append((command, out))
         self.assertEqual(refused, [], f"{len(refused)} of {len(TOOLS)} refused")
 
+    @person_only
     def test_a_person_writes_a_key_the_judge_refuses_and_records_it(self):
         """Keys a person may write on purpose are refused until accept-config, naming key, old and new value, and the
         remedy on one line; then silent."""
@@ -551,6 +554,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
                 self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
+    @person_only
     def test_remote_add_mirror_push(self):
         """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the
         mirror."""
@@ -750,6 +754,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
             with self.subTest(command=command):
                 self.assertIn("refused", self.hook(command, self.repo) or "allowed")
 
+    @person_only
     def test_a_deleted_baseline_of_a_repo_already_read_is_refused_until_accept_config(self):
         """The file goes by a form the judge cannot read, then a key changes: the next read refuses, not re-records."""
         self.start()
@@ -898,6 +903,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
             found = gate_confread.findings(self.repo, lambda folder: True)
         self.assertTrue(found and "accept-config" in found[0], found)
 
+    @person_only
     def test_a_person_recovers_from_an_unreadable_baseline_with_accept_config(self):
         """accept-config replaces a baseline file that is not the record."""
         self.start()

@@ -22,6 +22,7 @@ import loop_paths  # noqa: E402
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
 import person_step  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 RUN_WRAPPER = """import json, sys
 sys.path.insert(0, {scripts!r})
@@ -136,6 +137,7 @@ class TheSandboxSequence(Repin):
         self.assertEqual(status["approvals"], [{"n": 1, "hash": status["approval"], "by": "person:alice",
                                                 "at": "then", "amendment": None}])
 
+    @person_only
     def test_the_chain_is_anchored_a_hand_edit_of_it_is_refused_until_accept(self):
         self.started()
         self.edit_status(approvals=[{"n": 1, "hash": "0" * 64, "by": None, "at": None, "amendment": None}])
@@ -146,6 +148,7 @@ class TheSandboxSequence(Repin):
         self.assertNotEqual(got, 0, out + err)
         self.assertIn("status.json", out + err)
 
+    @person_only
     def test_the_repin_runs_no_item_and_the_run_goes_on_under_the_new_pin(self):
         new = self.amend()
         sessions = self.events_text().count("session ")
@@ -171,10 +174,12 @@ class TheSandboxSequence(Repin):
                 self.assertEqual(json.load(handle)["split_content"], want, name)
         self.assertEqual(approval_chain.contents(status), {self.pin, new})
 
+    @person_only
     def test_the_full_hash_names_it_too(self):
         new = self.amend()
         self.assertEqual(self.person_run("resume", "--approval", new)[0], 0)
 
+    @person_only
     def test_a_plain_resume_after_a_reapproval_still_stops_with_todays_message(self):
         self.amend()
         self.edit_status(amending=None)
@@ -183,6 +188,7 @@ class TheSandboxSequence(Repin):
         self.assertIn("the approved documents changed after the run began", out)
         self.assertEqual(self.person_run("resume")[0], 1)
 
+    @person_only
     def test_the_two_person_flags_are_not_run_together(self):
         new = self.amend()
         code, out, err = self.person_run("resume", "--lift-stop", "--approval", new[:12])
@@ -193,57 +199,69 @@ class TheSandboxSequence(Repin):
 class EachCondition(Repin):
     """Conditions 1-6 of the re-pin, each refused with its own number and cause, and nothing changed."""
 
+    @person_only
     def test_1_no_amendment_is_open(self):
         new = self.amend()
         self.edit_status(amending=None)
         self.refused(1, new[:12], text="no amendment is open")
 
+    @person_only
     def test_1_a_run_that_is_alive_refuses(self):
         new = self.amend()
         me = {"pid": os.getpid(), "start": project_trust.start_time(os.getpid())}
         self.edit_status(runs={"beta": {**me, "session": None}})
         self.refused(1, new[:12], text="items are still running (beta)")
 
+    @person_only
     def test_1_a_session_that_is_alive_refuses(self):
         new = self.amend()
         self.edit_status(session={"pid": os.getpid(), "start": project_trust.start_time(os.getpid())})
         self.refused(1, new[:12], text="is still running")
 
+    @person_only
     def test_2_a_hash_that_is_not_the_approved_content_refuses(self):
         new = self.amend()
         self.refused(2, ("0" if new[0] != "0" else "1") + new[1:12], text="is not the start of the approved content")
 
+    @person_only
     def test_2_a_hash_under_twelve_digits_refuses(self):
         new = self.amend()
         self.refused(2, new[:11], text="is not the start of the approved content")
 
+    @person_only
     def test_2_the_pin_itself_refuses(self):
         self.amend(edit=False)
         self.refused(2, self.pin[:12], text="the pin already")
 
+    @person_only
     def test_3_a_document_edited_after_the_person_approved_refuses(self):
         new = self.amend()
         write(self.folder, "brief.md", "A brief.\nA second goal.\nAnd a sly one.\n")
         self.refused(3, new[:12], text="verify-approval no longer passes")
 
+    @person_only
     def test_4_no_amendment_record_refuses(self):
         new = self.amend(record=lambda pin: "")
         self.refused(4, new[:12], text="amendments.md must be A1")
 
+    @person_only
     def test_4_a_previous_approval_that_is_not_the_pin_refuses(self):
         new = self.amend(record=lambda pin: BLOCK.format(previous="a" * 64, changed="beta"))
         self.refused(4, new[:12], text="as its Previous approval")
 
+    @person_only
     def test_4_a_number_that_is_not_the_chains_length_refuses(self):
         new = self.amend(record=lambda pin: BLOCK.format(previous=pin, changed="beta").replace("A1", "A2"))
         self.refused(4, new[:12], text="must be A1")
 
+    @person_only
     def test_5_a_merged_features_file_edited_after_it_merged_refuses(self):
         new = self.amend()
         with open(os.path.join(self.folder, "alpha", "feature.md"), "a", encoding="utf-8") as handle:
             handle.write("- A change after it merged.\n")
         self.refused(5, new[:12], text="merged feature alpha is not intact: feature.md was changed after approval")
 
+    @person_only
     def test_5_a_merged_features_spec_the_run_wrote_passes_when_the_status_says_own_spec(self):
         new = self.amend()
         write(self.folder, "alpha/spec.md", "the run's own spec\n")
@@ -254,6 +272,7 @@ class EachCondition(Repin):
         self.edit_status(items=items)
         self.assertEqual(self.person_run("resume", "--approval", new[:12])[0], 0)
 
+    @person_only
     def test_5_a_merged_feature_named_under_features_changed_refuses(self):
         new = self.amend(changed="alpha, beta")
         self.refused(5, new[:12], text="lists it under Features changed")
@@ -263,24 +282,30 @@ class EachCondition(Repin):
         new = self.amend(changed=changed)
         self.refused(5, new[:12], text="lists it under Features changed")
 
+    @person_only
     def test_5_a_merged_feature_named_with_a_comma_and_no_space_refuses(self):
         self.named_as("alpha,beta")
 
+    @person_only
     def test_5_a_merged_feature_named_in_backticks_refuses(self):
         self.named_as("`alpha`, beta")
 
+    @person_only
     def test_5_a_merged_feature_named_after_a_semicolon_refuses(self):
         self.named_as("alpha; beta")
 
+    @person_only
     def test_5_a_merged_feature_named_on_a_continuation_line_refuses(self):
         self.named_as("beta,\n  alpha")
 
+    @person_only
     def test_2_a_missing_approval_json_refuses_with_no_traceback(self):
         new = self.amend()
         os.remove(os.path.join(self.folder, "approval.json"))
         err = self.refused(2, new[:12], text="no approved content on disk")
         self.assertNotIn("Traceback", err)
 
+    @person_only
     def test_5_a_merged_features_item_json_under_a_hash_outside_the_chain_refuses(self):
         new = self.amend()
         path = os.path.join(self.folder, "alpha", "item.json")
@@ -289,6 +314,7 @@ class EachCondition(Repin):
         write(self.folder, "alpha/item.json", json.dumps({**item, "split_content": "b" * 64}))
         self.refused(5, new[:12], text="outside the chain")
 
+    @person_only
     def test_5_a_merged_features_approval_that_is_not_the_one_it_ran_under_refuses(self):
         new = self.amend()
         path = os.path.join(self.folder, "alpha", "item.json")
@@ -297,12 +323,14 @@ class EachCondition(Repin):
         write(self.folder, "alpha/item.json", json.dumps({**item, "feature_content": "c" * 64}))
         self.refused(5, new[:12], text="not the one its item.json recorded")
 
+    @person_only
     def test_6_an_unstarted_feature_not_approved_again_is_named_with_the_words_to_fix_it(self):
         new = self.amend()
         write(self.folder, "gamma/feature.md", FEATURE.format(name="gamma", after="none") + "- A late edit.\n")
         err = self.refused(6, new[:12], text="feature gamma needs approval again")
         self.assertIn(f"check_backlog.py approve {self.folder} --features gamma", err)
 
+    @person_only
     def test_6_an_unstarted_feature_approved_under_the_old_split_is_named(self):
         new = self.amend()
         write(self.folder, "gamma/approval.json", json.dumps({
@@ -313,6 +341,7 @@ class EachCondition(Repin):
 class Surfaces(Repin):
     """What may and may not carry the flag: project_step.py, the headless rules, the person-step list."""
 
+    @person_only
     def test_project_step_has_no_approval_flag(self):
         new = self.amend()
         got, out, err = self.step("resume", "--approval", new[:12])
@@ -327,6 +356,7 @@ class Surfaces(Repin):
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             self.assertNotIn("--approval", json.dumps(json.load(handle)["claude"]))  # gemini's own --approval-mode
 
+    @person_only
     def test_an_agents_shell_without_the_persons_allow_cannot_repin(self):
         new = self.amend()
         agent = {**self.env, "CLAUDECODE": "1"}

@@ -14,6 +14,7 @@ from test_check_backlog import PERSON
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
 import specs_remote  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 URL = "https://github.com/acme/demo-specs.git"
 SESSION = "s-remote"
@@ -121,17 +122,20 @@ class InAnAgentsShell(Base):
 class InAPersonsTerminal(Base):
     """In a person's own terminal the step runs as it always would, with no grant, and refuses what it must."""
 
+    @person_only
     def test_it_adds_origin_with_no_grant(self):
         code, out = self.step("add", self.specs, URL, env=PERSON)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.remotes(), [f"origin\t{URL}"])
 
+    @person_only
     def test_it_takes_the_scp_form_and_an_ssh_address(self):
         for url in ("git@github.com:acme/demo-specs.git", "ssh://git@github.com/acme/demo-specs.git"):
             code, out = self.step("add", self.specs, url, env=PERSON)
             self.assertEqual(code, 0, out)
             subprocess.run(["git", "-C", self.specs, "remote", "remove", "origin"], check=True)
 
+    @person_only
     def test_it_never_changes_or_removes_a_remote_that_is_there(self):
         subprocess.run(["git", "-C", self.specs, "remote", "add", "origin", URL], check=True)
         code, out = self.step("add", self.specs, "https://github.com/acme/other.git", env=PERSON)
@@ -174,6 +178,7 @@ class InAPersonsTerminal(Base):
         self.assertEqual(code, 2, out)
         self.assertEqual(self.remotes(), [])
 
+    @person_only
     def test_it_refuses_a_folder_that_is_not_a_repo_top(self):
         inner = os.path.join(self.specs, "project")
         os.makedirs(inner)
