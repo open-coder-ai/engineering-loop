@@ -1,19 +1,13 @@
 """Close a background agent's start in the run log from its completion notice in the session transcript."""
-import html
 import json
 import os
 import re
 
-NOTICE = re.compile(r"<task-notification>(.*?)</task-notification>", re.DOTALL)
+from run_log_notice import blocks, notices
+
 AGENT_ID = re.compile(r"agent[_ ]?id[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9_-]+)", re.IGNORECASE)
 CLOSED = "background-closed.json"
 CALLS = ("Agent", "Task")
-
-
-def tag(text, name):
-    """Return the text of the first <name> element in a notice, or ''."""
-    found = re.search(rf"<{name}>\s*(.*?)\s*</{name}>", text, re.DOTALL)
-    return found.group(1) if found else ""
 
 
 def strings(node):
@@ -47,13 +41,6 @@ def read_transcript(path):
     return [line for line in lines if isinstance(line, dict)], model
 
 
-def blocks(line):
-    """Return the content blocks of a transcript line."""
-    message = line.get("message") if isinstance(line.get("message"), dict) else {}
-    content = message.get("content")
-    return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
-
-
 def launches(lines, read_fields):
     """Return {tool_use_id: {"fields": RUN-LOG fields, "model": the call's model, "agent_id": id or None}}."""
     found = {}
@@ -68,56 +55,6 @@ def launches(lines, read_fields):
                 said = AGENT_ID.search(" ".join(strings(block.get("content"))))
                 agent_id = result.get("agentId") if isinstance(result.get("agentId"), str) else None
                 found[block["tool_use_id"]]["agent_id"] = agent_id or (said.group(1) if said else None)
-    return found
-
-
-def harness_notices(line):
-    """Return (text, usage dict) for a line the harness wrote as a task notice, else None. Two shapes only: a queued
-    command attachment (mid-turn) and a user turn marked with the notice origin (lead idle). Both carry a mark only the
-    harness sets, so a notice quoted in a reply or a tool result is never one."""
-    attachment = line.get("attachment") if isinstance(line.get("attachment"), dict) else {}
-    if line.get("type") == "attachment" and attachment.get("type") == "queued_command":
-        origin = attachment.get("origin") if isinstance(attachment.get("origin"), dict) else {}
-        if "task-notification" in (attachment.get("commandMode"), origin.get("kind")):
-            usage = attachment.get("usage") if isinstance(attachment.get("usage"), dict) else {}
-            return (attachment.get("prompt") if isinstance(attachment.get("prompt"), str) else ""), usage
-    origin = line.get("origin") if isinstance(line.get("origin"), dict) else {}
-    if line.get("type") == "user" and origin.get("kind") == "task-notification":
-        message = line.get("message") if isinstance(line.get("message"), dict) else {}
-        content = message.get("content")
-        if isinstance(content, list):
-            content = " ".join(block["text"] for block in blocks(line)
-                               if block.get("type") == "text" and isinstance(block.get("text"), str))
-        return (content if isinstance(content, str) else ""), {}
-    return None
-
-
-def count(*values):
-    """Return the first value that is a whole non-negative number, or a digit string as a number, else None."""
-    for value in values:
-        if type(value) is int and value >= 0:
-            return value
-        if isinstance(value, str) and value.isdigit():
-            return int(value)
-    return None
-
-
-def notices(lines):
-    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; only the
-    first notice of a line counts. The tokens are the usage the line carries, else the notice's subagent_tokens."""
-    found = []
-    for line in lines:
-        said = harness_notices(line)
-        body = NOTICE.search(html.unescape(said[0])) if said else None
-        if body is None:
-            continue
-        usage, text = said[1], body.group(1)
-        found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
-                      "status": tag(text, "status").lower() or "completed",
-                      "trusted": count(usage.get("totalTokens")) is not None,  # the harness's own count, not the text's
-                      "tokens": count(usage.get("totalTokens"), tag(text, "subagent_tokens"),
-                                      tag(text, "total_tokens")),
-                      "ms": count(usage.get("durationMs"), tag(text, "duration_ms"))})
     return found
 
 
@@ -149,6 +86,15 @@ def matches(launch_id, launch, notice):
     return bool(launch["agent_id"]) and notice["task"] == launch["agent_id"]
 
 
+def own_start_open(spec, args, held):
+    """Say whether this launch's own start (its task and findings file) is still open in held, as open_runs gives it.
+    Another launch's open start of the same stage and agent does not count: a late notice must not close that one."""
+    import collect_run_summary_findings as findings
+    named = (findings.findings_rel(spec, findings.findings_target(spec, args.findings_file))
+             if args.findings_file else None)
+    return (args.task, named) in held.get((args.stage, args.agent), [])
+
+
 def sweep(lines, read_fields, make, give_back, cancel):
     """Close every background agent in the transcript whose completion notice has arrived; return the lines to show.
 
@@ -169,8 +115,8 @@ def sweep(lines, read_fields, make, give_back, cancel):
                 args = make({"tool_input": {"model": launch["model"]}}, launch["fields"])
                 args.tokens, args.tokens_trusted = notice["tokens"], notice["trusted"]
                 label = f"[{args.stage}] {args.agent.removesuffix('-agent')}"
-                if not record.open_runs(log.load_or_empty(spec)).get((args.stage, args.agent)):
-                    mark_closed(spec, use_id)  # recorded by hand or by save-findings already
+                if not own_start_open(spec, args, record.open_runs(log.load_or_empty(spec))):
+                    mark_closed(spec, use_id)  # this launch's own start is closed: by hand or by save-findings
                     continue
                 if notice["status"] in ("completed", "complete", "success", "succeeded"):
                     words, closed = give_back(args, None if notice["ms"] is None else notice["ms"] // 1000)

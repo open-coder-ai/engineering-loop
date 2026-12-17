@@ -1,2 +1,4 @@
 test_figure
+test_git_routing
+test_runlog_fix
 test_skill_commands

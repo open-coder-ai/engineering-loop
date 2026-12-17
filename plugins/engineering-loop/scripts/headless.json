@@ -87,6 +87,9 @@
       "close_review": [
         "check"
       ],
+      "loop_gate": [
+        "check"
+      ],
       "check_backlog": [
         "check",
         "design"
