@@ -9,7 +9,7 @@ import suite_clone
 import toolchain
 from preflight_base import no_gh, no_origin, plain, raw, run, unnamed
 from preflight_repo import remote_heads
-from preflight_runner import probe_runner
+from preflight_runner import NO_USER_SITE, probe_runner
 from preflight_toolchain import prepare
 
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
@@ -73,7 +73,9 @@ def check_commands(ctx):
             suite_clone.cut(tree)
         except suite_clone.Failed as error:
             return "fail", f"{error}; a person must check the production clone"
-        env = toolchain.with_venv(suite_clone.environment(tree=tree), ctx["root"])
+        # the driver runs the suite with its own PYTHON* variables: the same three in a hand run, so a pass means both
+        env = {**toolchain.with_venv(suite_clone.environment(tree=tree), ctx["root"]), **NO_USER_SITE}
+        env.pop("PYTHONPYCACHEPREFIX", None)  # a driver-private folder, which a hand run cannot have
         for command in commands:
             code, why = suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
             if code is None:

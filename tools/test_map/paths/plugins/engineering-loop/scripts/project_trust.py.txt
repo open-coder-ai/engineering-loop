@@ -5,6 +5,7 @@ test_final_round
 test_folder_mode_outside
 test_folder_specs
 test_git_routing
+test_preflight_driver_real
 test_preflight_separation
 test_project_amend_cancel_layout2
 test_project_amend_layout2
