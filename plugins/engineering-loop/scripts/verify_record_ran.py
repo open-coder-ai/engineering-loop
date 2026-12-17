@@ -15,7 +15,7 @@ def plain(cell):
     So 'fai<zero-width space>led' reads as 'failed'. A word with Latin and other letters together ('fаiled' with a
     Cyrillic 'а') is a spoofed word, so the cell is not read as a pass (the caller refuses it).
     """
-    kept = "".join(char for char in unicodedata.normalize("NFKD", cell)
+    kept = "".join(char for char in unicodedata.normalize("NFD", cell)
                    if unicodedata.category(char) not in ("Cf", "Mn", "Me", "Cc", "Co", "Cn") or char in "\t\n\r")
     for word in kept.split():
         letters = [char for char in word if char.isalpha()]

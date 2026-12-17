@@ -4,11 +4,11 @@ import sys
 import unittest
 
 import test_ship_folder as ship_tests
-from helpers import SCRIPTS
+from helpers import SCRIPTS, run_script
 from test_verify_folder import put
 
 sys.path.insert(0, SCRIPTS)
-import ship_folder  # noqa: E402
+import ship_scrub  # noqa: E402
 import verify_folder  # noqa: E402
 
 FAKE = "gh" + "p_" + "FAKE" * 9 + "\n"  # shaped like a token, plainly not one
@@ -18,14 +18,26 @@ OLD = "gh" + "p_" + "OLDX" * 9 + "\n"
 class CopiedFile(ship_tests.Ship):
     """run-summary.md is copied into the handoff; the baseline held it before this run."""
 
-    def reship_with(self, text):
-        """Make the baseline hold the spec folder as it is, put text into run-summary.md, then ship again."""
-        self.snapshot()
+    def snapshot(self):
+        """Take a snapshot as the person does: it is a step the app's permission prompt or a person's terminal runs."""
+        code, out, err = run_script("folder_backend.py", "--state", self.state, "snapshot", self.folder,
+                                    env={"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""})
+        self.assertEqual((code, err), (0, ""), out)
+
+    def latest(self):
+        """Return the newest snapshot number, as text."""
         with open(os.path.join(self.state, "log.jsonl"), encoding="utf-8") as log:
-            self.base = str(len(log.read().splitlines()))
-        put(os.path.join(self.spec, "run-summary.md"), text)
+            return str(len(log.read().splitlines()))
+
+    def reship_with(self, text):
+        """Make the baseline hold the spec folder as it is; verify a later snapshot; write text into run-summary.md after
+        it, as ship's own stage files are written after verify; then ship."""
+        self.snapshot()
+        self.base = self.latest()
+        put(os.path.join(self.folder, "a.txt"), "one\ntwo\nthree\nfour\n")
         self.snapshot()
         self.write_record()
+        put(os.path.join(self.spec, "run-summary.md"), text)
         return self.ship()
 
     def test_a_token_added_to_a_file_the_baseline_held_is_refused_and_nothing_is_written(self):
@@ -50,24 +62,28 @@ class CopiedFile(ship_tests.Ship):
         self.assertEqual((code, err), (0, ""), out)
 
     def test_a_token_in_a_file_the_baseline_did_not_hold_is_still_refused(self):
-        put(os.path.join(self.spec, "run-summary.md"), "# Run summary\n\n" + FAKE)
+        os.remove(os.path.join(self.spec, "run-summary.md"))
+        self.snapshot()
+        self.base = self.latest()
+        put(os.path.join(self.folder, "a.txt"), "one\ntwo\nthree\nfour\n")
         self.snapshot()
         self.write_record()
+        put(os.path.join(self.spec, "run-summary.md"), "# Run summary\n\n" + FAKE)
         code, _, err = self.ship()
         self.assertEqual(code, 2)
         self.assertIn("secret", err)
 
 
 class Scrub(unittest.TestCase):
-    """ship_folder.scrub on its own: the spec folder's copied files against the baseline's text of them."""
+    """ship_scrub.scrub on its own: the spec folder's copied files against the baseline's text of them."""
 
     WHERE = "specs/001"
     BEFORE = {"specs/001/run-summary.md": {"mode": 420}}
 
     def scrub(self, new, old):
         """Scrub one copied run-summary.md whose baseline text is old (None: unreadable)."""
-        ship_folder.scrub([], {"run-summary.md": new.encode()}, self.BEFORE, self.WHERE,
-                          lambda rel: None if old is None else old.encode())
+        ship_scrub.scrub([], {"run-summary.md": new.encode()}, self.BEFORE, self.WHERE, "handoff",
+                         lambda rel: None if old is None else old.encode())
 
     def test_a_token_added_to_a_file_the_baseline_held_is_refused(self):
         with self.assertRaises(verify_folder.Cannot) as caught:
@@ -91,5 +107,5 @@ class Scrub(unittest.TestCase):
 
     def test_a_file_the_baseline_did_not_hold_is_read_whole(self):
         with self.assertRaises(verify_folder.Cannot):
-            ship_folder.scrub([], {"run-summary.md": FAKE.encode()}, {}, self.WHERE, lambda rel: b"")
-        ship_folder.scrub([], {"run-summary.md": b"clean\n"}, {}, self.WHERE, lambda rel: b"")
+            ship_scrub.scrub([], {"run-summary.md": FAKE.encode()}, {}, self.WHERE, "handoff", lambda rel: b"")
+        ship_scrub.scrub([], {"run-summary.md": b"clean\n"}, {}, self.WHERE, "handoff", lambda rel: b"")

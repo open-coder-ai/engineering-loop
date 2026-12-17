@@ -17,9 +17,9 @@ import tempfile
 import time
 
 import folder_backend
-import guard_scan
 import loop_folder
 import loop_paths
+import ship_scrub
 import verify_folder
 
 NAME = "handoff"
@@ -249,33 +249,6 @@ def spec_rel(spec_dir, folder):
     return None if rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel
 
 
-def scrub(pairs, copied, before, where, baseline_text=None):
-    """Refuse when the repo's secret checks find a secret-named file added, or a secret-shaped value that the change
-    adds (as guard_scan reports it: what the baseline text already held is not new).
-
-    A copied file the baseline already held is compared with its baseline text (baseline_text(rel) -> bytes or None),
-    so only the lines it adds count; when that text cannot be read the whole file is read as new, never skipped.
-    """
-    from guard_checks import secrets
-    from guard_checks.base import ChangedFile
-    change = [ChangedFile(rel, old, new, "added" if old is None else "deleted" if new is None else "modified")
-              for rel, old, new in pairs]
-    prefix = f"{where}/" if where else f"{NAME}/"
-    for name, data in copied.items():
-        rel, new = prefix + name, data.decode("utf-8", "replace")
-        old = baseline_text(rel) if baseline_text and where is not None and rel in before else None
-        if old is None:
-            change.append(ChangedFile(rel, None, new, "added"))
-        else:
-            change.append(ChangedFile(rel, old.decode("utf-8", "replace"), new, "modified"))
-    found = secrets.secret_file_name(change)
-    found += guard_scan.added_findings(secrets.secret_pattern, change, guard_scan.baseline(change))
-    if found:
-        first = found[0]
-        refuse(f"cannot hand over: {len(found)} secret finding(s), first {first.check} in {first.file}"
-               + (f" line {first.line}" if first.line else "") + "; nothing was written")
-
-
 def check_old(target):
     """Refuse when an earlier handoff folder holds a link, or a folder other than files/: plain files are replaced."""
     if not os.path.lexists(target):
@@ -388,7 +361,7 @@ def handoff(spec_dir, folder, anchor, base):
         """Return the bytes the baseline held for a file, or None when they cannot be read."""
         return loop_folder.text_of_side(root, state, numbers, before[rel], rel, False)
 
-    scrub(pairs, copied, before, spec_rel(spec_dir, real), baseline_text)
+    ship_scrub.scrub(pairs, copied, before, spec_rel(spec_dir, real), NAME, baseline_text)
     return write(spec_dir, diff, copied, copies), notes
 
 

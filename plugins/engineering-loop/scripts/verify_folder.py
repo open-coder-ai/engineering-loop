@@ -19,7 +19,7 @@ import unicodedata
 import folder_backend
 import gate_snapshot
 import loop_paths
-from loop_md import is_build_output
+import verify_folder_scan
 
 REGISTRY = "folder-checkouts.json"
 MARKER = ".engineering-loop-verify-folder"  # in the copy: the token prepare recorded; status ignores it
@@ -163,39 +163,9 @@ def differences(checkout):
         raise Cannot(str(error)) from error
     have.pop(MARKER, None)
     added, removed, modified = folder_backend.compare(want, have)
-    lines, built = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed], set()
-    import verify_checkout
-    output = {name for name in added if is_build_output(name)}
-    for name in added:
-        if name not in output:
-            lines.append(f"added: {name}")
-        elif verify_checkout.compiled_without_source(name, set(want), output):
-            lines.append(f"added: {name} (not a .pyc beside its snapshot .py in __pycache__)")
-        else:
-            built.add(name.split("/")[0])
-    lines += [f"added: {name} (a link or a special file: the snapshot holds none)"
-              for name in linked(os.path.realpath(checkout))]
-    return lines, sorted(built)
-
-
-def linked(root):
-    """Return the paths below root that are a link or neither a file nor a folder (a pipe, a socket, a device), sorted.
-
-    A snapshot holds only plain files, so any such entry in the copy was added after prepare.
-    """
-    found, stack = [], [("", root)]
-    while stack:
-        rel, folder = stack.pop()
-        try:
-            entries = list(os.scandir(folder))
-        except OSError as error:
-            raise Cannot(f"cannot check: {folder} could not be listed: {error.strerror}") from error
-        for entry in entries:
-            if entry.is_symlink() or not (entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False)):
-                found.append(f"{rel}{entry.name}")
-            elif entry.is_dir(follow_symlinks=False):
-                stack.append((f"{rel}{entry.name}/", entry.path))
-    return sorted(found)
+    lines = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed]
+    more, built = verify_folder_scan.added_lines(added, want, os.path.realpath(checkout))
+    return lines + more, built
 
 
 def status(checkout):

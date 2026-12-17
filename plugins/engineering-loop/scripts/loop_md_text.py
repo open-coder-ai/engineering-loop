@@ -61,14 +61,15 @@ def visible_lines(text):
     return lines
 
 
-def section(text, heading):
+def section(text, heading, raw=False):
     """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped.
 
-    A heading matches when its words do (runs of spaces count as one); an HTML comment is not read, as it is not shown.
+    A heading matches when its words do (runs of spaces count as one); an HTML comment is not read, as it is not shown,
+    unless raw: a caller that looks for hidden HTML reads the text as written.
     """
     lines, inside, fence = [], False, None
     wanted = " ".join(f"## {heading}".lower().split())
-    for line in visible_lines(text):
+    for line in (text.splitlines() if raw else visible_lines(text)):
         marker = fence_marker(line, fence)
         if marker:
             fence = None if fence else marker
