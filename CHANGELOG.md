@@ -9,7 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.40.
+Version 0.3.43.
+
+- CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
+  line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
+  four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.
+  `check_sizing.is_test` is now the one test classifier (`verify_record_form.looks_like_test` calls it): folder names
+  compare without case, `t/`, `__mocks__/` and `*_tests/` folders and `.cy.` and `.e2e.` names are tests, so a change to
+  a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
+  `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to ninety-nine (`twenty-one` is one number) and
+  an em-dash range (`5—6 tasks`).
 
 - TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
   (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
