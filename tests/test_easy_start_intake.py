@@ -249,7 +249,7 @@ class HookAsks(unittest.TestCase):
             return json.loads(out) if out.strip() else None
 
     def test_the_hook_asks_and_names_what_is_accepted(self):
-        command = ("python3 /p/scripts/preflight_accept.py accept-check /specs/demo/project --check 11 --by Ana "
+        command = (f"python3 {SCRIPTS}/preflight_accept.py accept-check /specs/demo/project --check 11 --by Ana "
                    "--reason 'hook text is not in the json'")
         said = self.answer(command)
         self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "ask")

@@ -70,10 +70,23 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 # The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
 # the one command it lets through, to its prompt.
 _WORD = r"""(?:"[^"$`\\\n]*"|'[^'\n]*'|[^\s"'$`\\;&|<>()]+)"""
-_SCRIPT = r"""(?:"[^"$`\\\n]*loop_gate\.py"|'[^'\n]*loop_gate\.py'|[^\s"'$`\\;&|<>()]*loop_gate\.py)"""
+_SCRIPT = r"""(?:"[^"$`\\\n]*loop_gate\.py"|'[^'\n]*loop_gate\.py'|[^\s"'$`\\;&|<>()=]*loop_gate\.py)"""
 # The refusal prints the command with the script's path and the repo in double quotes, so the quoted form is read too.
+# One physical line (spaces and tabs only between words, never a newline), no assignment before the script.
 ACCEPT_CONFIG = re.compile(
-    rf"\s*(?:(?:python[\d.]*|py\s+-3)\s+)?{_SCRIPT}\s+accept-config(?:\s+--repo\s+{_WORD})?\s*\Z")
+    rf"[ \t]*(?:(?:python[\d.]*|py[ \t]+-3)[ \t]+)?(?P<script>{_SCRIPT})[ \t]+accept-config"
+    rf"(?:[ \t]+--repo[ \t]+{_WORD})?[ \t]*\Z")
+
+
+def accepts_config(command, folder):
+    """Say whether a command is the one printed step that records the protected git settings: a single line, no
+    assignment, and a script that resolves to this plugin's own loop_gate.py (read from the folder it runs in)."""
+    found = ACCEPT_CONFIG.match(command)
+    if not found:
+        return False
+    word = found.group("script")
+    word = word[1:-1] if word[:1] in "\"'" and word[-1:] == word[:1] else word
+    return person_step.own_script(word, "loop_gate.py", folder)
 
 
 def person_steps(command, repo):
@@ -108,7 +121,8 @@ def person_step_answer(payload, command, repo):
         person_step.write_grant(script, words, folder, command, payload.get("tool_use_id"), payload.get("session_id"))
     except OSError as error:
         return f"Engineering loop: refused. The grant for this person's step could not be written ({error})."
-    reason = person_step.ask_reason(script, words)
+    reason = person_step.ask_reason(script, words, os.path.join(os.path.dirname(os.path.abspath(person_step.__file__)),
+                                                                script))
     if words[0] == "accept-config":  # the prompt names each setting it records, read now
         reason += " What it records: " + " ".join(gate_confread.pending(folder)) + " (a person's check of git config)."
     ask(reason)

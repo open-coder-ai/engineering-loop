@@ -9,8 +9,23 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.58.
+Version 0.3.60.
 
+- GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
+  form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
+  it and a script that resolves to this plugin's own `loop_gate.py` (a newline, `PATH=<folder>loop_gate.py` and a
+  look-alike file ran any program while the block held). A person's step is the plugin's own script by its real path:
+  a file of the same name is refused as a look-alike, and the prompt shows the script's full path. The bootstrap push
+  is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
+  read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
+  (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. In an agent's shell any
+  clearing or unsetting of CLAUDECODE, AI_AGENT or CHOCK_AGENT_COMMIT is refused whatever the command runs (owner
+  decision: a wrapper script, a link or copy of a step, xargs, and `env -i git commit`, which hides the agent from the
+  loop's git hooks, were ways round it); `env -u CLAUDECODE python3 other.py` and `env -iC . git push` were allowed
+  before and are refused now. So are `export -n`, `declare` or `typeset` with `+x` or `-n` on a marker, and an
+  interpreter's inline code, heredoc or piped script that names one (`python3 -c "os.environ.pop('CLAUDECODE')..."`). A commit or pull-request message, a search pattern or an echo that mentions
+  `ENGINEERING_LOOP_HOME` in prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
     `pip-compile --generate-hashes` writes it) passes the preflight, and an option hidden on a continuation line is
