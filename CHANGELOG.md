@@ -16,7 +16,9 @@ Version 0.3.82.
   stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
   `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
   suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
-  pyvenv.cfg, no link, no listed secret; never the folder around it, so never the home folder. Measured on Linux
+  pyvenv.cfg, no link, one name (no hard link), small, owned by this user or root, reading as `key = value` lines
+  with a `home` key, no listed secret; never the folder around it, so never the home folder. `restrict` opens every
+  rule path with O_NOFOLLOW and refuses a granted file that is no longer the one looked at (same device and inode). Measured on Linux
   (Landlock ABI 7); macOS runs no box (unmeasured there).
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

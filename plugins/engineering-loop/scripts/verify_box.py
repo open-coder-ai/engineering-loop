@@ -17,7 +17,8 @@ anything below the depth (such a folder is refused, not read) or added after the
 before the command). A link is judged by the file it points to; a folder name only by whole words.
 
 A pyvenv.cfg beside any PATH folder or its parent is read-only too, alone (python looks there for a venv, under any
-TMPDIR): a plain small file, no link, no listed secret; nothing else around it.
+TMPDIR): a plain small file with one name, no link, owned by this user or root, that reads as `key = value` lines
+with a `home` key, no listed secret; nothing else around it. It is pinned to its inode when the rule is made.
 """
 import argparse
 import errno
@@ -172,7 +173,7 @@ def enter(checkout, policy=None, unix=False):
     folder = system if mounted and parent == system else private  # the path the command can still reach it at
     rules = [(folder if path == private else path, rights) for path, rights in rules]
     private_temp(folder, java=not mounted)
-    restrict(rules, version, stop_tcp=not namespace)
+    restrict(rules, version, stop_tcp=not namespace, pinned=configs)
     try:
         filter_sockets(FAMILIES[namespace] + ((AF_UNIX,) if unix else ()), any_pair=unix)
         filtered = True

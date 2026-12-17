@@ -15,6 +15,7 @@ from helpers import SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
 import verify_box  # noqa: E402
+import verify_box_sys  # noqa: E402
 from verify_box_cfg import venv_configs  # noqa: E402
 
 BOX = verify_box.available()[0]
@@ -75,23 +76,71 @@ class Granting(Base):
 
     def test_nothing_is_granted_for_a_relative_entry_or_a_missing_file(self):
         folder = self.path_folder(os.path.join(self.top, "tmp"))
-        self.assertEqual(venv_configs(self.home, [], os.pathsep.join(["bin", ".", folder]), [], []), [])
+        self.assertEqual(venv_configs(self.home, [], os.pathsep.join(["bin", ".", folder]), [], []), {})
 
     def test_a_link_or_a_big_file_or_a_directory_is_not_granted(self):
         folder = self.path_folder(os.path.join(self.top, "tmp"))
         secret = write(self.home, ".ssh/id_rsa", "key\n")
         os.symlink(secret, os.path.join(folder, "pyvenv.cfg"))
         write(os.path.dirname(folder), "pyvenv.cfg", "x" * 5000)
-        self.assertEqual(venv_configs(self.home, [], folder, [], []), [])
+        self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
         os.remove(os.path.join(folder, "pyvenv.cfg"))
         os.mkdir(os.path.join(folder, "pyvenv.cfg"))
-        self.assertEqual(venv_configs(self.home, [], folder, [], []), [])
+        self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
+
+    def test_a_hard_link_to_a_file_is_not_granted(self):
+        """A secret hard-linked as pyvenv.cfg has two names: nlink is 2, so it is refused, whatever it holds."""
+        folder = self.path_folder(os.path.join(self.top, "tmp"))
+        secret = write(self.home, ".local/real.cfg", CFG)
+        os.link(secret, os.path.join(folder, "pyvenv.cfg"))
+        self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
+
+    def test_a_file_that_does_not_read_as_a_pyvenv_cfg_is_not_granted(self):
+        folder = self.path_folder(os.path.join(self.top, "tmp"))
+        for text in ("-----BEGIN OPENSSH PRIVATE KEY-----\nabc=\n", "token = abc\n", "home = /usr\nnot a pair\n", ""):
+            with self.subTest(text=text):
+                write(folder, "pyvenv.cfg", text)
+                self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
+        write(folder, "pyvenv.cfg", "# made by venv\nhome = /usr/bin\n\nversion = 3.12.1\n")
+        self.assertEqual(len(venv_configs(self.home, [], folder, [], [])), 1)
 
     def test_a_listed_secret_is_not_granted_whatever_its_name(self):
         secrets = [os.path.join(self.home, "vault")]
         folder = self.path_folder(os.path.join(self.home, "vault", "tmp"))
         write(folder, "pyvenv.cfg", CFG)
-        self.assertEqual(venv_configs(self.home, secrets, folder, [], []), [])
+        self.assertEqual(venv_configs(self.home, secrets, folder, [], []), {})
+
+
+@unittest.skipUnless(BOX, "the verify box is not available here")
+class Swapped(Base):
+    """A file swapped in after the look is refused when the rule is made (the box would not start)."""
+
+    def rule(self, path, ident):
+        """Make the rule for path pinned to ident; restrict raises before it enforces anything."""
+        verify_box_sys.restrict([(path, verify_box_sys.READ_FILE)], 7, stop_tcp=False, pinned={path: ident})
+
+    def setUp(self):
+        super().setUp()
+        self.path = write(self.top, "pyvenv.cfg", CFG)
+        info = os.stat(self.path)
+        self.ident = (info.st_dev, info.st_ino)
+
+    def test_a_link_swapped_in_for_the_file_is_refused(self):
+        secret = write(self.home, ".ssh/id_ed25519", "key\n")
+        os.remove(self.path)
+        os.symlink(secret, self.path)
+        with self.assertRaises(OSError):
+            self.rule(self.path, self.ident)
+
+    def test_another_file_or_a_second_name_swapped_in_is_refused(self):
+        other = write(self.top, "other.cfg", CFG)
+        os.replace(other, self.path)
+        with self.assertRaises(OSError):
+            self.rule(self.path, self.ident)
+        os.link(self.path, os.path.join(self.top, "second name"))
+        info = os.stat(self.path)
+        with self.assertRaises(OSError):
+            self.rule(self.path, (info.st_dev, info.st_ino))
 
 
 @unittest.skipUnless(BOX, "the verify box is not available here")

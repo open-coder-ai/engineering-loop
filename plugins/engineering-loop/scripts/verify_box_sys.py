@@ -3,6 +3,7 @@ import ctypes
 import errno
 import os
 import platform
+import stat
 import struct
 
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446  # the same number on every Linux architecture
@@ -66,8 +67,21 @@ def handled(version):
     return rights
 
 
-def restrict(rules, version, stop_tcp):
-    """Apply Landlock with those rules to this process: file rights always, TCP when stop_tcp; raise OSError."""
+VENV_CFG_SIZE = 4096  # a pyvenv.cfg is a few lines; a bigger file is not one
+
+
+def plain_config(info):
+    """Say whether a stat result is a pyvenv.cfg the box may grant: a regular file with one name (a hard link could
+    be a secret under another), small, owned by this user or root."""
+    owner = not hasattr(os, "getuid") or info.st_uid in (os.getuid(), 0)
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= VENV_CFG_SIZE and owner
+
+
+def restrict(rules, version, stop_tcp, pinned=None):
+    """Apply Landlock with those rules to this process: file rights always, TCP when stop_tcp; raise OSError.
+
+    A rule is made from the descriptor opened here (never through a link: O_NOFOLLOW). A path in pinned ({path: (st_dev,
+    st_ino)}) must still be that plain file when opened, else OSError: a swap after the look is refused."""
     net = BIND_TCP | CONNECT_TCP if stop_tcp else 0
     scoped = SCOPE_ABSTRACT_UNIX | SCOPE_SIGNAL if version >= 6 else 0
     fields = struct.pack("QQQ", handled(version), net, scoped)[:24 if version >= 6 else 16]
@@ -75,9 +89,12 @@ def restrict(rules, version, stop_tcp):
     ruleset = call(CREATE_RULESET, attr, ctypes.c_size_t(len(fields)), ctypes.c_uint32(0))
     try:
         for path, rights in rules:
-            folder = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            folder = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
             try:
-                allowed = rights if os.path.isdir(path) else rights & FILE_ONLY
+                info = os.fstat(folder)
+                if path in (pinned or {}) and not (plain_config(info) and (info.st_dev, info.st_ino) == pinned[path]):
+                    raise OSError(errno.EPERM, f"{path} is no longer the plain file that was looked at")
+                allowed = rights if stat.S_ISDIR(info.st_mode) else rights & FILE_ONLY
                 rule = PathBeneath(allowed, folder)
                 call(ADD_RULE, ctypes.c_int(ruleset), ctypes.c_int(PATH_BENEATH), ctypes.byref(rule),
                      ctypes.c_uint32(0))
