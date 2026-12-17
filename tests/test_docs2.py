@@ -73,15 +73,18 @@ class StopsThatWait(unittest.TestCase):
     def test_the_readme_and_the_quick_start_name_each_stop(self):
         for page in ("README.md", "docs/quick-start.md"):
             text = read(page)
-            for stop in ("a reached budget", "several failed or parked items in a row",
-                         "a red project branch after a repair", "a blocking security finding", "your own stop"):
+            for stop in ("a budget reached or unmeasurable", "several failed or parked items in a row",
+                         "a red project branch after a repair", "a blocking security finding",
+                         "a check or approval that no longer holds", "a change made outside the driver",
+                         "a network outage that lasts", "your own stop"):
                 self.assertIn(stop, text, f"{page}: {stop}")
             self.assertNotIn("nothing waits for you but an Allow prompt or a merge", text, page)
 
     def test_the_a_run_video_lists_the_budget_and_the_other_stops(self):
         shown = " ".join(card_lines("a-run", "The run stops for")).lower()
-        for stop in ("allow prompt", "merge", "budget", "failed or parked items in a row", "red branch after a repair",
-                     "security finding", "own stop"):
+        for stop in ("allow prompt", "merge", "budget reached or unmeasurable", "failed or parked items in a row",
+                     "red branch after a repair", "security finding", "check or approval that no longer holds",
+                     "change outside the driver", "network outage that lasts", "own stop"):
             self.assertIn(stop, shown)
 
     def test_each_named_stop_is_one_the_lead_skill_and_the_code_hold(self):
@@ -92,6 +95,17 @@ class StopsThatWait(unittest.TestCase):
         self.assertIn("def budget_stop(", run)
         self.assertIn("is reached", run)
 
+    def test_each_class_of_stop_is_a_reason_the_code_raises(self):
+        """The README's classes pinned to the driver's stop reasons (best-effort: the words, not every call path)."""
+        run = read("plugins/engineering-loop/scripts/project_run.py")
+        net = read("plugins/engineering-loop/scripts/project_net.py")
+        for words in ("so the token budget cannot be checked", "so the usd budget", "is reached",
+                      "no longer passes", "no longer stands", "the approved documents changed after the run began",
+                      "preflight.md does not match approval.json", "holds a result.json before the driver's first session",
+                      "the project branch is red"):
+            self.assertIn(words, run, words)
+        self.assertIn("failed {seen['count']} times running", net)
+
 
 class WayIntoTheDefaultBranch(unittest.TestCase):
     """Finding 9: a merge is the way the work arrives, but the bootstrap push is allowed at a prompt."""
@@ -99,7 +113,7 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
     def test_the_readme_does_not_call_a_merge_the_only_way_in_and_names_the_first_commit(self):
         text = read("README.md") + read("docs/assets/answer-once.json")
         self.assertNotIn("the only way into your default branch", text)
-        self.assertIn("except a first commit you Allow", text)
+        self.assertIn("except the first push of commits you Allow, before any plan is approved", text)
 
     def test_the_bootstrap_push_is_a_prompt_in_the_gate_and_in_the_quick_start(self):
         self.assertIn("a person may allow at the permission prompt", read("plugins/engineering-loop/scripts/gate_bootstrap.py"))

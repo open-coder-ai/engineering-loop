@@ -21,7 +21,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import write
+from helpers import bashed, write
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SAMPLE = ("test_loop_paths", "test_verify_checkout", "test_specs_hooks", "test_suite_clone", "test_gate_own_specs",
@@ -54,6 +54,11 @@ HOSTILE = """[commit]
 [url "https://invalid.example/"]
 \tinsteadOf = file://
 """
+
+
+def hostile_text(program, hooks):
+    """Return the hostile config naming a program and a hooks folder: with / (a backslash escapes in a config value)."""
+    return HOSTILE.format(program=program.replace("\\", "/"), hooks=hooks.replace("\\", "/"))
 
 
 def run_module(module, env):
@@ -98,15 +103,15 @@ class HostileHome(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = os.path.realpath(folder.name)
         marker = os.path.join(root, "ran")
-        program = write(root, "program.sh", f"#!/bin/sh\necho \"$0 $*\" >> {marker}\nexit 1\n")
+        program = write(root, "program.sh", f"#!/bin/sh\necho \"$0 $*\" >> {bashed(marker)}\nexit 1\n")
         os.chmod(program, 0o755)
         hooks = os.path.join(root, "hooks")
-        write(hooks, "pre-commit", f"#!/bin/sh\necho hook >> {marker}\nexit 1\n")
+        write(hooks, "pre-commit", f"#!/bin/sh\necho hook >> {bashed(marker)}\nexit 1\n")
         os.chmod(os.path.join(hooks, "pre-commit"), 0o755)
         plain, hostile = os.path.join(root, "plain"), os.path.join(root, "hostile")
         plain_config = write(plain, ".gitconfig", "")
-        hostile_config = write(hostile, ".gitconfig", HOSTILE.format(program=program, hooks=hooks))
-        write(hostile, ".config/git/config", HOSTILE.format(program=program, hooks=hooks))
+        hostile_config = write(hostile, ".gitconfig", hostile_text(program, hooks))
+        write(hostile, ".config/git/config", hostile_text(program, hooks))
         expected, found = run_samples(self.environment(plain, plain_config),
                                       self.environment(hostile, hostile_config))
         self.assertTrue(expected[1], expected[2][-3000:])
@@ -127,14 +132,14 @@ class RunnerUnderHostileHome(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = os.path.realpath(folder.name)
         marker = os.path.join(root, "ran")
-        program = write(root, "program.sh", f"#!/bin/sh\necho \"$0 $*\" >> {marker}\ncat\n")
+        program = write(root, "program.sh", f"#!/bin/sh\necho \"$0 $*\" >> {bashed(marker)}\ncat\n")
         os.chmod(program, 0o755)
         hooks = os.path.join(root, "hooks")
-        write(hooks, "pre-commit", f"#!/bin/sh\necho hook >> {marker}\nexit 1\n")
+        write(hooks, "pre-commit", f"#!/bin/sh\necho hook >> {bashed(marker)}\nexit 1\n")
         os.chmod(os.path.join(hooks, "pre-commit"), 0o755)
         home = os.path.join(root, "hostile")
-        config = write(home, ".gitconfig", HOSTILE.format(program=program, hooks=hooks))
-        write(home, ".config/git/config", HOSTILE.format(program=program, hooks=hooks))
+        config = write(home, ".gitconfig", hostile_text(program, hooks))
+        write(home, ".config/git/config", hostile_text(program, hooks))
         kept = {name: value for name, value in os.environ.items()
                 if not name.startswith(("GIT_", "XDG_", "ENGINEERING_LOOP")) and name not in ("HOME", "USERPROFILE")}
         env = {**kept, "HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": os.path.join(home, ".config"),

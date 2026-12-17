@@ -303,7 +303,7 @@ class Scenario(FolderProject):
             stamp = [row for row in handle.read().splitlines() if "Snapshot verified:" in row]
         self.assertEqual(len(stamp), 1, out)
         self.assertIn(f"Snapshot verified: {self.head()} ", stamp[0])  # the chain tip: folder_backend.py head
-        self.assertIn("local run, not CI", out.splitlines()[-1])
+        self.assertIn("local run, not CI", [line for line in out.splitlines() if not line.startswith("verify box:")][-1])
         self.assertNotIn("gh pr create", out)
 
     def step_05_folder_check_needs_the_anchor_the_person_kept(self):

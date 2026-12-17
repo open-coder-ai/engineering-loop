@@ -13,7 +13,7 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
-<p><img src="docs/assets/answer-once.png" alt="Answer at the start, it runs, you merge one pull request. 1. You answer at the start: one setup message, then the intake's questions, then you read the plan and approve it at the prompt. 2. It runs: a lead agent runs each item in its own fresh session; a script checks every item before it joins the branch. 3. You merge one pull request: the way the work reaches your default branch; the gate refuses an agent's push, except a first commit you Allow." width="100%"></p>
+<p><img src="docs/assets/answer-once.png" alt="Answer at the start, it runs, you merge one pull request. 1. You answer at the start: one setup message, then the intake's questions, then you read the plan and approve it at the prompt. 2. It runs: a lead agent runs each item in its own fresh session; a script checks every item before it joins the branch. 3. You merge one pull request: the way the work reaches your default branch; the gate refuses an agent's push, except the first push of commits you Allow, before any plan is approved." width="100%"></p>
 
 <!-- video: how-it-works -->
 <p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.gif" width="100%" alt="How it works, in 40 seconds"></a></p>
@@ -26,7 +26,7 @@ More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.
 
 ## What you get
 
-- Questions only at the start (one setup message, then the intake's); after the plan is approved the run waits for you at an Allow prompt, a merge, or a stop it names: a reached budget, several failed or parked items in a row, a red project branch after a repair, a blocking security finding, or your own stop.
+- Questions only at the start (one setup message, then the intake's); after the plan is approved the run waits for you at an Allow prompt, a merge, or a stop it names: a budget reached or unmeasurable, several failed or parked items in a row, a red project branch after a repair, a blocking security finding, a check or approval that no longer holds, a change made outside the driver, a network outage that lasts, or your own stop.
 - Scripts check every item, and the gate refuses what breaks the rules: you merge one pull request.
 - Specs, plans and records live in a separate specs repo, never in your project.
 

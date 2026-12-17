@@ -17,6 +17,7 @@ import verify_checkout
 import verify_folder
 
 BOXED, WHY = verify_box.available()
+EXE = sys.executable.replace("\\", "/")  # the form the allowed list holds (helpers.PY quotes the same string)
 ITEM, FEATURE, PROJECT = "ENGINEERING_LOOP_ITEM_SESSION", "ENGINEERING_LOOP_FEATURE", "CLAUDE_PROJECT_DIR"
 
 
@@ -47,40 +48,40 @@ class Session(unittest.TestCase):
         return code, err
 
     def test_a_session_that_is_not_an_item_session_is_refused(self):
-        code, err = self.run_it(sys.executable, "-c", "1", **{ITEM: "0"})
+        code, err = self.run_it(EXE, "-c", "1", **{ITEM: "0"})
         self.assertEqual(code, 2, err)
         self.assertIn("not an item session", err)
 
     def test_a_session_with_no_feature_is_refused(self):
-        code, err = self.run_it(sys.executable, "-c", "1", **{FEATURE: ""})
+        code, err = self.run_it(EXE, "-c", "1", **{FEATURE: ""})
         self.assertEqual(code, 2, err)
         self.assertIn("no work checkout", err)
 
     def test_a_session_with_no_project_folder_is_refused(self):
-        code, err = self.run_it(sys.executable, "-c", "1", **{PROJECT: ""})
+        code, err = self.run_it(EXE, "-c", "1", **{PROJECT: ""})
         self.assertEqual(code, 2, err)
         self.assertIn("no work checkout", err)
 
     def test_a_project_folder_that_is_not_a_folder_is_refused(self):
-        code, err = self.run_it(sys.executable, "-c", "1", **{PROJECT: os.path.join(self.work, "missing")})
+        code, err = self.run_it(EXE, "-c", "1", **{PROJECT: os.path.join(self.work, "missing")})
         self.assertEqual(code, 2, err)
         self.assertIn("is not a folder", err)
 
     def test_a_working_folder_outside_the_work_checkout_is_refused(self):
-        code, err = self.run_it(sys.executable, "-c", "1", cwd=self.other)
+        code, err = self.run_it(EXE, "-c", "1", cwd=self.other)
         self.assertEqual(code, 2, err)
         self.assertIn("is not the session's work checkout", err)
 
     def test_a_recorded_verify_checkout_is_refused_and_sent_to_run_in_checkout(self):
         os.makedirs(os.path.join(self.work, ".git"))
         write(os.path.join(self.work, ".git"), verify_checkout.MARKER, "abc 1\n")
-        code, err = self.run_it(sys.executable, "-c", "1")
+        code, err = self.run_it(EXE, "-c", "1")
         self.assertEqual(code, 2, err)
         self.assertIn("run its commands through run_in_checkout.py", err)
 
     def test_a_folder_mode_copy_is_refused_and_sent_to_run_in_checkout(self):
         write(self.work, verify_folder.MARKER, "token\n")
-        code, err = self.run_it(sys.executable, "-c", "1")
+        code, err = self.run_it(EXE, "-c", "1")
         self.assertEqual(code, 2, err)
         self.assertIn("folder-mode verify copy", err)
 
@@ -90,13 +91,13 @@ class Session(unittest.TestCase):
         self.assertIn("name the command to run", err)
 
     def test_a_command_the_preflight_does_not_allow_is_refused_unrun(self):
-        code, err = self.run_it(sys.executable, "-m", "unittest")
+        code, err = self.run_it(EXE, "-m", "unittest")
         self.assertEqual(code, 2, err)
         self.assertIn("not a command the preflight allows", err)
         self.assertEqual(os.listdir(self.work), [])
 
     def test_an_allowed_command_runs_in_the_work_checkout_and_its_exit_code_is_passed_through(self):
-        code, err = self.run_it(sys.executable, "-c",
+        code, err = self.run_it(EXE, "-c",
                                 "import sys; open('made.txt', 'w').close(); sys.exit(3)")
         self.assertEqual(code, 3, err)
         self.assertTrue(os.path.isfile(os.path.join(self.work, "made.txt")))
@@ -104,7 +105,7 @@ class Session(unittest.TestCase):
     @unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")
     def test_log_keeps_the_whole_output_in_the_spec_folders_run_handoff_and_prints_its_end(self):
         log = os.path.join(self.other, ".run", "handoff", "T01", "tests.log")
-        code, out, err = run_script("run_in_worktree.py", "--log", log, sys.executable, "-c",
+        code, out, err = run_script("run_in_worktree.py", "--log", log, EXE, "-c",
                                     "for n in range(100): print('row', n)\nraise SystemExit(4)", cwd=self.work,
                                     env=self.env)
         self.assertEqual(code, 4, err)
@@ -117,25 +118,26 @@ class Session(unittest.TestCase):
         self.assertEqual(code, 2, err)
         self.assertIn("inside the checkout", err)
 
+    @unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")  # the box is what refuses the write
     def test_a_write_outside_the_work_checkout_fails_in_the_box(self):
         inside = os.path.join(self.work, "x")
-        code, err = self.run_it(sys.executable, "-c", f"open({inside!r}, 'w').close()")
+        code, err = self.run_it(EXE, "-c", f"open({inside!r}, 'w').close()")
         self.assertEqual(code, 0, err)  # the same write in the work checkout is allowed: the box is what refuses
         target = os.path.join(self.other, "x")
-        code, err = self.run_it(sys.executable, "-c", f"open({target!r}, 'w').close()")
+        code, err = self.run_it(EXE, "-c", f"open({target!r}, 'w').close()")
         self.assertNotEqual(code, 0, err)
         self.assertEqual(os.listdir(self.other), [])
 
 
     def test_a_matching_recorded_work_checkout_runs_the_command(self):
-        code, err = self.run_it(sys.executable, "-c", "import sys; sys.exit(0)")
+        code, err = self.run_it(EXE, "-c", "import sys; sys.exit(0)")
         self.assertEqual(code, 0, err)
 
     def test_another_features_folder_is_refused(self):
         other_feature = os.path.join(self.other, "feature-b")
         os.mkdir(other_feature)
         self.record(other_feature, "feature-b")
-        code, err = self.run_it(sys.executable, "-c", "1", cwd=other_feature, **{PROJECT: other_feature})
+        code, err = self.run_it(EXE, "-c", "1", cwd=other_feature, **{PROJECT: other_feature})
         self.assertEqual(code, 2, err)
         self.assertIn("is not the recorded work checkout for feature-a", err)
         self.assertIn(other_feature, err)
@@ -144,7 +146,7 @@ class Session(unittest.TestCase):
     def test_the_production_folder_is_refused(self):
         production = os.path.join(self.other, "production")
         os.mkdir(production)
-        code, err = self.run_it(sys.executable, "-c", "1", cwd=production, **{PROJECT: production})
+        code, err = self.run_it(EXE, "-c", "1", cwd=production, **{PROJECT: production})
         self.assertEqual(code, 2, err)
         self.assertIn(f"CLAUDE_PROJECT_DIR {production} is not the recorded work checkout", err)
         self.assertIn(self.work, err)
@@ -153,14 +155,14 @@ class Session(unittest.TestCase):
     def test_a_session_with_no_record_is_refused_and_never_falls_back_to_the_environment(self):
         empty = os.path.join(self.other, "empty-home")
         os.mkdir(empty)
-        code, err = self.run_it(sys.executable, "-c", "1", **{loop_paths.ENV_HOME: empty})
+        code, err = self.run_it(EXE, "-c", "1", **{loop_paths.ENV_HOME: empty})
         self.assertEqual(code, 2, err)
         self.assertIn("no recorded work checkout for feature-a", err)
 
     def test_a_symlink_that_resolves_to_the_recorded_folder_runs(self):
         link = os.path.join(os.path.dirname(self.work), "link")
         os.symlink(self.work, link)
-        code, err = self.run_it(sys.executable, "-c", "open('via-link.txt', 'w').close()",
+        code, err = self.run_it(EXE, "-c", "open('via-link.txt', 'w').close()",
                                 cwd=link, **{PROJECT: link})
         self.assertEqual(code, 0, err)
         self.assertTrue(os.path.isfile(os.path.join(self.work, "via-link.txt")))
@@ -168,7 +170,7 @@ class Session(unittest.TestCase):
     def test_a_symlink_to_another_folder_is_refused(self):
         link = os.path.join(os.path.dirname(self.work), "link-to-other")
         os.symlink(self.other, link)
-        code, err = self.run_it(sys.executable, "-c", "1", cwd=link, **{PROJECT: link})
+        code, err = self.run_it(EXE, "-c", "1", cwd=link, **{PROJECT: link})
         self.assertEqual(code, 2, err)
         self.assertIn(f"CLAUDE_PROJECT_DIR {os.path.realpath(link)} is not the recorded work checkout", err)
         self.assertEqual(os.listdir(self.other), [])

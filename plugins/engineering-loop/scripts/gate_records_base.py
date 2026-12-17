@@ -20,9 +20,13 @@ SPECS_NAMES = ("approval.json", "status.json")  # in a project folder of the spe
 BUILT = re.compile(r"\$|`")
 
 
+DRIVE = re.compile(r"^[A-Za-z]:(?=[^:])")  # a drive letter before a drive-relative name: C:x is x on drive C
+
+
 def plain(part):
-    """Return a path part as the file system matches it: case folded, trailing dots and spaces and an NTFS stream
-    name dropped."""
+    """Return a path part as the file system matches it: case folded, a drive letter before a name, trailing dots and
+    spaces and an NTFS stream name dropped."""
+    part = DRIVE.sub("", part, count=1)
     return part.split(":")[0].rstrip(" .").casefold() or part.casefold()
 
 

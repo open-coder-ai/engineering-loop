@@ -96,7 +96,7 @@ class Environment(unittest.TestCase):
             done = subprocess.run([sys.executable, "-c", UNAVAILABLE, "--checkout", folder, "--", sys.executable, "-c",
                                    "import os; print(os.environ['GH_TOKEN'])"], capture_output=True, text=True,
                                   cwd=folder, env=self.env, check=False)
-        self.assertEqual(done.stdout.strip(), VALUE)
+        self.assertEqual(done.stdout.strip(), VALUE, done.stderr)
         self.assertIn("not available", done.stderr)
         self.assertNotIn("credential-bearing", done.stderr)
 

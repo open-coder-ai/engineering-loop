@@ -9,15 +9,27 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.52.
+Version 0.3.56.
+
+- WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
+  Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer
+  they give elsewhere (it is a directory; a link is refused); `gate_records_base.plain` read a drive-relative name
+  `C:x.state.json` as `c`, so no record was named (the drive letter is now dropped before a stream name is);
+  `gate_trust.at_root` read a bare `/` as no root on Windows; `gate_gitrepo.plain_name` rebuilt a path with the
+  system's slash; `verify_box_scan.inside` compared `/` and `\\` paths as different; the run log was appended with
+  CRLF on Windows (now LF, as the repair and the hash chain read it).
+  `gate_confread_read.accept_command` printed the accept-config line with backslash paths on Windows, which the prompt's
+  reading refuses, so the line the block told the agent to run was itself refused (now printed with `/`);
+  `check_backlog` read a folder on Windows as "Permission denied" where it says it is not a regular file.
 
 - DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
   installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing
   else", and when only gh's credential helper is missing it says no package is installed. `idea-to-pr` says the split
   is one of setup's questions (setup lists it last) instead of the first. The setup skill tells the session to say
   why gh's own sign-in report and `doctor` can disagree. The README, quick start, videos page, picture and four
-  videos no longer promise one message of questions, name the stops that wait for a person after approval (a reached
-  budget, failed or parked items in a row, a red branch after a repair, a blocking security finding, the person's own
+  videos no longer promise one message of questions, name the stops that wait for a person after approval (a budget
+  reached or unmeasurable, failed or parked items in a row, a red branch after a repair, a blocking security finding, a
+  check or approval that no longer holds, a change outside the driver, a network outage that lasts, the person's own
   stop) and the one push into the default branch a person may Allow, and the check-and-merge scene is labelled as the
   separate session-verdict plugin.
 
