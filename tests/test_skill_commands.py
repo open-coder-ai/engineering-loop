@@ -170,6 +170,8 @@ HELPERS = {
     "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
+    # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
+    "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: the approval chain readers of check_backlog.py and project_verify.py; no command
 }

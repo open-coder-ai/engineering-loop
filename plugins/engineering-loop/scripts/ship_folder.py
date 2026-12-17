@@ -249,6 +249,17 @@ def spec_rel(spec_dir, folder):
     return None if rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel
 
 
+def baseline_reader(folder, base, number, before):
+    """Return baseline_text(rel): the bytes the baseline snapshot held for a file, or None when they cannot be read."""
+    root, state, numbers = loop_folder.sides(folder, base, str(number))[:3]
+    return lambda rel: loop_folder.text_of_side(root, state, numbers, before[rel], rel, False)
+
+
+def scrub(pairs, copied, before, where, baseline_text):
+    """Refuse when a secret-named file is added or a secret-shaped value is (see ship_scrub.scrub)."""
+    ship_scrub.scrub(pairs, copied, before, where, NAME, baseline_text)
+
+
 def check_old(target):
     """Refuse when an earlier handoff folder holds a link, or a folder other than files/: plain files are replaced."""
     if not os.path.lexists(target):
@@ -355,13 +366,7 @@ def handoff(spec_dir, folder, anchor, base):
     number = verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
     diff, pairs, notes, before, copies = diff_of(real, base, number)
-    root, state, numbers = loop_folder.sides(real, base, str(number))[:3]
-
-    def baseline_text(rel):
-        """Return the bytes the baseline held for a file, or None when they cannot be read."""
-        return loop_folder.text_of_side(root, state, numbers, before[rel], rel, False)
-
-    ship_scrub.scrub(pairs, copied, before, spec_rel(spec_dir, real), NAME, baseline_text)
+    scrub(pairs, copied, before, spec_rel(spec_dir, real), baseline_reader(real, base, number, before))
     return write(spec_dir, diff, copied, copies), notes
 
 

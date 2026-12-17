@@ -7,7 +7,7 @@ PYC = (".pyc", ".pyo")
 
 
 def trusted_commit(checkout):
-    """Return (the commit prepare recorded, why the checkout's own marker cannot be believed or None).
+    """Return (the commit prepare recorded, whether the checkout's own marker disagrees with the record).
 
     The commit is the one in the record in the loop's home, which an edit of the checkout cannot reach; the marker
     inside the checkout must say the same, or it was rewritten. A checkout prepared before the record kept the
@@ -18,10 +18,8 @@ def trusted_commit(checkout):
     entry = verify_checkout.read_record().get(os.path.realpath(checkout))
     kept = entry.get("commit") if isinstance(entry, dict) else None
     if not isinstance(kept, str):
-        return marker, None
-    if marker != kept or entry.get("token") != token:
-        return kept, "the checkout's marker and the record in the loop's home name different commits"
-    return kept, None
+        return marker, False
+    return kept, marker != kept or entry.get("token") != token
 
 
 def hidden_from_status(checkout):

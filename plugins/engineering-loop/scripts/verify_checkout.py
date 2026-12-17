@@ -223,10 +223,11 @@ def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
     recorded_commit(checkout)  # stops when the folder has no marker
     loop_paths.trust_checkout(checkout)  # it has prepare's marker: guarded as a checkout before any git
-    recorded, why = trusted_commit(checkout)
+    recorded, rewritten = trusted_commit(checkout)
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
-    found += [f"checkout record rewritten: {why}"] if why else []
+    found += ["checkout record rewritten: its marker and the record in the loop's home name different commits"
+              ] if rewritten else []
     more, built = changes(checkout)
     more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
