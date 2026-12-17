@@ -21,7 +21,8 @@ LEAD = '''import json, os, re, subprocess, sys
 found = re.search(r"to pass to every project_step.py start: `([^`]*)`", sys.argv[1])
 flags = found.group(1).split() if found else []
 done = subprocess.run([sys.executable, os.environ["STEP"], "start", "--split", "tally", "--repo", os.getcwd(), *flags],
-                      capture_output=True, text=True, check=False, cwd=os.getcwd())
+                      capture_output=True, text=True, check=False, cwd=os.getcwd(),
+                      env={**os.environ, "PATH": os.environ["FAKEBIN"] + os.pathsep + os.environ["PATH"]})
 open(os.environ["RESULT"], "w").write(json.dumps({"exit": done.returncode, "said": done.stdout + done.stderr,
                                                   "flags": flags}))
 print(json.dumps({"session_id": "stand-in"}))
@@ -34,7 +35,10 @@ class RepeatModels(Repeat):
     def lead(self, *more):
         """Run one repeat whose lead runs project_step.py start as the skill does; return (code, output, what it saw)."""
         result = os.path.join(self.holder, "result.json")
-        self.env.update(STEP=os.path.join(SCRIPTS, "project_step.py"), RESULT=result)
+        fake = os.path.join(self.holder, "bin")  # the step needs the agent tool on the path; it starts no session here
+        for name in ("claude", "claude.bat"):
+            os.chmod(write(fake, name, "#!/bin/sh\nexit 0\n"), 0o755)
+        self.env.update(STEP=os.path.join(SCRIPTS, "project_step.py"), RESULT=result, FAKEBIN=fake)
         agent = write(self.holder, "lead.py", LEAD)
         code, out, err, _ = self.repeat("--variants", "as-written", "--total-usd", "100", *more,
                                         command=f"{PY} {agent} __PROMPT__ __USD__", models=False)
