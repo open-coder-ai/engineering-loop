@@ -961,12 +961,12 @@ def check_feature(ctx, status, feature, entry=None):
 
 
 def check_run(ctx, argv, label, timeout, env=None, cwd=None):
-    """Run one external check; raise Refused if it cannot run, Stopped if it fails (its output is named, saved)."""
+    """Run one external check; raise Refused if it cannot run, Stopped if it fails (shown on stderr, saved)."""
     code, said = run_command_text(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
-        raise Stopped(f"{label} no longer passes{project_run_failure.detail(ctx['sessions_dir'], label, said)}",
+        raise Stopped(f"{label} no longer passes{project_run_failure.report(ctx['sessions_dir'], label, said)}",
                       "a person to fix what it reports, then resume")
 
 

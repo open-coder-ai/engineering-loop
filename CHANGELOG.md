@@ -12,11 +12,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.35.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
-  non-zero, `check_run` puts the check's own `fail` lines and its summary line in the Stopped message and writes the
-  whole output to `preflight-output.txt` in the run's sessions folder, which the message names. Before, the output was
-  thrown away and start said only "preflight no longer passes". A check that exits non-zero with no `fail` line (a crash) shows the last three
-  non-empty lines of its output, so a traceback's last line is read. A check that cannot run is still refused, and a
-  failing one still stops.
+  non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
+  most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
+  The stop reason, which is saved in status.json and published to the specs repo, carries only the failing checks'
+  numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
+  and a failing one still stops.
 
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
