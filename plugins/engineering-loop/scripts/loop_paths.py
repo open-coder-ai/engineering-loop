@@ -38,12 +38,12 @@ from loop_paths_gitargs import (
     VALUE_OPTIONS, CLONE_VALUES, clone_destination, git_target, TRANSPORTS, NO_LAZY_FETCH, CONTACTS, LOCAL_ONLY,
     REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
-    MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
+    MOVERS, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
 import loop_paths_remotes as remotes
 from loop_paths_snapfiles import (
-    GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
-    in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
+    GITLINK_WORDS, CONFIG_FILE_WORDS, unsupported, holds_gitlink, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED,
+    SHARED_LIMIT, in_git_folder, shared_names, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
 )
 import loop_paths_restore as restore
 import loop_paths_keep as keep
@@ -410,7 +410,7 @@ def specs_top(repo):
     return next((place for place in specs_roots() if real == place or real.startswith(place + os.sep)), None)
 
 
-HARDENED = ["-c", "loop.hardened=1"]  # git ignores it; it marks an argv that was hardened already
+HARDENED = ["-c", "loop.hardened=" + os.urandom(8).hex()]  # git ignores it; this process's mark of a hardened argv
 FSMONITOR_OFF = [*HARDENED, "-c", "core.fsmonitor=false"]
 
 
@@ -619,7 +619,7 @@ def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
         into = clone_destination(argv, folder) if word == "clone" else None
         if cleaned is None and into is not None and driver_checkout(into) is not None:
             lead, cleaned = specs_git(into, fresh=True)  # a verify checkout being cloned: hardened from its first git
-        if cleaned is None and snapshot == "lenient" and word not in ("init", "clone", *UNSUPPORTED):
+        if cleaned is None and snapshot == "lenient" and word not in ("init", "clone") and not unsupported(word, argv):
             top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
             if top is not None:
                 snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word),
@@ -636,7 +636,7 @@ def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
         snap = None
         made_here = top is not None and is_git_entry(os.path.join(top, ".git"))
         if snapshot and word not in ("init", "clone") and made_here:
-            if word in UNSUPPORTED:
+            if unsupported(word, argv):
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
             snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word), read_only=is_read_form(word, argv),
@@ -908,7 +908,7 @@ class Snapshot:
                 self.originals[name] = data
                 if (name == "index" and data and self.strict and self.word in GITLINK_WORDS
                         and not (self.word == "diff" and self.raw)):
-                    gitlink, _, readable = scan_index(data, self.hash_length())
+                    gitlink, readable = holds_gitlink(data, self.hash_length(), read_below, real, self.real)
                     if not readable:
                         raise NotSet(f"git {self.word} in {self.top} is not run: the loop cannot read the index to the "
                                      "end (an object format or index version it does not know), so it cannot tell "
