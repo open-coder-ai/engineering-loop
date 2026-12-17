@@ -9,8 +9,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.112.
+Version 0.3.121.
 
+- WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
+  where it said only the pid.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the

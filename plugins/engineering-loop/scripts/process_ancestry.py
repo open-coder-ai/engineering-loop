@@ -122,7 +122,10 @@ def reader():
             parent, exe = table[pid]
             words = [exe]
             if program(exe) in RUNTIMES:  # node.exe runs claude's script: its name is in the command line
-                words = command_words(windows_command_line(pid))[:3] or [exe]
+                try:
+                    words = command_words(windows_command_line(pid))[:3] or [exe]
+                except Unreadable as error:
+                    raise Unreadable(f"{exe}: {error}") from error
             return parent, [agent_name(words) or program(exe)]
 
         return windows_read
@@ -154,7 +157,7 @@ def namespace_hides():
     return foreign or own_user_space or inode != INITIAL_PID_NAMESPACE and differs
 
 
-def walk(read, start, hides=None):
+def walk(read, start, hides=None, why=None):
     """Return ("agent", name) for the first agent among the ancestors from pid `start`, ("unreadable", pid) when a
     link cannot be read or the chain is too long or loops, and (None, None) when the chain ends with no agent. A chain
     that ends at pid 0 or 1 inside a namespace that hides the real parents (namespace_hides) is "unreadable"."""
@@ -176,7 +179,9 @@ def walk(read, start, hides=None):
         seen.add(pid)
         try:
             found = read(pid)
-        except Unreadable:
+        except Unreadable as error:
+            if why is not None:
+                why.append(str(error))
             return ended(pid) if pid <= 1 else ("unreadable", pid)
         if found is None:
             return None, None
@@ -190,12 +195,15 @@ def walk(read, start, hides=None):
 def signal(start=None, read=None):
     """Return the phrase that says an agent runs this process, else None: an agent among the ancestors, or a link that
     could not be read (never a pass). `start` and `read` are for tests; the defaults read this process's own parents."""
+    why = []
     try:
-        kind, detail = walk(read or reader(), os.getppid() if start is None else start)
+        kind, detail = walk(read or reader(), os.getppid() if start is None else start, why=why)
     except Unreadable as error:
         return f"its parent processes could not be read ({error})"
     if kind == "agent":
         return f"an agent, {detail}, is among its parent processes"
     if kind == "unreadable":
-        return f"its parent process {detail} could not be read{UNREADABLE_HINT if os.path.isdir('/proc/self') else ''}"
+        reason = f" ({why[-1]})" if why else ""
+        hint = UNREADABLE_HINT if os.path.isdir("/proc/self") else ""
+        return f"its parent process {detail} could not be read{reason}{hint}"
     return None
