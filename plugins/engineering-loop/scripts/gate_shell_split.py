@@ -60,6 +60,17 @@ def redirect_end(command, index):
     return end
 
 
+SUBSHELL_LEADERS = ("if", "while", "until", "then", "do", "else", "elif", "!", "{", "time")
+
+
+def negated_subshell(text):
+    """Say whether the text ends in a `!` that starts a command (alone, or after if, while, until, then, do, else,
+    elif, `!`, { or time): `!(cmd)` there is a negated subshell, whether or not extglob is on."""
+    words = text.split()
+    return bool(words) and words[-1] == "!" and text.endswith("!") and text[-2:-1] in ("", " ", "\t") \
+        and all(word in SUBSHELL_LEADERS for word in words[:-1])
+
+
 def simple_commands(command):
     """Return (depth change, text, redirection targets) pieces: the command cut at unquoted ; && || | & newlines, ().
 
@@ -103,7 +114,7 @@ def simple_commands(command):
             index = end
             continue
         elif char == "(" and index and command[index - 1] in "@+!?*" and text.endswith(command[index - 1]) \
-                and closing(command, index + 1) < len(command):
+                and not negated_subshell(text) and closing(command, index + 1) < len(command):
             end = closing(command, index + 1)  # an extglob (@(a|b), +(a), !(a)): one word, as bash reads it
             text += command[index:end + 1]
             index = end + 1

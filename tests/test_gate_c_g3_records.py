@@ -27,3 +27,14 @@ class RecordDeletes(Round4):
         self.passes(f"rm -rf {self.other.name}/notes.json")
         self.passes(f"echo {parent}/@(x)")
 
+
+
+    def test_a_negated_subshell_at_a_command_start_is_still_read_as_commands(self):
+        for command in ("!(git push origin main)", "true;!(git push origin main)",
+                        "echo x && !(git push origin main)", "if !(git push origin main); then :; fi",
+                        "while !(git push origin main); do break; done", "echo hi\n!(git push origin main)"):
+            self.refused(command)
+
+    def test_an_extglob_in_an_argument_still_passes(self):
+        for command in ("ls !(*.md)", "rm -f -- !(keep).tmp", "cp @(a|b).txt out/"):
+            self.passes(command)
