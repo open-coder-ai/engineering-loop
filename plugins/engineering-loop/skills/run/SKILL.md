@@ -22,7 +22,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 0b. **Models chosen?** Read `models.md` in the rules skill. Take each group's model from the flags, then the settings
    file's "Models" line, then the run's recorded answer. A group with none (`unset`, `inherit` or empty is none): ask the
    person once for all missing groups, the lead included (`AskUserQuestion`; the recommendation may be shown, never applied unasked; record the batch, `question` in `run-log.md`), record
-   the answers on the settings file's "Models" line, and only then go on. With `--no-questions` and a group missing, stop
+   the answers with `run_models.py record` (`models.md` gives the command; a run never writes the settings file's
+   "Models" line), and only then go on. With `--no-questions` and a group missing, stop
    with one line: no model chosen for the [group] group. Every agent start of this run passes its group's model.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
@@ -61,5 +62,5 @@ the groups, the precedence and the orchestrator agent's own model. With no flag 
 Models line, ask once (`models.md`) and record the answers with `run_models.py record` (`models.md` gives the command);
 never edit the settings file's Models line yourself.
 
-Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (a layout-1 project;
-for a split, its folder `[project]/[split]`) before the split starts (`project-lead`).
+Project mode: run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` yourself (a layout-1 project;
+for a split, its folder `[project]/[split]`) before the split starts (`project-lead` step 1), and report each `fail`.

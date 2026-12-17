@@ -22,6 +22,7 @@ REQUIRED = {
     "start": ("stage", "agent"),
     "cancelled": ("stage", "agent"),
     "agent": ("stage", "agent"),
+    "usage": ("stage", "agent", "tokens"),
     "skip": ("stage", "agent", "why"),
     "fix-round": ("stage",),
     "stage": ("stage",),

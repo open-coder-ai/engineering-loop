@@ -29,5 +29,6 @@ test_runs_and_witness
 test_select_tests
 test_skill_commands
 test_specs_routing
+test_typed2
 test_untrusted_request
 test_windows_portability

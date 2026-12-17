@@ -167,7 +167,7 @@ HELPERS = {
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
-    "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
+    "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
@@ -290,6 +290,8 @@ def problems(script, words):
     if subs:
         if not words:
             return wrong
+        while words[0] in accepted["flags"] and words[0] != "--help":  # the script's own option, before its subcommand
+            words = words[2 if accepted["flags"][words[0]]["value"] else 1:] or [""]
         if words[0] not in subs:
             return [f"{words[0]!r} is not a subcommand ({', '.join(sorted(subs))})"]
         accepted, words = interface(script, words[0]), words[1:]

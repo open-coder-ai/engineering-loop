@@ -69,5 +69,6 @@ test_skills_picture
 test_smallest_change_rule
 test_standards_page
 test_state_integrity
+test_typed2
 test_untrusted_request
 test_verify_foreground

@@ -67,8 +67,18 @@ class Classes(unittest.TestCase):
         for line, expected in cases.items():
             self.assertEqual(check_size.parse_size(line), expected, line)
 
+    def test_a_hyphenated_number_word_is_one_number_not_a_range(self):
+        """The review of C-6: 'twenty-one tasks' was read as the range twenty to one and refused."""
+        cases = {"large \u00b7 twenty-one tasks \u00b7 big": ("large", 21, 21),
+                 "large \u00b7 Thirty-five tasks \u00b7 big": ("large", 35, 35),
+                 "large \u00b7 twenty-one to twenty-five tasks \u00b7 big": ("large", 21, 25),
+                 "large \u00b7 21-25 tasks \u00b7 big": ("large", 21, 25),
+                 "large \u00b7 five-six tasks \u00b7 big": ("large", 5, 6)}
+        for line, expected in cases.items():
+            self.assertEqual(check_size.parse_size(line), expected, line)
+
     def test_a_number_that_is_still_no_number_or_a_backwards_em_dash_range_is_refused(self):
-        for line in ("large \u00b7 twentyone tasks \u00b7 big", "large \u00b7 6\u20145 tasks \u00b7 big",
+        for line in ("large \u00b7 twentyish tasks \u00b7 big", "large \u00b7 6\u20145 tasks \u00b7 big",
                      "large \u00b7 many tasks \u00b7 big"):
             self.assertIn("names no task count", check_size.parse_size(line), line)
 
