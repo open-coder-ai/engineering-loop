@@ -9,6 +9,7 @@ test_input_limits
 test_lazy_fetch_followups
 test_loop_features
 test_loop_md_bounded
+test_loop_md_location_env
 test_loop_md_no_filters
 test_loop_md_no_lazy_fetch
 test_onboard_fix

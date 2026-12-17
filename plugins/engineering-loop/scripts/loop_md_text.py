@@ -20,6 +20,11 @@ def fence_marker(line, open_marker):
     return marker if marker[0] == open_marker[0] and len(marker) >= len(open_marker) and not rest.strip() else None
 
 
+# a level 1 or 2 heading as markdown reads it: up to three spaces before it, any blank run after the marks, and an
+# optional closing run of marks (`## X ##`); group 1 is the marks, group 2 the heading's text
+TOP_HEADING = re.compile(r"^ {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+
+
 _COMMENT_PART = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)|<!--")
 
 
@@ -68,7 +73,8 @@ def section(text, heading, raw=False):
     unless raw: a caller that looks for hidden HTML reads the text as written.
     """
     lines, inside, fence = [], False, None
-    wanted = " ".join(f"## {heading}".lower().split())
+    wanted = " ".join(heading.lower().split())
+    text = text.lstrip("\ufeff")  # a BOM before the first heading is no part of it
     for line in (text.splitlines() if raw else visible_lines(text)):
         marker = fence_marker(line, fence)
         if marker:
@@ -80,8 +86,9 @@ def section(text, heading, raw=False):
             if inside:
                 lines.append(line)
             continue
-        if re.match(r"^#{1,2} ", line):
-            inside = " ".join(line.lower().split()) == wanted
+        found = TOP_HEADING.match(line)
+        if found:
+            inside = len(found.group(1)) == 2 and " ".join((found.group(2) or "").lower().split()) == wanted
             continue
         if inside:
             lines.append(line)
