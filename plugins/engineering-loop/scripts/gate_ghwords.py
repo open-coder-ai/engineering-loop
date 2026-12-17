@@ -155,8 +155,9 @@ def approves(args):
     for token in args:
         if skip:
             skip = False
-        elif token == "--approve" or token == "--approve=true":
-            return True
+        elif token == "--approve" or token.startswith("--approve=") and \
+                token[len("--approve="):] not in ("0", "f", "F", "FALSE", "false", "False"):
+            return True  # gh reads the value with Go's ParseBool: any word but the six false ones approves or is unread
         elif token.startswith("-") and not token.startswith("--"):
             for position, letter in enumerate(token[1:], 1):
                 if letter == "a":

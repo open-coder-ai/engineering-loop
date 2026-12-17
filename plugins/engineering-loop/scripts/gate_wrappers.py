@@ -2,6 +2,7 @@
 import re
 import shlex
 
+from gate_launchers import launcher_command, runs_later  # noqa: F401  (read by gate_shell_words and the judge)
 from gate_wrappers_specs import SPECS
 DURATION = re.compile(r"^\s*\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|"
                       r"\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)[smhd]?$")
@@ -174,7 +175,7 @@ def substituted_push(name, text):
     return re.search(pattern, text) is not None
 
 
-FOLDER_PROGRAMS = ("unshare", "nsenter", "systemd-run")  # not modelled as wrappers, but each can set the folder
+FOLDER_PROGRAMS = ("unshare", "nsenter", "systemd-run", "direnv")  # not modelled as wrappers; each can set the folder
 
 
 def working_folder(name, words):
@@ -193,6 +194,8 @@ def working_folder(name, words):
             found = None
         elif name == "nsenter" and (re.match(r"^-w.", word) or flag == "--wd" and equals):
             found = value if equals else word[2:]
+        elif name == "direnv" and word == "exec":
+            found = following
         elif name == "systemd-run" and word == "--working-directory":
             found = following
         elif name == "systemd-run" and flag == "--working-directory" and equals:
@@ -210,6 +213,11 @@ def hidden(tokens, program, text=""):
     """
     if program(tokens[0]) in DATA + MODELLED or program(tokens[0]).startswith("git-"):
         return None
+    if launcher_command(tokens, program) is not None:
+        return "shell", 0
+    if program(tokens[0]) == "direnv" and tokens[1:2] == ["exec"] and len(tokens) > 3 \
+            and not any(re.search(r"[$`]", word) for word in tokens[3:]):
+        return "wrapper", 3
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
         if (name in SPECS or name in FOLDER_PROGRAMS) and not any(re.search(r"[$`]", word) for word in tokens[at:]):

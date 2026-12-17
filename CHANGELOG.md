@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.69.
+Version 0.3.70.
 
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
@@ -26,9 +26,34 @@ Version 0.3.69.
   - F-644-1: a park whose change needs no approval records the need "the lead: project_step.py resume, then retry",
     and the lead does it. A stop only a person lifts (an approval park that still stands, the `Stop after` brake) is
     refused to an agent's plain `project_step.py resume`; `resume --lift-stop` is a person's step (the hook asks, the
-    grant is one use), and a person's own terminal is unchanged. `status.json` records such a stop with `person`.
+    grant is one use), and a person's own terminal is unchanged. The driver's `resume`, every lead step and `retry` also refuse, in an agent's shell, an item parked for approval until a person's `unpark` (`approval_hold`). `status.json` records such a stop with `person`.
   - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
     leaves the feature's entry restored.
+
+- GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's
+  own command that is refused now (it passed on main), and a test that the everyday form still passes.
+  - Heredocs (G1-1, G1-3, G4-1): `gate_heredoc.py` finds a heredoc as bash does. A `<<EOF` inside quotes or a comment is
+    text; the delimiter is the whole word (`EOF.X`, `END-X`); `<<\EOF` is quoted, so its body is data and a note that
+    mentions a push is no longer refused. A backslash-newline in a quoted heredoc's body is kept, so the line after it
+    is read. The splitter and the continuation joiner use the same reader.
+  - A push after `git worktree add <dir> main && cd <dir>` is judged as a push of the repo (G1-2). `$((n+1))` passes when
+    the command set `n` to a number, and the refusal of other arithmetic says arithmetic (G1-4). `at` and `batch` are
+    refused where the loop works (G1-5).
+  - Launchers (C-C C-3): `direnv exec <dir> cmd`, `nix-shell --run|--command`, `npx -c|--call` and `npm exec -c|--call`
+    are read as the wrappers beside them. A bare `npx`, `uv run`, `docker run` and the like are named too broad as a
+    "Commands allowed without a prompt" prefix (C-4).
+  - Other agents (G4-2, G4-4): Gemini's `dir_path` and OpenCode's (and Codex's) `workdir` name the folder a shell call is
+    judged in, a value that is not text is refused; the OpenCode plugin throws an `ask` answer as a refusal with its text.
+  - `gh pr review --approve=<value>` is an approval for every value but the six false spellings (G4-3).
+  - `core.attributesFile` is refused in every scope (G2-2).
+  - Review C-S: a shell write of `.git/objects/info/alternates` is refused, as gate-layers.md says (S-R1); a layout-2
+    feature session may run `git pull --no-rebase [remote [branch]]` in the specs repo, as the rules tell it to (S-R2);
+    `git [-C <path>] rev-parse --git-dir` runs in a repo git cannot read, for the stuck-repo sub-agent (S-R3);
+    `gh repo create --source <specs repo>` is refused, as `git remote add` is.
+  - Not done here, listed in the handoff: C-R R9 (gate_step_env), and the person-step text of G4-4 (person_step_text.py),
+    which belong to GATE-FIX.
+
+Version 0.3.68.
 
 - CHECK6-CAUSE (cloud test S1a, B2): preflight check 6 failed every start on a correct project, and showed no cause.
   - Cause, measured: check 6 puts the loop's python venv (under `~/.engineering-loop/venvs`) first on PATH, and the
