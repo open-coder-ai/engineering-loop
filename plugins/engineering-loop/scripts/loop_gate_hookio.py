@@ -3,6 +3,7 @@ import json
 import os
 import re
 
+import gate_agents
 import gate_bootstrap
 import gate_confread
 import gate_layout2
@@ -110,7 +111,7 @@ def person_step_answer(payload, command, repo):
     if len(steps) > 1:
         return "Engineering loop: refused. Run one person's step per command, so the prompt names what you allow."
     script, words, folder = steps[0]
-    refused = person_step.mode_refusal(payload.get("permission_mode"))
+    refused = person_step.mode_refusal(payload.get("permission_mode"), gate_agents.STATE["agent"], command)
     if refused:
         return refused
     if person_step.LIVE.search(command) or any(person_step.LIVE.search(word) for word in words):

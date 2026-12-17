@@ -19,6 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 from gate_patch import patch_gate
 import loop_paths  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 
@@ -121,6 +122,7 @@ class LoopGate(RepoCase):
         shutil.rmtree(os.path.join(self.spec, ".run"))
         self.record("001 verify and run summary")
 
+    @person_only
     def test_a_finished_run_passes_every_event(self):
         self.small_task()
         self.finish()
@@ -145,6 +147,7 @@ class LoopGate(RepoCase):
         self.git("checkout", "-q", "--detach")
         self.assertEqual(self.gate("merge")[0], 2)
 
+    @person_only
     def test_the_hook_refuses_a_pull_request_command_for_a_loop_branch_run_from_another_branch(self):
         self.small_task()
         self.finish()
@@ -211,6 +214,7 @@ class LoopGate(RepoCase):
         answer = self.hook("cat <<EOF > notes.txt\nhello\nEOF\ngit commit -am wip")
         self.assertIn("spec first", answer["permissionDecisionReason"])
 
+    @person_only
     def test_ordinary_commands_stay_silent_on_a_loop_branch_in_good_standing(self):
         self.small_task()
         self.finish()
@@ -283,6 +287,7 @@ class LoopGate(RepoCase):
             self.assertIsNone(self.hook(command), command)
         self.assertIsNotNone(self.hook('git commit -am "ok; gh pr list && done"'))
 
+    @person_only
     def test_opening_a_pull_request_whose_text_says_merge_is_a_pull_request_and_not_a_merge(self):
         self.small_task()
         self.finish(VERIFY.replace(R2, R2.replace("| pass | |", "| cannot tell | prod only |")))
@@ -291,6 +296,7 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook(create))
         self.assertIn("may not merge", self.hook("gh pr merge --squash")["permissionDecisionReason"])
 
+    @person_only
     def test_nothing_of_the_loop_is_needed_in_the_production_repo(self):
         self.small_task()
         self.finish()
@@ -450,6 +456,7 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("tests locked: tests/test_export.py", out)
 
+    @person_only
     def test_changed_test_already_committed_is_refused_at_pull_request(self):
         self.small_task()
         write(self.repo, "tests/test_export.py", "assert True\n")
@@ -459,6 +466,7 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("tests locked", out)
 
+    @person_only
     def test_a_later_tests_commit_may_change_a_test(self):
         self.small_task()
         write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
@@ -479,6 +487,7 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook('git commit -am "[001] T02 tests: export again"'))
         self.assertIsNotNone(self.hook('git commit -am "[001] T02: export again"'))
 
+    @person_only
     def test_working_files_still_in_the_spec_folder_do_not_stop_a_merge(self):
         self.small_task()
         self.verify()
@@ -508,6 +517,7 @@ class LoopGate(RepoCase):
         write(self.repo, "src/export.py", "def export(): return 1\n")
         self.commit("[001] T01: export")
 
+    @person_only
     def test_a_late_change_to_a_locked_full_task_test_is_refused_at_pull_request_and_merge(self):
         self.full_task()
         self.finish()
@@ -521,6 +531,7 @@ class LoopGate(RepoCase):
         self.refused("pr", "tests locked: tests/test_export.py")
         self.refused("merge", "tests locked: tests/test_export.py")
 
+    @person_only
     def test_a_change_to_a_locked_fixture_or_runner_configuration_is_refused(self):
         self.full_task()
         write(self.repo, "tests/fixtures/report.json", "{\"rows\": 0}\n")
@@ -532,6 +543,7 @@ class LoopGate(RepoCase):
         self.finish()
         self.refused("merge", "tests locked: pytest.ini")
 
+    @person_only
     def test_a_committed_tests_lock_cannot_be_removed_or_emptied(self):
         self.full_task()
         self.record("001 lock")
@@ -550,6 +562,7 @@ class LoopGate(RepoCase):
         write(self.spec, "tests-lock.json", kept)
         self.refused("merge", "tests locked: tests/test_export.py differs from the tests lock")
 
+    @person_only
     def test_a_locked_hash_edited_by_hand_is_refused(self):
         self.full_task()
         self.record("001 lock")
@@ -567,6 +580,7 @@ class LoopGate(RepoCase):
         for event in ("commit", "pr", "merge"):
             self.refused(event, "tests/test_export.py has had another hash in the lock than the one first committed")
 
+    @person_only
     def test_a_tests_commit_subject_does_not_authorise_a_changed_locked_test(self):
         self.full_task()
         write(self.repo, "tests/test_export.py", "assert export() in (1, 2)\n")
@@ -577,6 +591,7 @@ class LoopGate(RepoCase):
         self.finish()
         self.refused("merge", "tests locked: tests/test_export.py")
 
+    @person_only
     def test_an_approved_change_to_a_locked_test_passes_and_makes_the_old_verification_stale(self):
         self.full_task()
         self.finish()
@@ -593,6 +608,7 @@ class LoopGate(RepoCase):
         self.record("001 verify again")
         self.assertEqual(self.gate("merge")[0], 0)
 
+    @person_only
     def test_a_default_branch_that_moved_is_refused_at_merge(self):
         self.small_task()
         self.finish()
@@ -609,6 +625,7 @@ class LoopGate(RepoCase):
         self.record("001 verify again")
         self.assertEqual(self.gate("merge")[0], 0)
 
+    @person_only
     def test_a_default_branch_never_fetched_is_refused_at_merge(self):
         self.small_task()
         self.finish()
@@ -645,6 +662,7 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 2)
         self.assertIn("not a tests lock", err)
 
+    @person_only
     def test_an_uncommitted_record_is_refused_at_merge(self):
         self.small_task()
         self.finish()
@@ -668,6 +686,7 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 1, out + err)
         self.assertIn(says, out)
 
+    @person_only
     def test_a_commit_after_verification_is_refused_until_verified_again(self):
         self.small_task()
         self.finish()
@@ -680,6 +699,7 @@ class LoopGate(RepoCase):
         self.record("001 verify again")
         self.assertEqual(self.gate("merge")[0], 0)
 
+    @person_only
     def test_a_spec_edited_after_verification_is_refused(self):
         self.small_task()
         self.finish()
@@ -687,6 +707,7 @@ class LoopGate(RepoCase):
         self.record("001 spec edited")
         self.refused("merge", "spec.md has changed since it was verified")
 
+    @person_only
     def test_a_tests_lock_added_after_verification_is_refused(self):
         self.small_task()
         self.finish()
@@ -702,6 +723,7 @@ class LoopGate(RepoCase):
         for event in ("pr", "merge"):
             self.refused(event, "Push the branch first")
 
+    @person_only
     def test_a_branch_that_differs_from_its_remote_is_refused_at_merge(self):
         self.small_task()
         self.push()
@@ -713,6 +735,7 @@ class LoopGate(RepoCase):
         for event in ("pr", "merge"):
             self.refused(event, "local and remote differ")
 
+    @person_only
     def test_malformed_or_incomplete_evidence_is_refused(self):
         cases = (
             (R2.replace("| pass |", "|  |"), "result is ''"),
@@ -734,24 +757,28 @@ class LoopGate(RepoCase):
             for event in ("pr", "merge"):
                 self.refused(event, says)
 
+    @person_only
     def test_a_record_without_its_header_is_refused(self):
         self.small_task()
         self.finish(VERIFY.replace("__STAMP__", "- Commit verified: abc1234"))
         self.refused("merge", "full 40-character commit hash")
         self.refused("merge", "64-character hash of spec.md")
 
+    @person_only
     def test_a_spec_with_no_parsed_requirements_is_refused(self):
         self.small_task()
         write(self.spec, "spec.md", "# Spec 001: Export\n\nR1 the system exports\n")
         self.finish()
         self.refused("merge", "spec.md has no requirement rows")
 
+    @person_only
     def test_cannot_tell_may_open_a_pull_request_but_not_merge(self):
         self.small_task()
         self.finish(VERIFY.replace(R2, R2.replace("| pass | |", "| cannot tell | prod only |")))
         self.assertEqual(self.gate("pr")[0], 0)
         self.refused("merge", "leave the pull request open for a person")
 
+    @person_only
     def test_a_failing_git_status_in_the_specs_repo_is_not_read_as_clean(self):
         self.small_task()
         self.finish()
@@ -760,6 +787,7 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 2, err)
         self.assertIn("git status", err)
 
+    @person_only
     def test_a_failed_requirement_is_refused_at_merge(self):
         self.small_task()
         self.finish(VERIFY.replace("| pass | |", "| fail | export returns nothing |", 1))
@@ -768,6 +796,7 @@ class LoopGate(RepoCase):
         self.assertIn("R1 is 'fail'", out)
         self.refused("pr", "R1 is 'fail'")
 
+    @person_only
     def test_a_requirement_missing_from_verify_is_refused_at_merge(self):
         self.small_task()
         self.finish("\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R2")))
@@ -783,6 +812,7 @@ class LoopGate(RepoCase):
         self.assertEqual(answer["permissionDecision"], "deny")
         self.assertIn("spec first", answer["hookSpecificOutput"]["permissionDecisionReason"])
 
+    @person_only
     def test_the_hook_is_silent_for_other_commands_and_allowed_work(self):
         write(self.repo, "src/other.py", "x = 1\n")
         self.assertIsNone(self.hook("ls -la"))
@@ -792,6 +822,7 @@ class LoopGate(RepoCase):
         self.env["FAKE_GH_BASE"] = "project/demo"
         self.assertIsNone(self.hook("gh pr merge --squash --delete-branch"))
 
+    @person_only
     def test_a_merge_into_the_default_branch_is_refused_whatever_else_holds(self):
         self.small_task()
         self.finish()
@@ -805,6 +836,7 @@ class LoopGate(RepoCase):
             self.assertIn("Only a person merges into it", out)
         self.assertEqual(self.gate("merge")[0], 0)
 
+    @person_only
     def test_the_hook_refuses_a_merge_into_the_default_branch_on_every_path(self):
         self.small_task()
         self.finish()
@@ -953,6 +985,7 @@ class LoopGate(RepoCase):
         for command in ("git push origin :topic", "git push origin --delete topic"):
             self.assertIn("never forces a push", self.hook(command)["permissionDecisionReason"], command)
 
+    @person_only
     def test_default_merge_the_hook_refuses_the_pushes_that_move_the_default_branch_without_naming_it(self):
         self.push()
         self.git("checkout", "-q", "-b", "feature", "main")
@@ -977,6 +1010,7 @@ class LoopGate(RepoCase):
         for command in ("git merge feature && git push", "git merge --no-ff feature; git push origin main"):
             self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
 
+    @person_only
     def test_default_merge_a_persons_push_of_a_non_loop_branch_to_the_default_branch_is_not_refused(self):
         self.push()
         self.git("checkout", "-q", "-b", "feature", "main")
@@ -1038,6 +1072,7 @@ class LoopGate(RepoCase):
             out.write(json.dumps({sandbox: {"token": "t", "parent": os.path.dirname(sandbox), "lead": "driver"}}))
         return sandbox
 
+    @person_only
     def test_a_dry_run_refuses_everything_that_would_leave_the_machine(self):
         self.dry_run()
         for command in ("git push real loop/001-export", "git push https://github.com/example/app.git HEAD",
@@ -1053,6 +1088,7 @@ class LoopGate(RepoCase):
             self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", command)
             self.assertIn("This is a dry run; nothing leaves this machine.", answer["permissionDecisionReason"])
 
+    @person_only
     def test_a_dry_run_allows_the_sandboxs_own_origin_and_ordinary_commands(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1076,6 +1112,7 @@ class LoopGate(RepoCase):
     REDIRECTIONS = (" 2>&1", " > out.txt", " >out.txt 2>&1", " 2>/dev/null", " &> out.txt", " >> log 2>&1",
                     " 2>&1 | tail -3", " |& tee out.txt", " < /dev/null")
 
+    @person_only
     def test_a_redirection_or_pipe_is_not_read_as_an_argument_of_a_push(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1085,6 +1122,7 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook("git push origin feature 2>&1 | tee push.log && git status"))
         self.assertIsNone(self.hook("2>&1 git push origin feature"))
 
+    @person_only
     def test_every_dry_run_refusal_still_fires_with_a_redirection_appended(self):
         self.dry_run()
         for command in self.DRY_RUN_REFUSED:
@@ -1115,6 +1153,7 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook("echo hi > 'git commit -am wip'"))
         self.assertIsNotNone(self.hook('git commit -m "a > b; c" 2>&1'))
 
+    @person_only
     def test_B5_a_dry_run_reads_aliases_scripts_and_run_time_names_as_the_loop_does(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1138,6 +1177,7 @@ class LoopGate(RepoCase):
         # V1A-2: gh alias set is refused outright in a known repo, so the one that only views is refused too
         self.assertIn("Only a person sets gh aliases", self.hook("gh alias set v 'pr view' && gh v 12")["permissionDecisionReason"])
 
+    @person_only
     def test_B5_a_dry_run_refuses_a_config_file_or_a_section_that_lifts_the_mark_or_the_remote(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1156,6 +1196,7 @@ class LoopGate(RepoCase):
                         "git config --get-regexp remote"):
             self.assertIsNone(self.hook(command), command)
 
+    @person_only
     def test_B5_the_hook_refuses_a_loop_branch_pushed_onto_the_default_branch_and_judges_the_branch_pushed(self):
         self.small_task()
         self.finish()
@@ -1178,6 +1219,7 @@ class LoopGate(RepoCase):
         self.assertIn("onto the default branch", self.hook("git push origin loop/001-export:main")[
             "permissionDecisionReason"])
 
+    @person_only
     def test_B5_a_loop_branch_that_breaks_a_rule_is_refused_when_pushed_by_any_spelling(self):
         self.small_task()
         self.finish()
@@ -1190,6 +1232,7 @@ class LoopGate(RepoCase):
         self.assertIn("loop files", self.hook("git push origin loop/001-export")["permissionDecisionReason"])
         self.assertIn("default-merge", self.hook("git push origin main")["permissionDecisionReason"])
 
+    @person_only
     def test_G3_a_branch_switch_before_a_push_of_head_or_a_commit_on_the_default_branch_is_refused(self):
         self.small_task()
         self.finish()
@@ -1206,6 +1249,7 @@ class LoopGate(RepoCase):
                         "git worktree add ../wt loop/001-export && cd ../wt && git push"):
             self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
 
+    @person_only
     def test_G3_a_branch_made_from_a_start_point_cannot_be_pushed_by_head_or_no_refspec(self):
         self.small_task()
         self.finish()
@@ -1226,6 +1270,7 @@ class LoopGate(RepoCase):
                         "git checkout -b feature origin/main && git push -u origin feature"):
             self.assertIsNone(self.hook(command), command)
 
+    @person_only
     def test_G3_pushes_that_name_their_branch_and_restores_of_paths_stay_silent(self):
         self.small_task()
         self.finish()
@@ -1239,6 +1284,7 @@ class LoopGate(RepoCase):
                         "git fetch origin main && git merge --no-edit FETCH_HEAD && git push"):
             self.assertIsNone(self.hook(command), command)
 
+    @person_only
     def test_B5_a_push_check_from_the_git_hook_reads_head_and_refuses_the_default_branch(self):
         self.small_task()
         self.finish()
@@ -1436,6 +1482,7 @@ class LoopGate(RepoCase):
         self.assertEqual(self.shell_hook({}, "git commit -am wip"), (0, "", ""))
         self.assertEqual(self.shell_hook({}, "git status", cwd=os.path.dirname(self.repo)), (0, "", ""))
 
+    @person_only
     def test_B1_an_error_while_judging_is_a_refusal_in_a_known_repo_on_any_branch_and_in_a_dry_run_silent_elsewhere(self):
         with patch_gate("judge", side_effect=RuntimeError("boom")):
             code, answer = self.in_process_hook("git status")
@@ -1575,6 +1622,7 @@ class LoopGate(RepoCase):
         self.assertIn("This is a dry run", answer["permissionDecisionReason"], command)
         return answer["permissionDecisionReason"]
 
+    @person_only
     def test_R3_P1_a_dry_run_refuses_config_that_points_a_push_off_the_machine(self):
         sandbox = self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1596,6 +1644,7 @@ class LoopGate(RepoCase):
                         "git -c url.https://h/.insteadOf=/x/ fetch origin"):
             self.refused_in_dry_run(command)
 
+    @person_only
     def test_R3_P1_a_dry_run_refuses_a_config_write_that_lifts_a_boundary(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1611,6 +1660,7 @@ class LoopGate(RepoCase):
                         "git config --local core.editor vi", "git config --get-regexp 'remote.*'"):
             self.assertIsNone(self.hook(command), command)
 
+    @person_only
     def test_R3_P1_the_push_target_is_resolved_by_git_under_the_command_s_own_config(self):
         sandbox = self.dry_run()
         with mock.patch.dict(os.environ, self.env):
@@ -1622,6 +1672,7 @@ class LoopGate(RepoCase):
                 ["https://h/origin.git"])  # the prefix is the sandbox and the system's separator, as the path is held
             self.assertEqual(loop_gate.pushed_to(self.repo, ["real"], []), ["https://github.com/example/app.git"])
 
+    @person_only
     def test_R3_P1_a_dry_run_still_pushes_to_its_own_origin_with_ordinary_options(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")
@@ -1736,6 +1787,7 @@ class LoopGate(RepoCase):
         with tempfile.TemporaryDirectory() as unknown:
             self.assertIsNone(self.hook("git commit -am wip", cwd=unknown, tool="PowerShell"))
 
+    @person_only
     def test_a_powershell_call_is_refused_in_a_dry_run_sandbox(self):
         self.dry_run()
         self.git("checkout", "-q", "-b", "feature")

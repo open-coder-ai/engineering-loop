@@ -9,6 +9,7 @@ test_easy_start_intake
 test_figure
 test_gate_fix_l1
 test_gate_layout2
+test_gate_step_env_driver_names
 test_gate_trial_refusals
 test_intake_fix
 test_onboard_fix
@@ -23,4 +24,5 @@ test_run_trace
 test_skill_commands
 test_skills_es8
 test_specs_remote
+test_step_ancestry
 test_typed2

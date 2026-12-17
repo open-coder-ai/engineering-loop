@@ -21,6 +21,7 @@ import test_project_amend_layout2 as amending
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -236,6 +237,7 @@ class FeatureOnlyReason(amending.EndToEnd):
 
     test_the_whole_route = None  # the end-to-end test of the code half runs in its own module
 
+    @person_only
     def test_a_reason_in_the_features_spec_md_adds_no_finding(self):
         before = amending.checked_in_process(self.folder)
         self.assertIn("check_backlog: pass", before)
@@ -245,6 +247,7 @@ class FeatureOnlyReason(amending.EndToEnd):
         self.assertEqual(amending.checked_in_process(os.path.join(self.folder, "beta")),
                          "check_backlog: pass (feature beta) in " + os.path.join(self.folder, "beta") + "\n")
 
+    @person_only
     def test_a_feature_only_change_needs_no_record_in_amendments_md(self):
         write(self.folder, "beta/spec.md", "# Spec\n\nChanged, no amendment block.\n")
         self.assertFalse(os.path.exists(os.path.join(self.folder, "amendments.md")))

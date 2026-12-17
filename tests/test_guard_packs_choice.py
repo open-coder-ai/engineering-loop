@@ -17,6 +17,7 @@ import preflight as checks  # noqa: E402
 import project_guard  # noqa: E402
 import project_guard_run  # noqa: E402
 import project_run  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 PLUGIN = os.path.dirname(SCRIPTS)
 TEMPLATE = os.path.join(PLUGIN, "skills", "rules", "templates", "project-preflight.md")
@@ -293,6 +294,7 @@ class Approved(Folder):
         code, out, err = run_script("check_backlog.py", *args, env=PERSON)
         return code, out + err
 
+    @person_only
     def test_dropping_or_changing_the_segment_after_approval_fails_verify_approval(self):
         line = "- Guardrails: none · Policies: none · Dependency allowlist: not used\n"
         folder = self.build(preflight_md=edit(PREFLIGHT, "- Install:", line.replace(

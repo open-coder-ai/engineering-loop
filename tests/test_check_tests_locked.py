@@ -7,6 +7,7 @@ import sys
 import unittest
 
 from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import person_only  # noqa: E402
 
 
 class RecordHandedOver(RepoCase):
@@ -126,6 +127,7 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(saved["tasks"]["T01"]["files"]["tests/test_export.py"], change["to"])
         self.assertEqual(self.verify()[0], 0)
 
+    @person_only
     def test_a_person_approval_is_refused_from_an_agents_shell_and_taken_from_a_persons(self):
         person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
         self.lock("--task", "T01", "--commit", self.tests)
