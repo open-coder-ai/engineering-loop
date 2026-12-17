@@ -4,22 +4,46 @@ import hashlib
 import json
 import os
 import re
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIDEOS = os.path.join(ROOT, "docs", "videos")
 KIT = ("tools/make_videos.mjs", "tools/make_video_templates.mjs", "docs/assets/palette.json")
 GIF_LIMIT = 3 * 1024 * 1024
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import capture_onboard
+
+
+def read_json(path):
+    """Return the parsed JSON file at a path under the repository root."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def captures_used(name):
+    """Return the sorted keys of the captured outputs a video's lines show: an onboard capture's name, or
+    "gate: <command>" for a line the gate refuses."""
+    scenes = read_json(f"docs/videos/src/{name}.json")["scenes"]
+    lines = [line for scene in scenes for line in scene.get("lines", [])]
+    return sorted({line["capture"] if "capture" in line else f"gate: {line['gate']}"
+                   for line in lines if "capture" in line or "gate" in line})
 
 
 def source_hash(name):
-    """Return the hash tools/make_videos.mjs records for a video: its source file, then the kit's files."""
+    """Return the hash tools/make_videos.mjs records for a video: its source file, then the kit's files, then the
+    captured output of each onboard command and gate refusal its lines show (docs/videos/captured.json)."""
     files = [f"docs/videos/src/{name}.json", *KIT]
     data = []
     for path in files:
         with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
             data.append(handle.read())
-    return hashlib.sha256("\0".join(data).encode("utf-8")).hexdigest()
+    keys = captures_used(name)
+    digest = hashlib.sha256("\0".join(data).encode("utf-8")).hexdigest()
+    if keys:
+        kept = read_json("docs/videos/captured.json")
+        digest = hashlib.sha256("\0".join([digest, *(kept[key] for key in keys)]).encode("utf-8")).hexdigest()
+    return digest
 
 
 def first_frame(path):
@@ -120,6 +144,52 @@ class VideoTests(unittest.TestCase):
             self.assertIn(name, recorded, f"{name} has no recorded hash: run node tools/make_videos.mjs {name}")
             self.assertEqual(recorded[name]["source"], source_hash(name),
                              f"{name}.json or the kit changed: run node tools/make_videos.mjs {name}")
+
+    def test_a_captured_line_names_a_real_capture_and_has_no_typed_output(self):
+        for name in names():
+            for scene in read_json(f"docs/videos/src/{name}.json")["scenes"]:
+                for line in scene.get("lines", []):
+                    if "capture" in line:
+                        self.assertIn(line["capture"], capture_onboard.capture.__doc__, f"{name}: {line['capture']}")
+                        self.assertNotIn("gate", line, f"{name}: a capture line is also a gate line")
+                    if "capture" in line or "gate" in line:
+                        self.assertNotIn("out", line, f"{name}: a captured line carries typed output")
+
+    def test_the_kept_capture_is_what_the_commands_print_now(self):
+        """A changed doctor or setup message fails here until `node tools/make_videos.mjs` records it again."""
+        kept = read_json("docs/videos/captured.json")
+        used = {key for name in names() for key in captures_used(name)}
+        self.assertEqual(used - set(kept), set(), "a video shows an output that captured.json lacks")
+        live = capture_onboard.capture()
+        for key in sorted(used):
+            now = capture_onboard.gate_refusal(key[6:]) if key.startswith("gate: ") else live[key]
+            self.assertEqual(capture_onboard.masked(kept[key]), capture_onboard.masked(now),
+                             f"{key} prints something else now: run node tools/make_videos.mjs")
+
+    def test_the_comparison_ignores_what_differs_between_machines_and_nothing_else(self):
+        kept = read_json("docs/videos/captured.json")["doctor"]
+        other = (kept.replace("platform: Linux runs it", "platform: Windows runs it")
+                 .replace("`python3` (this is python 3.13.18)", "`py -3` (this is python 3.9.1)")
+                 .replace("git version 2.43.0", "git version 2.47.1.windows.1")
+                 .replace("version 0.3.34 is", "version 0.9.9 is"))
+        self.assertNotEqual(kept, other)
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(other))
+        mac = kept.replace("git version 2.43.0", "git version 2.39.5 (Apple Git-154)")
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(mac))
+        fix = kept.replace("doctor: pass: platform: Linux runs it", "doctor: fix: platform: this system cannot run it")
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(fix))
+        self.assertNotEqual(capture_onboard.masked(kept), capture_onboard.masked(kept.replace("gh is signed in as demo",
+                                                                                           "gh is not signed in")))
+        self.assertEqual(capture_onboard.masked("~\\my-app-specs"), capture_onboard.masked("~/my-app-specs"))
+
+    def test_the_kept_captures_hold_no_path_model_session_or_personal_name(self):
+        text = json.dumps(read_json("docs/videos/captured.json"))
+        self.assertIsNone(re.search(r"/home|/tmp|opus|sonnet|haiku|fable|session_|claude-|[A-Z]:\\\\", text, re.I), text)
+        for key, value in read_json("docs/videos/captured.json").items():
+            self.assertNotIn(os.path.expanduser("~"), value, key)
+            for name in (os.environ.get("USER", ""), os.environ.get("USERNAME", "")):
+                if len(name) > 2:
+                    self.assertNotIn(name, value, key)
 
     def test_each_video_is_at_most_45_seconds(self):
         for name in names():
