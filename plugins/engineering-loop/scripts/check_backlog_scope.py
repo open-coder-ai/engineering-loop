@@ -4,6 +4,7 @@ import os
 import re
 
 import loop_paths
+import process_ancestry
 from loop_md import read_text, write_atomic
 from check_backlog_text import folder_of, shown
 
@@ -110,7 +111,8 @@ def report_layout2(count, findings, path, scope):
 
 
 def agent_signal():
-    """Return the first marker of an agent's shell, as Chock reads it, or None in a person's own terminal."""
+    """Return the first marker of an agent's shell, as Chock reads it, else a phrase naming an agent among the parent
+    processes (a cleared environment does not hide it: process_ancestry), or None in a person's own terminal."""
     env = os.environ
     if env.get("CHOCK_AGENT_COMMIT", "").strip().lower() not in NOT_AN_AGENT:
         return "CHOCK_AGENT_COMMIT"
@@ -118,7 +120,7 @@ def agent_signal():
         return "CLAUDECODE=1"
     if env.get("AI_AGENT", "").strip():
         return "AI_AGENT"
-    return None
+    return process_ancestry.signal()
 
 
 GUARD_LABEL = re.compile(  # the whole line: a list marker, the label, a separator or none, one value word, nothing else

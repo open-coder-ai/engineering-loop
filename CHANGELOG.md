@@ -9,8 +9,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.72.
+Version 0.3.73.
 
+- STEP-ANCESTRY (review L1's ceiling of text reading, C-R R9, C-G4 G4-4):
+  - A person's step run in an agent's process tree runs only with the hook's one-use grant, whatever the environment
+    says. Clearing `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT` without naming them (a name built from parts,
+    `os.execve` with a fresh environment) used to make the step record "accept-config: recorded" with no person. The
+    step now also reads its parent processes (`process_ancestry.py`: `/proc` on Linux, `ps` on macOS, a process snapshot
+    on Windows): a `claude` process or another listed agent among them is an agent's shell. A parent that exists and
+    cannot be read counts as an agent's, never as a pass. In a person's own terminal nothing changes. Left: a step
+    started so that no agent is among its parents (a detached process) is not seen. `gate-layers.md` and `SECURITY.md`
+    say so.
+  - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
+    `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
+    assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
+  - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
+    "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
     resume` and then `retry` (a park records a stop, so `retry` alone exits 2), and a park stop is the lead's to resume

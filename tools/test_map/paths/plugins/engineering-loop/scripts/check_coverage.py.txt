@@ -8,6 +8,7 @@ test_el_size
 test_figure
 test_folder_mode_e2e
 test_folder_scripts
+test_gate_step_env_driver_names
 test_headless_rules
 test_names_convention
 test_no_git

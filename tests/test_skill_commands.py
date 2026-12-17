@@ -174,7 +174,7 @@ HELPERS = {
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
-    "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
+    "folder_step.py", "person_step_lead.py", "process_ancestry.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
