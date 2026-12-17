@@ -1,5 +1,6 @@
 test_figure
 test_onboard
+test_onboard_all_or_nothing
 test_onboard_es3
 test_skill_commands
 test_skills_es8
