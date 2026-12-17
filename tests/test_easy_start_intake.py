@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, bashed, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog_consistency  # noqa: E402
@@ -249,7 +249,7 @@ class HookAsks(unittest.TestCase):
             return json.loads(out) if out.strip() else None
 
     def test_the_hook_asks_and_names_what_is_accepted(self):
-        command = (f"python3 {SCRIPTS}/preflight_accept.py accept-check /specs/demo/project --check 11 --by Ana "
+        command = (f"python3 {bashed(SCRIPTS)}/preflight_accept.py accept-check /specs/demo/project --check 11 --by Ana "
                    "--reason 'hook text is not in the json'")
         said = self.answer(command)
         self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "ask")

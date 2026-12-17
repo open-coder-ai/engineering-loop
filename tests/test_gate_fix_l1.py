@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, bashed
 from test_gate_bootstrap import Case
 from test_gate_confread import ReadBack
 from test_gate_run3 import HOME, Run3
@@ -25,6 +25,7 @@ import gate_layout2_home  # noqa: E402
 import person_step  # noqa: E402
 
 PLUGIN_GATE = os.path.join(SCRIPTS, "loop_gate.py")
+GATE_WORD, SCRIPTS_WORD = bashed(PLUGIN_GATE), bashed(SCRIPTS)  # as a bash command line spells them
 
 
 class AcceptConfigIsOneCommand(ReadBack):
@@ -48,9 +49,9 @@ class AcceptConfigIsOneCommand(ReadBack):
     def test_a_newline_between_the_script_and_accept_config_is_refused(self):
         for command in (f"python3 {self.tmp}/loop_gate.py\naccept-config",
                         f"python3 {self.tmp}/loop_gate.py\naccept-config --repo {self.repo}",
-                        f"python3 {PLUGIN_GATE}\naccept-config", f"python3 {PLUGIN_GATE} accept-config\ngit status",
-                        f"python3 {PLUGIN_GATE} accept-config --repo\n{self.repo}", f"\n{PLUGIN_GATE} accept-config",
-                        f"python3\n{PLUGIN_GATE} accept-config"):
+                        f"python3 {GATE_WORD}\naccept-config", f"python3 {GATE_WORD} accept-config\ngit status",
+                        f"python3 {GATE_WORD} accept-config --repo\n{self.repo}", f"\n{GATE_WORD} accept-config",
+                        f"python3\n{GATE_WORD} accept-config"):
             with self.subTest(command=command):
                 self.blocked(command)
 
@@ -62,14 +63,14 @@ class AcceptConfigIsOneCommand(ReadBack):
             out.write("#!/bin/sh\necho RAN-WHILE-BLOCKED\n")
         os.chmod(program, os.stat(program).st_mode | stat.S_IXUSR)
         for command in (f"PATH={folder} accept-config", f"PATH={self.tmp}/binloop_gate.py accept-config",
-                        f"X={PLUGIN_GATE} accept-config", f"PYTHONPATH=x python3 {PLUGIN_GATE} accept-config"):
+                        f"X={GATE_WORD} accept-config", f"PYTHONPATH=x python3 {GATE_WORD} accept-config"):
             with self.subTest(command=command):
                 self.blocked(command)
 
     def test_a_script_that_is_not_the_plugins_own_is_refused(self):
         for command in (f"python3 {self.tmp}/loop_gate.py accept-config", "python3 ./loop_gate.py accept-config",
                         f"python3 {self.tmp}/loop_gate.py accept-config --repo {self.repo}",
-                        f"python3 {PLUGIN_GATE}x accept-config", f"python3 {self.tmp}/../{os.path.basename(self.tmp)}/"
+                        f"python3 {GATE_WORD}x accept-config", f"python3 {self.tmp}/../{os.path.basename(self.tmp)}/"
                         "loop_gate.py accept-config"):
             with self.subTest(command=command):
                 self.blocked(command)
@@ -88,9 +89,9 @@ class AcceptConfigIsOneCommand(ReadBack):
     def test_the_correct_forms_still_reach_the_prompt(self):
         """The printed command, the plugin's script with or without its repo, single quotes, and a dotted path."""
         printed = gate_confread_read.accept_command(self.repo)
-        for command in (printed, f"python3 {PLUGIN_GATE} accept-config", f"python3 '{PLUGIN_GATE}' accept-config",
-                        f"python3 {PLUGIN_GATE} accept-config --repo {self.repo}",
-                        f"python3 {SCRIPTS}/../scripts/loop_gate.py accept-config --repo {self.repo}"):
+        for command in (printed, f"python3 {GATE_WORD} accept-config", f"python3 '{GATE_WORD}' accept-config",
+                        f"python3 {GATE_WORD} accept-config --repo {self.repo}",
+                        f"python3 {SCRIPTS_WORD}/../scripts/loop_gate.py accept-config --repo {self.repo}"):
             with self.subTest(command=command):
                 answer = self.hook(command, self.repo) or ""
                 self.assertIn('"ask"', answer)
@@ -121,18 +122,19 @@ class AStepIsTheLoopsOwnScript(Case):
                 self.assertIn("look-alike", self.refused(command))
 
     def test_the_prompt_shows_the_full_path_of_the_script(self):
-        reason = self.asked(f"python3 {PLUGIN_GATE} accept-config --repo {self.repo}")
+        reason = self.asked(f"python3 {GATE_WORD} accept-config --repo {self.repo}")
         self.assertIn(os.path.realpath(PLUGIN_GATE), reason)
         self.assertIn("a person's step (loop_gate.py accept-config)", reason)
 
     def test_the_plugins_own_script_by_a_relative_or_dotted_path_still_reaches_the_prompt(self):
-        for word in (PLUGIN_GATE, f"{SCRIPTS}/../scripts/loop_gate.py", f"'{PLUGIN_GATE}'", f'"{PLUGIN_GATE}"'):
+        for word in (GATE_WORD, f"{SCRIPTS_WORD}/../scripts/loop_gate.py", f"'{GATE_WORD}'", f'"{GATE_WORD}"'):
             with self.subTest(word=word):
                 self.assertIn(os.path.realpath(PLUGIN_GATE), self.asked(f"python3 {word} accept-config"))
 
     def test_own_script_resolves_a_word_against_the_folder_and_names_the_module_form_foreign(self):
         self.assertTrue(person_step.own_script(PLUGIN_GATE, "loop_gate.py", self.repo))
-        self.assertTrue(person_step.own_script(os.path.relpath(PLUGIN_GATE, self.repo), "loop_gate.py", self.repo))
+        if os.path.splitdrive(PLUGIN_GATE)[0].lower() == os.path.splitdrive(self.repo)[0].lower():  # no path across drives
+            self.assertTrue(person_step.own_script(os.path.relpath(PLUGIN_GATE, self.repo), "loop_gate.py", self.repo))
         for word in (os.path.join(self.repo, "loop_gate.py"), "loop_gate.py", "./loop_gate.py", None):
             self.assertFalse(person_step.own_script(word, "loop_gate.py", self.repo), word)
 
