@@ -8,6 +8,7 @@ test_close_review
 test_close_security_reviewer_agent
 test_close_witness
 test_collect_run_summary
+test_collect_run_summary_fix
 test_collect_run_summary_layout2
 test_collect_run_summary_stubs
 test_e2e_run

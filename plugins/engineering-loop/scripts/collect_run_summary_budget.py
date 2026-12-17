@@ -3,17 +3,22 @@ import argparse
 import contextlib
 import os
 import re
-import sys
-import time
 
 import loop_paths
+from collect_run_summary_lock import LOCK_BUSY, hold  # noqa: F401
 from collect_run_summary_log import load, log_path
 from collect_run_summary_record import open_runs
 from loop_md import stop
 
 LOCK_WAIT = 60  # seconds a by-hand begin waits for the budget lock
 HOOK_LOCK_WAIT = 5  # the agent pre-hook waits less: the hook config kills it at 10 s, with nothing recorded
-LOCK_BUSY = 3  # the exit code of a begin that gave up waiting for the lock (a refusal that start recorded nothing)
+
+
+# a lock's name -> (the word its timeout message starts with, what holds it)
+LOCK_LABELS = {"budget.lock": ("begin", "begin"), "progress.lock": ("progress", "progress write"),
+               "background.lock": ("run log", "background return")}
+LOCK_DOING = {"budget.lock": "starting an agent", "progress.lock": "writing progress.md",
+              "background.lock": "recording a background return"}
 
 
 def limit_value(text, what, path):
@@ -82,6 +87,14 @@ def whole(text):
     return int(text)
 
 
+def positive(text):
+    """Argparse type: a whole number of one or more."""
+    number = whole(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number of one or more")
+    return number
+
+
 def budget_state(spec_dir, runs, tokens, settings):
     """Return (what is over its limit, the usage line) for the run so far."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
@@ -102,8 +115,9 @@ def budget_state(spec_dir, runs, tokens, settings):
         over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: "
                     "this host reported no usage: set the token budget to none in the settings file "
                     "(a person's change), or record each agent's tokens")
-    token_limit = f"{max_tokens:,}" if max_tokens else "no limit"
-    shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {token_limit} tokens"
+    token_limit = "no limit" if max_tokens is None else f"{max_tokens:,}"
+    run_limit = "no limit" if max_runs is None else max_runs
+    shown = f"{used_runs} of {run_limit} agent runs; {used_tokens:,} of {token_limit} tokens"
     if used_runs > len(done):
         shown += f" ({used_runs - len(done)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
@@ -128,26 +142,7 @@ def budget_lock(spec_dir, name="budget.lock", wait=None):
     Wait at most `wait` seconds (LOCK_WAIT when none): a caller with a time limit of its own gives a shorter one, and a
     wait that ends exits LOCK_BUSY with the reason, so the caller can refuse where the run sees it."""
     path = os.path.join(os.path.dirname(log_path(spec_dir)), name)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    last = None
-    for _ in range(max(1, int((LOCK_WAIT if wait is None else wait) / 0.05))):
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except OSError as error:
-            if not loop_paths.lock_busy(error):
-                raise
-            last = error
-            with contextlib.suppress(OSError):
-                if time.time() - os.path.getmtime(path) > 120:
-                    os.remove(path)
-            time.sleep(0.05)
-    else:
-        print("error: begin: " + loop_paths.lock_message(
-            path, last, f"another begin holds {path}; remove it if no run is starting an agent"), file=sys.stderr)
-        sys.exit(LOCK_BUSY)
-    try:
+    label, what = LOCK_LABELS.get(name, (name, name))
+    with hold(path, LOCK_WAIT if wait is None else wait, label,
+              f"another {what} holds {path}; remove it if no run is {LOCK_DOING.get(name, 'using it')}"):
         yield
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(path)

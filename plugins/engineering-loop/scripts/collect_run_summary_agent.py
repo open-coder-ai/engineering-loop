@@ -20,6 +20,7 @@ from collect_run_summary_log import (
     given,
     load,
     load_or_empty,
+    log_lock,
     log_path,
 )
 from collect_run_summary_close import close_saved, usage_tokens
@@ -113,14 +114,15 @@ def finish(args, counts, file=None, read=None):
 
 def amend(args):
     """Mark the latest recorded return of a stage, agent and task as a wrong report, after your own check showed it."""
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
-    mine = [event for event in events if event["kind"] == "agent" and all(
-        event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
-    if not mine:
-        print(f"end: REFUSED, no recorded return of {where(args)} to amend")
-        return 1
-    mine[-1]["wrong_report"] = True
-    write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
+    with log_lock(args.spec_dir):  # no append may land between the read and the rewrite of the whole log
+        events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+        mine = [event for event in events if event["kind"] == "agent" and all(
+            event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
+        if not mine:
+            print(f"end: REFUSED, no recorded return of {where(args)} to amend")
+            return 1
+        mine[-1]["wrong_report"] = True
+        write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
     print(f"end: {where(args)}: its latest return is now a wrong report")
     return 0
 

@@ -194,7 +194,7 @@ def record(args):
     if args.kind == "red" and args.output is not None and args.test is not None:
         refusal = red_refusal(args.test, args.output)
         if not refusal and "NotImplementedError" in args.output:
-            refusal = stub_refusal(args.repo, getattr(args, "stub", None) or [])
+            refusal = stub_refusal(args.repo, getattr(args, "stub", None) or [], args.test)
         if refusal:
             stop(refusal)
     if args.kind == "cancelled" and not open_starts(args):
