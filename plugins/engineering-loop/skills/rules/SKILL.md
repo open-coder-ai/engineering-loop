@@ -227,8 +227,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    hash, is delivered and reviewed at merge instead: the driver lists it in `status.json`, the `finish` output and
    `project-verify.md`, and the person who merges reviews it there (owner decision 2026-12-03, reversing the park
    for agent approvals). For a park, only a person's acceptance moves the item on: a person who has read the item's
-   committed lock runs `project_run.py unpark --feature [feature] --repo [repo]` in their own terminal, or allows the
-   agent's call to it at the app's permission prompt (`SECURITY.md`, "A person's step from inside the agent app"),
+   committed lock allows the agent's call to `project_run.py unpark --feature [feature] --repo [repo]` at the app's permission prompt (`SECURITY.md`, "A person's step from inside the agent app"),
    which records it as `tests_accepted` in `status.json` through the driver, and `resume` delivers the item after every check runs again; a change to the lock parks it again.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
    repo; the record is committed there before the merge, and the working files, except the kept log, are deleted

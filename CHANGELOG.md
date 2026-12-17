@@ -11,6 +11,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.40.
 
+- TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
+  (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
+  the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
+  `doctor --fix` is); the Allow is the moment the command's snapshot is taken and the head it prints, the anchor,
+  is shown to the person; the loop's own snapshots (at a lock, at delivery) take no prompt. In a person's own terminal it runs as before. The hook reads the command word after
+  `--state STORE` (`person_step_lead.py`); `folder_backend.py` stops accepting abbreviated options. `folder-mode.md`
+  gives the command once. The dry-run skill runs the driver or lead command itself, in the background, once the
+  person says to go ahead (it had the person type it); the run skill runs `preflight.py check` itself, as
+  `project-lead` already did; `project-lead`, `rules` and `project-split.md` no longer offer "in their own terminal"
+  for `resume --lift-stop`, `unpark` or `approve`; `project-mode.md` has the lead start the driver. The setup skill's
+  Chock block stays typed.
+
 - BUDGET-FIX: the run budget counts what ran, and a correct run under a limit is no longer stopped (review C-R).
   - A reply saved with `save-findings` keeps the tokens the hook saw: the hook now keeps them as a `usage` event while
     the reply is unsaved, and the closing record (and a by-hand `end --findings-file`) carries them. With any token

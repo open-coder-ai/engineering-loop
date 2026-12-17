@@ -101,8 +101,8 @@ output and `status.json`:
   (budget, a stop request, a red branch after a repair) is the person's to settle: let each
   `run` still going end, start no new one, report it, and go to step 4 only when they say so. A stop the person made
   themselves (`project_run.py stop`) is lifted only by the person: every step, `resume` and `finish` too, refuses
-  until they have run `python [plugin scripts path]/project_run.py resume --lift-stop --repo [production repo]`, in
-  their own terminal, or allowed it at the prompt when you run it written out the same way once they say to carry on.
+  until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop --repo [production repo]` at the
+  app's permission prompt, which you run written out the same way once they say to carry on.
   It runs no item; then `resume` as below.
 - exit 2: refused. Report the refusal as it stands, change nothing, start no new feature.
 - exit 130: interrupted. The step ended its feature session; treat it as a cut-off command (step 3).
@@ -114,7 +114,7 @@ output and `status.json`:
   - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
     a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`,
     `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
-    `preflight_accept.py accept-check`, `dry_run.py clean --failed-too` and `onboard.py doctor --fix`, run the same way or in their own terminal.
+    `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix` and `folder_backend.py snapshot`, run the same way.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
 
 Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
@@ -142,7 +142,7 @@ session is still alive; never delete a file in the loop's home to get past it. T
 ## 4. Judge and finish
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and read its exit and its record as steps 1
    to 3 of the idea-to-pr skill's `finish` section say (its step 4 is the sub-agent below). For a split `finish` also closes the split at that head: no feature
-   runs after it until the person reopens it. `finish` refuses (exit 1, the open row named in `stopped`) and closes nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
+   runs after it until the person reopens it (`project_step.py reopen`, run at the permission prompt). `finish` refuses (exit 1, the open row named in `stopped`) and closes nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
    After it exits 0 or 1, dispatch one sub-agent with a fresh context:
    - It reads only status.json and project-verify.md of the split.
    - It writes finish-report.json in your scratch folder: complete (true when every item is merged), items (item,

@@ -1,10 +1,11 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Fourteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
+Fifteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
 `loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop` and
 `resume --approval`, `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean
---failed-too` and `onboard.py doctor --fix`; `amend --cancel` is `amend` too. In a person's own terminal they run as
-they always have. (The bootstrap push, `git push origin <default>`, is the same prompt, no grant.)
+--failed-too`, `onboard.py doctor --fix` and `folder_backend.py snapshot`; `amend --cancel` is `amend` too. In a
+person's own terminal they run as they always have. (The bootstrap push, `git push origin <default>`, is the same
+prompt, no grant.)
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
@@ -24,21 +25,14 @@ except ImportError:
 
 import loop_paths
 import person_step_lock
-from person_step_lock import (  # noqa: F401
-    LOCK_NAME,
-    LOCK_STALE,
-    LOCK_TRIES,
-    LOCK_WAIT,
-    GrantError,
-    stale,
-    take_over,
-)
+from person_step_lead import LEADING, lead_words  # noqa: F401
+from person_step_lock import LOCK_NAME, LOCK_STALE, LOCK_TRIES, LOCK_WAIT, GrantError, stale, take_over  # noqa: F401
 from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
          "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check",), "dry_run.py": ("clean",),
-         "onboard.py": ("doctor",)}
+         "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",)}
 FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",)}  # + a word
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
@@ -72,13 +66,15 @@ def grant_path(name=GRANT_NAME):
 def step_of(tokens):
     """Return (script, its words after the script) when a simple command runs a person's step, else None.
 
-    The first word after the script is its command (none of them has an option before it).
+    The first word after the script is its command (none has an option before it but folder_backend.py's --state,
+    which lead_words puts behind the command).
     """
     called = script_call(tokens, STEPS)
-    if not called or not called[1] or called[1][0] not in STEPS[called[0]]:
+    words = lead_words(*called) if called else None
+    if not words or words[0] not in STEPS[called[0]]:
         return None
-    flags = FLAGGED.get(called[1][0])
-    return called if flags is None or any(word.split("=")[0] in flags for word in called[1][1:]) else None
+    flags = FLAGGED.get(words[0])
+    return (called[0], words) if flags is None or any(word.split("=")[0] in flags for word in words[1:]) else None
 
 
 def script_call(tokens, names):
