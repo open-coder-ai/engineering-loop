@@ -93,8 +93,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
    the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
    escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
-   missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
-   lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a
+   missing or unreadable is refused with nothing written: write an empty file at that path with the Write tool, run the
+   command on it (it saves `0 items listed`) and note the missing reply in the run summary; an item the lister left out
+   is not refused. With `0 items listed` go on to step 6. Otherwise start a
    second `engineering-loop:reviewer-agent` (a RUN-LOG line,
    `stage=verify findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
