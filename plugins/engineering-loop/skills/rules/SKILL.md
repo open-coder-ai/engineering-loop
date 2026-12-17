@@ -15,10 +15,14 @@ ones it reads. The eight check packs in `checks/` are api, ui, data, security, i
 the core every stage follows.
 
 ## The interpreter
-Every `python` command in a skill means the python on this machine, which may be named `python3` or, on Windows,
-py -3. At step 0, before the first script, find it once: the first of `python3`, `python`, py -3 for which
-`<name> -c "import sys; sys.exit(sys.version_info < (3, 9))"` exits 0 (3.9 is the floor). Use that name in place of
-`python` in every command, in every sub-agent prompt too. None found: stop and tell the person to install python 3.9 or later.
+Every `python` command in a skill, an agent file or a template is spelled with the word `python` and means the
+interpreter this machine has, which may be named `python3` or, on Windows, py -3 (the README and the quick start write
+`python3`). This is the one place that says so. The interpreter is the one `onboard.py doctor` names on its
+`interpreter:` line, which setup uses too. At step 0, before the first script, take that name or find it once: the first
+of `python3`, `python`, py -3 for which `<name> -c "import sys; sys.exit(sys.version_info < (3, 9))"` exits 0 (3.9 is
+the floor). Use that name in place of `python` in every command you run, in every sub-agent prompt, and in every
+command you print for a person, never the bare word `python` as written here. None found: stop and tell the person to
+install python 3.9 or later.
 Run git on another folder with its `-C` option (`git -C`), never by changing into the folder first (`cd`) and then
 running git: the app asks about every such compound.
 

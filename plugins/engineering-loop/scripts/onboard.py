@@ -1,7 +1,7 @@
 """First-run setup in one step: check the platform, then make the specs repo and settings file, all or nothing.
 
 Usage: onboard.py status [--repo REPO]
-       onboard.py doctor [--repo REPO]
+       onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
                       [--runs N] [--tokens N|none]
@@ -15,7 +15,8 @@ the saved link, the identity check, the complete settings file and the git hooks
 step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
-choice (no remote: a project run later needs one). The four models are mandatory and never assumed.
+choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
+mandatory and never assumed.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -23,6 +24,8 @@ remote form is the one the loop's own git reads (https, else ssh), checked and n
 version against the marketplace's, and whether the loop's own git reads the remotes that exist. Each line is a pass
 or the one fix; exit 0 when none needs a fix, else 1. `run` makes the same checks first and stops, making nothing,
 on a fix that its answers need (the machine's always; GitHub's when `--remote` or `--project-remote` is github).
+`doctor --fix` installs what the failing lines lack, with the system's own package manager, in one fix shown with each
+package named and run only at the person's Allow (a person's step: onboard_fix.py), then checks again.
 `run` never overwrites a settings file that exists.
 """
 import argparse
@@ -33,6 +36,7 @@ import check_settings
 import loop_paths
 import loop_paths_notice
 import onboard_doctor as doctor
+import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
 import onboard_remote as remote
@@ -104,12 +108,15 @@ def status(args):
           (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
            "recommended)") if login else "none: gh is not signed in"))
     print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
-          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes)")
+          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes); when idea-to-pr "
+          "started setup, the split name too (recommended: release-1)")
     return 1
 
 
 def diagnose(args):
-    """Print the doctor's lines; exit 0 when none needs a fix, else 1."""
+    """Print the doctor's lines; exit 0 when none needs a fix, else 1. With --fix, install what is lacking first."""
+    if args.fix:
+        return fixer.fix(args, args.words, platform_stop())
     results = doctor.checks(args.repo, platform_stop())
     doctor.show(results)
     return 1 if any(one["state"] == "fix" for one in results) else 0
@@ -197,7 +204,7 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print("onboard: next: fill the commands marked [to detect] in the settings file, then go on")
+    print(make.next_line(paths["settings"]))
     return 0
 
 
@@ -208,14 +215,17 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("status", help="say whether setup is done, and what it would make")
     shw.set_defaults(run=status)
-    doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix")
+    doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix",
+                              allow_abbrev=False)  # an abbreviated --fix would skip the permission prompt
+    doc.add_argument("--fix", action="store_true", help="install what the failing lines lack, at one Allow")
     doc.set_defaults(run=lambda args: diagnose(args))
     mk = commands.add_parser("run", help="make the specs repo and the settings file, all or nothing")
     for group in check_settings.GROUPS:
         mk.add_argument(f"--model-{group}", help=f"the model of the {group} group (mandatory)")
     mk.add_argument("--specs", help="the folder of a clone to use as the specs repo (with a remote)")
     mk.add_argument("--remote", choices=("github", "local"), help="github: a private <owner>/<project>-specs made "
-                    "with gh and cloned as the sibling folder <project>-specs; local: no remote (a last choice)")
+                    "with gh and cloned as the sibling folder <project>-specs; local: no remote (the labelled "
+                    "offline choice)")
     mk.add_argument("--project-remote", choices=("github", "none"), default="none", help="github: also make the "
                     "private GitHub repository <owner>/<project> for the project folder (first commit, push)")
     mk.add_argument("--git-init", action="store_true", help="git init the project folder when it is not a repository")
@@ -228,6 +238,7 @@ def main(argv=None):
     for sub in (shw, doc, mk):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
+    args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names
     return args.run(args)
 
 

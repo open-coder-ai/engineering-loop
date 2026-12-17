@@ -9,9 +9,11 @@ test_git_routing
 test_interpreter
 test_loop_gate
 test_onboard_es3
+test_onboard_fix
 test_preflight
 test_project_trust_more
 test_python_version
 test_run_in_checkout
 test_skill_commands
+test_skills_es8
 test_toolchain

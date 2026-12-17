@@ -8,6 +8,7 @@ import sys
 import urllib.request
 
 import interpreter
+import loop_md
 import loop_paths
 import onboard_remote as remote
 
@@ -86,6 +87,14 @@ def github():
 
 def remotes(repo):
     """The check that the loop's own git can read the remotes that already exist (project origin, specs origin)."""
+    try:
+        return remotes_read(repo)
+    except loop_md.GitMissing:  # no git at all: the git line carries the fix, and this one cannot be checked
+        return line("fetch", "skip", "not checked: git is not installed (the git line says what to do)")
+
+
+def remotes_read(repo):
+    """Return the remotes check, which raises GitMissing when there is no git to ask."""
     folders = {}
     root = loop_paths.production_root(repo)
     if root:
@@ -94,7 +103,7 @@ def remotes(repo):
         folders["the specs repo"] = loop_paths.resolve(repo)["specs"]
     except (loop_paths.NotSet, OSError, KeyError):
         pass
-    bad, seen = [], []
+    bad, seen, fixes = [], [], []
     for what, folder in folders.items():
         code, address, _ = loop_paths.run_git(folder, "remote", "get-url", "origin")
         if code != 0 or not address:
@@ -102,9 +111,10 @@ def remotes(repo):
         seen.append(what)
         if not remote.readable(folder, "origin"):
             bad.append(f"{what}'s remote {address}")
+            fixes.append(remote.fix("<specs folder>", address))
     if bad:
-        return line("fetch", "fix", "the loop's own git cannot read " + "; ".join(bad) + ": " + remote.FIX.format(
-            specs="<specs folder>"), ALWAYS)
+        return line("fetch", "fix", "the loop's own git cannot read " + "; ".join(bad) + ": "
+                    + "; ".join(dict.fromkeys(fixes)), ALWAYS)
     return line("fetch", "pass", "the loop's own git reads the origin of " + " and ".join(seen) if seen else
                 "no remotes yet: each one made is checked as it is made")
 

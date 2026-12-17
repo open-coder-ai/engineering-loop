@@ -90,6 +90,7 @@ test_run_in_checkout
 test_select_tests
 test_session_environment
 test_skill_commands
+test_skills_es8
 test_skills_followable
 test_specs_hooks
 test_specs_round7

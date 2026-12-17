@@ -51,6 +51,8 @@ ALLOWED = {
                                       "repo; guard_scan's own git is routed (guard_checks/gitchange.py, blobs.py)",
     ("interpreter.py", "runs"): "starts a candidate python (python3, python, py -3) with a fixed -c version check; no git",
     ("onboard_doctor.py", "machine"): "git --version asks whether git is installed at all; it runs in no folder",
+    ("onboard_fix.py", "fix"): "the default runner of the package manager and `sudo -n` (fixed names, argv, no shell, "
+                               "only at the person's Allow); no git, no folder of a repo",
     ("onboard_remote.py", "gh"): "gh api asks GitHub who is signed in and makes the specs repository; it runs in no folder",
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
     ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
