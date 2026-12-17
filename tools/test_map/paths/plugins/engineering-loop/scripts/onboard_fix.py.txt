@@ -1,3 +1,4 @@
+test_docs2
 test_figure
 test_git_routing
 test_onboard_fix

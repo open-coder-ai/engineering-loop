@@ -52,9 +52,10 @@ and the challenger judge the finished folder.
 
 0. **Setup, the split and the models: one message, first and once.** Run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the production repo first. Whatever it says, the
-   person gets exactly one message of questions before the intake's own, and its first question is the split:
-   which split this work belongs to, with `release-1` as the recommended answer (the default `release-N`, the next
-   free number when one exists; when several open splits exist, list them and let the person choose).
+   person gets exactly one message of questions before the intake's own, and the split is one of its questions
+   (setup lists it last; its place in the batch does not matter): which split this work belongs to, with `release-1`
+   as the recommended answer (the default `release-N`, the next free number when one exists; when several open
+   splits exist, list them and let the person choose).
    - Exit 1 (setup has not run): follow the `engineering-loop:setup` skill now. Its one message carries the split
      question and the four models, so ask neither again.
    - Exit 0, and the settings file's "Models" line names all four groups: use them; the split question is the one
