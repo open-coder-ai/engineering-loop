@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import run_log_background as back
 
 MARK = re.compile(r"^[ \t>*-]*RUN-LOG:[ \t]*(.*)$", re.MULTILINE)
+LOCK_WAIT = 5  # seconds the pre-hook waits for the budget lock: under the 10 s the hook config gives it to run at all
 KEYS = ("spec", "stage", "agent", "task", "findings", "head", "model")
 
 
@@ -85,6 +86,7 @@ def arguments(call, fields):
         spec_dir=fields["spec"], stage=fields["stage"], agent=fields["agent"], task=task_of(fields),
         model=model or fields.get("model") or "inherit", head=fields.get("head"), from_hook=True,
         findings_file=fields.get("findings"), runs=None, tokens=None, settings=None, wrong_report=False,
+        lock_wait=LOCK_WAIT,
         amend=False, blocking=None, non_blocking=None)
 
 
@@ -168,6 +170,9 @@ def pre(args):
     reason = "; ".join(lines) or f"begin exited {code}"
     if code == 1:
         return f"budget reached, start no agent ({reason})", 2
+    if code == agent.LOCK_BUSY:  # held past our wait: a hook killed at its timeout records nothing and the app may
+        # let the call through, so refuse here, where the run sees it
+        return f"budget lock busy, start no agent; try again once the other start is done ({reason})", 2
     return f"start not recorded ({reason})", 0
 
 
@@ -177,11 +182,15 @@ def returned(args, ran, events):
     import collect_run_summary_agent as agent
     import collect_run_summary_findings as findings
     import collect_run_summary_record as record
+    from collect_run_summary_close import note_usage
     took = f" {taken(ran)}" if ran is not None else ""
     open_starts = record.open_runs(events).get((args.stage, args.agent), [])
     if not open_starts:
         return f"done{took}; no start was recorded for it, so its return is not recorded", False
     if args.findings_file and not os.path.isfile(findings.findings_target(args.spec_dir, args.findings_file)):
+        if args.tokens is not None:  # the save or `end` that records the return comes later: keep what the tool said
+            rel = findings.findings_rel(args.spec_dir, findings.findings_target(args.spec_dir, args.findings_file))
+            quiet(lambda _: note_usage(args.spec_dir, args, rel), args)
         return f"done{took}; reply not saved yet: save it, then run end --findings-file {args.findings_file}", False
     if not args.findings_file and any(file for task, file in open_starts if task == args.task):
         return f"done{took}; its start named a findings file: add findings= to the RUN-LOG line", False

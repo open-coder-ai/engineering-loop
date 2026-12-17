@@ -9,7 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.34.
+Version 0.3.37.
+
+- BUDGET-FIX: the run budget counts what ran, and a correct run under a limit is no longer stopped (review C-R).
+  - A reply saved with `save-findings` keeps the tokens the hook saw: the hook now keeps them as a `usage` event while
+    the reply is unsaved, and the closing record (and a by-hand `end --findings-file`) carries them. With any token
+    limit, the next `begin` was refused ("token budget cannot be checked") after the first shell-less agent.
+  - The agent-run count is the returns plus the starts still open, not the larger of starts and returns: a return
+    with no start no longer cancels out an agent still running (limit 2 let three runs begin).
+  - `record agent` and `end` refuse a second return for a start already closed, and a return with typed counts or no
+    file for a start that named a findings file; the counts are the saved file's.
+  - The agent pre-hook waits at most 5 seconds for the budget lock (its own limit is 10) and then refuses the call
+    with the reason, where it was killed with nothing recorded; a by-hand `begin` still waits 60 seconds and exits 3
+    (was 2) when the lock stays held.
+  - The summary's Gate refusals line counts only the gate sessions that made a call since the run's first event.
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
   The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config

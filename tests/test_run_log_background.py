@@ -222,15 +222,15 @@ class Background(Case):
         _, prompt = self.launch(stage="build", agent="reviewer-agent", extra=f" findings={name}")
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice())
         code, out, err = self.hook("stop")
-        self.assertEqual(self.kinds(), ["start"], err)
+        self.assertEqual(self.kinds(), ["start", "usage"], err)  # the notice's tokens are kept until the reply is saved
         self.assertIn("save", json.loads(out)["systemMessage"])
         reply = os.path.join(self.spec, ".run", "reply-findings-review.md")
         write(os.path.dirname(reply), os.path.basename(reply), REPLY)
         code, out, err = run_script("collect_run_summary.py", "save-findings", self.spec, name, "--file", reply)
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(self.kinds(), ["start", "agent"])
+        self.assertEqual(self.kinds(), ["start", "usage", "agent"])
         self.hook("stop")
-        self.assertEqual(self.kinds(), ["start", "agent"])
+        self.assertEqual(self.kinds(), ["start", "usage", "agent"])
 
 
 class CloseReviewTask(Case):

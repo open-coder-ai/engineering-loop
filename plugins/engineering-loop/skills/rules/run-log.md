@@ -12,8 +12,9 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   findings file the agent may save, as `begin --findings-file`) and `head` (the commit a close review reads) are the
   options `begin` and `end` always had. The model is the Agent call's own `model` (a `model=` word on the line is the fallback); a call
   with neither, or with `inherit`, is refused, never recorded. A prompt with no RUN-LOG line is not a loop agent's: the hook records and prints nothing.
-  - Before the call it does what `begin` does: checks the budget and records the `start`. **Three things refuse the
-    call** (exit 2, the reason on stderr), so start nothing: a reached budget; a call that names no model (the line says
+  - Before the call it does what `begin` does: checks the budget and records the `start`. **Four things refuse the
+    call** (exit 2, the reason on stderr), so start nothing: a reached budget; the budget lock held past 5 seconds
+    (another start is recording: try again; the hook's own limit is 10 seconds); a call that names no model (the line says
     which group, and the settings file's Models line or `--model-[group]` is where the person names it); a run log it
     cannot read (run `collect_run_summary.py repair [spec-folder]`; a bad line that is not the last one a person
     edits). An agent that belongs to no model group is let through.
@@ -21,7 +22,9 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
     did not report is "unmeasured", never an estimate; the time falls back to the `start` record's). With `findings=` it
     records the return only when that file is saved and its count holds; a shell-less agent's reply (spec critic, plan
     challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), and
-    `collect_run_summary.py save-findings` records the return itself. It records a return only when its `start` was recorded. **A call run in
+    `collect_run_summary.py save-findings` records the return itself, with the tokens the hook saw (kept as a `usage`
+    event until then). A start that named a findings file is closed only by that file: `end` or `record agent` with
+    typed counts and no file is refused, and so is a second return for a start already closed. It records a return only when its `start` was recorded. **A call run in
     the background** (`run_in_background`, or a reply that says the agent was launched) has not run yet: the hook
     records no return then. Its completion notice is in the session transcript, and the next Agent call's hook (before
     or after) records the return from it, with the tokens and run time the notice reports ("unmeasured" when it
@@ -75,7 +78,8 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   `collect_run_summary.py write [spec-folder] --failed "[why]"` (or `--parked "[why]"`) needs no `spec.md` and no events,
   and puts `stopped: failed: [why]` in the Result line. Run it before the run is left, from the production repo.
 - **Refusals and spend.** `write` counts refusals from the gate's own record (`hook-seen.json`, by rule id, `timeout`
-  among them), never from `record refusal`, which the gate cannot see and an agent may forget; the line says
+  among them), never from `record refusal`, which the gate cannot see and an agent may forget; it counts only the
+  sessions that made a call since the run's first event, not every session the gate kept for the repo; the line says
   `unmeasured` when the gate kept no record. When an Agent result carried no usage, give `write` the item session's JSON
   result with `--session-result [file]`: its `modelUsage` or `total_cost_usd` fills the Spend line, never an estimate.
 - **Before `write`.** `write` refuses (exit 1, naming each) while a `start` has no `agent` or `cancelled`
