@@ -211,11 +211,15 @@ Each class of evasion found in the review rounds that is still open, once, with 
     Windows (a `node.exe` or other runtime ancestor is read by its command line, and one whose command line cannot be
     read counts as an agent's). A chain that ends at pid 0 or 1 inside a PID namespace that is not the host's, with a
     user namespace that is not the host's (`unshare -Urpf`, with or without `--mount-proc`: the parent reads as 0) or a
-    `/proc/1` in another PID namespace, counts as an agent's too; a container's own namespace and a user namespace
+    `/proc/1` in another PID namespace counts as an agent's too, and so does a root `unshare -pf` with no new `/proc`
+    (the `/proc` read belongs to another PID namespace: `/proc/self` is not this process's own pid); a container's own namespace and a user namespace
     alone do not. Still holds, as the limits that are left: a step started so that no agent is among its parents is not
     seen (`tmux new-session -d`, `screen -dm`, `setsid`, `nohup ... &` and `systemd-run`, which the system gives to its
     reaper; a root `unshare -p` with no user namespace and `--mount-proc`; a rootless container's own shell reads as
-    hiding, so a person there runs the step from the host), and a step run with an environment that has no
+    hiding, so a person there runs the step from the host; with `/proc` mounted `hidepid=1` a person whose parent
+    another user owns (sshd's privileged child, `su`, `sudo -u`) is refused with "parent process N could not be
+    read" and the way out, because a root agent could `su nobody` and remount `/proc`: the person runs the step from a
+    shell whose parents they own, or as the parent's user), and a step run with an environment that has no
     `CLAUDE_CODE_SESSION_ID` finds no grant to use, so it is refused even after an Allow; the person's prompt is what
     holds those.
   - Still holds: a session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant,

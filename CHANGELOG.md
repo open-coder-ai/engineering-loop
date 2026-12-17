@@ -29,6 +29,9 @@ Version 0.3.81.
     prefix cannot set `ENGINEERING_LOOP_ALLOWED`, `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for
     `run_in_checkout.py` or `run_in_worktree.py`; the detached-process limit names tmux, screen and the like; CI=1,
     yes and on fail a person-only test like CI=true.
+  - Recheck of #650: a root `unshare -pf` with no new `/proc` reads as an agent's (the `/proc` belongs to another PID
+    namespace: `/proc/self` is not this process's pid); a parent that cannot be read (`/proc` mounted `hidepid=1`)
+    is refused with the likely cause and the way out.
   - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
     `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.

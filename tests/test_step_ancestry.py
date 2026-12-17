@@ -184,6 +184,29 @@ class Steps(RepoCase):
                 self.assertFalse(self.baseline())
 
     @POSIX
+    def test_root_in_a_new_pid_namespace_with_the_hosts_proc_does_not_hide_the_agent(self):
+        """Root's `unshare -pf` (no --mount-proc, no user namespace): /proc is the host's, the parent reads as 0."""
+        if os.geteuid() != 0 or subprocess.run(["unshare", "-pf", "true"], capture_output=True,
+                                               check=False).returncode != 0:
+            self.skipTest("a root process that can make a PID namespace (unshare -pf) is needed")
+        self.command = ["unshare", "-pf", *self.command]
+        code, out = self.under_agent()
+        self.assertEqual(code, 1, out)
+        self.assertIn("could not be read", out)
+        self.assertNotIn("recorded", out)
+        self.assertFalse(self.baseline())
+
+    @POSIX
+    def test_root_in_a_pid_namespace_with_its_own_proc_is_the_documented_limit_and_a_persons_terminal_runs(self):
+        if os.geteuid() != 0 or subprocess.run(["unshare", "-pf", "--mount-proc", "true"], capture_output=True,
+                                               check=False).returncode != 0:
+            self.skipTest("a root process that can make a PID namespace (unshare -pf --mount-proc) is needed")
+        self.command = ["unshare", "-pf", "--mount-proc", *self.command]
+        code, out = self.in_plain_terminal()  # a person's terminal: no agent above it
+        self.assertEqual(code, 0, out)
+        self.assertIn("accept-config: recorded", out)
+
+    @POSIX
     def test_a_user_namespace_alone_is_a_persons_terminal(self):
         """`unshare -Ur` (no PID namespace) from a person's terminal still runs the step: nothing is hidden."""
         if subprocess.run(["unshare", "-Ur", "true"], capture_output=True, check=False).returncode != 0:
@@ -200,20 +223,40 @@ class Namespaces(unittest.TestCase):
     HOST = process_ancestry.INITIAL_PID_NAMESPACE
 
     def hides(self, facts):
-        """Return namespace_hides for these facts: (PID namespace inode, /proc/1 differs, own user namespace)."""
+        """Return namespace_hides for these facts: (PID namespace inode, /proc/1 differs, own user namespace, a /proc of
+        another PID namespace)."""
         with mock.patch.object(process_ancestry, "namespace_facts", return_value=facts):
             return process_ancestry.namespace_hides()
 
     def test_the_hosts_own_namespaces_and_a_containers_hide_nothing(self):
-        self.assertFalse(self.hides((self.HOST, False, False)))  # a person's terminal
-        self.assertFalse(self.hides((self.HOST, False, True)))  # a user namespace alone
-        self.assertFalse(self.hides((4026532500, False, False)))  # a container (its own PID namespace, the host's users)
+        self.assertFalse(self.hides((self.HOST, False, False, False)))  # a person's terminal
+        self.assertFalse(self.hides((self.HOST, False, True, False)))  # a user namespace alone
+        self.assertFalse(self.hides((4026532500, False, False, False)))  # a container (its own PID namespace, the host's users)
         self.assertFalse(self.hides(None))  # no /proc namespaces (macOS, Windows): nothing to read
 
     def test_a_pid_namespace_with_its_own_users_or_another_proc_1_hides_the_parents(self):
-        self.assertTrue(self.hides((4026532500, False, True)))  # unshare -Urpf, with --mount-proc
-        self.assertTrue(self.hides((4026532500, True, False)))  # /proc/1 is in another namespace
-        self.assertTrue(self.hides((4026532500, True, True)))  # unshare -Urpf, without it
+        self.assertTrue(self.hides((4026532500, False, True, False)))  # unshare -Urpf, with --mount-proc
+        self.assertTrue(self.hides((4026532500, True, False, False)))  # /proc/1 is in another namespace
+        self.assertTrue(self.hides((4026532500, True, True, False)))  # unshare -Urpf, without it
+
+    def test_a_proc_of_another_pid_namespace_hides_the_parents_even_with_no_user_namespace_of_its_own(self):
+        """Root's `unshare -pf` with no new /proc: the host's /proc names this process by its number outside."""
+        self.assertTrue(self.hides((4026532500, False, False, True)))
+        self.assertTrue(self.hides((self.HOST, False, False, True)))
+        self.assertFalse(self.hides((4026532500, False, False, False)))  # a new /proc (--mount-proc) agrees with getpid
+
+    def test_a_link_that_cannot_be_read_does_not_read_as_the_same_namespace(self):
+        denied = OSError(errno.EACCES, "denied")
+        with mock.patch("os.readlink", side_effect=denied), self.assertRaises(process_ancestry.Unreadable):
+            process_ancestry.namespace_facts()
+
+    def test_a_parent_that_cannot_be_read_says_why_and_the_way_out(self):
+        table = Table({10: (9, ["bash"]), 9: (8, ["sudo"])}, unreadable=(9,))
+        text = process_ancestry.signal(10, table)
+        self.assertIn("parent process 9 could not be read", text)
+        if os.path.isdir("/proc/self"):
+            self.assertIn("hidepid=1", text)
+            self.assertIn("run the step from a shell whose parent processes you own, or as the parent's user", text)
 
     def test_the_chain_ends_clear_or_unreadable_by_the_namespace(self):
         table = Table({10: (1, ["bash"]), 1: (0, ["init"])})
@@ -238,7 +281,8 @@ class Namespaces(unittest.TestCase):
     def test_this_process_reads_its_own_namespace_facts(self):
         facts = process_ancestry.namespace_facts()
         self.assertIsInstance(facts[0], int)
-        self.assertEqual(len(facts), 3)
+        self.assertEqual(len(facts), 4)
+        self.assertFalse(facts[3], "this process's own /proc names it by its own pid")
 
 
 class Reads(unittest.TestCase):

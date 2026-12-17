@@ -134,18 +134,24 @@ def reader():
     return posix_read
 
 
+UNREADABLE_HINT = (" (if /proc is mounted with hidepid=1, a user cannot read a parent that another user owns, such as "
+                   "sshd's, su's or sudo's: run the step from a shell whose parent processes you own, or as the "
+                   "parent's user)")
 INITIAL_PID_NAMESPACE = 4026531836  # PROC_PID_INIT_INO: the inode of the host's own PID namespace
 INITIAL_USER_MAP = ("0", "0", "4294967295")  # /proc/self/uid_map of the host's own user namespace
 
 
 def namespace_facts():
     """Return (this process's PID namespace inode, whether /proc/1's PID namespace link reads and differs from this
-    process's, whether its user namespace is not the host's), or None where /proc has no namespaces to read."""
+    process's, whether its user namespace is not the host's, whether the /proc read here belongs to another PID
+    namespace), or None where /proc has no namespaces to read. The last is the tell of `unshare -pf` with no new /proc:
+    /proc/self names the process by its number in the host's namespace, not by its own (getpid)."""
     if not os.path.isdir("/proc/self/ns"):
         return None
     try:
         mine = os.readlink("/proc/self/ns/pid")
         inode = int(mine.partition("[")[2].rstrip("]"))
+        foreign = os.readlink("/proc/self") != str(os.getpid())
     except (OSError, ValueError):
         raise Unreadable("this process's PID namespace cannot be read") from None
     try:
@@ -157,20 +163,21 @@ def namespace_facts():
             lines = [line.split() for line in handle.read().splitlines() if line.strip()]
     except (OSError, ValueError):
         raise Unreadable("this process's user namespace cannot be read") from None
-    return inode, differs, lines != [list(INITIAL_USER_MAP)]
+    return inode, differs, lines != [list(INITIAL_USER_MAP)], foreign
 
 
 def namespace_hides():
     """Say whether a PID namespace hides this process's parents where its chain ends at pid 0 or 1: `unshare -pf` (an
-    agent starts the step in a new PID namespace, so its parent reads as 0) as a person without privilege must also make
-    a user namespace (`-U`). A host's own namespace, a container's (its own user namespace is the host's) and a
-    person's terminal read as clear; a PID namespace that is not the host's and a user namespace that is not the host's,
-    or a /proc/1 in another PID namespace, read as hiding, and a namespace that cannot be read does too."""
+    agent starts the step in a new PID namespace, so its parent reads as 0). A /proc that belongs to another PID
+    namespace (no --mount-proc) hides them. So does a PID namespace that is not the host's together with a user
+    namespace that is not the host's (a person without privilege must make one with `-U`) or a /proc/1 in another
+    PID namespace. The host's own namespace, a container's (its users are the host's) and a person's terminal read
+    as clear, and a namespace that cannot be read hides."""
     facts = namespace_facts()
     if facts is None:
         return False
-    inode, differs, own_user_space = facts
-    return inode != INITIAL_PID_NAMESPACE and (differs or own_user_space)
+    inode, differs, own_user_space, foreign = facts
+    return foreign or inode != INITIAL_PID_NAMESPACE and (differs or own_user_space)
 
 
 def walk(read, start, hides=None):
@@ -216,5 +223,5 @@ def signal(start=None, read=None):
     if kind == "agent":
         return f"an agent, {detail}, is among its parent processes"
     if kind == "unreadable":
-        return f"its parent process {detail} could not be read"
+        return f"its parent process {detail} could not be read{UNREADABLE_HINT if os.path.isdir('/proc/self') else ''}"
     return None
