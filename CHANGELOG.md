@@ -37,6 +37,22 @@ Version 0.3.102.
     restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
     as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
 
+- CHECK6-NEW-TESTS: preflight check 6 no longer fails a command for a test folder that the backlog says a feature
+  will make. After approval the split's commands (`tests/invariants`, `tests/e2e`) name folders that do not exist
+  yet, both exited 4 and the fix needed a new approval. A command is now not run only when it is one plain command (no
+  &&, ||, ;, |, & or newline), every path it names is absent from the clone, and an item of backlog.md (under a `### W`
+  heading, on a line that does not say no, never, not or out of scope) names each one: the path, a file inside it, or
+  a folder of two or more segments around it that the clone lacks too. The line names the path and the item (W002).
+  Anything else still fails: an unnamed path, a path that exists, a compound command, and a folder that exists and
+  ran no test (pytest exit 5). When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
+  `ci`, `yarn` or `pnpm` install that fails in the box with a network error or npm's "Exit handler never called" gets a
+  plain cause: the box cuts the network, it passes only when package-lock.json and the npm cache hold every package,
+  and the "Ignoring extra certs ... Permission denied" warning is the box hiding the CA file. Measured: the box does
+  deny the CA file named by NODE_EXTRA_CA_CERTS, SSL_CERT_FILE and REQUESTS_CA_BUNDLE (it is under the home folder
+  here); the box has no network, so granting it would add nothing and widen the box, and it is not granted. A pass
+  line says "node: on PATH; the loop does not install it, and the commands passed" when node and npm are on PATH,
+  instead of "not provisioned ... run npm ci"; a missing tool keeps its not-provisioned line and fix.
+  A command that exits 127 names the program the box could not find (`jest` not found: not installed in a fresh clone).
 - PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
   with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
   input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
