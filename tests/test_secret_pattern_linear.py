@@ -35,14 +35,15 @@ def pattern(group=NEW):
     return re.compile(text.replace(NEW, group))
 
 
-def cpu(function, *args):
-    """Return the least CPU seconds of five runs of a function."""
-    least = []
-    for _ in range(5):
-        start = CPU()
-        function(*args)
-        least.append(CPU() - start)
-    return min(least)
+def ratio(function, small, large, repeats=15):
+    """Return the least CPU of the large input over the least of the small one, timed in turn on the same inputs."""
+    least = {"small": [], "large": []}
+    for _ in range(repeats):
+        for key, text in (("small", small), ("large", large)):
+            start = CPU()
+            function(text)
+            least[key].append(CPU() - start)
+    return min(least["large"]) / max(min(least["small"]), 1e-4)
 
 
 def generated():
@@ -81,8 +82,8 @@ class Linear(unittest.TestCase):
         for name, make in FAMILIES.items():
             small, large = make(2000), make(8000)
             self.assertGreater(len(large), 3 * len(small), name)
-            ratio = cpu(found.search, large) / max(cpu(found.search, small), 1e-4)
-            self.assertLess(ratio, 8, (name, round(ratio, 1)))
+            found_ratio = ratio(found.search, small, large)
+            self.assertLess(found_ratio, 8, (name, round(found_ratio, 1)))
 
     def test_the_secret_check_of_a_file_costs_under_eight_times_the_cpu_for_four_times_the_line(self):
         def scan(text):
@@ -90,8 +91,8 @@ class Linear(unittest.TestCase):
 
         for name, make in FAMILIES.items():
             small, large = make(2000) + "\n", make(8000) + "\n"
-            ratio = cpu(scan, large) / max(cpu(scan, small), 1e-4)
-            self.assertLess(ratio, 8, (name, round(ratio, 1)))
+            scan_ratio = ratio(scan, small, large)
+            self.assertLess(scan_ratio, 8, (name, round(scan_ratio, 1)))
 
 
 class SameMatches(unittest.TestCase):
