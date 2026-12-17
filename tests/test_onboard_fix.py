@@ -410,7 +410,7 @@ class Cli(unittest.TestCase):
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\n" + body)
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         self.env = {"PATH": self.bin, "LOG": self.log, "ENGINEERING_LOOP_HOME": os.path.join(self.top, "home"),
                     "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
                         SCRIPTS, "..", ".claude-plugin", "plugin.json"),
