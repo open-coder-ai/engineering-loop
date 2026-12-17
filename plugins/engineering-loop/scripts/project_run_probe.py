@@ -17,3 +17,10 @@ def add_probe(totals, output):
     totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + scratch.get("cache_read_tokens", 0)
     totals["usd"] = totals.get("usd", 0.0) + scratch.get("usd", 0.0)
     totals["probe_usd"] = totals.get("probe_usd", 0.0) + scratch.get("usd", 0.0)  # kept apart: a probe's own spend
+
+
+def item_totals(status):
+    """Return the status totals without what the preflight's probe sessions spent: the item sessions' spend alone."""
+    totals = dict((status or {}).get("totals") or {})
+    totals["usd"] = max(round(totals.get("usd", 0.0) - totals.get("probe_usd", 0.0), 6), 0.0)
+    return totals

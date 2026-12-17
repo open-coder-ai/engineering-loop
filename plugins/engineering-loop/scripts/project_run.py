@@ -77,7 +77,7 @@ from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left,
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
-from project_run_probe import add_probe
+from project_run_probe import add_probe, item_totals
 from project_run_job import alive_windows, end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
@@ -973,10 +973,8 @@ def check_run(ctx, argv, label, timeout, env=None, cwd=None):
 def run_preflight(ctx, reason=None, status=None):
     """Run the preflight; with a status, count the spend of every probe session it (or an earlier one) started.
 
-    The probe's dollar cap is what is left of the project's after the item sessions alone, as for an item session:
-    what earlier probes spent, or left unreported by a start that stopped, never shrinks it, so a probe cannot starve
-    the next one (it still cannot pass the cap, and count_probes still charges what it spent).
-    The probe records its attempt
+    The probe's dollar cap is what the item sessions leave of the project's: earlier probes' records never shrink it
+    (D-1), yet it stays within the cap and count_probes still charges them. The probe records its attempt
     before it runs, so one that fails, or is cut off, is still counted (with no report, at an unknown cost). With
     no status yet (at start) the records wait for count_probes. With a reason the preflight skips its agent probe
     (check 11) and says why, so it starts no session.
@@ -996,13 +994,6 @@ def run_preflight(ctx, reason=None, status=None):
     finally:
         if status is not None:
             count_probes(ctx, status)
-
-
-def item_totals(status):
-    """Return the status totals without what the preflight's probe sessions spent: the item sessions' spend alone."""
-    totals = dict((status or {}).get("totals") or {})
-    totals["usd"] = max(round(totals.get("usd", 0.0) - totals.get("probe_usd", 0.0), 6), 0.0)
-    return totals
 
 
 def probe_totals(ctx, status):
