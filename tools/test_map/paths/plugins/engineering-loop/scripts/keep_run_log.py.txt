@@ -1,5 +1,6 @@
 test_figure
 test_folder_mode_e2e
+test_gate_fix4_nits
 test_headless_rules
 test_keep_run_log
 test_lead_fix_3_skills
