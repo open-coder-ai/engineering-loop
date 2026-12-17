@@ -386,7 +386,7 @@ class Ci(Case):
         """Return check_ci's (status, message) when GitHub answers with (enforced, why) and the run state is `run`."""
         found = {"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer}
         if run is not None:
-            found["ci_runs"] = lambda key, branch: run
+            found["ci_runs"] = lambda key, branch, workflows=(): run
         return preflight.check_ci(found)
 
     def test_passes_only_when_a_required_check_and_a_green_run_are_both_confirmed(self):

@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.43.
+Version 0.3.44.
 
 - PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
   state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
@@ -56,6 +56,13 @@ Version 0.3.43.
     with the reason, where it was killed with nothing recorded; a by-hand `begin` still waits 60 seconds and exits 3
     (was 2) when the lock stays held.
   - The summary's Gate refusals line counts only the gate sessions that made a call since the run's first event.
+- PREFLIGHT-FIX (review C-D, D-1 and D-2): two preflight checks no longer fire on a correct project.
+  - When what is left of the project's dollars cannot pay for check 11's probe session (each failed start's probe
+    record counts against the cap, so it went 1.0, 0.73, 0.46, 0.19, then a millionth of a dollar), check 11 fails and
+    says "the project's dollars are spent (N of M usd used ...)" instead of "hook not installed".
+  - Check 5 judges only the CI workflows that preflight.md names (by name or file, any case) and the workflows with a
+    job GitHub requires on the default branch, not the newest run of any workflow. A failed one still fails; a named
+    workflow or required check that no run matches is unknown ("no workflow named X ran on main"), never a pass.
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
   most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
