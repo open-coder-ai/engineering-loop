@@ -1,7 +1,8 @@
 """Plain-folder backend: a content manifest, a snapshot store and a chained log; best-effort detection, no refusal.
 
 Every command takes --state, the folder that holds the store (keep it outside the folder you snapshot; if it is inside,
-it is skipped). The store is `log.jsonl`, `manifests/<sha256>.json` and `blobs/<sha256>`.
+it is skipped; a --state equal to ROOT skips the store's own names). The store is `log.jsonl`,
+`manifests/<sha256>.json` and `blobs/<sha256>`.
 
 snapshot ROOT   hash every regular file under ROOT (path, sha256, size, mode), copy each file the store lacks, append
                 one log entry that carries the previous entry's hash. Symbolic links, pipes and devices are skipped
@@ -143,9 +144,13 @@ def hash_file(path, rel, limits, blobs=None):
     return name, size, stat.S_IMODE(info.st_mode) & 0o777
 
 
+STORE_NAMES = ("log.jsonl", "manifests", "blobs", "chain.lock")  # what the store holds at the top of its folder
+
+
 def scan(root, state, limits, blobs=None):
     """Return ({path: {sha256, size, mode}}, skipped count, [unreadable paths]) under root; follow no link."""
     skip = os.path.realpath(state)
+    own = skip == os.path.realpath(root)  # the state folder is the root itself: only the store's own names are skipped
     files, skipped, seen, stack, unreadable = {}, 0, 0, [("", root)], []
     while stack:
         rel_dir, folder = stack.pop()
@@ -154,6 +159,8 @@ def scan(root, state, limits, blobs=None):
         except OSError as error:
             raise Stop(f"cannot check: {folder} could not be listed: {error.strerror}") from error
         for entry in entries:
+            if own and not rel_dir and entry.name in STORE_NAMES:
+                continue
             seen += 1
             if seen > limits["entries"]:
                 raise Stop(f"cannot check: more than {limits['entries']} entries under {root}")

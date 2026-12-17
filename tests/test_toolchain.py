@@ -23,14 +23,14 @@ VERSION = "3.12.0 (stub)"
 class Stub:
     """Stands in for preflight_base.run: records each argv, makes a venv's python, and answers pip as told."""
 
-    def __init__(self, pip_code=0, pip_out=""):
-        self.calls, self.pip_code, self.pip_out = [], pip_code, pip_out
+    def __init__(self, pip_code=0, pip_out="", version=VERSION):
+        self.calls, self.pip_code, self.pip_out, self.version = [], pip_code, pip_out, version
 
     def __call__(self, argv, cwd, timeout=120, env=None, shell=False):
         """Answer a version probe, a venv creation or a pip install."""
         self.calls.append((list(argv), cwd, env))
         if argv[1] == "-c":
-            return 0, VERSION
+            return 0, self.version
         if argv[2] == "venv":
             path = toolchain.python_in(argv[3])
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -114,6 +114,94 @@ class Venv(Home):
         again = Stub()
         self.assertIn("updated", toolchain_venv.provision(self.repo, "python3", ["pytest"], again)[1])
         self.assertTrue(again.pips())
+
+    def test_a_hashed_requirements_file_passes_and_installs(self):
+        """C-O-1: pip-compile --generate-hashes puts --hash on backslash-continued lines."""
+        text = ("flask==3.0 \\\n    --hash=sha256:abc \\\n    --hash=sha256:def\n"
+                "requests==2.31 \\\n    --hash=sha256:aaa\n")
+        status, line, stub = self.refused(text)
+        self.assertEqual((status, stub.pips()[0][:1]), ("pass", ["-r"]), line)
+
+    def test_a_hashed_file_still_refuses_an_option_after_it_and_one_hidden_on_a_continuation(self):
+        """C-O-1 control: joining the lines must not let an option through, and the line number stays physical."""
+        text = "flask==3.0 \\\n    --hash=sha256:abc\n-e .\n"
+        status, line, stub = self.refused(text)
+        self.assertEqual(status, "fail")
+        self.assertIn("requirements.txt:3 uses pip option -e;", line)
+        status, line, stub = self.refused("flask \\\n    -e .\n")
+        self.assertEqual(status, "fail")
+        self.assertIn("requirements.txt:1 uses pip option -e;", line)
+        self.assertEqual(stub.pips(), [])
+
+    def test_an_edit_to_a_nested_r_file_installs_again_and_no_edit_reuses(self):
+        """C-O-2: the nested file is part of the stamp."""
+        write(self.repo, "requirements.txt", "-r requirements/base.txt\n")
+        write(self.repo, os.path.join("requirements", "base.txt"), "flask\n")
+        stub = Stub()
+        toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        self.assertIn("reused", toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)[1])
+        before = len(stub.pips())
+        write(self.repo, os.path.join("requirements", "base.txt"), "flask\nrequests\n")
+        status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        self.assertEqual((status, "updated" in line), ("pass", True), line)
+        self.assertGreater(len(stub.pips()), before)
+
+    def venv_creations(self, stub):
+        """Return the venv-create calls a stub saw."""
+        return [call for call in stub.calls if call[0][2:3] == ["venv"]]
+
+    def test_an_interpreter_change_rebuilds_the_venv_and_says_so(self):
+        """C-O-3: a new interpreter version, or a new interpreter, makes a new venv; the same one keeps it."""
+        toolchain_venv.provision(self.repo, "python3", ["pytest"], Stub())
+        same = Stub()
+        self.assertIn("reused", toolchain_venv.provision(self.repo, "python3", ["pytest"], same)[1])
+        self.assertEqual(self.venv_creations(same), [])
+        for interpreter, version in (("python3", "3.13.0 (stub)"), ("python3.11", VERSION)):
+            stub = Stub(version=version)
+            status, line = toolchain_venv.provision(self.repo, interpreter, ["pytest"], stub)
+            self.assertEqual(status, "pass", line)
+            self.assertEqual(len(self.venv_creations(stub)), 1, (interpreter, version))
+            self.assertIn("rebuilt", line)
+            self.assertTrue(stub.pips())
+
+    def test_a_venv_with_no_stamp_is_filled_not_rebuilt(self):
+        """C-O-3 control: a venv whose first install failed has no stamp, and the next run only installs."""
+        toolchain_venv.provision(self.repo, "python3", ["pytest"], Stub(1, "Failed to establish a new connection"))
+        again = Stub()
+        status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], again)
+        self.assertEqual((status, self.venv_creations(again)), ("pass", []), line)
+
+    def test_a_package_that_is_not_found_is_not_called_a_network_failure(self):
+        """C-O-4: "no matching distribution" alone is a name or version problem."""
+        stub = Stub(1, "ERROR: No matching distribution found for acme-internal[test]\n")
+        status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        self.assertEqual(status, "fail")
+        self.assertNotIn("network", line)
+        self.assertIn("not found", line)
+        self.assertIn("acme-internal[test]", line)
+        stub = Stub(1, "ERROR: Could not find a version that satisfies the requirement x==99 (from versions: 1.0)\n")
+        self.assertNotIn("network", toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)[1])
+
+    def test_no_network_with_no_matching_distribution_is_still_a_network_failure(self):
+        """C-O-4 control: pip ends a dead-network run with "No matching distribution" after its retries."""
+        out = ("WARNING: Retrying (Retry(total=4)) after connection broken by NewConnectionError\n"
+               "ERROR: Could not find a version that satisfies the requirement flask (from versions: none)\n"
+               "ERROR: No matching distribution found for flask\n")
+        line = toolchain_venv.provision(self.repo, "python3", ["pytest"], Stub(1, out))[1]
+        self.assertIn("network could not be reached", line)
+
+    def test_a_comment_that_names_the_runner_is_not_the_runner(self):
+        """C-O-11: only a requirement line that names pytest keeps it from being installed; a nested file counts."""
+        os.remove(os.path.join(self.repo, "pyproject.toml"))
+        stub = Stub()
+        write(self.repo, "requirements.txt", "flask  # run with pytest\n# pytest too\n")
+        toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        self.assertEqual(stub.pips()[-1], ["pytest"])
+        stub = Stub()
+        write(self.repo, "requirements.txt", "-r requirements/base.txt\n")
+        write(self.repo, os.path.join("requirements", "base.txt"), "flask\npytest>=8\n")
+        toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        self.assertEqual([args for args in stub.pips() if args == ["pytest"]], [])
 
     def test_an_interpreter_that_does_not_run_is_a_fail_naming_it(self):
         def broken(argv, cwd, timeout=120, env=None):
