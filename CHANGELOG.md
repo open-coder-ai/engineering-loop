@@ -9,7 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.77.
+Version 0.3.80.
+
+- TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
+  retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
+  filling could take over 4 seconds). The writer-folder test keeps its 4 s bound and now passes every run; the two
+  tests that counted the system temp folder count only their own. The test selector's map now refreshes its hook,
+  skill and template entries as well as the scripts' (a hooks change selected 4 of the 17 modules that name it), five
+  test modules no longer leave temp folders behind, and `tools/test_times.json` holds the times of the tests it lacked.
 
 - PERF-TEXT (no quadratic text reading at verify, from LEAD-FIX-3's measure):
   - `project_verify_judged.human_problems` removed comments with `COMMENT.sub`, and `loop_md_text._uncommented` (which

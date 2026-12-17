@@ -10,6 +10,7 @@ import builtins
 import collections
 import subprocess
 import sys
+import shutil
 import tempfile
 import threading
 import time
@@ -142,6 +143,7 @@ class LongCommandsAreDecidedFast(unittest.TestCase):
 
     def test_a_long_quoted_heredoc_is_allowed_in_well_under_a_second(self):
         folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
         body = "\n".join(f"- finding {n}: it's `x` in a/b.py:{n}, \"quoted\" and {{braced}}" for n in range(80))
         command = (f"python3 \"{SCRIPTS}/collect_run_summary.py\" save-findings spec "
                    f"spec/.run/handoff/T01/findings-review.md <<'EOF'\n{body}\nEOF")
@@ -166,7 +168,6 @@ class LongCommandsAreDecidedFast(unittest.TestCase):
         watcher.join()
         self.assertLess(took, 1.0, f"{took:.2f} s; samples of 5 ms by plugin function: {seen.most_common(14)}")
         self.assertEqual((said, ids), ("", []))
-        os.rmdir(folder)
 
 
 class ProcessStartsAreNotSpent(unittest.TestCase):
@@ -308,13 +309,13 @@ class SubstitutionAdvice(unittest.TestCase):
 
     def test_a_command_substitution_is_still_refused_and_names_the_substitute(self):
         folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
         said, _ = refusal_of('git commit -m "$(cat msg.txt)"', folder)
         self.assertIn("refused", said)
         self.assertIn("run the inner command first", said)
         self.assertIn("git commit -F", said)
         said, _ = refusal_of("cat <(ls)", folder)
         self.assertIn("run the inner command first", said)
-        os.rmdir(folder)
 
     def test_every_unreadable_command_reason_carries_the_instead_line(self):
         self.assertIn("run the inner command first", gate_unread.REFUSAL)
