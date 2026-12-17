@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, growth, write
 
 sys.path.insert(0, SCRIPTS)
 import hidden_text  # noqa: E402
@@ -79,6 +79,17 @@ def best(function, text):
     return min(times)
 
 
+def ratio(function, small, large):
+    """Return how many times longer function takes on large than on small (4 times the input), the two timed in turn
+    by helpers.growth(), five runs each, so a slow patch of the machine lands on both; no garbage collection."""
+    texts = {1: small, 4: large}
+    gc.disable()
+    try:
+        return growth(lambda size: function(texts[size]), 1, runs=5)
+    finally:
+        gc.enable()
+
+
 def human(text):
     """Return what the human-check section's two readers do with one such line: remove comments, then read lines."""
     hidden_text.drop_comments(text)
@@ -90,9 +101,9 @@ class LinearTime(unittest.TestCase):
     """The old readers took 7.6 s (the whole check) at 320 KB on growing runs, and 8.8 s at 8 KB on one run."""
 
     def check(self, name):
-        small, large = best(human, FAMILIES[name](80_000)), best(human, FAMILIES[name](320_000))
-        self.assertLess(large, 1.0, name)
-        self.assertLess(large / max(small, 1e-3), 6, name)  # 4 times the input: about 4 times the time, not 8 or 16
+        small, large = FAMILIES[name](80_000), FAMILIES[name](320_000)
+        self.assertLess(best(human, large), 1.0, name)
+        self.assertLess(ratio(human, small, large), 6, name)  # 4 times the input: about 4 times the time, not 8 or 16
 
     def test_growing_backtick_runs(self):
         self.check("growing runs")
@@ -111,10 +122,8 @@ class LinearTime(unittest.TestCase):
         for name in ("growing runs", "one unclosed run"):
             text = HEAD + ROW + FAMILIES[name](320_000) + "\n"
             check = lambda one: project_verify_judged.human_problems(one, inner)  # noqa: E731
-            small = best(check, HEAD + ROW + FAMILIES[name](80_000))
-            large = best(check, text)
-            self.assertLess(large, 1.0, name)
-            self.assertLess(large / max(small, 1e-3), 6, name)
+            self.assertLess(best(check, text), 1.0, name)
+            self.assertLess(ratio(check, HEAD + ROW + FAMILIES[name](80_000), text), 6, name)
 
     def test_section_reads_a_long_line_in_linear_time(self):
         text = HEAD + ROW + FAMILIES["one unclosed run"](320_000) + "\n"
