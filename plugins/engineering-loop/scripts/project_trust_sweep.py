@@ -65,8 +65,18 @@ def processes():
         try:
             found[int(name)] = (int(fields[1]), int(fields[2]), fields[0])
         except (IndexError, ValueError):
+            if not fields and not ours(name):
+                continue  # unreadable (EACCES) and another user's: not the driver's, and not ours to kill
             found[int(name)] = (UNPARSED, UNPARSED, "?")  # counted as alive: the sweep cannot settle past it
     return found
+
+
+def ours(name):
+    """Return False only when /proc/<pid> shows a user other than this one's; an owner that cannot be read is ours."""
+    try:
+        return os.stat(f"/proc/{name}").st_uid == os.getuid()
+    except (OSError, AttributeError):
+        return True  # cannot tell: fail closed
 
 
 def descendants(root, table):

@@ -63,7 +63,8 @@ def plain_clone(url, folder):
         if (now.st_ino, now.st_dev) != (made.st_ino, made.st_dev) or not stat.S_ISDIR(now.st_mode):
             raise run.Refused(f"{scratch} was replaced while it was cloned into: refused, nothing was registered")
         if done.returncode != 0:
-            raise run.Refused(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}")
+            raise run.NotNow(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}; a brief "
+                             "outage ends by itself: no person is needed, run the same step again")
         if os.path.lexists(folder):
             raise run.Refused(f"{folder} appeared while it was cloned: refused")
         os.rename(scratch, folder)

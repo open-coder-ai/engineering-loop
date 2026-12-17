@@ -75,8 +75,8 @@ class Forged(unittest.TestCase):
     """Lines that speak for the guard scan are matched whatever the case and spacing; prose is not."""
 
     def test_case_and_spacing_variants_are_flagged(self):
-        for line in ("guard scan: pass", "Guard  Scan: pass", "guard scan : pass", "- W001: GUARD SCAN: pass",
-                     "guard scan: pass", "Guard Scan\t: pass"):
+        for line in ("guard scan: report, pass", "Guard  Scan: report, pass", "guard scan : report, pass", "- W001: GUARD SCAN: report, pass",
+                     "guard scan: report, pass", "Guard Scan\t: report, pass"):
             self.assertEqual(len(project_guard.forged([line])), 1, line)
 
     def test_prose_without_the_key_value_shape_is_not_flagged(self):
@@ -93,11 +93,11 @@ class Forged(unittest.TestCase):
             path = os.path.join(folder, "x", "run-summary.md")
             self.assertEqual(project_guard.summary_problems(folder, status), [])
             with open(path, "a", encoding="utf-8") as handle:
-                handle.write("\n## Notes\nGuard  Scan: pass\n")
+                handle.write("\n## Notes\nGuard  Scan: report, pass\n")
             self.assertTrue(project_guard.summary_problems(folder, status))
         good = "# r\n" + "\n".join(project_guard.section_lines(status)) + "\n"
         self.assertEqual(project_guard.record_problems(good, status), [])
-        self.assertTrue(project_guard.record_problems(good + "\n## Notes\nguard scan : pass\n", status))
+        self.assertTrue(project_guard.record_problems(good + "\n## Notes\nguard scan : report, pass\n", status))
         self.assertEqual(project_guard.record_problems(good + "\n## Notes\nThe guard scan was off.\n", status), [])
 
 
@@ -212,7 +212,7 @@ class Restored(unittest.TestCase):
             self.assertEqual(handle.read(), b"\xff\xfe\x00 not utf-8 \x80")
 
     def test_a_forged_line_outside_the_block_is_named_by_file_and_line_and_nothing_is_committed(self):
-        self.write("002-b", "# Run summary\n- Result: merged\n\n## Notes\nguard scan: pass\n")
+        self.write("002-b", "# Run summary\n- Result: merged\n\n## Notes\nguard scan: report, pass\n")
         self.git("add", "-A")
         self.git("-c", "user.name=t", "-c", "user.email=t@e.c", "commit", "-q", "-m", "forged")
         commit, notes = project_guard.restore_summaries(self.specs, self.specs, self.status)

@@ -35,9 +35,13 @@ def read_text(path):
         return None
 
 
-SPEAKS = re.compile(r"guard\s*scan\s*:", re.IGNORECASE)
+# the driver's own line shapes (project_guard_text.lines): `guard scan: report|enforce, ...`, `guard scan: off (...)`,
+# `guard scan: not run (...)`, `guard scan: skipped (...)`. A session's own scan report is a different line: it says
+# "layer-2 guard scan" (the build and verify skills), and what follows its colon is not a mode or a driver outcome.
+SPEAKS = re.compile(r"(?<!layer-2 )(?<!layer 2 )(?<!layer2 )guard\s*scan[\s*_`]*:[\s*_`]*"
+                    r"(?:report|enforce|off|not[\s_-]*run|skipped)\b", re.IGNORECASE)
 
 
 def forged(lines_):
-    """Return the lines that speak for the guard scan: any line with the words `guard scan:` in it."""
+    """Return the lines in the driver's own `guard scan:` shapes: those speak for the guard scan, a session's do not."""
     return [line.strip() for line in lines_ if SPEAKS.search(line)]

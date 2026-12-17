@@ -9,7 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.35.
+Version 0.3.39.
+
+- LEAD-FIX part 1 (review C-P2 and C-P3): three faults that held a correct run on a person.
+  A brief fetch or clone failure at `run` (`project_tip`, `plain_clone`) is a `NotNow` retry: the split is not
+  stopped, no "a person to fix" is recorded, and the same step is run again once the origin answers; before, it wrote
+  the split's stop, and `resume` is refused while features run. A session's own scan report no longer holds finish:
+  the final record and the run summary refuse only a line in the driver's own `Guard scan:` shapes (`report` or
+  `enforce, ...`, `off`, `not run`, `skipped`), and the build and verify skills tell the session to write "layer-2
+  guard scan:". The process sweep ignores a process of another user whose `/proc` stat it cannot read, so it no longer
+  waits 10 seconds and stops the driver.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

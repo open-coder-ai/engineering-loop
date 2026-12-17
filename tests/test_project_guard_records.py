@@ -201,6 +201,33 @@ class RunSummary(unittest.TestCase):
         os.remove(path)
         self.assertTrue(project_guard.summary_problems(where, status))
 
+    SESSION_LINES = ("- Guard scan: layer 2 ran, 0 findings", "Guard scan: layer 2 found nothing to report",
+                     "- layer-2 guard scan: report mode, 0 findings", "- guard scan skipped: Packs: none",
+                     "- Layer 2 guard scan: not run (exit 2): no such pack")
+    DRIVER_LINES = ("- W001: guard scan: enforce, pass; packs p pass", "guard scan: report, fail; packs p fail",
+                    "- guard scan: off (preflight)", "**Guard scan:** not run (x); mode enforce", "> guard scan: skipped (y)")
+
+    def test_a_sessions_own_layer_2_scan_line_passes_and_a_line_in_the_drivers_shape_is_caught(self):
+        folder, path = self.write("# Run summary\n- Result: merged\n")
+        project_guard.write_summary(folder, RECORD)
+        where, status = os.path.dirname(folder), status_of(spec=os.path.basename(folder))
+        with open(path, encoding="utf-8") as handle:
+            good = handle.read()
+        for line in self.SESSION_LINES:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write("# Run summary\n" + line + "\n" + good[len("# Run summary\n"):])
+            self.assertEqual(project_guard.summary_problems(where, status), [], line)
+        for line in self.DRIVER_LINES:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(good + line + "\n")
+            self.assertTrue(project_guard.summary_problems(where, status), line)
+
+    def test_a_sessions_line_is_not_a_forgery_in_the_project_record_either(self):
+        status = status_of()
+        good = "# Project verify\n" + "\n".join(project_guard.section_lines(status)) + "\n\n## Scope\n- none\n"
+        self.assertEqual(project_guard.record_problems(good + "- Guard scan: layer 2 ran, 0 findings\n", status), [])
+        self.assertTrue(project_guard.record_problems(good + "- W001: guard scan: enforce, pass\n", status))
+
 
 if __name__ == "__main__":
     unittest.main()

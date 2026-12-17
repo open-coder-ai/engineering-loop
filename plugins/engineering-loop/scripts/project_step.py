@@ -108,7 +108,7 @@ def run_item(ctx, backlog, args):
             try:
                 guarded(ctx, status, lambda: prepare_feature(ctx, status, item))  # outside the lock: it clones
             except run.Refused:
-                with run.synced(ctx, status):  # nothing ran: the feature is as it was before this call
+                with run.synced(ctx, status):  # nothing ran: the feature's entry is as it was before this call
                     entry = status["items"][item]
                     entry.pop("catch_up", None)
                     entry.update(ctx.get("before") or {})

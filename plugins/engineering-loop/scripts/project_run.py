@@ -1180,7 +1180,8 @@ def project_tip(ctx, status):
     repo, branch = ctx["production"], status["branch"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
     if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
-        raise Refused(f"cannot fetch origin, so the project branch tip may be stale: {output}")
+        raise NotNow(f"cannot fetch origin, so the project branch tip may be stale: {output}; "
+                     "a brief outage ends by itself: no person is needed, run the same step again")
     remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")
     code, tip = remote if remote[0] == 0 else run_git(repo, "rev-parse", "--verify", "--quiet", branch)
     if code != 0:
@@ -2126,6 +2127,8 @@ def loop(ctx, status, backlog, preflight=False):
             publish(ctx, f"stopped, {stop.reason}")
             print(f"stopped: {stop.reason}; needed: {stop.needs}")
             return 1
+        except NotNow:  # a brief fetch failure: the step is tried again, the project is not stopped
+            raise
         except Refused as error:
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
