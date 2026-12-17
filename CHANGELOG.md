@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.88.
+Version 0.3.98.
 
 - LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
   - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
@@ -37,6 +37,14 @@ Version 0.3.88.
     its new commit was dropped from the work tree when the sync-back was refused and the command rolled back: the
     restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
     as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
+
+- PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
+  with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
+  input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
+  ("a comment is never closed") so nothing after it goes unchecked in silence. The mock
+  check removes comments and `<style>` blocks with `check_backlog_mock.drop_between`, linear, with the two regexes'
+  output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
+  A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
 
 - RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
   - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
