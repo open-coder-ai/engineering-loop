@@ -172,3 +172,16 @@ def github_remote(plan):
     if code != 0:
         raise StepFailed(f"could not add the remote {url} in {plan['specs']}: {error}")
     loop_paths.ANCHORS.pop(os.path.realpath(plan["specs"]), None)  # this step changed the config: take its hash anew
+
+
+def next_line(settings):
+    """Return the closing line: how many commands the session fills in next (it is not the person's to edit)."""
+    try:
+        with open(settings, encoding="utf-8") as handle:
+            left = sum(TO_DETECT in row for row in handle.read().splitlines())
+    except OSError:
+        left = 0
+    if not left:
+        return "onboard: next: the settings file is complete; the session goes on"
+    return (f"onboard: next: the session fills the {left} commands marked {TO_DETECT} in the settings file "
+            "(it runs each once), then goes on; you edit nothing")

@@ -977,6 +977,8 @@ def failure_detail(ctx, label, said):
     """Return the failing lines of a check's output and where all of it was saved, as text to follow a message."""
     lines = [line.rstrip() for line in (said or "").splitlines()]
     shown = [line for line in lines if line.startswith("fail") or re.match(r"\w+: \d+ pass, \d+ fail", line)]
+    if not shown:  # a crash prints no fail line: its last lines (a traceback's end) say what happened
+        shown = [line for line in lines if line.strip()][-3:]
     where = ""
     try:
         os.makedirs(ctx["sessions_dir"], exist_ok=True)
@@ -986,7 +988,7 @@ def failure_detail(ctx, label, said):
         where = f"; the whole output is in {path}"
     except OSError:
         where = "; its output could not be saved"
-    return f" ({'; '.join(shown[:12]) if shown else 'it printed no fail line'}{where})"
+    return f" ({'; '.join(shown[:12]) if shown else 'it printed nothing'}{where})"
 
 
 def run_preflight(ctx, reason=None, status=None):

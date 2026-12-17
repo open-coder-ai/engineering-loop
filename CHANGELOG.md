@@ -9,13 +9,37 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.32.
+Version 0.3.34.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` puts the check's own `fail` lines and its summary line in the Stopped message and writes the
   whole output to `preflight-output.txt` in the run's sessions folder, which the message names. Before, the output was
-  thrown away and start said only "preflight no longer passes". A check that cannot run is still refused, and a
+  thrown away and start said only "preflight no longer passes". A check that exits non-zero with no `fail` line (a crash) shows the last three
+  non-empty lines of its output, so a traceback's last line is read. A check that cannot run is still refused, and a
   failing one still stops.
+
+- `onboard.py doctor --fix` installs what the machine lacks, at one Allow (ES-11): for the failing lines only, one
+  fix from the system's own package manager (`apt-get install -y` of python3, git and gh on Debian, Ubuntu and WSL,
+  `brew install`, `winget install --source winget`), shown with each package named, run only on the Allow, then the
+  checks again. It is a person's step (the app's permission prompt, or y/N in a terminal; none is no Allow). Never a
+  download piped to a shell, a third-party repository, a package for a passing line, or anything on a platform the
+  table does not know (there the fixes stay printed). apt-get runs as root, or through `sudo -n` when `sudo -n true`
+  succeeds; otherwise the one line is printed to run once, and a password is never stored, asked for or piped.
+  `doctor` on a machine with no git now prints its lines (the remotes check is skipped, the git line carries the fix)
+  instead of stopping at once with "git is not installed", so there is a fix to apply.
+
+- The skills say what the README says (ES-8). A first start asks one message of questions before the intake's own: the
+  split name (`release-1` recommended) is now a question of setup's one message, not a separate one ahead of it. The
+  amend flow of `idea-to-pr` (`amend`, `approve`, `resume --approval`, `amend --cancel`) is run at the app's
+  permission prompt, not typed in a terminal, and the sentence that let `approve` be typed is gone; the quick start
+  lists the few commands a person does type (`gh auth login`, `gh auth setup-git` when asked, the Chock repo block)
+  and shows `--remote local` as the labelled offline choice. `onboard.py run` ends with "the session fills the 7
+  commands", counted from the settings file, not "fill the commands"; a remote the loop's own git cannot read is
+  refused with `--remote local` for a path or file remote, and with ssh or a person's step, not a typed
+  `gh auth setup-git`, for a GitHub one. The rules skill is the one place that says what `python` means in a
+  printed command (the interpreter `doctor` names); retro and import-spec point to it.
+  `dry_run.py clean --failed-too` is now a person's step: an Allow prompt in the app, refused in a session with no
+  person and in an agent's shell without the prompt's grant (and `dry_run.py` no longer takes an abbreviated flag).
 
 - The dry run's report and clean keep to the rules (ES-10): `dry_run.py report` prints the `witness:` line only when
   the checks show an agent stage ran, and otherwise says "no agent stage ran; nothing witnessed". `dry_run.py clean`

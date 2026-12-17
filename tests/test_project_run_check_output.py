@@ -61,6 +61,22 @@ class CheckOutput(unittest.TestCase):
             project_run.check_run(self.ctx, self.fake(1), "preflight", 60)
         self.assertIn("fix what it reports", caught.exception.needs)
 
+    def test_a_crash_shows_the_last_lines_of_the_traceback_and_stderr_is_captured(self):
+        crash = write(self.tmp, "crash.py", "import sys\nprint('starting')\nraise ValueError('the real cause')\n")
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.check_run(self.ctx, [sys.executable, crash], "preflight", 60)
+        reason = str(caught.exception)
+        self.assertIn("ValueError: the real cause", reason)
+        self.assertNotIn("it printed no fail line", reason)
+        with open(os.path.join(self.ctx["sessions_dir"], "preflight-output.txt"), encoding="utf-8") as handle:
+            self.assertIn("Traceback", handle.read())
+
+    def test_a_silent_failure_says_it_printed_nothing(self):
+        quiet = write(self.tmp, "quiet.py", "import sys\nsys.exit(1)\n")
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.check_run(self.ctx, [sys.executable, quiet], "preflight", 60)
+        self.assertIn("it printed nothing", str(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
