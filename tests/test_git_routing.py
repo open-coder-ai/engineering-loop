@@ -62,6 +62,10 @@ ALLOWED = {
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
     ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
+    ("capture_onboard.py", "bare"): "git init --bare makes an empty throwaway remote for a video's demo capture; it "
+                                    "reads no repository and runs in no specs repo",
+    ("capture_onboard.py", "onboard"): "starts this plugin's own onboard.py (python) in a throwaway project folder with a "
+                                       "private home and a stand-in gh; the script routes its own git",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
     ("preflight_launch.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",

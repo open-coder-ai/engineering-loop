@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,14 @@ def stand_in_gh(folder, rules):
     if os.name == "nt":
         with open(path + ".cmd", "w", encoding="utf-8") as handle:
             handle.write(f'@"{sys.executable}" "{path}" %*\r\n')
+
+
+def remove(path):
+    """Remove a throwaway folder; a read-only file (git's objects on Windows) is made writable and tried again."""
+    def retry(function, failed, _error):
+        os.chmod(failed, stat.S_IWRITE)
+        function(failed)
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
 
 
 def bare(top, name, env):
@@ -68,7 +77,7 @@ def capture():
                              *MODELS)
         return {key: text.replace(home, "~").replace(top, "~") for key, text in out.items()}
     finally:
-        shutil.rmtree(top, ignore_errors=True)
+        remove(top)
 
 
 def masked(text):
