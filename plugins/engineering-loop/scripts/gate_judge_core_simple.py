@@ -18,6 +18,11 @@ from gate_judge_core_texts import PREFLIGHT_REPO_REFUSAL
 from gate_shell import git_folder, option_pairs, program_name, subcommand
 
 
+LOOKALIKE_REFUSAL = ("person step: {word} is not this plugin's own {script}. A person's step is sent to the person's "
+                     "prompt only when it runs the plugin's own file (a look-alike of the same name is the agent's "
+                     "code, which the prompt's text would vouch for); run it by the plugin's own scripts path.")
+
+
 def stuck_read(rest, index):
     """Say whether the words are the one git command guardrails.md has a sub-agent run in a repo git cannot read:
     `git [-C <path>] rev-parse --git-dir`, which writes nothing and prints git's own reason on stderr."""
@@ -44,6 +49,9 @@ class JudgeCoreSimple:
         """Return the findings of the loop's rules for one simple command."""
         step = person_step.step_of(tokens)
         if step:
+            word = person_step.script_word(tokens, person_step.STEPS)
+            if not person_step.LIVE.search(word or "") and not person_step.own_script(word, step[0], folder):
+                return [LOOKALIKE_REFUSAL.format(script=step[0], word=word or "-m")]
             self.steps.append((*step, folder))
         preflight = person_step.script_call(tokens, ("preflight.py",))
         if preflight and "repo" in preflight[1] and gate_unread.item_session():

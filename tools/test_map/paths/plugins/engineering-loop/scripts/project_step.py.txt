@@ -1,5 +1,6 @@
 test_amend_text
 test_dry_run_agent
+test_dry_run_fix
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_repeat
@@ -18,6 +19,7 @@ test_gate_project_round4
 test_gate_project_round5
 test_gate_project_wired
 test_gate_records_env
+test_gate_step_env
 test_git_routing
 test_loop_features_p3c
 test_model_choice

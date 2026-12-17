@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.62.
+Version 0.3.67.
 
 - GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's
   own command that is refused now (it passed on main), and a test that the everyday form still passes.
@@ -34,6 +34,59 @@ Version 0.3.62.
   - Not done here, listed in the handoff: C-R R9 (gate_step_env), and the person-step text of G4-4 (person_step_text.py),
     which belong to GATE-FIX.
 
+- DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
+  - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to
+    `project_step.py start`; before, the lead's first step exited 2 on every run.
+  - A repeat run whose checks did not pass, or that stopped before them, is recorded as failed, so a plain `clean` keeps it.
+  - A case command that does not finish in 60 seconds is a failed check; `report` no longer crashes on it.
+  - "the branch " (the driver's) no longer counts as stage work, so a project run with no agent stage prints no
+    witness line. A layout-2-only case on `--layout 1` is refused with a line. `repeat --dry` and its report quote the
+    folders they print. The home-child clean test now fails when that check is removed.
+Version 0.3.58.
+Version 0.3.59.
+
+
+- GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
+  what git, bash and the programs read.
+  - A plain `git commit` and the git pre-commit hook judge the index: a staged edit of a locked test is caught though
+    the work tree was put back, and an unstaged edit no longer refuses a commit that leaves it out. `-a`, `-i`, `-o`,
+    a path, `--amend` and a command that stages first (`git add ... && git commit`) still judge the work tree.
+  - `git init <specs>/x -b main`, `git clone <o> <specs>/x --depth 1` and the other forms with an option after the
+    folder are read as a repository made inside a specs repo.
+  - `unzip -od`, `unzip -qd`, `tar -xvC`, `tar xvCf`, `--direc=` unpack targets, and `cp -rt`, `cp -at`,
+    `--target=`, `mv -ft` onto a verify checkout are read as cp, mv and the unpackers read them; `cp -t <verify> <src>`
+    no longer counts the verify folder as a source.
+  - A stopped rebase's `git-rebase-todo` is a file the gate protects (it runs `exec` and `update-ref` lines), and
+    `git rebase --continue` or `--skip` is refused over such a line in a repo with a `project/` branch.
+  - Windows: a UNC ref path keeps its two leading separators, and a glob at a drive's root starts at `C:\`.
+  - Nits: inline python `makedirs`, `mkdir`, `rmdir`, `removedirs`, `touch` and `extractall` into the plugin; a
+    non-UTF-8 file reads as none; `git config user.name`, `config get` and `git grep -eO` are no longer refused as
+    writes; `{001..003}` keeps its zeros; a tag named like a project branch no longer hides the branch; fetch's
+    `--refmap` counts as a refspec.
+  - New test modules for gate_folders and gate_session.
+  - Not done, listed for the next part: nits 19 (Windows, unmeasured), 22 (`git fetch -P`) and 27 (gate_step_env, the
+    GATE-FIX item's file); rows 12 and 16 belong to GATE-FIX.
+
+Version 0.3.51.
+
+
+Version 0.3.60.
+
+- GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
+  form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
+  it and a script that resolves to this plugin's own `loop_gate.py` (a newline, `PATH=<folder>loop_gate.py` and a
+  look-alike file ran any program while the block held). A person's step is the plugin's own script by its real path:
+  a file of the same name is refused as a look-alike, and the prompt shows the script's full path. The bootstrap push
+  is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
+  read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
+  (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. In an agent's shell any
+  clearing or unsetting of CLAUDECODE, AI_AGENT or CHOCK_AGENT_COMMIT is refused whatever the command runs (owner
+  decision: a wrapper script, a link or copy of a step, xargs, and `env -i git commit`, which hides the agent from the
+  loop's git hooks, were ways round it); `env -u CLAUDECODE python3 other.py` and `env -iC . git push` were allowed
+  before and are refused now. So are `export -n`, `declare` or `typeset` with `+x` or `-n` on a marker, and an
+  interpreter's inline code, heredoc or piped script that names one (`python3 -c "os.environ.pop('CLAUDECODE')..."`). A commit or pull-request message, a search pattern or an echo that mentions
+  `ENGINEERING_LOOP_HOME` in prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
     `pip-compile --generate-hashes` writes it) passes the preflight, and an option hidden on a continuation line is
@@ -63,6 +116,31 @@ Version 0.3.62.
   `gate_confread_read.accept_command` printed the accept-config line with backslash paths on Windows, which the prompt's
   reading refuses, so the line the block told the agent to run was itself refused (now printed with `/`);
   `check_backlog` read a folder on Windows as "Permission denied" where it says it is not a regular file.
+
+- PATHS-FIX-B (review C-L 3, 6, 7, 9, 10, 11 and 13, and the nits 18, 19, 21, 22, 23, 24 and 30): the loop's git and
+  the programs it starts run no code of a remote it does not trust.
+  - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL=https:ssh` for the git it starts, so no local
+    remote's hook runs through it (6). A remote set with `--config-env` allows no `file`, and a remote named only in
+    the global or system config, or by `GIT_CONFIG_GLOBAL` or the `GIT_CONFIG_COUNT` pairs, is read (L2 review).
+  - `url.<base>.insteadOf` and `pushInsteadOf` count as a remote's address (the `<base>`), as do `push --repo=<path>`
+    (and `--repo <path>`, `--rep=`) and a remote setting given with `-c` or `--config`; `file` stays allowed only
+    when every such path is trusted (10, 11).
+  - A `file://` address keeps its `?query` in the path, as git does, so `file://<trusted>?evil` is no longer the
+    trusted path (9).
+  - `loop_md` reads drop a caller's `GIT_WORK_TREE` and `GIT_COMMON_DIR` unless `GIT_DIR` names the folder's own
+    repository (13). `GIT_OBJECT_DIRECTORY` is kept: objects kept elsewhere are a supported setup with its own test.
+  - A specs repo whose path holds `:` (or `;` on Windows), or starts with a double quote, runs git: the alternates
+    entry is quoted as git reads it (3).
+  - A sparse checkout is kept: `info/sparse-checkout` and the two sparse flags of `config.worktree` are given to the
+    private copy, so a checkout the loop runs writes only what the patterns allow (7). `info/attributes` is given to
+    it too (19).
+  - Nits: a HEAD or gitfile that ends in CRLF is read as git reads it (18, 21); a BOM before `.layout` or `split.md`
+    is ignored (22); a file that vanishes between the listing and the check is no refusal (23); `clone_destination`
+    reads `--config-env`, `--namespace` and an abbreviated `--origin` (24); `section()` reads `## X ##`, `##  X`,
+    ` ## X` and a heading after a BOM (30).
+  - New tests: `test_loop_paths_untrusted`, `test_loop_md_location_env`, `test_loop_paths_alternates`,
+    `test_loop_paths_sparse`, `test_loop_paths_nits`, and `test_loop_folder` (the module had none). Not in this change:
+    nits 20, 25-29 and 31-33 (34 is TESTINFRA-FIX's), and the items 4, 5, 8, 14, 15 and 16 of PATHS-FIX-A.
 
 - DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
   installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing

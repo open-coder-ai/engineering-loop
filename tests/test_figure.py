@@ -80,6 +80,7 @@ LIBRARIES = (
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
+    "gate_heredoc_data.py", "person_step_script.py",
     # H5b gate_gitrepo split
     "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
     "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
@@ -90,7 +91,7 @@ LIBRARIES = (
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_lock.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_remotes.py", "loop_paths_lock.py",
     # F-EL-WINNATIVE: the snapshot's folder calls (descriptors, or Windows handles), imported by loop_paths.py
     "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split
@@ -121,6 +122,7 @@ LIBRARIES = (
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_repeat_report.py",  # the report of dry_run.py repeat, imported by dry_run_repeat.py; not drawn
     "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
@@ -172,7 +174,7 @@ LIBRARIES = (
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn

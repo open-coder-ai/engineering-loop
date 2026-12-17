@@ -14,7 +14,7 @@ import person_step  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
-COMMAND = "python3 ../scripts/dry_run.py clean /work/sandbox --failed-too"
+COMMAND = f"python3 {SCRIPTS}/dry_run.py clean /work/sandbox --failed-too"  # the plugin's own script
 
 
 class TheHook(unittest.TestCase):

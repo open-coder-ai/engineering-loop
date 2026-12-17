@@ -2,6 +2,7 @@
 import os
 import re
 
+import gate_option_words
 import loop_paths
 
 from gate_layout2_base import inside, program_of
@@ -75,8 +76,18 @@ def unpacks(program, args):
     return any(UNPACK_FLAG.match(word) for word in args) or bool(args and re.match(r"^[A-Za-z]*x[A-Za-z]*$", args[0]))
 
 
-def unpack_target(args):
-    """Return the folder an unpacker is told to write in (-C, --directory, -d, -D, -o), or None for the current one."""
+def unpack_target(args, program=""):
+    """Return the folder an unpacker is told to write in (-C, --directory, -d, -D, -o), or None for the current one.
+
+    Read as the program reads it, so `unzip -od dir`, `unzip -qd dir`, `tar -xvC dir`, `tar xvCf dir a.tar` and
+    `tar -x --direc=dir` name their folder; an unknown program is read by the plain forms below."""
+    if program in gate_option_words.TAR_PROGRAMS:
+        old = gate_option_words.tar_old_style_value(args, "C")
+        return old or gate_option_words.value_of(args, "C", "directory", gate_option_words.TAR_VALUED, 3)
+    if program == "unzip":
+        return gate_option_words.value_of(args, "d", None, "P")
+    if program == "cpio":
+        return gate_option_words.value_of(args, "D", "directory", "IOEFHR", 3)
     for index, word in enumerate(args):
         if word in TARGET_FLAGS[:4] and index + 1 < len(args):
             return args[index + 1]

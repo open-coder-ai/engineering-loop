@@ -1,3 +1,4 @@
 test_figure
+test_gate_c_g3b_nits
 test_gate_confread
 test_skill_commands

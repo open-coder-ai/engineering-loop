@@ -263,6 +263,27 @@ class ProjectDryRun(Sandbox):
             self.assertIn(f"fail  {name} ends merged in status.json", out)
         self.assertIn("fail  project-verify.md passes project_verify.py check", out)
 
+    def test_a_driver_made_branch_with_no_session_work_prints_no_witness(self):
+        done = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.production,
+             "--agent-command", f"{PY} -c pass __PROMPT__ __MODE__", "--gate-check", f"{PY} -c pass", "--preflight",
+             f"{PY} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__", *MODEL_FLAGS],
+            capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=300)
+        self.assertTrue(self.git(os.path.join(self.sandbox, "origin.git"), "branch", "--list", BRANCH),
+                        done.stdout + done.stderr)  # the sessions did nothing, but the driver made its branch
+        code, out = self.report()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"pass  the branch {BRANCH} is in the sandbox's origin", out)
+        self.assertNotIn("witness:", out)
+        self.assertIn("no agent stage ran; nothing witnessed", out)
+
+    def test_a_delivered_run_still_prints_the_witness_line(self):
+        self.delivered()
+        code, out = self.report()
+        self.assertEqual(code, 0, out)
+        self.assertIn("witness: tool=Claude Code;", out)
+        self.assertIn("case=project-three-items; result=pass;", out)
+
     def test_a_stand_in_run_delivers_all_three_items_and_the_report_passes(self):
         out = self.delivered()
         code, report = self.report()
