@@ -1,2 +1,3 @@
 test_guard_packs_choice
 test_never_rules
+test_skills_picture

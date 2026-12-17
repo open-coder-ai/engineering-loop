@@ -8,7 +8,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "docs", "assets")
-SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
+SKILLS = os.path.join(PLUGIN, "skills")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_skills_picture as gen  # noqa: E402
 
@@ -99,6 +100,30 @@ class Words(unittest.TestCase):
                          "Do one thing")
 
 
+class Guards(unittest.TestCase):
+    """The row of guard counts says what the guardrail files say, so it cannot go stale."""
+
+    def test_the_row_counts_the_refuses_rows_and_the_loop_basics_checks_read_from_the_json_files(self):
+        guardrails = os.path.join(PLUGIN, "guardrails")
+        refuses = json.loads(read(guardrails, "prevent.json"))["refuses"]
+        packs = {pack["id"]: pack for pack in json.loads(read(guardrails, "packs.json"))["packs"]}
+        checks = packs["loop-basics"]["checks"]
+        row = picture()["guards"]
+        self.assertEqual(row["text"], f"{len(refuses)} always-on guards \u00b7 {len(checks)} scan checks")
+        self.assertEqual(row["counts"], {"guards": len(refuses), "checks": len(checks)})
+
+    def test_the_guards_are_the_gate_tier_rules_of_never_rules_and_the_ci_tier_is_left_out(self):
+        rules = json.loads(read(PLUGIN, "scripts", "never_rules.json"))["rules"]
+        gate = [rule for rule in rules if rule["tier"] == "gate"]
+        self.assertEqual(len(gate), picture()["guards"]["counts"]["guards"])
+        self.assertNotIn("CI", picture()["guards"]["text"])
+
+    def test_the_row_is_under_every_skill_and_agent(self):
+        figure = picture()
+        lowest = max(box["y"] + box["h"] for box in figure["skills"] + figure["agents"])
+        self.assertGreater(figure["guards"]["y"], lowest)
+
+
 class Png(unittest.TestCase):
     """The png is drawn from that json."""
 
@@ -121,13 +146,13 @@ class Clipping(unittest.TestCase):
 
     def test_every_box_is_inside_the_image(self):
         figure = picture()
-        for box in figure["skills"] + figure["agents"] + [figure["key"]]:
+        for box in figure["skills"] + figure["agents"] + [figure["key"], figure["guards"]]:
             self.assertTrue(0 <= box["x"] and box["x"] + box["w"] <= figure["width"], box)
             self.assertTrue(0 <= box["y"] and box["y"] + box["h"] <= figure["height"], box)
 
     def test_no_two_boxes_overlap(self):
         figure = picture()
-        boxes = figure["skills"] + figure["agents"] + [figure["key"]]
+        boxes = figure["skills"] + figure["agents"] + [figure["key"], figure["guards"]]
         for at, one in enumerate(boxes):
             for two in boxes[at + 1:]:
                 apart = (one["x"] + one["w"] <= two["x"] or two["x"] + two["w"] <= one["x"]

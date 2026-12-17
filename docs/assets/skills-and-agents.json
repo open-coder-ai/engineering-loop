@@ -2,7 +2,7 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
  "layout": "catalog",
  "width": 880,
- "height": 767,
+ "height": 819,
  "title": "Skills and agents",
  "counts": {
   "skills": 13,
@@ -23,6 +23,17 @@
  "legend": {
   "agents": "agent model group",
   "lead": "lead, runs skills"
+ },
+ "guards": {
+  "text": "14 always-on guards · 8 scan checks",
+  "counts": {
+   "guards": 14,
+   "checks": 8
+  },
+  "x": 24,
+  "y": 765,
+  "w": 832,
+  "h": 34
  },
  "sections": [
   {

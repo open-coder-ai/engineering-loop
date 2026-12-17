@@ -352,6 +352,9 @@ const catalogPicture = () => {
     + groups.map((g, i) => `<circle cx="${K.x + 20}" cy="${K.y + 58 + i * 17}" r="4.5" fill="${C[G[g]]}"/>` + text(K.x + 32, K.y + 62 + i * 17, 12, 600, C.ink, g, K.w - 44)).join('')
     + `<path d="M${K.x + 14} ${K.y + 58 + groups.length * 17 + 4} h13" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
     + text(K.x + 32, K.y + 62 + groups.length * 17 + 4, 12, 600, C.ink, F.legend.lead, K.w - 44);
+  const Q = F.guards;
+  const guards = `<rect x="${Q.x}" y="${Q.y}" width="${Q.w}" height="${Q.h}" rx="${Q.h / 2}" fill="${C.deep}" stroke="${C.edge}" stroke-width="1.5"/>`
+    + `<text x="${Q.x + Q.w / 2}" y="${Q.y + Q.h / 2 + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="600" fill="${C.soft}" data-w="${Q.w - 24}">${esc(Q.text)}</text>`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${C.paper}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.raised}"/><stop offset=".45" stop-color="${C.paper}"/><stop offset="1" stop-color="${C.deep}"/></linearGradient></defs>
@@ -363,7 +366,7 @@ ${text(56, 44, 20, 800, C.ink, F.title, 400)}
 <path d="M24 64 H${W - 24}" stroke="${C.line}" stroke-width="1"/>
 ${F.sections.map((z) => `<text x="${z.x}" y="${z.y + 6}" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2" fill="${C.muted}" data-w="300">${esc(z.label.toUpperCase())}</text>`).join('')}
 ${spine}${F.skills.map(skill).join('')}${F.agents.map(chip).join('')}
-${key}
+${key}${guards}
 </svg></div></body></html>`;
   const CHECK = `(() => { const bad = [...document.querySelectorAll('text[data-w]')].filter((t) => t.getComputedTextLength() > +t.dataset.w + 0.5).map((t) => t.textContent + ' ' + Math.round(t.getComputedTextLength()) + '>' + t.dataset.w); if (bad.length) throw new Error('text wider than its box: ' + bad.join('; ')); })()`;
   return { HTML, DRAW: CHECK };

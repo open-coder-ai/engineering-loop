@@ -16,6 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 ASSETS = os.path.join(ROOT, "docs", "assets")
+GUARDRAILS = os.path.join(ROOT, "plugins", "engineering-loop", "guardrails")
+GUARDS_H = 34
 NAME = "skills-and-agents"
 WIDTH, MARGIN, GAP, COLUMNS = 880, 24, 12, 5
 SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 15, 26, 6, 40
@@ -120,6 +122,15 @@ def chip_lines(name):
     return ["-".join(parts[:best]) + "-", "-".join(parts[best:])]
 
 
+def guard_counts():
+    """Return (always-on guards, scan checks): the refuses rows of prevent.json, the checks of the loop-basics pack."""
+    with open(os.path.join(GUARDRAILS, "prevent.json"), encoding="utf-8") as handle:
+        guards = len(json.load(handle)["refuses"])
+    with open(os.path.join(GUARDRAILS, "packs.json"), encoding="utf-8") as handle:
+        packs = {pack["id"]: pack for pack in json.load(handle)["packs"]}
+    return guards, len(packs["loop-basics"]["checks"])
+
+
 def build():
     """Return the picture's json as a dict."""
     skills, agents = plugin()
@@ -150,13 +161,17 @@ def build():
         if key is None:
             key = {"x": MARGIN + (COLUMNS - 1) * (width + GAP), "y": y, "w": width, "h": KEY_H}
         y += max(tallest, high, KEY_H if row is ROWS[0][1] else 0) + 18
+    guards, checks = guard_counts()
+    text = f"{guards} always-on guards \u00b7 {checks} scan checks"
+    band = {"text": text, "counts": {"guards": guards, "checks": checks},
+            "x": MARGIN, "y": y, "w": WIDTH - 2 * MARGIN, "h": GUARDS_H}
     return {"_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by "
                  "tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; "
                  "tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
-            "layout": "catalog", "width": WIDTH, "height": y + 2, "title": "Skills and agents",
+            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 20, "title": "Skills and agents",
             "counts": {"skills": len(skills), "agents": len(agents)}, "groups": GROUPS,
             "key": key, "legend": {"agents": "agent model group", "lead": "lead, runs skills"},
-            "sections": sections, "skills": boxes, "agents": chips}
+            "guards": band, "sections": sections, "skills": boxes, "agents": chips}
 
 
 def digest(path):
