@@ -78,7 +78,7 @@ class OneClassifier(unittest.TestCase):
     NOT_TESTS = (
         "src/latest.py", "src/contest.py", "attest.py", "src/spec.ts", "src/app.py", "src/Contest.java",
         "src/Latest.cs", "specs/plan.md", "src/Footest.java", "docs/specification.md", "docs/spec/api.md",
-        "tools/t.py", "src/interest.rb", "src/protest.js", "lib/inspect.rb",
+        "tools/t.py", "reqs/test-requirements.in", "src/interest.rb", "src/protest.js", "lib/inspect.rb",
     )
 
     def test_the_two_classifiers_take_every_test_path(self):

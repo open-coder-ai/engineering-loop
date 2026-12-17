@@ -87,7 +87,7 @@ def matches(path, patterns):
 
 
 TEST_NAME = re.compile(
-    r"^(test_.*|tests?\.\w+|test-.*|.*[_.-]tests?\..*|.*_spec\..*|.*\.(test|spec|cy|e2e)\..*"
+    r"^(test_.*|tests?\.\w+|.*[_.-]tests?\..*|.*_spec\..*|.*\.(test|spec|cy|e2e)\..*"
     r"|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
 TEST_FOLDERS = {"tests", "test", "__tests__", "t", "__mocks__"}  # compared in lower case; also any `*_tests`
 DOCUMENT = re.compile(r"\.(md|markdown|rst|txt|adoc)$", re.IGNORECASE)
