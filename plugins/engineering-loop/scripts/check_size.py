@@ -12,16 +12,23 @@ LIMITS = {"small": (3, 1), "normal": (20, 8)}  # the most requirements and tasks
 LEGACY = {"quick": "small"}  # the word the Size line used before the classes
 FIX_ROUNDS = {"small": 1, "normal": 2, "large": 2}  # fix rounds after the critic or the challenger; Limits in rules
 NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
-                "twelve")
-COUNT = re.compile(r"(\w+)(?:\s*(?:-|–|to|or)\s*(\w+))?\s+tasks?", re.IGNORECASE)
+                "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
+TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+COMPOUND = re.compile(rf"\b({'|'.join(TENS)})-(one|two|three|four|five|six|seven|eight|nine)\b", re.IGNORECASE)
+COUNT = re.compile(r"(\w+)(?:\s*(?:-|–|—|to|or)\s*(\w+))?\s+tasks?", re.IGNORECASE)
 
 
 def number(word):
-    """Return the integer a digit string or a number word up to twelve names, or None."""
+    """Return the integer a digit string or a number word up to ninety-nine (joined, as twentyone) names, or None."""
     word = word.lower()
     if word.isascii() and word.isdigit():
         return int(word)
-    return NUMBER_WORDS.index(word) if word in NUMBER_WORDS else None
+    if word in NUMBER_WORDS:
+        return NUMBER_WORDS.index(word)
+    for index, tens in enumerate(TENS):
+        if word.startswith(tens) and word[len(tens):] in NUMBER_WORDS[1:10]:
+            return 20 + 10 * index + NUMBER_WORDS.index(word[len(tens):])
+    return None
 
 
 def class_of(requirements, tasks):
@@ -47,6 +54,7 @@ def parse_size(line):
     named = LEGACY.get(parts[0].lower(), parts[0].lower())
     if named not in CLASSES:
         return f"spec.md Size line starts with '{parts[0]}': write small, normal or large"
+    parts = [COMPOUND.sub(lambda hit: hit.group(1) + hit.group(2), part) for part in parts]  # twenty-one: one number
     found = next((COUNT.search(part) for part in parts[1:] if COUNT.search(part)), None)
     fewest = number(found.group(1)) if found else None
     most = number(found.group(2)) if found and found.group(2) else fewest

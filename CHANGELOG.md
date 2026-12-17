@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.41.
+Version 0.3.45.
 
 - LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
   A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
@@ -29,6 +29,27 @@ Version 0.3.41.
   lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
   without `--split`.
 
+- ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
+  failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
+  the message names both repositories and the command that finishes each (the specs one named a placeholder, not the
+  folder). A project folder already in the specs repo no longer keeps the settings file after a later step fails
+  ("all of it was removed" was false, and the next run was refused). An identity failure no longer sends the person to
+  set it "in that clone" when the run has just removed the clone: it names the account's own setting. A folder name
+  GitHub would not take (`?`, a space, `#`, `%`) is refused before any call, since gh reads `?` as a query and
+  escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
+  to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
+  folder can be taken. The setup skill says what exit 1 means after a failed push: the commit is kept, finish the push,
+  do not run setup again. A rerun after the person removed only the settings file writes an identical file: the
+  commit is skipped when the staged files equal HEAD (it failed with an empty reason, since git prints "nothing to
+  commit" on stdout), and a commit failure shows git's stdout. A name ending in `.git` is refused.
+- CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
+  line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
+  four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.
+  `check_sizing.is_test` is now the one test classifier (`verify_record_form.looks_like_test` calls it): folder names
+  compare without case, `t/`, `__mocks__/` and `*_tests/` folders and `.cy.` and `.e2e.` names are tests, so a change to
+  a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
+  `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to ninety-nine (`twenty-one` is one number) and
+  an em-dash range (`5—6 tasks`).
 - TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
   (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
   the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
@@ -53,6 +74,13 @@ Version 0.3.41.
     with the reason, where it was killed with nothing recorded; a by-hand `begin` still waits 60 seconds and exits 3
     (was 2) when the lock stays held.
   - The summary's Gate refusals line counts only the gate sessions that made a call since the run's first event.
+- PREFLIGHT-FIX (review C-D, D-1 and D-2): two preflight checks no longer fire on a correct project.
+  - When what is left of the project's dollars cannot pay for check 11's probe session (each failed start's probe
+    record counts against the cap, so it went 1.0, 0.73, 0.46, 0.19, then a millionth of a dollar), check 11 fails and
+    says "the project's dollars are spent (N of M usd used ...)" instead of "hook not installed".
+  - Check 5 judges only the CI workflows that preflight.md names (by name or file, any case) and the workflows with a
+    job GitHub requires on the default branch, not the newest run of any workflow. A failed one still fails; a named
+    workflow or required check that no run matches is unknown ("no workflow named X ran on main"), never a pass.
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
   most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
