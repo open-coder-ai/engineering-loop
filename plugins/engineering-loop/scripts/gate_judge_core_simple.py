@@ -9,7 +9,8 @@ import gate_unread
 import gate_wrappers
 import person_step
 import re
-from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS
+import shlex
+from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS, SCRIPT_DEPTH
 from gate_gitconfig import bare_option, builtins
 from gate_gitrepo import (
     dry_run_sandbox, git_attacks, item_branch_known, judges_config, known, script_of, stuck_refusal, stuck_repo,
@@ -44,9 +45,19 @@ class JudgeCoreSimple:
         program = program_name(tokens[0])
         git_word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else None
         words = gate_launchers.own_words(tokens, program_name, outer) if outer else tokens[1:]
+        lines = []
+        if program == "busybox" and words and not outer:
+            program, words = program_name(words[0]), words[1:]  # an applet: judged as the program it stands for
+        if program == "find" and words:
+            words, found = gate_launchers.split_exec(words)  # each -exec command is judged as a command of its own
+            lines = [shlex.join(line) for line in found]
+        if program == "git":  # a setting or variable that names a command git runs: judged as that command
+            lines = gate_commands.command_values(tokens[1:], source)
+        inner = [finding for line in lines if depth < SCRIPT_DEPTH
+                 for finding in self.run(line, folder, depth + 1, hops)]
         reach = [] if words is None or not self.feeds and gate_trust.reads_only(program, words, git_word) else \
             gate_trust.plugin_words(program, words, folder, source)
-        return list(dict.fromkeys(reach + self.simple_rules(tokens, folder, text, depth, hops, source)))
+        return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def simple_rules(self, tokens, folder, text, depth, hops, source):
         """Return the findings of the loop's rules for one simple command."""

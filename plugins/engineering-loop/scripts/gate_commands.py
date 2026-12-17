@@ -94,3 +94,27 @@ def passed(name, value):
 def quiet(name, value):
     """Say whether an environment variable names an editor or pager that runs nothing (true, :, cat or empty)."""
     return name in QUIET_ENV and value is not None and value.strip() in INERT
+
+
+ENV_COMMAND = re.compile(r"""(?:^|[\s;&|(])(%s)=("[^"]*"|'[^']*'|[^\s;&|]*)""" % "|".join(COMMAND_ENV))
+
+
+def command_values(args, text):
+    """Return the command lines a git command runs through its settings: the value of each -c key=value (or -ckey=value)
+    whose key names a command (runs), and of each GIT_SSH_COMMAND=, GIT_PAGER= ... in the command's text. Each is judged
+    as a command of its own; an alias is read elsewhere."""
+    found, index = [], 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        setting = args[index] if word == "-c" and index < len(args) else word[2:] if word.startswith("-c") else None
+        index += word == "-c"
+        key, equals, value = (setting or "").partition("=")
+        if setting and equals and not ALIAS.match(key) and runs(key, value) and value.strip():
+            found.append(value)
+    for match in ENV_COMMAND.finditer(text):
+        value = match.group(2)
+        value = value[1:-1] if value[:1] in "\"'" and value[-1:] == value[:1] and len(value) > 1 else value
+        if value.strip():
+            found.append(value)
+    return found

@@ -129,3 +129,50 @@ class LauncherOwnWords(OnItemBranch):
                         f"npm install --prefix {self.outside} bash",
                         f"env -C {scripts} sh -c 'echo hi'", f"sudo cat {scripts}/loop_gate.py", "xargs echo hi bash"):
             self.assertFalse(self.refused(command, self.outside), command)
+
+
+class FolderAndMountForms(OnItemBranch):
+    """A mount, a working folder or a command a setting runs reaches the plugin as a path does."""
+
+    def test_a_mount_a_working_folder_or_a_setting_that_reaches_the_plugin_is_refused(self):
+        s = os.path.join(self.root, "scripts")
+        for command in (f"docker run --mount type=bind,src={s},dst=/m alpine rm /m/x",
+                        f"docker run --mount=type=bind,source={s},target=/m alpine sh -c 'rm /m/x'",
+                        f"podman run --mount type=bind,src={s},dst=/m alpine rm /m/x",
+                        f"docker run -v{s}:/m alpine rm /m/x", f"nsenter -w{s} rm -rf x", f"nsenter --wd={s} rm x",
+                        f"unshare -w{s} rm x", f"systemd-run -p WorkingDirectory={s} rm x",
+                        f"systemd-run -pWorkingDirectory={s} sh -c 'rm x'",
+                        f"systemd-run --property=WorkingDirectory={s} rm x",
+                        f"git -c core.sshCommand='sh -c \"rm {s}/x\"' fetch", f"git -c core.pager='rm {s}/x' log",
+                        f"GIT_SSH_COMMAND='rm {s}/x' git fetch", f"git -c core.editor='rm {s}/x' commit",
+                        f"git -c sequence.editor='rm {s}/x' rebase -i HEAD~1", f"git -c diff.external='rm {s}/x' diff",
+                        f"git -c core.fsmonitor='rm {s}/x' status"):
+            self.assertTrue(self.refused(command, self.outside), command)
+
+    def test_the_same_forms_elsewhere_and_a_plain_setting_pass(self):
+        s = os.path.join(self.root, "scripts")
+        o = self.outside
+        for command in (f"docker run --mount type=bind,src={o},dst=/m alpine rm /m/x", f"docker run -v{o}:/m alpine ls",
+                        f"nsenter -w{o} rm -rf x", f"systemd-run -p WorkingDirectory={o} rm x",
+                        "git -c core.sshCommand='ssh -i key' fetch", "GIT_SSH_COMMAND='ssh -i key' git fetch",
+                        f"git -c core.pager='cat' log -1 {s}", f"git -c core.editor=true commit",
+                        f"git -c diff.external='diff {o}/a {o}/b' diff"):
+            self.assertFalse(self.refused(command, o), command)
+
+
+class ReadOnlyLaunches(OnItemBranch):
+    """A read-only applet and a find whose -exec command only reads are not writes."""
+
+    def test_read_only_applets_and_exec_commands_pass(self):
+        s = os.path.join(self.root, "scripts")
+        for command in (f"busybox ls {s}", f"busybox cat {s}/loop_gate.py", f"busybox grep -r x {s}",
+                        f"find {s} -name '*.py' -exec grep -l bash {{}} +", f"find {s} -type f -exec cat {{}} ';'",
+                        f"find {s} -name '*.py' -exec grep -l x {{}} \\;"):
+            self.assertFalse(self.refused(command, self.outside), command)
+
+    def test_a_write_by_an_applet_or_an_exec_command_is_refused(self):
+        s = os.path.join(self.root, "scripts")
+        for command in (f"busybox rm -rf {s}", f"busybox cp x {s}/f", f"find {s} -name '*.py' -exec rm {{}} +",
+                        f"find {s} -type f -exec sed -i s/a/b/ {{}} \\;", f"find {s} -exec sh -c 'rm {{}}' ';'",
+                        f"find {s} -delete", f"find {self.outside} -exec cp {{}} {s}/ ';'"):
+            self.assertTrue(self.refused(command, self.outside), command)

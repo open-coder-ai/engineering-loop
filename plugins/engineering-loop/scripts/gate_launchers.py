@@ -51,3 +51,50 @@ def own_words(tokens, program, found):
     if text is not None:
         return [word for word in tokens[1:] if text not in word]
     return tokens[1:found[1]] if name in LAUNCHERS else tokens[1:]
+
+
+MOUNT = re.compile(r"(?:^|[,\s])(?:src|source)=([^,\s]+)|(?:WorkingDirectory|RootDirectory|BindPaths|ReadWritePaths)="
+                   r"([^,\s]+)")
+
+
+def named_paths(name, words):
+    """Return the paths a launcher's words name that the generic reading drops: a docker or podman --mount src= or
+    source=, an attached -v<dir>, an attached -w<dir> of nsenter or unshare, and systemd-run's -p WorkingDirectory=,
+    RootDirectory=, BindPaths= and ReadWritePaths= (which run the command there, or give it the folder)."""
+    found = []
+    for word in words:
+        found += [group for match in MOUNT.finditer(word) for group in match.groups() if group]
+        if name in ("docker", "podman") and re.match(r"^-v[^-]", word):
+            found.append(word[2:].partition(":")[0])
+        if name in ("nsenter", "unshare") and re.match(r"^-w.", word):
+            found.append(word[2:])
+    return found
+
+
+EXEC = ("-exec", "-execdir", "-ok", "-okdir")
+
+
+def split_exec(words):
+    """Return (the words of a find command without its -exec commands, the command lines they run). A command is read
+    up to its ; or +, with {} replaced by each start path of the find; one with no end is the launched command that
+    is judged where it runs, and is only left out."""
+    rest, found, index = [], [], 0
+    while index < len(words):
+        if words[index] not in EXEC:
+            rest.append(words[index])
+            index += 1
+            continue
+        end = next((at for at in range(index + 1, len(words)) if words[at] in (";", "+")), None)
+        if end is not None:
+            found.append(words[index + 1:end])
+        index = len(words) if end is None else end + 1
+    starts = []
+    for word in rest:
+        if word.startswith(("-", "(", "!")):
+            break
+        starts.append(word)
+    lines = []
+    for command in found:
+        for start in (starts or ["."]) if any("{}" in word for word in command) else [""]:
+            lines.append([word.replace("{}", start) for word in command])
+    return rest, lines
