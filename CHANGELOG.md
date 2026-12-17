@@ -9,7 +9,34 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.92.
+Version 0.3.102.
+- LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
+  - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
+    that spells it is hardened like any other and no longer runs a specs repo's hooks (n20).
+  - `gh_config_dir` follows gh's own order, GH_CONFIG_DIR, then XDG_CONFIG_HOME/gh, then `%AppData%\GitHub CLI` on
+    Windows, then `~/.config/gh`: the first one set, not the first that exists (n25). `origin_key` reads a UNC path
+    (`\\server\share\prod`) as the local path git reads, so two spellings of one repository are one key (n26).
+    `file:///C:\x` is the path `C:\x`, not `C:\C:\x` (n27).
+  - A feature.md that is not UTF-8 stops `loop_features` with exit 2 and an error that names the file (a NotSet from
+    `loop_features_git.read_text`), not a traceback; `loop_md.read_text` raises `NotUtf8`, a UnicodeDecodeError whose
+    message names the file (callers that take such bytes for a cut record catch it as before). The check scripts that
+    read backlog.md still end with a traceback that now names the file, not exit 2: that needs a catch in
+    `check_backlog.py`, left to CHECKS-FIX-2 (n28). `command_value` on Windows quotes an empty argument and one that
+    starts with a quote, so `split_command` reads each back; an argument with both quote kinds has no such spelling and
+    raises ValueError instead of coming back changed (n31).
+  - The way back of a half-migrated folder adds the step a failed step before its commit needs: `restore --staged
+    --worktree --source=HEAD` puts the staged moves back (n29); `refuse_half_migrated` moved to `loop_migrate_check`
+    (`loop_migrate.py` 498 to 481 lines, its baseline lowered).
+  - `git fsck --lost-found` (any prefix of the option from `--l`) writes into the git folder the private copy cannot
+    carry back, so it is refused like `gc` or `stash`; the other `fsck` forms still run (n32). A gitlink kept in the
+    shared index of a split index is refused as one in the main index is; one the main file deletes or replaces
+    (read from its `link` extension's bitmaps) is not a gitlink, and a split index whose shared index is gone is
+    refused, not taken for clean (n33). The index reading moved from `loop_paths_gitargs` to `loop_paths_snapfiles`.
+  - A staged file the checkout (or merge, pull, rebase and the other commands that move the work tree) made equal to
+    its new commit was dropped from the work tree when the sync-back was refused and the command rolled back: the
+    restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
+    as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
+
 - PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
   with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
   input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so
@@ -31,7 +58,8 @@ Version 0.3.92.
     A line that holds more than one notice open tag gives no count to any of its notices (each is still matched by its ids),
     so two real notices in one line cannot lend one the other's count.
     Each such part is a `completed` return and never a cancel (a forged `failed` sibling would lower the run count); the
-    first return of a launch wins, and a later notice for it adds only its trusted tokens.
+    first return of a launch wins, and a later notice for it adds only its trusted tokens; a failed notice for a launch
+    already recorded is said once (`<agent> reported failed after it was recorded`) and records nothing.
   - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
     ran (`write m (chosen, none ran)`), not `not recorded`.
   - Tests: `tests/test_budget_fix2.py`; one test of a forged count in a notice with no header now reads the harness's own usage fields.

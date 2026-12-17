@@ -75,14 +75,19 @@ def git_out(snap, args, index=None, data=None):
     return done.stdout if done.returncode == 0 else None
 
 
-def keep_staged(snap, before, after):
+def keep_staged(snap, before, after, landed):
     """After `reset --keep` to `before`, put back each file the person had staged that the reset rewrote or removed
-    (git saw it as unchanged against the commit the command made); return what could not be put back."""
-    old = os.path.join(snap.folder, "index.before")
-    with open(old, "wb") as handle:
-        handle.write(snap.originals.get("index") or b"")
-    listing = ["ls-files", "-s", "-z"]
-    wanted = to_restore(index_entries(git_out(snap, listing, index=old)), index_entries(git_out(snap, listing)),
+    (git saw it as unchanged against the commit the command made); return what could not be put back. `landed` is the
+    private index file as the command left it, kept from before the reset (which drops an entry that matches the new
+    commit, so the private index no longer says what the command did)."""
+    listing, kept = ["ls-files", "-s", "-z"], []
+    for name, data in (("index.before", snap.originals.get("index")), ("index.landed", landed)):
+        kept.append(os.path.join(snap.folder, name))
+        with open(kept[-1], "wb") as handle:
+            handle.write(data or b"")
+    old, now = kept
+    wanted = to_restore(index_entries(git_out(snap, listing, index=old)),
+                        index_entries(git_out(snap, listing, index=now)),
                         tree_entries(git_out(snap, ["ls-tree", "-r", "-z", before])),
                         tree_entries(git_out(snap, ["ls-tree", "-r", "-z", after])))
 
@@ -101,12 +106,14 @@ def rolled_back(snap):
     import loop_paths
     left = []
     try:
-        before, after = snap.resolve(snap.originals), snap.resolve(snap.private_now())
+        landed = snap.private_now()
+        before, after = snap.resolve(snap.originals), snap.resolve(landed)
         if before and before != after and snap.word in loop_paths.MOVERS:
             if git_out(snap, ["reset", "--keep", "-q", before]) is None:
                 left.append("the work tree is as the command left it (a local change stopped the reset)")
             else:
-                left.extend(f"{name} (staged, not put back)" for name in keep_staged(snap, before, after or before))
+                left.extend(f"{name} (staged, not put back)"
+                            for name in keep_staged(snap, before, after or before, landed.get("index")))
     except (loop_paths.NotSet, OSError, subprocess.SubprocessError):
         left.append("the work tree was not verified")
     snap.restore_modes()
