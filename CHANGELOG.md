@@ -9,8 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.76.
+Version 0.3.82.
 
+- CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
+  that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box
+  stops the open but not the stat, so a file under a TMPDIR (a custom one, one shaped like macOS's
+  `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
+  suite. The box now reads those two files alone (`verify_box_scan.venv_configs`): a plain, small file named
+  pyvenv.cfg, no link, no listed secret; never the folder around it, so never the home folder. Measured on Linux
+  (Landlock ABI 7); macOS runs no box (unmeasured there).
 - WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
   with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
   no longer lstats the root, so a spec folder that is a link or junction is read on the by-path walk. The runner probe

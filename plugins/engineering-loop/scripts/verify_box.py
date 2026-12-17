@@ -15,6 +15,9 @@ suffix, or a name in verify_box.json, keeps it out. What that look does not see:
 credential that starts like a program (a #! line naming a path, or a valid ELF or Mach-O header), and
 anything below the depth (such a folder is refused, not read) or added after the look (the box is set up once,
 before the command). A link is judged by the file it points to; a folder name only by whole words.
+
+A pyvenv.cfg beside any PATH folder or its parent is read-only too, alone (python looks there for a venv, under any
+TMPDIR): a plain small file, no link, no listed secret; nothing else around it.
 """
 import argparse
 import errno
@@ -36,6 +39,7 @@ from verify_box_scan import (  # noqa: F401
     KEY_SUFFIXES, SCRIPT_START, starts_like_program, is_program, secret_like, holds_secret, path_folders, grants,
     git_output, denied, git_files, shown
 )
+from verify_box_cfg import venv_configs
 from verify_box_sys import (  # noqa: F401
     CREATE_RULESET, ADD_RULE, RESTRICT_SELF, VERSION_FLAG, PATH_BENEATH, EXECUTE, WRITE_FILE, READ_FILE, READ_DIR,
     REFER, TRUNCATE, IOCTL_DEV, READ, FILE_ONLY, BIND_TCP, CONNECT_TCP, SCOPE_ABSTRACT_UNIX, SCOPE_SIGNAL,
@@ -138,7 +142,8 @@ def enter(checkout, policy=None, unix=False):
                      for key in ("home_read", "home_write") for entry in policy[key]]
     on_path, notes = path_folders(home, secrets, os.environ.get("PATH", ""), policy["secret_words"],
                                   policy["secret_names"], policy_grants)
-    rules = grants(real, policy, home, version, git, private, on_path)
+    configs = venv_configs(home, secrets, os.environ.get("PATH", ""), policy["secret_words"], policy["secret_names"])
+    rules = grants(real, policy, home, version, git, private, on_path, configs)
     reason = refusal(rules, home)
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]

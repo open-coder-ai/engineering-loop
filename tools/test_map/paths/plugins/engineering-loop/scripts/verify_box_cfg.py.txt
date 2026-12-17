@@ -1,0 +1,1 @@
+test_check6_tmpdir
