@@ -88,8 +88,10 @@ def allowed_for(folder):
 
 def own_spec(folder):
     """Say whether the split's status shows this merged feature as one that wrote its own spec.md."""
-    status = split_status(os.path.dirname(folder)) or {}
-    return bool((status["items"].get(os.path.basename(folder)) or {}).get("own_spec")) if status else False
+    status = split_status(os.path.dirname(folder))
+    items = status.get("items") if isinstance(status, dict) else None
+    item = items.get(os.path.basename(folder)) if isinstance(items, dict) else None
+    return bool(item.get("own_spec")) if isinstance(item, dict) else False
 
 
 def content_of(text):

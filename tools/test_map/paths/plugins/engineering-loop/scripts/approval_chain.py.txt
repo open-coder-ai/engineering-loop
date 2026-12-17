@@ -5,3 +5,4 @@ test_folder_specs
 test_project_amend_layout2
 test_project_repin_layout2
 test_skill_commands
+test_verify_fix_chain

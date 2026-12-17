@@ -118,8 +118,9 @@ class Begin(Witness):
         self.assertEqual(self.raw(), before)
 
     def test_a_crafted_begin_leaves_the_accepted_rows_byte_identical(self):
+        inner = os.path.join(self.spec, "inner")  # so the ".." case is the test's own folder, not the system's
         for name in ("begun", "x\n{\"begun\": 1}", "a b", "..", ACCEPTED):
-            folder = os.path.join(self.spec, name)
+            folder = os.path.join(inner, name)
             os.makedirs(folder, exist_ok=True)
             code, out = self.begin(spec=folder, head=OTHER)
             self.assertEqual(code, 0, out)
@@ -128,6 +129,8 @@ class Begin(Witness):
         self.assertEqual(self.rows(), self.accepted)
         begun = json.loads(self.raw())["begun"]
         self.assertTrue(all(heads == [OTHER] for key, heads in begun.items() if key.startswith(self.spec)))
+        outside = os.path.join(os.path.dirname(self.spec), ".run")
+        self.assertFalse(os.path.exists(outside), "a begin wrote into the folder above the test's own")
 
     def test_a_corrupt_record_stops_begin_with_exit_2_and_is_not_overwritten_and_records_no_start(self):
         for text in ("{not json", "[1]", '{"begun": []}', '{"begun": 3}'):

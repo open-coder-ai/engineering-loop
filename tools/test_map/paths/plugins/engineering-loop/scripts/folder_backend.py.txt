@@ -20,4 +20,6 @@ test_project_folder
 test_ship_folder
 test_skill_commands
 test_typed2
+test_verify_fix_checkout
+test_verify_fix_ship
 test_verify_folder
