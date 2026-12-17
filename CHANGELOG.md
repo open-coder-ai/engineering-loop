@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.62.
+Version 0.3.65.
 
 - DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
   - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to
