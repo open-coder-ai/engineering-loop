@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.117.
+Version 0.3.112.
 
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
