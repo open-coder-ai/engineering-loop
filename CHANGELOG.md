@@ -19,7 +19,8 @@ Version 0.3.119.
   "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
   reason and the row before it spends the person's grant. A bare `claude.ai/code/<page-name>` link is no session link
   (an id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
-  merge. Not changed: `check pr` with no close review begun (C-V-d1, awaiting a decision).
+  merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
+  head with no review begun; `gate-layers.md` records this as a limit.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
