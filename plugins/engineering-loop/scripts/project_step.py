@@ -85,6 +85,7 @@ def held_by_a_person(ctx, status, args):
 
 def resume(ctx, backlog, args):
     """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
+    ctx["lift_stop"] = args.lift_stop  # approval_hold lets a granted --lift-stop through; its grant is checked below
     with run.synced(ctx):
         status = run.reopen_project(ctx, backlog)  # refuses on a person's stop, and while a session or run lives
         held_by_a_person(ctx, status, args)

@@ -2,6 +2,7 @@
 import contextlib
 import os
 
+import check_backlog
 import loop_paths
 import project_trust
 import project_unpark
@@ -59,6 +60,7 @@ def stop_at_park(ctx, status, item):
               "(a catch-up session merges the branch in)")
         return
     approval = unpark_accepts(ctx, item, entry)
+    entry["approval"] = True if approval else None  # kept on the item: the loop clears the stop, this stays
     needs = f"the lead: project_step.py resume, then project_step.py retry {item_words(ctx, item)}"
     if approval:  # its change needs a person's approval: the lead reports it and stops, never resumes around it
         needs = (f"a person to read the reason; once its change is approved, a person runs project_run.py unpark "
@@ -85,6 +87,18 @@ def streak_stop(ctx, status):
         return
     raise Stopped(f"{STREAK_WORDS} {status['streak']} failed or parked features ({', '.join(counted(status))})",
                   "a person to read the reasons, then run project_step.py resume --lift-stop to go on", person=True)
+
+
+def approval_hold(ctx, status, doing):
+    """Refuse, in an agent's shell, to go past an approval park that stands (its item parked, its change not yet
+    approved by a person's unpark): whatever the path, the driver's resume or a lead's step. A person's own terminal,
+    and a lead's `resume --lift-stop` (ctx["lift_stop"], its grant checked), are free."""
+    if ctx.get("lift_stop") or not check_backlog.agent_signal():
+        return
+    held = [name for name, entry in status["items"].items() if entry.get("state") == "parked" and entry.get("approval")]
+    if held:
+        raise Refused(f"{', '.join(held)} is parked and its change needs a person's approval: a person runs "
+                      f"project_run.py unpark for it before {doing}; never go around it")
 
 
 def person_hold(status):

@@ -8279,6 +8279,9 @@
   "test_loop_features_a2.BehindUpstream.test_the_split_it_picked_is_pushed_beside_the_other_clones": 0.599,
   "test_loop_paths_lock.ReservationLock.test_the_refresh_still_stops_when_the_lock_is_no_longer_the_holders": 0.301,
   "test_loop_paths_a2.ConcurrentConfigWrite.test_a_write_beside_a_branch_listing_is_kept": 0.107,
-  "test_loop_paths_a2.ConcurrentConfigWrite.test_a_write_beside_a_command_that_writes_the_config_too_is_refused_never_lost": 0.171
+  "test_loop_paths_a2.ConcurrentConfigWrite.test_a_write_beside_a_command_that_writes_the_config_too_is_refused_never_lost": 0.171,
+  "test_project_run.Unit.test_a_windows_process_that_exited_is_not_alive_while_a_handle_to_it_stays_open": 0.007,
+  "test_amend_text.AmendSection.test_it_runs_each_step_of_a_person_only_at_the_permission_prompt_and_types_none": 0.001,
+  "test_project_step.ParkAndUnpark.test_an_approval_park_is_not_gone_around_through_the_driver_resume_or_a_retry": 11.217
  }
 }

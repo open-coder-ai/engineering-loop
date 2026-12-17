@@ -26,6 +26,9 @@ def retry(ctx, backlog, args):
                          "project_run.py clear-session closes a launch that was killed")
         if entry["state"] not in ("failed", "parked"):
             raise NotNow(f"{item} is {entry['state']}, not failed or parked: only those are retried")
+        if entry.get("approval") and entry["state"] == "parked":
+            raise NotNow(f"{item} is parked and its change needs a person's approval: a person runs project_run.py "
+                         f"unpark {run.item_words(ctx, item)} first; retry never goes around it")
         if entry.get("moved"):
             raise NotNow(f"{item} is parked because the project branch moved: project_step.py run catches it up")
         if entry.get("retries", 0) >= RETRIES:
