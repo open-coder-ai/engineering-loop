@@ -17,7 +17,7 @@ from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
 from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
-    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
+    FILE_TOOLS, accepts_config, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
     websocket_monitor,
 )
 from loop_gate_judge import Judge
@@ -135,7 +135,7 @@ def hook_event_judged(payload=None):
                 refuse(moved, repo, payload, ["moved-top"])
                 return 0
             with phase("reading git's settings"):
-                changed = [] if tool not in (None, "Bash", "Monitor") or ACCEPT_CONFIG.match(command) \
+                changed = [] if tool not in (None, "Bash", "Monitor") or accepts_config(command, repo) \
                     else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
                 refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,

@@ -1,3 +1,4 @@
 test_figure
+test_gate_c_g3b_nits
 test_skill_commands
 test_special_git_files

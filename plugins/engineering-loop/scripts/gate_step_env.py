@@ -39,6 +39,32 @@ def same(name, value):
     return value == own or os.path.realpath(os.path.expanduser(value)) == os.path.realpath(os.path.expanduser(own))
 
 
+def long_form(word, full):
+    """Say whether a word is GNU env's long option `full` or an abbreviation of it (--uns=NAME, --ignore-env): env
+    takes any prefix of an option name that no other option shares, and an ambiguous one makes env fail, so a prefix
+    that clears or unsets is read as the whole option."""
+    name = word.partition("=")[0]
+    return len(name) >= 3 and name.startswith("--") and full.startswith(name)
+
+
+def short_cluster(word):
+    """Return (the option letters of a cluster of env's short options, the value of its -u) for a word such as -i,
+    -0i, -iu or -uNAME; a letter that takes a value (u, C, S, a) ends the letters, and what follows it is its value."""
+    if not re.fullmatch(r"-[0-9A-Za-z_]+", word):
+        return "", ""
+    letters = ""
+    for at, char in enumerate(word[1:], 1):
+        letters += char
+        if char in "uCSa":
+            return letters, word[at + 1:] if char == "u" else ""
+    return letters, ""
+
+
+def prefixes(full):
+    """Return a regex that matches the long option `full` and each abbreviation of it down to --x (GNU env)."""
+    return "(?:" + "|".join(re.escape(full[:size]) for size in range(3, len(full) + 1)) + ")(?![\\w-])"
+
+
 def noted(variables, setting=None, unset=()):
     """Note in the gate's variables each of the two names an assignment, an export or an unset changes."""
     kept = dict(variables.get(NOTED) or {})
@@ -66,10 +92,12 @@ def changed(raw, tokens, env, variables):
             return called[0], name
     if raw and os.path.basename(raw[0]).lower() in ("env", "env.exe"):
         for at, word in enumerate(raw[1:], 1):
-            if word in ("-i", "-", "--ignore-environment"):
+            letters, value = short_cluster(word)
+            if word == "-" or "i" in letters or long_form(word, "--ignore-environment"):
                 return called[0], NAMES[0]
-            named = raw[at + 1] if word in ("-u", "--unset") and at + 1 < len(raw) else word.partition("=")[2] \
-                if word.startswith("--unset=") else word[2:] if word.startswith("-u") and len(word) > 2 else None
+            unsets = long_form(word, "--unset")
+            named = raw[at + 1] if ("u" in letters and not value or unsets and "=" not in word) \
+                and at + 1 < len(raw) else word.partition("=")[2] if unsets and "=" in word else value or None
             if named in names:
                 return called[0], named
             if word.partition("=")[0] in names and not same(*word.partition("=")[::2]):
@@ -82,24 +110,56 @@ def changed(raw, tokens, env, variables):
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
 CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[A-Za-z]*i[A-Za-z]*\b|--ignore-environment\b)"  # env -i
-    r"|\benv\b[^|;&\n]*\s(?:-u\s*|--unset[= ])['\"]?" + _M + r"\b"  # env -u NAME
+    r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
+    r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
+    r"|\bexport\b[^|;&\n]*\s-[A-Za-z]*n[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # export -n NAME
+    r"|\b(?:declare|typeset)\b[^|;&\n]*\s(?:\+[A-Za-z]*x|-[A-Za-z]*n)[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # +x, -n
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )
+_INTERPRETER = r"(?:python[\d.]*|py|node(?:js)?|ruby|perl|php|deno|bun|lua|bash|sh|zsh|dash|ksh)"
+CODE_NAMING = re.compile(
+    r"\b" + _INTERPRETER + r"\b[^|;&\n]*\s-[A-Za-z]*[ceE]\b"  # inline code: python -c, node -e, perl -e, bash -c
+    r"|\b" + _INTERPRETER + r"\b[^;&\n]*<<"  # a heredoc or here-string fed to an interpreter
+    r"|\|\s*" + _INTERPRETER + r"\b(?:\s+-\S*)*\s*(?:[;&|\n]|\Z)")  # a script piped into an interpreter's stdin
 CLEARING_REFUSAL = ("person step: this command clears or changes the marker that tells a person's step it runs in an "
-                    "agent's shell ({marker}) and names a person's step ({step}); the step is a person's, at a "
-                    "terminal. Run it without setting, blanking or unsetting {marker} (env -u, env -i, NAME=, unset).")
+                    "agent's shell ({marker}); a person's step ({step}) is a person's, at a terminal, and no "
+                    "agent command needs it. Run it without setting, blanking or unsetting {marker} (env -u, env -i, "
+                    "NAME=, unset).")
+
+
+def linked_step(command):
+    """Return the name of a person's step script that a word of the command is a link to or a copy of (the same real
+    path, or the same bytes, as the plugin's own file), else None: a step under another name is still the step."""
+    folder = os.path.dirname(os.path.abspath(person_step.__file__))
+    ours = {name: os.path.realpath(os.path.join(folder, name)) for name in person_step.STEPS}
+    for word in dict.fromkeys(re.findall(r"""[^\s'"<>|;&()=]+""", command)):
+        path = os.path.realpath(os.path.expanduser(word))
+        if not os.path.isfile(path) or os.path.getsize(path) > 2_000_000:
+            continue
+        for name, real in ours.items():
+            if path == real:
+                return name
+            try:
+                with open(path, "rb") as mine, open(real, "rb") as theirs:
+                    if mine.read() == theirs.read():
+                        return name
+            except OSError:
+                continue
+    return None
 
 
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
-    CHOCK_AGENT_COMMIT) and whose text names a person's step script (person_step.STEPS), wherever the script sits:
-    in a shell -c or `script -c` string too. A text reading: a step run by a path the line builds is not seen."""
+    CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
+    a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
+    no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
     found = CLEARING.search(command or "")
-    step = next((name for name in person_step.STEPS if name in (command or "")), None)
-    if not found or not step:
+    if not found and CODE_NAMING.search(command or ""):
+        found = re.search(_M, command or "")  # an interpreter's code that names a marker can pop it
+    if not found:
         return []
+    step = next((name for name in person_step.STEPS if name in command), None) or linked_step(command) or "any step"
     marker = next((name for name in MARKERS if name in found.group(0)), None) or next(
         (name for name in MARKERS if name in command), MARKERS[0])
     return [CLEARING_REFUSAL.format(marker=marker, step=step)]
