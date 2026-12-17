@@ -124,6 +124,49 @@ def file_url(path):
     return pathlib.Path(os.path.abspath(path)).as_uri()
 
 
+PERSON_ONLY_REASON = "person step: runs in CI or a person's terminal, not under an agent"
+CI_VALUES = ("true", "1", "yes", "on")  # what CI is set to on the hosted runners and in other systems
+PERSON_ONLY_SKIPPED = []  # the tests this process skipped as person-only (none in CI: there a skip is a failure)
+_UNDER_AN_AGENT = []
+
+
+def under_an_agent():
+    """Return the product's own reading of this process's parent chain (process_ancestry.signal): a phrase when an agent
+    is among them or a parent cannot be read, else None. Read once."""
+    if not _UNDER_AN_AGENT:
+        if SCRIPTS not in sys.path:
+            sys.path.insert(0, SCRIPTS)
+        import process_ancestry
+        _UNDER_AN_AGENT.append(process_ancestry.signal())
+    return _UNDER_AN_AGENT[0]
+
+
+def person_only_verdict(agent=None, ci=None):
+    """Return "run", "skip" or "fail" for a person-only test: it runs where no agent is a parent; under an agent it is
+    skipped, and where CI is set (true, 1, yes, on, in any case) it fails, so CI can never skip one without anyone knowing."""
+    agent = under_an_agent() if agent is None else agent
+    ci = os.environ.get("CI") if ci is None else ci
+    return "run" if not agent else "fail" if str(ci).strip().lower() in CI_VALUES else "skip"
+
+
+def person_only(test):
+    """Mark a test whose step is a person's: a person's terminal is not an agent's process tree, so under an agent the
+    test cannot honestly run and is skipped with PERSON_ONLY_REASON. In CI an agent among the parents fails the test."""
+    verdict = person_only_verdict()
+    if verdict == "run":
+        return test
+    if verdict == "skip":
+        PERSON_ONLY_SKIPPED.append(getattr(test, "__qualname__", str(test)))
+        return unittest.skip(PERSON_ONLY_REASON)(test)
+
+    def failing(self, *args, **kwargs):
+        """Fail: CI must run person-only tests, not skip them."""
+        self.fail(f"{PERSON_ONLY_REASON}; CI=true must never skip it (an agent is among the parents: "
+                  f"{under_an_agent()})")
+    failing.__name__, failing.__qualname__ = test.__name__, test.__qualname__
+    return failing
+
+
 def run_script(name, *args, cwd=None, env=None, stdin=None):
     """Run a script as the orchestrator agent would and return (exit code, stdout, stderr).
 

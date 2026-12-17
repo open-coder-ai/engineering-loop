@@ -12,6 +12,7 @@ sys.path.insert(0, SCRIPTS)
 import collect_run_summary
 import gate_step_env
 import person_step
+from helpers import person_only  # noqa: E402
 
 AGENT_NAME = "close-security-reviewer-agent"
 HEAD, NEW_HEAD = "a" * 40, "b" * 40
@@ -127,12 +128,14 @@ class Check(CloseCase):
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
+    @person_only
     def test_a_row_accepted_for_this_head_gives_0(self):
         self.review(findings(ROW))
         self.assertEqual(self.accept()[0], 0)
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
+    @person_only
     def test_a_row_accepted_for_an_older_head_gives_1(self):
         self.review(findings(ROW))
         self.assertEqual(self.accept()[0], 0)
@@ -141,6 +144,7 @@ class Check(CloseCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(self.check(HEAD)[0], 0)
 
+    @person_only
     def test_accepting_one_row_leaves_the_other_open(self):
         second = "blocking: [other] src/api.py:40 the key is logged"
         self.review(findings(ROW, second))
@@ -150,6 +154,7 @@ class Check(CloseCase):
         self.assertIn("src/api.py:40", out)
         self.assertNotIn("src/db.py:12", out)
 
+    @person_only
     def test_two_identical_rows_are_two_findings_and_one_accept_covers_one(self):
         self.review(findings(ROW, ROW))
         code, out = self.check()
@@ -269,6 +274,7 @@ class Accept(CloseCase):
         self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 0)
         self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 1)  # the grant served once
 
+    @person_only
     def test_it_is_refused_without_a_reason(self):
         self.review(findings(ROW))
         written = self.accepted_bytes()
@@ -278,6 +284,7 @@ class Accept(CloseCase):
         self.assert_nothing_accepted(written)
         self.assertEqual(self.check()[0], 1)
 
+    @person_only
     def test_it_is_refused_for_a_row_that_is_not_open(self):
         self.review(findings(ROW, OTHER))
         written = self.accepted_bytes()
@@ -286,10 +293,12 @@ class Accept(CloseCase):
             self.assertEqual(code, 2, out)
         self.assert_nothing_accepted(written)
 
+    @person_only
     def test_it_is_refused_for_a_head_with_no_review(self):
         self.review(findings(ROW))
         self.assertEqual(self.accept(head=NEW_HEAD)[0], 2)
 
+    @person_only
     def test_the_record_holds_the_digest_the_head_and_the_reason_in_the_loop_home_only(self):
         self.review(findings(ROW))
         self.assertEqual(self.accept(reason="the key is a test fixture")[0], 0)

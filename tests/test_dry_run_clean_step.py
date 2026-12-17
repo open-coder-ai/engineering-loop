@@ -11,6 +11,7 @@ from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -89,6 +90,7 @@ class TheScript(Sandbox):
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.isdir(self.sandbox))
 
+    @person_only
     def test_a_persons_own_terminal_still_removes_it(self):
         own_terminal = {**self.person, "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
         code, _, err = run_script("dry_run.py", "clean", self.sandbox, "--failed-too", env=own_terminal)

@@ -21,6 +21,7 @@ import test_project_unpark
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
 import person_step_lock  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -252,6 +253,7 @@ class Unpark(test_project_unpark.Unpark):
         self.resume()
         self.assertEqual(self.states()["W002"], "parked")
 
+    @person_only
     def test_a_matching_fresh_grant_lets_unpark_run_in_an_agents_shell_once(self):
         record = self.give()
         code, out = self.unpark(AGENT_IN_SESSION)
@@ -263,6 +265,7 @@ class Unpark(test_project_unpark.Unpark):
         self.resume()
         self.assertEqual(self.states()["W002"], "merged", self.status["items"]["W002"]["reason"])
 
+    @person_only
     def test_a_used_grant_does_not_serve_again(self):
         self.give()
         self.assertEqual(self.unpark(AGENT_IN_SESSION)[0], 0)
@@ -270,13 +273,16 @@ class Unpark(test_project_unpark.Unpark):
         self.assertEqual(code, 2, out)
         self.assertIn("no grant from the app's permission prompt is waiting", out)
 
+    @person_only
     def test_a_missing_grant_refuses(self):
         self.refused("no grant from the app's permission prompt is waiting")
 
+    @person_only
     def test_a_stale_grant_refuses(self):
         self.give(age=person_step.GRANT_SECONDS + 1)
         self.refused("not from the last 10 minutes")
 
+    @person_only
     def test_a_grant_for_another_command_line_refuses_and_stays(self):
         record = self.give(words=["unpark", "--item", "W003", "--repo", self.repo], forged=True)
         self.refused("the waiting grant is for another command line")
@@ -284,6 +290,7 @@ class Unpark(test_project_unpark.Unpark):
             self.assertTrue(os.path.exists(person_step.line_path(
                 person_step.line_digest("project_run.py", [*self.WORDS, self.repo], os.getcwd()))))
 
+    @person_only
     def test_a_grant_for_another_folder_refuses(self):
         self.give(folder=self.repo, forged=True)
         self.refused("the waiting grant is for another command line")

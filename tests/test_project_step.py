@@ -20,6 +20,7 @@ import project_run  # noqa: E402
 import project_step  # noqa: E402
 import project_sync  # noqa: E402
 import project_trust  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 BACKLOG = """# Backlog: demo
 
@@ -592,6 +593,7 @@ class RoundThree(ReviewHarness):
         self.assertEqual(self.driver("resume")[0], 2)
         self.assertEqual(self.events_seen().count("session W001"), 1)
 
+    @person_only
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_a_deleted_marker_hides_no_live_session_and_clear_session_refuses_while_it_lives(self):
         mark = self.killed_at('"session": {')  # the marker names the session; the status does not yet
@@ -619,6 +621,7 @@ class RoundThree(ReviewHarness):
         self.assertEqual(self.states()["W001"], "merged")
         self.assertEqual(self.events_seen().count("session W001"), 2)
 
+    @person_only
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_a_launch_cut_off_with_its_marker_deleted_is_refused_until_a_person_clears_it(self):
         os.remove(self.killed_at('"session": null'))  # killed as the launch began: no session is named anywhere
@@ -657,6 +660,7 @@ class RoundThree(ReviewHarness):
         self.assertEqual(self.status().get("runs"), {})
         self.ok("resume")  # nothing of the launch is left on record
 
+    @person_only
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_a_stop_a_person_made_is_lifted_only_by_the_person(self):
         self.set_plan({"W001": "slow"})
@@ -723,6 +727,7 @@ class RoundFour(RoundThree):
         self.set_plan({})
         self.ok("resume")
 
+    @person_only
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_an_agents_stop_request_never_replaces_a_persons(self):
         self.set_plan({"W001": "slow"})
@@ -734,6 +739,7 @@ class RoundFour(RoundThree):
         self.still_stopped()
         self.lifted()
 
+    @person_only
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_a_later_stop_never_removes_a_persons_stop(self):
         self.set_plan({"W001": "slow"})
@@ -1268,6 +1274,7 @@ class ParkAndUnpark(StepHarness):
                               env={**os.environ, **self.env, "CLAUDECODE": "1"})
         return done.returncode, done.stdout + done.stderr
 
+    @person_only
     def test_unpark_resume_and_run_deliver_the_parked_item_and_without_unpark_run_is_refused(self):
         self.ok("run", "--item", "W001")
         out = self.ok("run", "--item", "W002", code=1)
@@ -1293,6 +1300,7 @@ class ParkAndUnpark(StepHarness):
                               env={**os.environ, **self.env, "CLAUDECODE": "1"})
         return done.returncode, done.stdout + done.stderr
 
+    @person_only
     def test_an_approval_park_is_not_gone_around_through_the_driver_resume_or_a_retry(self):
         """F-644-1, L2's recheck: `project_run.py resume`, then `retry`, then `run` must not re-run it with no person."""
         self.ok("run", "--item", "W001")

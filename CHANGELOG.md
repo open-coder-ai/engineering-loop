@@ -11,6 +11,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.107.
 
+- SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
+  question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
+  judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
+  person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
+  `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
+  `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
+  writes the named models, and `models.md` names it as the one writer of the settings line. `loop_migrate.py --apply`
+  "only when the person agrees" is labelled an instruction, not enforced. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
+  skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
+  reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
+  script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
+  works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
+
+Version 0.3.101.
+
+
 - LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
   - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
     that spells it is hardened like any other and no longer runs a specs repo's hooks (n20).
@@ -130,6 +146,36 @@ Version 0.3.107.
     so, and `gate-layers.md` lists a delete started in the specs repo among what the gate does not see. The gate is
     unchanged.
 
+- STEP-ANCESTRY (review L1's ceiling of text reading, C-R R9, C-G4 G4-4):
+  - A person's step run in an agent's process tree runs only with the hook's one-use grant, whatever the environment
+    says. Clearing `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT` without naming them (a name built from parts,
+    `os.execve` with a fresh environment) used to make the step record "accept-config: recorded" with no person. The
+    step now also reads its parent processes (`process_ancestry.py`: `/proc` on Linux, `ps` on macOS, a process snapshot
+    on Windows): a `claude` process or another listed agent among them is an agent's shell. A parent that exists and
+    cannot be read counts as an agent's, never as a pass. In a person's own terminal nothing changes. Left: a step
+    started so that no agent is among its parents (a detached process) is not seen. `gate-layers.md` and `SECURITY.md`
+    say so.
+  - Tests: a test whose step is a person's is marked `helpers.person_only`. Run under an agent (the product's own
+    `process_ancestry` reads an agent among the parents) it is skipped with "person step: runs in CI or a person's
+    terminal, not under an agent"; in CI (`CI=true`) an agent among the parents fails the test, so CI never skips one.
+  - Review of #650: a step in a new PID namespace with its own user namespace (`unshare -Urpf`, with or without
+    `--mount-proc`) reads as an agent's, not as a clear chain; a Windows `node.exe` (or bun, deno, python) ancestor is
+    read by its command line, and one that cannot be read counts as an agent's; `printf -v`, `read` and a function's
+    prefix cannot set `ENGINEERING_LOOP_ALLOWED`, `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for
+    `run_in_checkout.py` or `run_in_worktree.py`; the detached-process limit names tmux, screen and the like; CI=1,
+    yes and on fail a person-only test like CI=true.
+  - Recheck of #650: a root `unshare -pf` with no new `/proc` reads as an agent's (the `/proc` belongs to another PID
+    namespace: `/proc/self` is not this process's pid); a parent that cannot be read (`/proc` mounted `hidepid=1`)
+    is refused with the likely cause and the way out.
+  - Second recheck of #650: where a chain ends at pid 0 or 1 the step checks that /proc is the kernel's procfs
+    (statfs) and has no mount over a process's entries, reads the PID and user namespaces by their inodes, and counts
+    a user namespace that is not the host's as hiding (so `unshare -Urm` with a fake /proc is refused; a rootless
+    container's shell is too). SECURITY.md and gate-layers.md say it is best-effort against a fake process environment.
+  - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
+    `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
+    assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
+  - G4-4: a person's step called by Codex, Cursor, Copilot, Droid, Gemini, Kimi or OpenCode is refused with the text
+    "a person runs it in their own terminal" and the command, not Claude Code's permission modes.
 - WIN-G: the Windows failures WIN-F left, read from a script-tests-windows run on main (72 distinct failing ids).
   `check_backlog.verify` counted a passing folder by walking and hashing it a second time; it counts from the one walk
   that compared it (the real-cap folder had 20 s on Windows for two reads of every file). `verify_box.main` ran its

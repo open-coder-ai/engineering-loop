@@ -8,6 +8,7 @@ import unittest
 
 from helpers import RepoCase, SYMLINKS, accept_config, fake_gh, run_script, seal, write
 from test_loop_gate import SPEC, VERIFY
+from helpers import person_only  # noqa: E402
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
 
@@ -293,6 +294,7 @@ class Bypass(Blind):
                         "GIT_CONFIG_COUNT=x git commit -m x"):
             self.assertNotIn("skips git hooks", self.hook(command) or "", command)
 
+    @person_only
     def test_B5_a_hook_is_not_overwritten_linked_installed_teed_truncated_or_redirected_into(self):
         says = "may only be changed by a person"
         for command in ("cp /bin/true .git/hooks/pre-commit", "cp -f /bin/true .git/hooks/pre-push",
@@ -334,6 +336,7 @@ class PullRequestByNumber(Blind):
         with open(self.env["FAKE_GH_LOG"], encoding="utf-8") as handle:
             return handle.read().splitlines()
 
+    @person_only
     def test_a_loop_branch_the_repo_is_not_on_is_refused(self):
         self.git("checkout", "-q", "main")
         self.env["FAKE_GH_HEAD"] = "loop/001-export"

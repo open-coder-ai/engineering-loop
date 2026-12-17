@@ -2,6 +2,7 @@
 import json
 import os
 import loop_paths
+import person_step
 from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_atomic
 from check_tests_locked_approved import drop_entries
 from check_tests_locked_files import HistoryUnreadable, handed_over, present, refuse_build_output
@@ -111,8 +112,8 @@ def lock(args):
     signal = check_backlog.agent_signal()
     if signal and names_a_person(args.approved_by):
         print(f"tests locked: REFUSED ({args.approved_by} cannot approve from this shell: it names a person, and "
-              f"the shell is an agent's ({signal} is set); a person runs lock in their own terminal, or name the "
-              "reviewing agent)")
+              f"the shell is an agent's ({person_step.signal_phrase(signal)}); a person runs lock in their own "
+              "terminal, or name the reviewing agent)")
         return 1
     data = load_lock(args.spec_dir)
     if args.drop and not args.folder and unborn_index(args.repo) == set():

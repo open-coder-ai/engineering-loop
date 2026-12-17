@@ -12,6 +12,7 @@ from helpers import SCRIPTS, assert_linear, can_symlink, run_script, write
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import project_run  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop",
                          "skills", "rules", "templates")
@@ -447,6 +448,7 @@ class DesignChecks(Folder):
         write(folder, "design/S1-keys.html", MOCK)
         self.refused("design/ is there but design.md is not", folder)
 
+    @person_only
     def test_an_edited_mock_fails_verify_approval(self):
         folder = self.design()
         code, out, err = run_script("check_backlog.py", "approve", folder, "--by", "Dev", env=PERSON)
@@ -473,6 +475,7 @@ class Approval(Folder):
         code, out, err = run_script("check_backlog.py", "verify-approval", folder, env=PERSON)
         return code, out + err
 
+    @person_only
     def test_approve_writes_the_hashes_and_verify_passes(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)
@@ -484,6 +487,7 @@ class Approval(Folder):
         self.assertTrue(all(len(value) == 64 for value in record["files"].values()))
         self.assertEqual(self.verify(folder)[0], 0)
 
+    @person_only
     def test_a_file_that_cannot_be_read_is_could_not_check_not_changed(self):
         """C6: verify-approval exits 2 (the driver reads it as Refused), not 1 (it reads that as 'changed')."""
         folder = self.build()
@@ -516,6 +520,7 @@ class Approval(Folder):
         with open(path, encoding="utf-8") as handle:
             return handle.read()
 
+    @person_only
     def test_approve_writes_the_preflight_lines_into_the_settings_file_and_prints_them(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Lint: `ruff` · Rule tests: `make rules`\n")
         write(self.root, "demo/engineering-loop.md", "- Default branch: [main]\n- Stop after: 9\n")
@@ -531,6 +536,7 @@ class Approval(Folder):
         self.assertEqual(text.count("Stop after"), 1)
         self.assertIn("- Rule tests: `make rules`", text)
 
+    @person_only
     def test_approve_writes_a_budget_per_run_line_that_begin_accepts(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)
@@ -542,11 +548,13 @@ class Approval(Folder):
         self.assertEqual(code, 0, out + err)
         self.assertIn("0 of 80 agent runs", out)
 
+    @person_only
     def test_approve_copies_a_token_cap_into_the_budget_per_run_line(self):
         folder = self.build(preflight_md=edit(PREFLIGHT, "none tokens", "50000 tokens"))
         self.assertEqual(self.approve(folder)[0], 0)
         self.assertIn("- Budget per run: [80] agent runs \u00b7 [50000] tokens", self.settings(folder))
 
+    @person_only
     def test_approve_no_longer_copies_an_item_merges_line_into_the_settings_file(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Item merges: pr-only\n")
         code, out = self.approve(folder)
@@ -554,6 +562,7 @@ class Approval(Folder):
         self.assertNotIn("Item merges", self.settings(folder))
         self.assertNotIn("Item merges", out)
 
+    @person_only
     def test_approve_copies_the_line_check_reads_not_a_label_hidden_in_another_line(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Time limit per item: 99 hours\n")
         self.assertEqual(self.approve(folder)[0], 0)
@@ -561,6 +570,7 @@ class Approval(Folder):
         self.assertIn("- Time limit per item: 2 hours", text)
         self.assertNotIn("99 hours", text)
 
+    @person_only
     def test_approve_refuses_a_value_with_a_control_character_and_writes_nothing(self):
         for char in ("\x0b", "\x85", "\u2028", "\u2029", "\x1b", "\x7f", "\x00"):
             folder = self.build(preflight_md=PREFLIGHT + f"- Rule tests: `make{char}rules`\n")
@@ -570,6 +580,7 @@ class Approval(Folder):
             self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), repr(char))
             self.assertIsNone(self.settings(folder))
 
+    @person_only
     def test_approve_does_not_refuse_an_item_merges_line_whatever_its_value(self):
         for value in ("always", "auto", "pr-only"):
             folder = self.build(preflight_md=PREFLIGHT + f"- Item merges: {value}\n")
@@ -577,6 +588,7 @@ class Approval(Folder):
             self.assertEqual(code, 0, (value, out))
             self.assertTrue(os.path.exists(os.path.join(folder, "approval.json")))
 
+    @person_only
     def test_a_folder_approved_before_the_setting_went_still_passes_verify_approval_and_approves_again(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Item merges: auto\n")
         write(self.root, "demo/engineering-loop.md", "- Project branch: project/demo\n- Item merges: auto\n")
@@ -586,6 +598,7 @@ class Approval(Folder):
         self.assertEqual((text.count("- Item merges: auto"), text.count("Project branch")), (1, 1))
         self.assertEqual(self.approve(folder)[0], 0)
 
+    @person_only
     def test_approve_refuses_a_money_or_time_limit_that_is_not_positive_and_a_broad_command(self):
         for bad in ("project -5 sessions", "project 0 sessions", "project 2.5 sessions"):
             folder = self.build(preflight_md=edit(PREFLIGHT, "project 400 sessions", bad))
@@ -605,6 +618,7 @@ class Approval(Folder):
         self.assertEqual((code, phrase in out, "Traceback" in out), (1, True, False), (label, out))
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), label)
 
+    @person_only
     def test_approve_refuses_a_budget_number_that_is_not_a_plain_finite_decimal(self):
         googol = "9" * 400
         units = (("project 400 sessions", "{} sessions", "project ", "Budget has no positive number of sessions"),
@@ -624,6 +638,7 @@ class Approval(Folder):
             self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {value} usd\n",
                                 "Per session has no positive number of usd", ("session usd", value[:8]))
 
+    @person_only
     def test_approve_refuses_a_number_read_as_another_than_the_one_written(self):
         sessions = "project 400 sessions"
         for bad in ("[1/2] sessions", "[1,500] sessions", "[\u22125] sessions"):
@@ -641,6 +656,7 @@ class Approval(Folder):
                     "5 turns \u00b7 [\u22125] usd"):
             self.refuses_budget(PREFLIGHT + f"- Per session: {bad}\n", "Per session has no positive", bad)
 
+    @person_only
     def test_approve_accepts_plain_bracketed_and_unbracketed_budget_numbers(self):
         for sessions, tokens, hours, usd in (("[200000]", "[200000]", "[10.5]", "[0.50]"), ("200000", "none", "none", "1"),
                                              ("[400]", "[none]", "[none]", "[none]")):
@@ -650,6 +666,7 @@ class Approval(Folder):
             code, out = self.approve(self.build(preflight_md=text + "- Per session: [20] turns \u00b7 [0.50] usd\n"))
             self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
 
+    @person_only
     def test_approve_refuses_a_word_that_only_starts_with_a_unit(self):
         """project_run.py reads `[1000] tokens2` as 1000 tokens, so approve must not pass what it reads otherwise."""
         for old, unit in (("project 400 sessions", "sessions"), ("none tokens", "tokens"), ("none hours", "hours")):
@@ -664,6 +681,7 @@ class Approval(Folder):
         self.refuses_budget(PREFLIGHT + "- Per session: [1000] turns2 \u00b7 [5] turns \u00b7 none usd\n",
                             "Per session has no positive whole number of turns", "turns2")
 
+    @person_only
     def test_the_finding_names_the_word_or_value_it_refused(self):
         for old, text, phrase in (("none tokens", "[1000] tokens2 \u00b7 [5] tokens", "`tokens2` after a value is not the unit"),
                                   ("none tokens", "~5 tokens", "`~5` is not a plain number"),
@@ -671,6 +689,7 @@ class Approval(Folder):
             self.refuses_budget(edit(PREFLIGHT, old, text), phrase, text)
         self.refuses_budget(edit(PREFLIGHT, "none hours", "none hours \u00b7 $10 usd"), "`$10` is not a plain number", "$")
 
+    @person_only
     def test_prose_that_repeats_a_unit_name_and_values_glued_to_marks_are_accepted(self):
         budget = "per item [80] agent runs \u00b7 project "
         for line in ("[5] sessions \u00b7 [none] tokens \u00b7 [none] hours (sessions are counted per item)",
@@ -696,6 +715,7 @@ class Approval(Folder):
         old = {"sessions": "project 400 sessions", "tokens": "none tokens", "hours": "none hours"}
         return edit(PREFLIGHT, old[unit], phrase if unit != "sessions" else "project " + phrase), unit
 
+    @person_only
     def test_approve_refuses_a_bracket_that_is_not_exactly_one_value(self):
         for unit in ("sessions", "tokens", "hours", "turns"):
             for bad in (f"[5]] {unit}", f"[[5]] {unit}"):
@@ -706,6 +726,7 @@ class Approval(Folder):
                                 "`[5]]` is not a plain number", bad)
             self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {bad}\n", "`[5]]` is not a plain number", bad)
 
+    @person_only
     def test_approve_accepts_none_only_as_a_whole_value(self):
         for unit in ("sessions", "tokens", "hours", "turns"):
             for bad in ("snone", "~none", "\u200bnone"):
@@ -716,6 +737,7 @@ class Approval(Folder):
             self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad} usd"),
                                 f"`{bad}` is not a plain number", bad)
 
+    @person_only
     def test_a_dot_mark_and_the_middle_dot_end_a_value_and_zero_runs_are_refused(self):
         self.refuses_budget(edit(PREFLIGHT, "none tokens", "1.,5 tokens"), "`1.,5` is not a plain number", "dot")
         self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "[0] agent runs"), "positive whole number of agent runs", "0")
@@ -754,6 +776,7 @@ class Approval(Folder):
             text = f"[5] {unit} (about 8 {unit}) \u00b7 [8] {unit}"
             self.assertEqual((check_backlog.budget_count(text, unit), project_run.count(text, unit)), (5.0, 5.0), unit)
 
+    @person_only
     def test_a_bracket_with_no_opening_a_mark_before_a_unit_and_any_case_of_none(self):
         for unit in ("sessions", "tokens", "hours", "turns"):
             text, _ = self.with_value(unit, f"x5] {unit}")
@@ -798,10 +821,12 @@ class Approval(Folder):
             lines, _ = check_backlog.settings_lines(base.format(typed))
             self.assertEqual(lines[-1], ("Budget per run", f"[80] agent runs \u00b7 [{written}] tokens"), typed[:20])
 
+    @person_only
     def test_approve_refuses_a_run_count_too_long_to_read_as_a_number(self):
         self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "9" * 5000 + " agent runs"),
                             "positive whole number of agent runs", "5000 digits")
 
+    @person_only
     def test_approve_accepts_ordinary_budget_numbers(self):
         for sessions, tokens, hours, usd in (("1", "none", "none", "none"), ("10.5", "200", "1", "none"),
                                              ("200", "200", "none", "10.5"), ("400", "none", "none", "1")):
@@ -813,6 +838,7 @@ class Approval(Folder):
             code, out = self.approve(self.build(preflight_md=text + "- Per session: 20 turns \u00b7 1 usd\n"))
             self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
 
+    @person_only
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)
@@ -825,9 +851,11 @@ class Approval(Folder):
         self.approve(self.build(rules_md=edit(RULES, "| sensitive path |", "| |")))
         self.assertEqual(self.settings(folder), "- Default branch: [main]\n")
 
+    @person_only
     def test_a_marker_that_says_no_is_a_persons_shell(self):
         self.assertEqual(self.approve(self.build(), env={**PERSON, "CHOCK_AGENT_COMMIT": "0", "CLAUDECODE": "0"})[0], 0)
 
+    @person_only
     def test_verify_refuses_each_file_edited_after_approval(self):
         folder = self.build()
         self.approve(folder)
@@ -842,6 +870,7 @@ class Approval(Folder):
             write(folder, name, original)
             self.assertEqual(self.verify(folder)[0], 0, name)
 
+    @person_only
     def test_verify_refuses_a_file_removed_or_added_after_approval(self):
         folder = self.build()
         self.approve(folder)
@@ -851,6 +880,7 @@ class Approval(Folder):
         shutil.rmtree(os.path.join(folder, "checks"))
         self.assertIn("- checks/model-gate.md was approved and is now missing", self.verify(folder)[1])
 
+    @person_only
     def test_verify_sees_a_hidden_file_a_new_root_file_and_a_symlinked_directory(self):
         folder = self.build()
         self.approve(folder)
@@ -868,6 +898,7 @@ class Approval(Folder):
             self.assertEqual(code, 1)
             self.assertIn("symbolic links are not allowed in the project folder", out)
 
+    @person_only
     def test_the_files_the_run_writes_are_not_hashed(self):
         folder = self.build()
         self.approve(folder)
@@ -883,6 +914,7 @@ class Approval(Folder):
         write(folder, "approval.json", "not json")
         self.assertEqual(self.verify(folder)[0], 2)
 
+    @person_only
     def test_line_endings_do_not_change_a_hash(self):
         folder = self.build()
         self.approve(folder)

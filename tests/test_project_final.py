@@ -13,6 +13,7 @@ sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 RECORD = project_verify.RECORD
 BRIEF = "# Brief\n\n## Goals\n| ID | Goal | Milestone |\n| --- | --- | --- |\n| G1 | It exports | M1 |\n"
@@ -356,6 +357,7 @@ class ProjectLockRule(test_project_deliver.DeliverCase):
         self.commit(f"[{self.number}] T01 tests: relabelled")
         self.refused("push")
 
+    @person_only
     def test_a_correction_an_agent_recorded_is_never_accepted_whoever_it_names(self):
         write(self.repo, "tests/test_export.py", "assert True  # corrected\n")
         self.commit(f"[{self.number}] T01 tests: corrected")

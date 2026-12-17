@@ -19,6 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 
 class Cancelling(Amending):
@@ -63,10 +64,12 @@ class Cancelling(Amending):
 class Refusals(Cancelling):
     """Each refusal, with its words, and nothing changed."""
 
+    @person_only
     def test_1_no_amendment_is_open(self):
         self.begin()
         self.refused_cancel("no amendment is open")
 
+    @person_only
     def test_2_a_live_driver_refuses(self):
         self.open_amendment()
         context = project_run.context(argparse.Namespace(
@@ -77,24 +80,29 @@ class Refusals(Cancelling):
         self.addCleanup(lambda: os.path.exists(context["lock"]) and os.remove(context["lock"]))
         self.refused_cancel("holds the lock for this project")
 
+    @person_only
     def test_2_a_live_run_refuses(self):
         self.open_amendment()
         me = {"pid": os.getpid(), "start": project_trust.start_time(os.getpid())}
         self.refused_cancel("items are still running (beta)", runs={"beta": {**me, "session": None}})
 
+    @person_only
     def test_2_a_live_session_refuses(self):
         self.open_amendment()
         self.refused_cancel("is still running: cancel once it has ended",
                             session={"pid": os.getpid(), "start": project_trust.start_time(os.getpid())})
 
+    @person_only
     def test_3_a_closed_split_refuses(self):
         self.open_amendment()
         self.refused_cancel("the split is closed at abc", closed={"head": "abcdef0123456789", "at": "then"})
 
+    @person_only
     def test_3_a_shipped_split_refuses(self):
         self.open_amendment()
         self.refused_cancel("the split is shipped", shipped={"head": "abcdef0123456789", "at": "then"})
 
+    @person_only
     def test_4_a_re_approval_refuses_and_names_resume_with_the_hash(self):
         self.open_amendment()
         write(self.folder, "brief.md", "A brief.\nA second goal.\n")
@@ -102,11 +110,13 @@ class Refusals(Cancelling):
         err = self.refused_cancel("approved again", "project_run.py resume --approval " + self.content()[:12])
         self.assertNotIn(self.status()["approval"][:12], err.split("resume --approval")[1])
 
+    @person_only
     def test_4_an_approval_with_no_files_map_refuses(self):
         self.open_amendment()
         write(self.folder, "approval.json", json.dumps({"approved_by": "x"}))
         self.refused_cancel("holds no files map", "resume --approval HASH")
 
+    @person_only
     def test_5_a_last_block_that_is_not_the_one_amend_wrote_refuses(self):
         pin = self.open_amendment()
         cases = {"another number": FILLED.format(previous=pin, changed="beta").replace("A1", "A2"),
@@ -119,11 +129,13 @@ class Refusals(Cancelling):
                 self.assertIn(pin[:12], err)
                 self.put(before)
 
+    @person_only
     def test_5_no_file_refuses(self):
         self.open_amendment()
         os.remove(os.path.join(self.folder, "amendments.md"))
         self.refused_cancel("will not remove it")
 
+    @person_only
     def test_6_an_edited_document_refuses_and_names_the_file(self):
         self.open_amendment()
         write(self.folder, "brief.md", "A brief.\nA second goal.\n")
@@ -131,11 +143,13 @@ class Refusals(Cancelling):
                                   "Restore those files (for example from git)")
         self.assertNotIn("amendments.md", err.split("approved:")[1])
 
+    @person_only
     def test_6_an_edited_feature_document_refuses_and_names_the_feature_and_file(self):
         self.open_amendment()
         write(self.folder, "beta/feature.md", "# Beta\n\nChanged after the amendment opened.\n")
         self.refused_cancel("feature beta: feature.md was changed after approval")
 
+    @person_only
     def test_6_a_feature_document_edited_then_restored_cancels_and_resume_goes_on(self):
         self.open_amendment()
         path = os.path.join(self.folder, "beta", "feature.md")
@@ -148,23 +162,27 @@ class Refusals(Cancelling):
         self.assertEqual(self.cancel_it()[0], 0)
         self.ok("resume")
 
+    @person_only
     def test_6_a_merged_features_edited_block_refuses(self):
         self.open_amendment()
         with open(os.path.join(self.folder, "alpha", "feature.md"), "a", encoding="utf-8") as handle:
             handle.write("\nan edit after merge\n")
         self.refused_cancel("feature alpha:")
 
+    @person_only
     def test_6_an_added_and_a_removed_file_refuse(self):
         self.open_amendment()
         write(self.folder, "extra.md", "new\n")
         os.remove(os.path.join(self.folder, "brief.md"))
         self.refused_cancel("extra.md was added after approval", "brief.md was approved and is now missing")
 
+    @person_only
     def test_6_text_before_the_block_that_the_pin_did_not_hold_refuses(self):
         self.open_amendment()
         self.put(b"stray notes\n\n" + self.raw())
         self.refused_cancel("amendments.md cannot be restored to what the pin approved")
 
+    @person_only
     def test_an_agents_shell_with_no_grant_cannot_cancel(self):
         self.open_amendment()
         before, record = self.status(), self.raw()
@@ -178,6 +196,7 @@ class Refusals(Cancelling):
 class Succeeding(Cancelling):
     """A correct cancel is never refused, and leaves the run as it was before amend."""
 
+    @person_only
     def test_straight_after_amend_the_file_amend_made_is_removed_and_the_status_is_as_before(self):
         self.begin()
         before = self.status()
@@ -202,12 +221,15 @@ class Succeeding(Cancelling):
         self.assertEqual(self.raw(), notes)
         self.assertNotIn("amending", self.status())
 
+    @person_only
     def test_an_existing_file_is_restored_to_its_bytes(self):
         self.existing(b"earlier notes\n")
 
+    @person_only
     def test_an_existing_file_with_no_final_newline_is_restored_to_its_bytes(self):
         self.existing(b"no final newline")
 
+    @person_only
     def test_a_crlf_file_round_trips_byte_for_byte_through_amend_and_cancel(self):
         notes = b"earlier notes\r\nsecond line\r\n"
         self.put(notes)
@@ -218,12 +240,15 @@ class Succeeding(Cancelling):
         self.assertEqual(self.cancel_it()[0], 0)
         self.assertEqual(self.raw(), notes)
 
+    @person_only
     def test_a_crlf_file_with_no_final_line_ending_round_trips_too(self):
         self.existing(b"notes\r\nlast line")
 
+    @person_only
     def test_an_existing_file_ending_in_blank_lines_is_restored_to_its_bytes(self):
         self.existing(b"two blank lines\n\n")
 
+    @person_only
     def test_after_an_edit_then_a_restore_it_succeeds(self):
         self.begin()
         with open(os.path.join(self.folder, "brief.md"), "rb") as handle:
@@ -237,12 +262,14 @@ class Succeeding(Cancelling):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("amending", self.status())
 
+    @person_only
     def test_a_block_the_person_filled_in_is_still_cancelled(self):
         pin = self.open_amendment()
         self.put(FILLED.format(previous=pin, changed="beta").encode())
         self.assertEqual(self.cancel_it()[0], 0)
         self.assertIsNone(self.raw())
 
+    @person_only
     def test_plain_resume_and_the_next_item_work_after_cancel(self):
         self.open_amendment()
         self.assertEqual(self.cancel_it()[0], 0)
@@ -251,6 +278,7 @@ class Succeeding(Cancelling):
         self.assertEqual(self.status()["items"]["beta"]["state"], "merged")
         self.assertEqual(self.status()["approval"], self.status()["approvals"][0]["hash"])
 
+    @person_only
     def test_a_second_amend_after_cancel_is_numbered_a1_again(self):
         self.open_amendment()
         self.cancel_it()
@@ -271,6 +299,7 @@ class Rollback(Cancelling):
             with self.assertRaises(OSError):
                 project_run.main(argv)
 
+    @person_only
     def test_a_failed_save_restores_the_block_and_the_status(self):
         self.open_amendment()
         record = self.raw()
@@ -282,6 +311,7 @@ class Rollback(Cancelling):
             self.assertEqual(handle.read(), status)
         self.assertIn("amending", self.status())
 
+    @person_only
     def test_a_failed_save_restores_a_file_that_held_text_before_the_block(self):
         self.put(b"earlier notes\n")
         self.approve_split("person:alice", "then")
@@ -292,6 +322,7 @@ class Rollback(Cancelling):
         self.assertEqual(self.raw(), record)
 
 
+    @person_only
     def test_a_failed_save_restores_a_crlf_file_byte_for_byte(self):
         notes = b"earlier notes\r\nsecond line\r\n"
         self.put(notes)
@@ -304,6 +335,7 @@ class Rollback(Cancelling):
         self.assertEqual(self.cancel_it()[0], 0)
         self.assertEqual(self.raw(), notes)
 
+    @person_only
     def test_amends_own_failed_save_restores_a_crlf_file_byte_for_byte(self):
         notes = b"earlier notes\r\nsecond line\r\n"
         self.put(notes)
@@ -316,6 +348,7 @@ class Rollback(Cancelling):
                 project_run.main(argv)
         self.assertEqual(self.raw(), notes)
 
+    @person_only
     def test_a_failed_publish_after_the_save_leaves_a_consistent_state_and_the_error_comes_out(self):
         pin = self.open_amendment()
         argv = ["amend", "--cancel", "--repo", self.repo, "--specs", self.specs, "--split", self.SPLIT]
