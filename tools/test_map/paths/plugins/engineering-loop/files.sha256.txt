@@ -1,1 +1,3 @@
+test_build_packaging_io
 test_el_rec
+test_figure
