@@ -10,7 +10,7 @@ import gate_sed
 import loop_paths
 from gate_trust_scripts import without_plugin_scripts
 from gate_trust_pathspec import landings
-from gate_trust_tar import HERE, UNKNOWN, other_places, tar_env, tar_places
+from gate_trust_tar import HERE, UNKNOWN, other_places, rsync_words, tar_env, tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -474,6 +474,7 @@ def plugin_words(program, args, folder, text=""):
     for removers.
     """
     words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
+    words = rsync_words(words) if program == "rsync" else words
     places = tar_places(words, tar_env(text)) if program in ("tar", "gtar") else other_places(program, words)
     if places is not None:
         here = HERE in places and in_plugin(os.path.realpath(folder))

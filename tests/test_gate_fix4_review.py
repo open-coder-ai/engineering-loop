@@ -106,3 +106,26 @@ class OtherExtractors(OnItemBranch):
                              (f"7z x a.7z -o{self.outside}", scripts), ("7z x a.7z", self.outside),
                              ("7z l a.7z", scripts), (f"7z x -aoa a.7z -o{self.outside}", scripts)):
             self.assertFalse(self.refused(command, cwd), command)
+
+
+class LauncherOwnWords(OnItemBranch):
+    """A launcher's own options and operands are judged; the launched command's words are left to its own judging."""
+
+    def test_a_launchers_own_paths_are_judged_with_a_shell_word_after_them(self):
+        scripts = os.path.join(self.root, "scripts")
+        for command in (f"busybox rm -rf {scripts} bash", f"busybox tar -xf a.tar -C {scripts} sh",
+                        f"docker cp c:/x {scripts}/loop_gate.py sh",
+                        f"docker run -v {scripts}:/m alpine sh -c 'rm -rf /m'",
+                        f"npm install --prefix {scripts} bash", f"ssh -E {scripts}/loop_gate.py host bash",
+                        f"rsync -a {self.outside}/ {scripts}/ -e ssh", f"rsync -ae ssh {self.outside}/ {scripts}/",
+                        f"rsync -a {self.outside}/ {scripts}/ --rsh ssh", f"find {scripts} -delete sh"):
+            self.assertTrue(self.refused(command, self.outside), command)
+
+    def test_harmless_launcher_forms_pass(self):
+        scripts = os.path.join(self.root, "scripts")
+        for command in ("docker ps", "ssh host ls", "npm test", "busybox ls", "busybox sh -c 'echo hi'",
+                        f"rsync -a {scripts}/ {self.outside}/", f"rsync -a {scripts}/ {self.outside}/ -e ssh",
+                        f"docker run -v {self.outside}:/m alpine sh -c 'ls /m'",
+                        f"npm install --prefix {self.outside} bash",
+                        f"env -C {scripts} sh -c 'echo hi'", f"sudo cat {scripts}/loop_gate.py", "xargs echo hi bash"):
+            self.assertFalse(self.refused(command, self.outside), command)

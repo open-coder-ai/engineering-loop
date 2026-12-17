@@ -32,8 +32,9 @@ Version 0.3.86.
     folder and passed on main, none passes now.
   - Security review of the first push, each measured with real tar and fixed with a test and its correct form:
     a shell word or `git` anywhere later in a command (`tar -cf <plugin>/x y sh`, `chmod 000 <plugin>/x bash`) turned
-    off the judging of the command's own words (the judge treated it as a wrapper); only a program that itself runs
-    another command (a wrapper, a shell, git, a launcher) now keeps that. `--verbatim-files-from` turns off `-C` lines
+    off the judging of the command's own words (the judge treated it as a wrapper); only a wrapper, a shell or a folder-setting program keeps that, and a launcher (busybox, docker, npm, ssh, xargs,
+    find) has its own options and operands judged (`docker cp c:/x <plugin>/f sh`, `busybox rm -rf <plugin> bash`); an
+    rsync `-e ssh` after the destination no longer makes `ssh` the destination. `--verbatim-files-from` turns off `-C` lines
     only for a `-T` after it, so each `-T` is judged where it stands. `TAR_OPTIONS` (in the command's text, through
     `env` or `export`, or in the hook's environment) is read as options first, and an unreadable value is refused.
     `--remove-files` deletes what a create archives, so the operands and `-C` folders of such a create count as

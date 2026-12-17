@@ -34,11 +34,20 @@ LAUNCHERS = ("git", "busybox", "xargs", "parallel", "find", "direnv", "ssh", "ni
              "podman")
 
 
-def launches(tokens, program):
-    """Say whether the command is itself a program that runs another command (a wrapper, a shell, git, a launcher): its
-    own words are then the other command's, judged where that one is. Any other program keeps its own words judged,
-    whatever shell word or git word a later argument is."""
-    name = program(tokens[0])
+def own_words(tokens, program, found):
+    """Return the words of a command that run another command which plugin_words still judges, or None for none.
+
+    A wrapper, a shell or a folder-setting program (env, sudo, bash, nsenter ...) has only the other command's words
+    worth judging, so None. A launcher (busybox, docker, npm, ssh, xargs, find, npx) keeps its own options and
+    operands judged: the words before the one that starts the launched command (found is hidden()'s (kind, at)), or
+    all but the command text a -c or --run gives. Any other program, with a shell or git word among its arguments
+    only, keeps every word judged. found is the answer of hidden() for the command.
+    """
     import gate_wrappers  # read when called: it imports this module
-    return name in gate_wrappers.SPECS or name in gate_wrappers.SHELLS or name in gate_wrappers.FOLDER_PROGRAMS \
-        or name in LAUNCHERS or launcher_command(tokens, program) is not None
+    name = program(tokens[0])
+    if name in gate_wrappers.SPECS or name in gate_wrappers.SHELLS or name in gate_wrappers.FOLDER_PROGRAMS:
+        return None
+    text = launcher_command(tokens, program)
+    if text is not None:
+        return [word for word in tokens[1:] if text not in word]
+    return tokens[1:found[1]] if name in LAUNCHERS else tokens[1:]

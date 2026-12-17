@@ -210,3 +210,19 @@ def other_places(program, words):
             return targets or [HERE]
         return operands[1:2] if command in ("a", "d", "u", "rn", "h") else targets
     return None
+
+
+def rsync_words(words):
+    """Return the words of an rsync command without the value of the options that take a command or a pattern (-e,
+    --rsh, -f, --filter, --exclude, --include, --rsync-path, --bwlimit), which are not operands: `-e ssh` after the
+    destination must not make ssh the destination."""
+    found, skip = [], False
+    for word in words:
+        if skip:
+            skip = False
+            continue
+        if word in ("--rsh", "--filter", "--exclude", "--include", "--rsync-path", "--bwlimit") \
+                or re.fullmatch(r"-[A-Za-z]*[ef]", word):
+            skip = True
+        found.append(word)
+    return found

@@ -38,13 +38,14 @@ class JudgeCoreSimple:
     def simple(self, tokens, folder, text, depth, hops, source, outer=False):
         """Return the findings for one simple command: whether its words reach the plugin root, then its rules.
 
-        A program the gate does not read (outer) is judged by what it runs, not by its own words.
+        A program that runs another (outer: hidden()'s answer) is judged by what it runs, and by its own words
+        where gate_launchers.own_words says they are its own.
         """
         program = program_name(tokens[0])
         git_word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else None
-        launches = outer and gate_launchers.launches(tokens, program_name)  # its own words are the other command's
-        reach = [] if launches or not self.feeds and gate_trust.reads_only(program, tokens[1:], git_word) else \
-            gate_trust.plugin_words(program, tokens[1:], folder, source)
+        words = gate_launchers.own_words(tokens, program_name, outer) if outer else tokens[1:]
+        reach = [] if words is None or not self.feeds and gate_trust.reads_only(program, words, git_word) else \
+            gate_trust.plugin_words(program, words, folder, source)
         return list(dict.fromkeys(reach + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def simple_rules(self, tokens, folder, text, depth, hops, source):
