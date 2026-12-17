@@ -30,6 +30,12 @@ Version 0.3.37.
   numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
   and a failing one still stops.
 
+- Check 6 runs its commands with the same Python environment in a hand run and under start (RUN4-START part 2, from
+  review C-P1): PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1 always, and the driver's private PYTHONPYCACHEPREFIX
+  never. Before, only start set them, so a test dependency in the user site passed by hand and failed under start with
+  ModuleNotFoundError. A hand run now fails as start would. A new test runs start with the real preflight (its real
+  argv, cwd, time limit and environment, no stub) on a passing fixture.
+
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
   The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config
   where the driver runs git with no account config and only the credential helpers it passes on (a bare built-in one,
