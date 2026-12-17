@@ -30,13 +30,13 @@ class HumanSectionTime(unittest.TestCase):
         write(self.inner, "human-checks.md", HEAD + "| H1 | Open the export | W001 |\n")
 
     def best(self, size):
-        """Return the least process time of three readings of the HTML check on one such line."""
+        """Return the least time of three readings of the HTML check on one such line."""
         lines = ticks(size).split("\n")
         times = []
         for _ in range(3):
-            started = time.process_time()
+            started = time.perf_counter()
             project_verify_judged.html_hides(lines)
-            times.append(time.process_time() - started)
+            times.append(time.perf_counter() - started)
         return min(times)
 
     def test_a_line_of_backtick_runs_of_growing_length_takes_linear_time(self):

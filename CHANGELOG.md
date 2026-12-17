@@ -12,7 +12,8 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.121.
 
 - WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
-  where it said only the pid.
+  where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
+  system has none (a link is then refused by a check), and a link git wrote as a plain file is judged by its target.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the

@@ -244,6 +244,7 @@ class VerifyCheckout(RepoCase):
     @SYMLINKS
     def test_a_commit_with_a_symbolic_link_that_leaves_the_checkout_or_a_submodule_is_refused(self):
         outside = os.path.join(os.path.dirname(self.repo), "outside.txt")
+        self.git("config", "core.symlinks", "true")  # git for Windows would store a link as a plain file
         os.symlink(".", os.path.join(self.repo, "dot"))
         cases = {"up": "../outside.txt", "absolute": outside, "deep": "a/../../x", "chain": "dot/.."}
         for name, target in cases.items():
