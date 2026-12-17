@@ -13,12 +13,24 @@ CLONE_VALUES = ("-b", "--branch", "--depth", "-o", "--origin", "--reference", "-
                 "--shallow-exclude", "-u", "--upload-pack", "--server-option", "--bundle-uri", "--ref-format")
 
 
+LONG_CLONE_VALUES = [name for name in CLONE_VALUES if name.startswith("--")]
+
+
+def takes_value(word):
+    """Say whether a `git clone` option takes its value as the next argument: one of CLONE_VALUES, or a long option
+    cut short to an abbreviation only one of them starts with (`--orig` for `--origin`), as git accepts it."""
+    if word in CLONE_VALUES:
+        return True
+    return word.startswith("--") and "=" not in word and len(word) > 3 and sum(
+        name.startswith(word) for name in LONG_CLONE_VALUES) == 1
+
+
 def clone_destination(argv, folder):
     """Return the folder a `git clone` argv writes into (made absolute from `folder`), or None."""
     at = 1
     while at < len(argv) and str(argv[at]).startswith("-"):
         word = str(argv[at])
-        at += 2 if word == "-C" or word == "-c" or word in ("--git-dir", "--work-tree") else 1
+        at += 2 if word in VALUE_OPTIONS else 1  # `--config-env` and `--namespace` take a value too
     if at >= len(argv) or argv[at] != "clone":
         return None
     rest, positional, skip = argv[at + 1:], [], False
@@ -27,7 +39,7 @@ def clone_destination(argv, folder):
         if skip:
             skip = False
         elif word.startswith("-"):
-            skip = word in CLONE_VALUES
+            skip = takes_value(word)
         else:
             positional.append(word)
     return os.path.join(folder, positional[-1]) if len(positional) >= 2 else None
@@ -54,10 +66,11 @@ CONTACTS = ("clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule"
 
 LOCAL_ONLY = {**NO_LAZY_FETCH, "GIT_ALLOW_PROTOCOL": ""}  # and no transport at all: git before 2.45 ignores the first
 
-REMOTE_VALUES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote)|remote\.pushdefault)$",
-                           re.IGNORECASE)
+REMOTE_VALUES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote)|remote\.pushdefault"
+                           r"|url\..+\.(?:insteadof|pushinsteadof))$", re.IGNORECASE)
 
-ERE_REMOTE_VALUES = r"^(remote\..+\.(url|pushurl)|branch\..+\.(remote|pushremote)|remote\.pushdefault)$"
+ERE_REMOTE_VALUES = (r"^(remote\..+\.(url|pushurl)|branch\..+\.(remote|pushremote)|remote\.pushdefault"
+                     r"|url\..+\.(insteadof|pushinsteadof))$")
 
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 
@@ -67,7 +80,7 @@ SCP = re.compile(r"^[^/\\:]+:")
 def local_path(word, base):
     """Return the real path a remote address names when it is a local path or file:// URL, else None."""
     if word.startswith("file://"):
-        word = word[len("file://"):].split("?", 1)[0]
+        word = word[len("file://"):]  # git keeps a `?query` or `#fragment` in the path, so does this
         word = word[word.index("/"):] if "/" in word else word
         return os.path.realpath(os.path.join(base, word))
     if SCHEME.match(word) or (SCP.match(word) and not re.match(r"^[A-Za-z]:[\\/]", word)):
@@ -212,3 +225,4 @@ def scan_index(data, hash_length=20):
     except (struct.error, IndexError, ValueError):
         return gitlink, unmerged, False
     return gitlink, unmerged, True
+

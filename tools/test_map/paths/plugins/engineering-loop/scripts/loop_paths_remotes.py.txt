@@ -1,0 +1,4 @@
+test_figure
+test_loop_paths_alternates
+test_loop_paths_nits
+test_skill_commands

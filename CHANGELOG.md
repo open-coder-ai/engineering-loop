@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.62.
+Version 0.3.60.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
@@ -55,6 +55,42 @@ Version 0.3.62.
   `gate_confread_read.accept_command` printed the accept-config line with backslash paths on Windows, which the prompt's
   reading refuses, so the line the block told the agent to run was itself refused (now printed with `/`);
   `check_backlog` read a folder on Windows as "Permission denied" where it says it is not a regular file.
+
+- PATHS-FIX-B (review C-L 3, 6, 7, 9, 10, 11 and 13, and the nits 18, 19, 21, 22, 23, 24 and 30): the loop's git and
+  the programs it starts run no code of a remote it does not trust.
+  - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL=https:ssh` for the git it starts, so no local
+    remote's hook runs through it (6). A remote set with `--config-env` allows no `file`, and a remote named only in
+    the global or system config, or by `GIT_CONFIG_GLOBAL` or the `GIT_CONFIG_COUNT` pairs, is read (L2 review).
+  - `url.<base>.insteadOf` and `pushInsteadOf` count as a remote's address (the `<base>`), as do `push --repo=<path>`
+    (and `--repo <path>`, `--rep=`) and a remote setting given with `-c` or `--config`; `file` stays allowed only
+    when every such path is trusted (10, 11).
+  - A `file://` address keeps its `?query` in the path, as git does, so `file://<trusted>?evil` is no longer the
+    trusted path (9).
+  - `loop_md` reads drop a caller's `GIT_WORK_TREE` and `GIT_COMMON_DIR` unless `GIT_DIR` names the folder's own
+    repository (13). `GIT_OBJECT_DIRECTORY` is kept: objects kept elsewhere are a supported setup with its own test.
+  - A specs repo whose path holds `:` (or `;` on Windows), or starts with a double quote, runs git: the alternates
+    entry is quoted as git reads it (3).
+  - A sparse checkout is kept: `info/sparse-checkout` and the two sparse flags of `config.worktree` are given to the
+    private copy, so a checkout the loop runs writes only what the patterns allow (7). `info/attributes` is given to
+    it too (19).
+  - Nits: a HEAD or gitfile that ends in CRLF is read as git reads it (18, 21); a BOM before `.layout` or `split.md`
+    is ignored (22); a file that vanishes between the listing and the check is no refusal (23); `clone_destination`
+    reads `--config-env`, `--namespace` and an abbreviated `--origin` (24); `section()` reads `## X ##`, `##  X`,
+    ` ## X` and a heading after a BOM (30).
+  - New tests: `test_loop_paths_untrusted`, `test_loop_md_location_env`, `test_loop_paths_alternates`,
+    `test_loop_paths_sparse`, `test_loop_paths_nits`, and `test_loop_folder` (the module had none). Not in this change:
+    nits 20, 25-29 and 31-33 (34 is TESTINFRA-FIX's), and the items 4, 5, 8, 14, 15 and 16 of PATHS-FIX-A.
+
+- DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
+  installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing
+  else", and when only gh's credential helper is missing it says no package is installed. `idea-to-pr` says the split
+  is one of setup's questions (setup lists it last) instead of the first. The setup skill tells the session to say
+  why gh's own sign-in report and `doctor` can disagree. The README, quick start, videos page, picture and four
+  videos no longer promise one message of questions, name the stops that wait for a person after approval (a budget
+  reached or unmeasurable, failed or parked items in a row, a red branch after a repair, a blocking security finding, a
+  check or approval that no longer holds, a change outside the driver, a network outage that lasts, the person's own
+  stop) and the one push into the default branch a person may Allow, and the check-and-merge scene is labelled as the
+  separate session-verdict plugin.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real

@@ -118,7 +118,7 @@ def preview(host=None):
     if not todo["commands"] and not auth:
         return "nothing: no package is installed (no failing line here has a known safe fix; each stays printed)"
     if not todo["commands"]:
-        return AUTH_WHAT + ", only when gh is signed in; nothing is installed"
+        return AUTH_WHAT + ", only when gh is signed in; no package is installed"
     how = ("through `sudo -n`, only when sudo needs no password (else the line is printed for you to run once)"
            if todo["sudo"] else "as it is")
     return (f"install {', '.join(todo['packages'])} with {OFFICIAL[todo['manager']]} and nothing else, run {how}: "

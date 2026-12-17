@@ -40,6 +40,7 @@ from loop_paths_gitargs import (
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
     MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
+import loop_paths_remotes as remotes
 from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
@@ -517,15 +518,15 @@ def remote_settings(folder):
     if GIT_CACHE is not None and key in GIT_CACHE:
         return GIT_CACHE[key]
     argv = ["git", "-C", folder, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
-            "--no-replace-objects", "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES]
+            "--no-replace-objects", "config", "-z", "--get-regexp", ERE_REMOTE_VALUES]
     done = RAW_RUN(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
-                   stdin=subprocess.DEVNULL,  # --local reads this repo's file only
-                   env={name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")})
+                   stdin=subprocess.DEVNULL,  # the system and global config count too: a remote may be named there
+                   env=remotes.reader_env(os.environ))
     found = set()
     for entry in done.stdout.split("\0") if done.returncode == 0 else []:
         key_, _, value = entry.partition("\n")
         if key_ and REMOTE_VALUES.match(key_):
-            found.add(local_path(value, folder))
+            found.add(local_path(remotes.address_named(key_, value), folder))
     if GIT_CACHE is not None:
         GIT_CACHE[key] = found
     return found
@@ -541,13 +542,14 @@ def transport_list(argv, cwd):
             folder = os.path.join(folder, str(argv[at + 1]))
         at += 2 if word in VALUE_OPTIONS else 1
     words = [str(word) for word in argv[at + 1:] if not str(word).startswith("-")]
+    named = remotes.option_addresses(argv, at)  # `--repo=<path>` and a `-c remote.x.url=<path>` are remotes too
     if argv[at:at + 1] == ["clone"]:  # the empty folder a clone writes into is its destination, not a remote
         words = [word for word in words if not is_empty_folder(os.path.join(folder, word))]
-    places = {local_path(word, folder) for word in words if os.path.exists(os.path.join(folder, word))
+    places = {local_path(word, folder) for word in [*words, *named] if os.path.exists(os.path.join(folder, word))
               or word.startswith("file://")}
     places |= remote_settings(folder)
     places.discard(None)
-    if places and all(place in TRUSTED_LOCAL or place in local_remote_record() for place in places):
+    if places and not remotes.config_env_remote(argv) and places <= TRUSTED_LOCAL | local_remote_record():
         return TRANSPORTS + ":file"
     return TRANSPORTS
 
@@ -576,11 +578,12 @@ def plain_env(env, extra, argv=None, cwd=None):
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
-    process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
-    GIT_ALLOW_PROTOCOL at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote
-    that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
-    a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
-    does not contact a remote gets no transport at all (git_transports). Anything else comes back as it was given.
+    process's) filtered, then `extra`, which the caller sets on purpose. A program run in a specs repo gets https and
+    ssh only and no lazy fetch for the git it starts. Every git, in a specs repo or not, runs with GIT_ALLOW_PROTOCOL
+    at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote that is a local
+    path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from a partial clone
+    is never fetched through the remote its config names (the read fails instead); a git command that does not contact
+    a remote gets no transport at all (git_transports). Anything else comes back as it was given.
     With programs=(repo, args), the git argv also runs none of the programs the repository's config names: the `-c`
     pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
     config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
@@ -657,7 +660,8 @@ def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
             for number, (key, value) in enumerate(settings, start=int(values["GIT_CONFIG_COUNT"])):
                 values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
             values["GIT_CONFIG_COUNT"] = str(int(values["GIT_CONFIG_COUNT"]) + len(settings))
-        return argv, {**specs_env(env), **values, **(extra or {}), **NO_LAZY_FETCH}
+        return argv, {**specs_env(env), **values, **(extra or {}), **NO_LAZY_FETCH,
+                      "GIT_ALLOW_PROTOCOL": TRANSPORTS}  # a program's git: https and ssh only
     return argv, plain_env(env, extra)
 
 
@@ -918,6 +922,7 @@ class Snapshot:
                     self.create(root, name, data)
                     kept = os.lstat(os.path.join(self.base(name), name))
                     os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
+            self.carry_info(root, real, common)
             for name in shared_names(real, self.real):  # a split index's base (a link, pipe or big file: refused)
                 data = read_below(real, name, os.path.join(self.real, name))
                 self.originals[name] = data
@@ -938,6 +943,26 @@ class Snapshot:
         finally:
             for descriptor in (root, real, common):
                 below.close(descriptor)
+
+    def carry_info(self, root, real, common):
+        """Give git the files of `info/` it reads for the work tree: the patterns of a sparse checkout (in the
+        worktree's own git folder) and `attributes` (in the common one), copied and never carried back; and, with
+        extensions.worktreeConfig, the two sparse flags of config.worktree and no other setting of it. Without them a
+        checkout the loop runs writes files outside the patterns, and `add` skips the attributes."""
+        for base, shown, name in ((real, self.real, "sparse-checkout"), (common, self.common, "attributes")):
+            if "info" in below.listdir(base):
+                info = open_below(base, "info")
+                try:
+                    data = read_below(info, name, os.path.join(shown, "info", name))
+                finally:
+                    below.close(info)
+                if data is not None:
+                    self.create(root, f"info/{name}", data)
+        worktree = any(key.lower() == "extensions.worktreeconfig" and value.lower() in ("true", "1", "yes", "on")
+                       for key, value in self.entries)
+        if worktree and "config.worktree" in below.listdir(real):
+            self.entries += remotes.sparse_flags(parsed_config(read_below(real, "config.worktree", os.path.join(
+                self.real, "config.worktree")) or b""))
 
     def objects_info(self, common):
         """Refuse a file of the real objects/info that is not a regular file (git reads `alternates` there)."""
@@ -1018,7 +1043,7 @@ class Snapshot:
         entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"), ("submodule.recurse", "false")))
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
-                 os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",
+                 remotes.alternates_value(os.path.join(self.common, "objects")), "GIT_OPTIONAL_LOCKS": "0",
                  "GIT_CONFIG_COUNT": str(len(entries))}
         for number, (key, value) in enumerate(entries):
             found[f"GIT_CONFIG_KEY_{number}"], found[f"GIT_CONFIG_VALUE_{number}"] = key, value

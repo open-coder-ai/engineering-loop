@@ -16,6 +16,7 @@ test_ci_and_docs_drift
 test_collect_run_summary
 test_command_census
 test_community_files
+test_docs2
 test_dry_run_agent
 test_dry_run_layout2
 test_el_size
