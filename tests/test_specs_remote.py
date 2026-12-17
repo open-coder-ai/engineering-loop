@@ -148,6 +148,32 @@ class InAPersonsTerminal(Base):
             self.assertEqual(self.remotes(), [], url)
             self.assertIsNotNone(specs_remote.url_problem(url), url)
 
+    def test_it_refuses_look_alike_hosts_newlines_absolute_and_dotdot_paths(self):
+        for url in ("https://g\u0456thub.com/o/r.git", "git@g\u0456thub.com:o/r.git", URL + "\n", "git@github.com:o/r.git\n",
+                    "git@github.com:/abs/path.git", "git@github.com:../x.git", "https://github.com/../x.git",
+                    "https://[::1]/x.git"):
+            self.assertIsNotNone(specs_remote.url_problem(url), repr(url))
+            code, out = self.step("add", self.specs, url, env=PERSON)
+            self.assertNotEqual(code, 0, repr(url))
+            self.assertEqual(self.remotes(), [], repr(url))
+        self.assertIsNone(specs_remote.url_problem("https://xn--gthub-9ve.com/o/r.git"))
+
+    def test_the_prompt_and_the_script_read_the_words_alike(self):
+        folder = self.specs
+        for words in (["add", "--", folder, URL], ["add", folder, "--", URL]):
+            self.assertEqual(specs_remote.args_of(words), (folder, URL), words)
+        for words in (["add", folder], ["add", folder, URL, "x"], ["add", "-x", folder, URL]):
+            self.assertIsNone(specs_remote.args_of(words), words)
+
+    def test_it_refuses_the_dash_dash_forms_when_the_prompt_would_not_name_them(self):
+        self.assertEqual(specs_remote.args_of(["add", "--", self.specs, URL]), (self.specs, URL))
+        decision, reason = self.hook(own_scripts(f"python3 specs_remote.py add -- {self.specs} {URL}"))
+        self.assertEqual(decision, "ask")
+        self.assertIn(f"origin at {URL} to the specs repo {self.specs}", reason)
+        code, out = self.step("add", self.specs, "--", "/srv/x.git", env=PERSON)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.remotes(), [])
+
     def test_it_refuses_a_folder_that_is_not_a_repo_top(self):
         inner = os.path.join(self.specs, "project")
         os.makedirs(inner)

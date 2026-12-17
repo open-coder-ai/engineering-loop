@@ -6,6 +6,8 @@ so this is the one way the loop gives one a remote. It adds `origin` to a reposi
 https or ssh address; it never changes or removes a remote that is there, and it never contacts the address.
 """
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
@@ -17,8 +19,10 @@ from check_backlog_scope import agent_signal
 from loop_md import console_replace
 
 NAME = "origin"
-SCP = re.compile(r"^[\w.-]+@[\w.-]+:[\w./~+-]+$")  # git@github.com:owner/name.git
-URL = re.compile(r"^(?:https|ssh)://(?:[\w.-]+@)?[\w.-]+(?::\d+)?/[\w./~+-]+$")  # no password, no query, no fragment
+# ASCII only, so a look-alike letter cannot pass for another host (a Unicode host must be punycode, xn--); fullmatch, so
+# a trailing newline fails; no IPv6 bracket form (best-effort: the host is plain name characters)
+SCP = re.compile(r"[\w.-]+@[\w.-]+:[\w.~+-][\w./~+-]*", re.ASCII)  # git@github.com:owner/name.git, no absolute path
+URL = re.compile(r"(?:https|ssh)://(?:[\w.-]+@)?[\w.-]+(?::\d+)?/[\w./~+-]+", re.ASCII)  # no password, query, fragment
 LIMIT = 300
 
 
@@ -27,17 +31,31 @@ def url_problem(url):
     password, no path or file address and no helper (`ext::`), and no leading dash git would read as an option."""
     if not url or len(url) > LIMIT or url.startswith("-"):
         return "the address is empty, too long or starts with a dash"
-    if not (URL.match(url) or SCP.match(url)) or "::" in url or url.lower().startswith("file:"):
+    if not (URL.fullmatch(url) or SCP.fullmatch(url)) or "::" in url or url.lower().startswith("file:") \
+            or ".." in re.split(r"[/:]", url):
         return f"{url!r} is not an https:// or ssh:// address, or an scp-style git@host:owner/name address"
     return None
 
 
+def parser():
+    """Return the script's own argument parser."""
+    found = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = found.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("add")
+    command.add_argument("folder", help="the specs repo's own top folder")
+    command.add_argument("url", help="the https, ssh or git@host:owner/name address of its remote")
+    return found
+
+
 def args_of(words):
-    """Return (folder, url) as the prompt names them when the words are `add FOLDER URL` with a plain address, else
-    None (the script refuses those words)."""
-    if len(words) != 3 or words[0] != "add" or words[1].startswith("-") or url_problem(words[2]):
+    """Return (folder, url) as the script's own parser reads these words (so the prompt names what runs: `add -- X Y`
+    and `add X -- Y` too) when the address is a plain one, else None (the script refuses those words)."""
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            args = parser().parse_args(list(words))
+    except SystemExit:
         return None
-    return words[1], words[2]
+    return None if url_problem(args.url) else (args.folder, args.url)
 
 
 def refusal(folder, url):
@@ -59,6 +77,9 @@ def refusal(folder, url):
 
 def add(folder, url, argv):
     """A person's step: add origin to the specs repo; return the exit code."""
+    if args_of(argv) != (folder, url):  # the prompt could not have named what would run
+        print("add: REFUSED, no remote added: these words are not `add FOLDER URL` with a plain address")
+        return 2
     signal = agent_signal()
     if signal:
         why = person_step.use_grant("specs_remote.py", argv)
@@ -85,12 +106,7 @@ def main(argv=None):
     """Run add."""
     console_replace()
     argv = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("add")
-    command.add_argument("folder", help="the specs repo's own top folder")
-    command.add_argument("url", help="the https, ssh or git@host:owner/name address of its remote")
-    args = parser.parse_args(argv)
+    args = parser().parse_args(argv)
     return add(args.folder, args.url, argv)
 
 
