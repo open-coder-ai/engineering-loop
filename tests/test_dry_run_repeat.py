@@ -70,12 +70,14 @@ class Repeat(unittest.TestCase):
         """Return the stand-in lead command, carrying the cap as claude's would."""
         return f"{PY} {self.agent} __PROMPT__ __USD__{extra}"
 
-    def repeat(self, *more, command=None):
-        """Run repeat with the stand-in; return (exit code, stdout, stderr, the starts of every process made)."""
+    def repeat(self, *more, command=None, models=True):
+        """Run repeat with the stand-in; return (exit code, stdout, stderr, the starts of every process made).
+
+        The person's model answers are passed unless models is False: a run is refused without them."""
         real = dry_run_agent.subprocess.Popen
         with mock.patch.object(dry_run_agent.subprocess, "Popen", wraps=real) as popen:
             code, out, err = run_main("repeat", "--dir", self.folder, "--agent-command", command or self.command(),
-                                      *more, env=self.env)
+                                      *more, *(MODELS if models else []), env=self.env)
         every = [call.args[0] for call in popen.call_args_list]
         self.assertFalse([argv for argv in every if os.path.basename(argv[0]).startswith("claude")], every)
         return code, out, err, [argv for argv in every if self.agent in argv]
@@ -86,6 +88,10 @@ class Repeat(unittest.TestCase):
             return json.load(handle)
 
 
+MODELS = ["--model-explore", "model-a", "--model-write", "model-b", "--model-review", "model-c", "--model-lead",
+          "model-a"]
+ANSWERS = (" The person's model answers, to pass to every project_step.py start: `--model-explore model-a --model-write "
+           "model-b --model-review model-c --model-lead model-a`.")
 NAMES_LEAD = (" Start every ready feature of each split yourself, at most 3 at once and never ask which to run. "
               "Features in After order: split tally: ")
 NAMED = {CASE: NAMES_LEAD + "count-lines, count-words, print-version.", TWO: NAMES_LEAD + "count-lines, line-report."}
@@ -196,10 +202,11 @@ class Variants(Repeat):
             folder = os.path.join(one["sandbox"], "specs", CASE)
             request = text.replace("__FOLDER__", folder).replace("__PRODUCTION__", os.path.join(
                 one["sandbox"], "production")).replace("__SPLITS__", "tally").replace("__STEP__", "project_step.py")
+            request += ANSWERS  # every lead is told the person's answers, to pass to project_step.py start
             self.assertTrue(prompt.startswith("/engineering-loop:project-lead " + request), name)
             rests.add(prompt.replace(request, "REQUEST").replace(one["sandbox"], "S"))
         self.assertEqual(len(rests), 1)
-        self.assertEqual(prompts[0], base_prompt(os.path.join(self.report()["runs"][0]["sandbox"], "specs", CASE),
+        self.assertEqual(prompts[0].replace(ANSWERS, ""), base_prompt(os.path.join(self.report()["runs"][0]["sandbox"], "specs", CASE),
                                                  os.path.join(self.report()["runs"][0]["sandbox"], "production"),
                                                  ["tally"], CASE))
         self.assertEqual(len({text for text in prompts}), 3)

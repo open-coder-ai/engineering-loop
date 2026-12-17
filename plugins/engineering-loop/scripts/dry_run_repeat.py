@@ -9,6 +9,7 @@ import tempfile
 
 import dry_run_agent
 import loop_paths
+import model_choice
 import project_run
 
 VARIANTS = "variants.json"
@@ -16,6 +17,7 @@ REPORT = "repeat-report.json"
 UNMEASURED = "unmeasured"
 KEEPS = ("__FOLDER__", "__PRODUCTION__", "__SPLITS__", "__STEP__ start --split", "__STEP__ run --feature",
          "__STEP__ tip", "__STEP__ finish", "__STEP__ resume")
+MODEL_ARGS = ("model_agents", *(f"model_{group}" for group in model_choice.ALL))
 SESSION = "00000000-0000-0000-0000-000000000000"  # what a dry print shows where a real run draws a fresh session id
 
 
@@ -36,6 +38,7 @@ def add_parser(commands, dry):
     rep.add_argument("--permissions", choices=project_run.PERMISSIONS, help="the mode of the item sessions "
                      "(default: the case's own)")
     rep.add_argument("--agent-command", help="the lead session's command instead of claude -p, as lead --agent-command")
+    model_choice.add_flags(rep)  # the person's answers: each lead is told them, to pass to project_step.py start
     rep.add_argument("--dry", action="store_true", help="print every run's command and caps, and start nothing")
     rep.set_defaults(run=lambda args: repeat(args, dry))
 
@@ -75,6 +78,7 @@ def planned_command(dry, case, sandbox, args, request=None):
         text = handle.read()
     mode = args.permissions or project_run.read_preflight(text)["permissions"]
     folder, specs = os.path.join(sandbox, "specs", case["name"]), os.path.join(sandbox, "specs")
+    request = None if request is None else request + model_choice.lead_note(model_choice.from_args(args))
     prompt = dry_run_agent.lead_prompt(folder, os.path.join(sandbox, "production"), splits, request,
                                        dry_run_agent.features_sentence(inner, splits))
     with tempfile.TemporaryDirectory() as scratch:
@@ -94,14 +98,14 @@ def print_dry(dry, case, args, order, folder, words):
         argv, mode, word = planned_command(dry, case, sandbox, args, words[name])
         extra = (["--permissions", args.permissions] if args.permissions else [])
         print(f"run {number} of {len(order)}: variant {name}, repeat {again} of {args.runs}")
-        print(f"  start: {tool} start --dir {sandbox} --case {case['name']} --layout 2 --lead agent"
+        print(f"  start: {tool} start --dir {shlex.quote(sandbox)} --case {case['name']} --layout 2 --lead agent"
               + "".join(f" {part}" for part in extra) + "")
-        print(f"  lead: {tool} lead {sandbox} --usd {args.usd:g} --hours {args.hours:g}"
+        print(f"  lead: {tool} lead {shlex.quote(sandbox)} --usd {args.usd:g} --hours {args.hours:g}"
               + (f" --model {args.model}" if args.model else ""))
         print(f"  lead session command: {shlex.join(argv)}")
         print(f"  caps: budget {args.usd:g} usd, time limit {args.hours:g} hour(s), permission mode {mode} "
               f"({word or 'set by the command itself'})")
-        print(f"  report: the checks of dry_run.py report {sandbox} --lead agent, read in code")
+        print(f"  report: the checks of dry_run.py report {shlex.quote(sandbox)} --lead agent, read in code")
     total = sum(args.usd for _ in order)
     print(f"sum of the caps: {len(order)} run(s) x {args.usd:g} usd = {total:g} usd (item sessions keep the "
           "preflight's caps and are not in this sum)")
@@ -148,12 +152,12 @@ def shown(usd):
 
 def start_and_lead(dry, case, args, sandbox, request):
     """Run start and then the lead, with the variant's request, in one fresh sandbox; return the lead's exit status."""
-    quiet = io.StringIO()
+    quiet, answers = io.StringIO(), {name: getattr(args, name, None) for name in MODEL_ARGS}
     with contextlib.redirect_stdout(quiet):
         dry.start(argparse.Namespace(dir=sandbox, case=case["name"], permissions=args.permissions, layout=2,
-                                     lead="agent"))
+                                     lead="agent", **answers))
         return dry.lead(argparse.Namespace(dir=sandbox, agent_command=args.agent_command, hours=args.hours,
-                                           usd=args.usd, model=args.model, dry=False, request=request))
+                                           usd=args.usd, model=args.model, dry=False, request=request, **answers))
 
 
 def tally(report):
@@ -208,7 +212,7 @@ def print_report(report, folder):
     if report["crashed"]:
         print(f"stopped: run {report['crashed']} crashed; no further run was started")
     print("each run's sandbox is kept: remove each with dry_run.py clean <its folder>, e.g. "
-          + (f"dry_run.py clean {report['runs'][0]['sandbox']}" if report["runs"] else "none were made"))
+          + (f"dry_run.py clean {shlex.quote(report['runs'][0]['sandbox'])}" if report["runs"] else "none were made"))
     print(f"report: {os.path.join(folder, REPORT)}")
 
 
@@ -225,6 +229,11 @@ def repeat(args, dry):
                        else "--runs must be 1 or more")
     if not args.dry and args.total_usd is None:
         raise dry.Stop("--total-usd is required unless --dry: the cap on all runs together")
+    if not args.dry:
+        try:
+            model_choice.require(model_choice.from_args(args), "this repeat")  # the lead's first step would refuse
+        except project_run.Refused as error:
+            raise dry.Stop(str(error)) from error
     order = schedule(names, args.runs)
     folder = os.path.realpath(args.dir) if args.dir else "<a new temp folder>"
     try:
@@ -259,6 +268,7 @@ def repeat(args, dry):
             entry["error"] = str(error)
         except Exception as error:  # fail closed on spend: record it, save, and start no further run
             entry["error"], report["crashed"] = f"{type(error).__name__}: {error}", number
+        keep_unless_passed(dry, sandbox, entry)
         try:
             entry["cost"] = dry.in_home(sandbox, run_cost, sandbox) if os.path.isdir(sandbox) else run_cost_none()
         except Exception:  # a cost that cannot be read is unmeasured, and the run is charged its cap
@@ -271,6 +281,17 @@ def repeat(args, dry):
     save(report, folder)
     print_report(report, folder)
     return 1 if report["stopped_for_cap"] or any(one.get("error") for one in report["runs"]) else 0
+
+
+def keep_unless_passed(dry, sandbox, entry):
+    """Record the run's result in the person's record as report does, so a plain clean keeps a run that did not pass."""
+    passed = bool(entry.get("checks")) and all(entry["checks"].values()) and not entry.get("error")
+    if not os.path.isdir(sandbox):
+        return
+    try:
+        dry.in_home(sandbox, dry.note_report, sandbox, not passed)
+    except (dry.Stop, OSError, ValueError) as error:
+        entry.setdefault("error", f"the result could not be recorded: {error}")
 
 
 def run_cost_none():

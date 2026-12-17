@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import PY, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -111,7 +111,8 @@ class Isolation(unittest.TestCase):
     def repeat(self):
         """Run two stand-in runs (one per variant); return the sandbox folders in order."""
         code, out, err = self.main("repeat", "--dir", self.folder, "--variants", "as-written,short", "--runs", "1",
-                                   "--usd", "5", "--total-usd", "60", "--agent-command", self.command)
+                                   "--usd", "5", "--total-usd", "60", "--agent-command", self.command,
+                                   *MODEL_FLAGS)
         self.assertEqual(code, 0, out + err)
         with open(os.path.join(self.folder, dry_run_repeat.REPORT), encoding="utf-8") as handle:
             runs = json.load(handle)["runs"]
