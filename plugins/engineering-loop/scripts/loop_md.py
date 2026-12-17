@@ -104,6 +104,8 @@ def read_text(path):
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
+        if os.name == "nt" and os.path.isdir(path):  # Windows refuses to open a folder: the same answer as elsewhere
+            stop(f"cannot check {shown(path)}: it is a directory")
         stop(f"cannot read {shown(path)}: {error.strerror}")
     try:
         if stat.S_ISDIR(os.fstat(descriptor).st_mode):

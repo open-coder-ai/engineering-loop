@@ -1,6 +1,6 @@
 ## How it works
 
-You type one idea, answer one message of questions, approve the plan once and merge one pull request.
+You type one idea, answer its questions at the start (one setup message, then the intake's), approve the plan once and merge one pull request.
 
 <p><a href="videos/how-it-works.mp4"><img src="videos/how-it-works.gif" width="100%" alt="How it works"></a></p>
 
@@ -32,7 +32,7 @@ See what happens stage by stage while the agents build, and what can stop them.
 
 ## Check and merge
 
-A script checks the result, and you open and merge the one pull request.
+A check of the result (shown here from the separate session-verdict plugin; this plugin's own end check is `project_step.py finish`), and you open and merge the one pull request.
 
 <p><a href="videos/check-and-merge.mp4"><img src="videos/check-and-merge.gif" width="100%" alt="Check and merge"></a></p>
 

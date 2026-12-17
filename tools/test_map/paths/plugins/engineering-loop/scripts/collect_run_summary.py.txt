@@ -25,6 +25,7 @@ test_gate_spec_lock
 test_gate_trial_refusals
 test_guard_scan
 test_keep_run_log
+test_lead_fix_3_skills
 test_lock_contention
 test_loop_md_bounded
 test_models
@@ -32,11 +33,13 @@ test_no_git
 test_project_close_finish
 test_run_log_background
 test_run_log_hook
+test_runlog_fix
 test_save_file_input
 test_save_findings_mentions
 test_save_findings_tidy
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity
+test_verify_fix_close
 test_windows_audit
 test_yagni_sm2

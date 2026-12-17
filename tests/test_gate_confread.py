@@ -21,7 +21,7 @@ from unittest import mock
 
 from gate_patch import patch_gate
 import helpers
-from helpers import BASH, SCRIPTS, RepoCase
+from helpers import BASH, SCRIPTS, RepoCase, bashed
 from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
@@ -360,8 +360,8 @@ class AcceptingAChange(ReadBack):
 
     def test_the_hook_sends_the_step_to_the_prompt_and_refuses_writes_of_the_baseline(self):
         """The command goes to the person's prompt; the baseline file is not writable by a command or a file tool."""
-        plugin = os.path.join(SCRIPTS, "loop_gate.py")
-        answer = self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo)
+        plugin = bashed(os.path.join(SCRIPTS, "loop_gate.py"))
+        answer = self.hook(f"python3 {plugin} accept-config --repo {bashed(self.repo)}", self.repo)
         self.assertIn('"ask"', answer or "")
         path = os.path.join(self.home, gate_confread.BASELINE)
         for command in (f"echo '{{}}' > {path}", f"rm {path}", f"cp /dev/null {path}", f"mv {path} {path}.x"):
@@ -546,7 +546,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertIn("not set", lines[0])
                 self.assertIn(repr(value), lines[0])
                 self.assertIn("accept-config", lines[0])
-                script = os.path.join(SCRIPTS, "loop_gate.py")  # the python found here, and the script where it is
+                script = bashed(os.path.join(SCRIPTS, "loop_gate.py"))  # the python found here, the script where it is, in /
                 self.assertIn(f'`{interpreter.command()} "{script}" accept-config', lines[0])
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
                 self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
@@ -613,10 +613,13 @@ class OnTheHook(ReadBack):
         """The person's step reaches its prompt; the same words with more after them do not skip the read-back."""
         self.start()
         self.config("core.hooksPath", "/x")
-        plugin = os.path.join(SCRIPTS, "loop_gate.py")
-        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
-        self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status",
-        self.repo) or "").lower())
+        plugin = bashed(os.path.join(SCRIPTS, "loop_gate.py"))
+        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {bashed(self.repo)}", self.repo) or "")
+        answer = self.hook(f"python3 {plugin} accept-config; git status", self.repo) or ""
+        self.assertIn('"permissionDecision": "deny"', answer)  # the block itself (the prompt names core.hooksPath too)
+        self.assertIn("Engineering loop: refused", answer)
+        self.assertNotIn('"ask"', answer)
+        self.assertIn("core.hookspath", answer.lower())
 
     def test_the_command_the_refusal_prints_reaches_the_prompt_while_the_block_holds(self):
         """The accept-config line the block prints (script and repo in double quotes) is asked, not refused."""

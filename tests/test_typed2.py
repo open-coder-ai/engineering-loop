@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, own_scripts, run_script
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
@@ -114,12 +114,12 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
         self.assertNotRegex(text, r"a person runs `[^`]*preflight\.py")
         self.assertRegex(text, r"Project mode: run `[^`]*preflight\.py\" check \[project folder\]` yourself")
         self.assertRegex(text_of("project-lead/SKILL.md"),
-                         r"`python \"[^`]*preflight\.py\" check \[project\]/\[split\]`; report each `fail`")
+                         r"`python \"[^`]*preflight\.py\" check \[specs repo\]/\[project\]/\[split\]`; report each `fail`")
 
     def test_every_stop_and_reopen_a_lead_meets_is_run_at_the_prompt(self):
         lead = text_of("project-lead/SKILL.md")
         self.assertIn("until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop", lead)
-        self.assertIn("`onboard.py doctor --fix` and `folder_backend.py snapshot`, run the same way.", lead)
+        self.assertIn("`onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.", lead)
         self.assertIn("`project_step.py reopen`, run at the permission prompt", lead)
         self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/SKILL.md"))
 
@@ -181,7 +181,7 @@ class TheHook(unittest.TestCase):
     def answer(self, command, mode):
         """Send a pre-tool hook event and return its parsed answer, or None when the hook is silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.work, "session_id": "s-1",
-                   "tool_use_id": "toolu_1", "tool_input": {"command": command}}
+                   "tool_use_id": "toolu_1", "tool_input": {"command": own_scripts(command)}}
         if mode is not None:
             payload["permission_mode"] = mode
         env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""}

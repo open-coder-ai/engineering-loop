@@ -8,7 +8,7 @@ import loop_paths
 
 STATE_NAMES = ("status.json", "status.md", "approval.json", "tests-lock.json")
 SETTINGS_NAMES = ("engineering-loop.md", ".production-key")
-GLOB = re.compile(r"[*?[]")
+GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a))
 BUILT = re.compile(r"\$|`")
 SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?")
 GLOB_LIMIT = 1000
@@ -63,7 +63,10 @@ def sequence(inner):
     first, last = (int(found.group(1)), int(found.group(2))) if numbers else (ord(found.group(4)), ord(found.group(5)))
     step = abs(int(found.group(3) or found.group(6) or 1)) or 1
     values = range(first, last + 1, step) if first <= last else range(first, last - 1, -step)
-    return [str(value) if numbers else chr(value) for value in values[:GLOB_LIMIT]]
+    ends = (found.group(1), found.group(2))
+    padded = numbers and any(re.match(r"-?0\d", end) for end in ends)  # {001..003} is 001 002 003, as bash writes it
+    width = max(len(end) for end in ends) if padded else 0
+    return [f"{value:0{width}d}" if numbers else chr(value) for value in values[:GLOB_LIMIT]]
 
 
 def braces(word):

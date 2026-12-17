@@ -29,6 +29,8 @@ LIBRARIES = (
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
+    "preflight_commands_why.py",  # CHECK6-CAUSE: imported by preflight_commands.py, no CLI
+    "project_net.py", "project_guard_merge.py",  # LEAD-FIX-2: imported by project_run.py and project_guard_run.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
@@ -42,6 +44,7 @@ LIBRARIES = (
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
+    "specs_remote.py",  # SPECS-REMOTE-STEP: a person's step that gives the specs repo its remote; not a stage's check
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
@@ -79,6 +82,7 @@ LIBRARIES = (
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
+    "gate_heredoc_data.py", "person_step_script.py",
     # H5b gate_gitrepo split
     "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
     "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
@@ -89,7 +93,7 @@ LIBRARIES = (
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_keep.py", "loop_migrate_check.py", "loop_paths_remotes.py", "loop_paths_lock.py",
     # F-EL-WINNATIVE: the snapshot's folder calls (descriptors, or Windows handles), imported by loop_paths.py
     "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split
@@ -120,6 +124,7 @@ LIBRARIES = (
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_repeat_report.py",  # the report of dry_run.py repeat, imported by dry_run_repeat.py; not drawn
     "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
@@ -157,6 +162,7 @@ LIBRARIES = (
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
+    "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "ignore_build_output.py",  # EL-G1: setup runs it once for a new repo; it checks nothing, so it is not drawn
@@ -170,7 +176,8 @@ LIBRARIES = (
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
+    "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
@@ -191,6 +198,8 @@ LIBRARIES = (
     "verify_folder.py",  # TEMPORARY (SC-3e): library of verify_checkout.py, run_in_checkout.py and verify_record.py; not drawn
     "close_review.py",  # TEMPORARY (SEC-1c): the close review's stop; drawn when SEC-1d and SEC-1e wire it into ship and finish
     "ship_folder.py",  # TEMPORARY (SC-3f): library of keep_run_log.py's folder mode; not drawn
+    # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
+    "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
 )

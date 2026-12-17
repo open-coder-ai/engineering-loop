@@ -61,7 +61,11 @@ def idle_notice(**more):
 
 
 class Background(Case):
-    """A background agent's start is closed by its completion notice, with its tokens, and never by hand."""
+    """A background agent's start is closed by its completion notice, with its tokens, and never by hand.
+
+    SubagentStop is not wired in hooks/claude-hooks.json (the owner's edit): the `hook("stop")` calls below drive the
+    hook's `stop` branch directly, so they prove the sweep and not that it runs when an agent finishes. The sweep that
+    does run in a real session is the one the next Agent call's pre and post hooks make."""
 
     def setUp(self):
         """Make the spec folder and a transcript file the hook is told about."""

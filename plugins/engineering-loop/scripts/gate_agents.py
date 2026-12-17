@@ -4,6 +4,7 @@ Claude Code is the default (no agent named): its input and its refusal are untou
 `loop_gate.py hook --agent NAME`; the sources of each shape are in hooks/AGENTS-HOOKS.md.
 """
 import json
+import os
 import re
 
 AGENTS = ("claude", "copilot", "cursor", "codex", "droid", "gemini", "kimi", "opencode")
@@ -89,12 +90,39 @@ def shell_patch_paths(command):
     return patch_paths(command)
 
 
+FOLDER_KEYS = ("dir_path", "workdir")  # Gemini's run_shell_command and OpenCode's (and Codex's) shell: where it runs
+
+
+def folder_of(given, cwd):
+    """Return the folder a shell call names for where it runs, read against the session folder; cwd when it names none.
+
+    A value that is not text, or a relative one with no session folder to read it against, cannot be read: TypeError.
+    """
+    named = [(key, given[key]) for key in FOLDER_KEYS if key in given and given[key] is not None]
+    if not named:
+        return cwd
+    for key, value in named:
+        if not isinstance(value, str):
+            raise TypeError(f"{key} is not text")
+    value = named[0][1]
+    if not value.strip():
+        return cwd
+    value = os.path.expanduser(value)
+    if os.path.isabs(value):
+        return value
+    if not isinstance(cwd, str) or not cwd:
+        raise TypeError(f"{named[0][0]} is relative and the session folder is unknown")
+    return os.path.join(cwd, value)
+
+
 def one(agent, tool, given, cwd, session):
     """Return one tool call as Claude Code's hook input."""
     if not isinstance(tool, str):
         raise TypeError("the tool name is not text")
     found = TOOLS[agent].get(tool, tool)
     given = objectof(given)
+    if found == "Bash":
+        cwd = folder_of(given, cwd)
     if "patch" in tool.lower() and found != "Bash":  # any agent's patch tool, whatever key holds the patch text
         if not texts(given):
             raise TypeError("the patch is not text")

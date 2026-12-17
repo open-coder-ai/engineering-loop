@@ -40,5 +40,9 @@ Notes on what each source does not settle:
 - Kimi: hooks are read only from `~/.kimi/config.toml`; the file is a block to append, with the plugin path to fill in.
   Its docs say every hook failure and timeout is allowed (fail open); a refusal in the nested form is a block.
 - Gemini: an extension's hooks are `hooks/hooks.json` and `${extensionPath}` is substituted there.
+- Gemini and OpenCode name the folder a shell call runs in: Gemini's `run_shell_command` takes `dir_path`, OpenCode's
+  shell tool `workdir` (read from the vendors' published tool schemas, not measured in a live agent). The adapter judges
+  the call in that folder (a relative one against the session folder); a value that is not text is refused.
+- OpenCode has no prompt, so an `ask` answer of the gate is thrown as a refusal with the prompt's text.
 - Tools the adapter does not name (a read, a search, an agent's own tool) pass through as a call with no command: they are
   not judged, as in the Claude Code hook, whose matcher names only the shell and file-writing tools.

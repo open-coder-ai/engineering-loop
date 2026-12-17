@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import PY, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -111,7 +111,8 @@ class Isolation(unittest.TestCase):
     def repeat(self):
         """Run two stand-in runs (one per variant); return the sandbox folders in order."""
         code, out, err = self.main("repeat", "--dir", self.folder, "--variants", "as-written,short", "--runs", "1",
-                                   "--usd", "5", "--total-usd", "60", "--agent-command", self.command)
+                                   "--usd", "5", "--total-usd", "60", "--agent-command", self.command,
+                                   *MODEL_FLAGS)
         self.assertEqual(code, 0, out + err)
         with open(os.path.join(self.folder, dry_run_repeat.REPORT), encoding="utf-8") as handle:
             runs = json.load(handle)["runs"]
@@ -162,9 +163,9 @@ class Isolation(unittest.TestCase):
         self.assertNotIn(self.work(first), self.seen(second))
         self.assertNotIn(self.work(second), self.seen(first))
         with open(os.path.join(first, "loop-home", "repos.json"), encoding="utf-8") as handle:
-            mine = handle.read()
-        self.assertIn(os.path.join(first, "production"), mine)
-        self.assertNotIn(os.path.join(second, "production"), mine)
+            roots = [os.path.normcase(entry["root"]) for entry in json.load(handle)["projects"].values()]  # not the raw text: JSON escapes a backslash
+        self.assertIn(os.path.normcase(os.path.join(first, "production")), roots)
+        self.assertNotIn(os.path.normcase(os.path.join(second, "production")), roots)
 
     def test_the_changed_remote_refusal_still_holds_for_a_repo_whose_origin_is_changed(self):
         first, second = self.repeat()

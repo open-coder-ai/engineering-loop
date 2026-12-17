@@ -122,8 +122,12 @@ builder and reviewer agents included).
    starts `non-blocking:` (the default `report` mode, also when the line is absent, lists what would block in enforce
    mode and exits 0) is information only: list it in the task's report and the PR body, and it never starts a fix
    round. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack id such as
-   `prevent`, or output you cannot read) is reported in the run summary with its text and is never counted as a clean
-   result. The driver's scan at merge stays the enforcement; this step is advisory and only finds it earlier.
+   `prevent`, or output you cannot read) is reported in the run summary with its text, and is never counted as a clean
+   result. Report the scan in the run summary on one line, exactly "layer-2 guard scan: [report|enforce] mode, [N]
+   findings", or, for an error, "layer-2 guard scan not run ([exit code]): [its text]", never a line starting "Guard
+   scan:": the driver's own block is the only `Guard scan:` text the run summary may hold, and the driver refuses any
+   other line with those words and a colon. The driver's scan at merge stays the enforcement; this step is advisory
+   and only finds it earlier.
 6. **Review.** Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
    (below), with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
@@ -138,7 +142,7 @@ builder and reviewer agents included).
    neither reviewer the other's findings. Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
    line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`, `findings-security.md` for the security
    reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
-   save its reply unchanged and in full, never retyped: Write it with the Write tool to a file of its own in `.run` and run
+   save its reply unchanged and in full, never retyped (the branch review's reply is the one cut, below): Write it with the Write tool to a file of its own in `.run` and run
    `save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`. The script refuses any
    other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
    correct) and records nothing. Read the file
@@ -219,9 +223,12 @@ outside spec step 6, and never build against it as written.
   branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each returns its findings as its reply, which you save to `[spec-folder]/.run/handoff/branch/findings-review.md` (the
-  security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`), as above; the branch
-  reviewer's reply ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review): save the lines
-  after it, not the heading, as the triage file below.
+  security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`) as above, except for the branch
+  reviewer's reply: it ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review), and the
+  save refuses a file whose last line is not the count line. Write the whole reply with the Write tool to
+  `reply-whole-findings-review.md` in `.run` (the record), write the lines before the `## Verdicts` line, ending with the
+  count line, none changed, to `reply-findings-review.md` and save that file; the lines after the heading, not the heading,
+  are the triage file below.
 - The full suite runs at the start of verify. Go straight on to verify in the same turn: asking whether to continue is a stop the rules do not allow.
   If any task is failed, stop and report. Where a fix round ends with blocking findings, the rules (Autonomy) say what
   follows: one more round, then the finding is listed as open; build asks the person nothing.

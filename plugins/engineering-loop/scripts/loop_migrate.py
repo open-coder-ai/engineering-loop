@@ -10,6 +10,7 @@ import uuid
 import loop_features
 import loop_paths
 from loop_md import console_replace, write_atomic
+from loop_migrate_check import check_apply, check_free  # noqa: F401
 from loop_paths import Failed, NotSet, run_git
 
 LEGACY = "project"
@@ -37,7 +38,7 @@ def sha256_of(path):
 def backlog_items(text):
     """Return [[id, title, milestone, lines]] for a layout-1 backlog's items; a malformed or repeated id refuses."""
     items, milestone, current = [], None, None
-    for line in text.splitlines():
+    for line in text.lstrip("\ufeff").splitlines():  # a byte order mark would hide the first heading
         heading = HEADING.match(line)
         if heading:
             current = [heading.group(1).rstrip(":"), (heading.group(2) or "").strip(), milestone, []]
@@ -244,15 +245,6 @@ def plan_names(items, given):
     return rows
 
 
-def check_free(paths, names, split):
-    """Refuse a name that is a split's or that a pushed loop/ branch already uses."""
-    for name in names:
-        if name == split:
-            raise Failed(f"{name} is the name of the split; a feature and a split never share a name")
-        if loop_features.pushed_branch(paths, name):
-            raise Failed(f"the branch loop/{name} exists on origin from an earlier run; choose another name")
-
-
 def inspect(paths, args):
     """Return the plan for the project folder, or None when there is nothing to do; refuse what is ambiguous."""
     folder, project = paths["folder"], os.path.join(paths["folder"], LEGACY)
@@ -287,6 +279,7 @@ def inspect(paths, args):
         plan_finished(paths, plan, project, status, specs)
     else:
         plan_singles(plan, specs, paths)
+    check_apply(paths, plan, project)
     return plan
 
 
@@ -453,7 +446,7 @@ def apply(paths, plan, args):
                              "and git log show where it stopped") from error
             done.append(label)
     finally:
-        os.remove(lock)
+        loop_paths.unlock(lock)
     if loop_features.in_git(paths) and loop_features.has_upstream(paths):
         loop_features.push(paths, "the layout 2 migration")
         done.append("pushed")

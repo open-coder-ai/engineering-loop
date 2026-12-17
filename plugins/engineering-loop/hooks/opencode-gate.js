@@ -22,7 +22,9 @@ function judge(tool, args, cwd) {
     if (!out) return ""
     try {
       const answer = JSON.parse(out)
-      return answer.permissionDecision === "deny" ? String(answer.permissionDecisionReason) : COULD_NOT_RUN
+      // OpenCode has no prompt, so an "ask" is a refusal that carries the prompt's text (what the person is asked to run)
+      const refused = answer.permissionDecision === "deny" || answer.permissionDecision === "ask"
+      return refused ? String(answer.permissionDecisionReason) : COULD_NOT_RUN
     } catch {
       return COULD_NOT_RUN
     }

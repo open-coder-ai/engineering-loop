@@ -1,5 +1,5 @@
 # Preflight: Add quiet hours
-<!-- Imported draft: every [to fill in] is for the person. check_backlog.py refuses the folder until they are filled. -->
+<!-- Imported draft: every [to fill in] is for the person. Fill each one in before you approve; nothing refuses the folder while one is left. -->
 - Production repo: [to fill in] · Default branch: [to fill in]
 - Project branch: project/openspec-split · Status checks required on it: [to fill in]
 - Install: `[to fill in]` · Unit tests: `[to fill in]` · Integration tests: `[to fill in]`

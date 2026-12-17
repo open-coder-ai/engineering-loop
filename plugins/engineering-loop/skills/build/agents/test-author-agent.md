@@ -22,7 +22,7 @@ On a redirect: the diagnosis file.
 - Add a test the coverage rows do not list, or change the approach (its sections are the design): return "PLAN GAP"
   for a missing case or silent plan, never choose
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
-  and run it in the same command (the gate refuses each)
+  and run it in the same command (the gate may refuse these)
 
 ## Red flags
 No line yet: none has a recorded source.
@@ -55,6 +55,6 @@ Test files, named for the bug, and change nothing else: never an existing locked
 code for the reason the finding gives; the orchestrator agent runs it and records the red run.
 
 ## Return
-The test files, and `[spec-folder]/.run/handoff/T[nn]/test-notes.md`: one line per test (name, kind, requirement,
+The test files, and `[spec-folder]/.run/handoff/T[nn]/test-notes.md` (read it first when it exists: a Write to an unread file fails): one line per test (name, kind, requirement,
 what it proves),
 the failing output, and any TEST QUESTION or PLAN GAP lines.

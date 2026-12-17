@@ -369,6 +369,26 @@ class Add(Features):
             self.assertEqual(self.features("add", "--name", "csv-export")[0], 2)
         self.assertFalse(os.path.exists(self.where("release-1", "csv-export")))
 
+    def test_a_commit_that_fails_after_the_files_were_staged_leaves_nothing_staged(self):
+        self.ok("split", "add")
+        real = loop_paths.must
+
+        def must(paths, what, *args, **kwargs):
+            """Stage for real, then fail the commit (no identity, a full disk, a hook)."""
+            if what == "commit the files":
+                raise loop_paths.Failed("could not commit the files (set user.name and user.email)")
+            return real(paths, what, *args, **kwargs)
+        before = self.git("status", "--porcelain", repo=self.specs)
+        with mock.patch.object(loop_paths, "must", must):
+            code, _, err = self.features("add", "--name", "csv-export")
+        self.assertEqual(code, 2, err)
+        self.assertIn("could not commit", err)
+        self.assertFalse(os.path.exists(self.where("release-1", "csv-export")))
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), before)
+        self.assertEqual(self.git("diff", "--cached", "--name-only", repo=self.specs), "")
+        self.ok("add", "--name", "csv-export")  # the name is free again, and a plain commit carries nothing stale
+        self.assertEqual(self.git("diff", "--cached", "--name-only", repo=self.specs), "")
+
 
 class Race(Features):
     """Two sessions picking one name: one wins, the other stops, nothing is renumbered or suffixed."""
@@ -923,6 +943,8 @@ class HostileNames(Features):
     def test_the_recover_note_names_a_lost_feature_escaped(self):
         """The recover note "lost <name>: ..." prints the name escaped (a name comes from an unvalidated git path)."""
         for form, hostile in HOSTILE_FORMS.items():
+            if os.name == "nt" and any(ord(char) < 32 for char in hostile):
+                continue  # Windows cannot name a folder with a control character: the claim file is not there to read
             with self.subTest(form=form):
                 name = "f" + hostile + "x"
                 real = loop_features.reservations

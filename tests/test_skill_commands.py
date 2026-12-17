@@ -26,10 +26,13 @@ HELPERS = {
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
+    "project_net.py",  # LEAD-FIX-2: brief network failures and their count; imported by project_run.py, no CLI
+    "project_guard_merge.py",  # LEAD-FIX-2: a merge's scans and what they keep; imported by project_guard_run.py, no CLI
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # EL-TOOLCHAIN: the venv table and its provisioning; imported by preflight_commands.py and project_run.py, no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
+    "preflight_commands_why.py",  # CHECK6-CAUSE: the cause and output tail of a failed check-6 command; imported by preflight_commands.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
@@ -77,6 +80,7 @@ HELPERS = {
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
+    "gate_heredoc_data.py", "person_step_script.py",
     # H5b gate_gitrepo split
     "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
     "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
@@ -87,7 +91,7 @@ HELPERS = {
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_restore.py", "loop_paths_keep.py", "loop_migrate_check.py", "loop_paths_remotes.py", "loop_paths_lock.py", "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split
     "check_backlog_consistency.py",  # ES-2: what a later preflight reads, found by `check`; imported by check_backlog.py
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_links.py", "check_backlog_mock.py",
@@ -117,6 +121,7 @@ HELPERS = {
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_repeat_report.py",  # the report of dry_run.py repeat (imported by dry_run_repeat.py)
     "dry_run_home.py",  # a dry run's loop-home and record helpers (DR-ISO-1)
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
@@ -148,13 +153,15 @@ HELPERS = {
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
+    "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
     "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",
@@ -170,6 +177,8 @@ HELPERS = {
     "folder_step.py", "person_step_lead.py",  # TYPED-2: the snapshot step's grant check and its word order; imported, no CLI
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
+    # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
+    "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: the approval chain readers of check_backlog.py and project_verify.py; no command
 }

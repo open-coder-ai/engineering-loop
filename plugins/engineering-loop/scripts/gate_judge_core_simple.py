@@ -5,6 +5,7 @@ import gate_options
 import gate_push
 import gate_trust
 import gate_unread
+import gate_wrappers
 import person_step
 import re
 from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS
@@ -15,6 +16,19 @@ from gate_gitrepo import (
 from gate_judge_core_names import EDITORS, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRITERS
 from gate_judge_core_texts import PREFLIGHT_REPO_REFUSAL
 from gate_shell import git_folder, option_pairs, program_name, subcommand
+
+
+LOOKALIKE_REFUSAL = ("person step: {word} is not this plugin's own {script}. A person's step is sent to the person's "
+                     "prompt only when it runs the plugin's own file (a look-alike of the same name is the agent's "
+                     "code, which the prompt's text would vouch for); run it by the plugin's own scripts path.")
+
+
+def stuck_read(rest, index):
+    """Say whether the words are the one git command guardrails.md has a sub-agent run in a repo git cannot read:
+    `git [-C <path>] rev-parse --git-dir`, which writes nothing and prints git's own reason on stderr."""
+    pairs = option_pairs(rest[:index])
+    return rest[index:] == ["rev-parse", "--git-dir"] and len(rest[:index]) == 2 * len(pairs) \
+        and all(flag == "-C" for flag, _ in pairs) and all(token == "-C" for token in rest[:index][::2])
 
 
 class JudgeCoreSimple:
@@ -35,6 +49,9 @@ class JudgeCoreSimple:
         """Return the findings of the loop's rules for one simple command."""
         step = person_step.step_of(tokens)
         if step:
+            word = person_step.script_word(tokens, person_step.STEPS)
+            if not person_step.LIVE.search(word or "") and not person_step.own_script(word, step[0], folder):
+                return [LOOKALIKE_REFUSAL.format(script=step[0], word=word or "-m")]
             self.steps.append((*step, folder))
         preflight = person_step.script_call(tokens, ("preflight.py",))
         if preflight and "repo" in preflight[1] and gate_unread.item_session():
@@ -65,6 +82,8 @@ class JudgeCoreSimple:
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
+        if gate_wrappers.runs_later(tokens, program_name):
+            return self.unreadable(folder, f"{program} runs a script later, outside this hook")
         if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
             return self.unreadable(folder, "a brace list builds the program")
         if EXPANSION.search(tokens[0]) and "\n" not in tokens[0]:
@@ -90,7 +109,7 @@ class JudgeCoreSimple:
             and gate_push.options_unreadable(text, rest[:index], word) else []
         where = target if resolved else folder
         if stuck_repo(where) and "." not in (subcommand(rest, GIT_VALUE_FLAGS)[1] or ""):  # git-x.sh is no command
-            return [stuck_refusal(stuck_repo(where))]
+            return [] if stuck_read(rest, index) else [stuck_refusal(stuck_repo(where))]
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))

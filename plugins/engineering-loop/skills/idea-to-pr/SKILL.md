@@ -18,7 +18,10 @@ Say one line when each stage starts and ends: intake, plan, each item, judging, 
 If the input is `finish [split]`, run only this. It starts no session, opens nothing and merges nothing.
 1. From the production repo, run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish`, adding
    `--split [split]` when more than one split is started (it refuses and lists them; never pick one yourself). Exit 2 or a refusal: report its text, change nothing. Exit 1 means the split is incomplete or stopped (the reason
-   is in `status.json`); the record is still written when the branch is green, so carry on and say so.
+   is in `status.json`); the record is written when the branch is green and no blocking close finding is open, so
+   carry on and say so. With a blocking close finding open for the branch head, `finish` prints `finish: refused` and
+   writes no record, even on a green branch: report the finding, which the close review's fix or a person's
+   `close_review.py accept-finding` settles, then run `finish` again.
 2. `finish` checks every merged feature's commit against git, writes `project-verify.md` in the split folder (unless a
    current one stands, so a filled-in record is never overwritten), updates `status.json` and commits both. Read the
    record and `status.json`.
@@ -49,9 +52,10 @@ and the challenger judge the finished folder.
 
 0. **Setup, the split and the models: one message, first and once.** Run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the production repo first. Whatever it says, the
-   person gets exactly one message of questions before the intake's own, and its first question is the split:
-   which split this work belongs to, with `release-1` as the recommended answer (the default `release-N`, the next
-   free number when one exists; when several open splits exist, list them and let the person choose).
+   person gets exactly one message of questions before the intake's own, and the split is one of its questions
+   (setup lists it last; its place in the batch does not matter): which split this work belongs to, with `release-1`
+   as the recommended answer (the default `release-N`, the next free number when one exists; when several open
+   splits exist, list them and let the person choose).
    - Exit 1 (setup has not run): follow the `engineering-loop:setup` skill now. Its one message carries the split
      question and the four models, so ask neither again.
    - Exit 0, and the settings file's "Models" line names all four groups: use them; the split question is the one
@@ -102,7 +106,7 @@ and the challenger judge the finished folder.
    per screen, tied to the features that build it.
 7. **Repository, then features.** Before the feature files, so the split is approved once: write `preflight.md`'s
    repository lines (production repo and default branch, install and test commands, CI) and run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [project]/[split]` from the production repo. It runs only
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [specs repo]/[project]/[split]` from the production repo. It runs only
    preflight's repository checks (origin has the default branch, read from origin itself; the specs repo has a
    remote; the test commands pass on origin's default branch; check 5 prints what GitHub says about required status
    checks on the default branch, and that line is a fact, not a verdict) and needs no approval. Then read
@@ -116,7 +120,8 @@ and the challenger judge the finished folder.
    refspec, no second command): the app shows the person the commits and files and the push runs only on their Allow.
    It is allowed only before any split of the project is approved; any other push to the default branch stays refused.
    If the person denies it or the call is refused, stop and say what was not pushed; never ask the person to type it.
-   Give the specs repo a remote the same way the person's prompts go; run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
+   A `fail` of check 3 because the specs repo has no remote: ask the person for the address of the empty repository they made for the specs (https or ssh), then run
+   `python [plugin scripts path]/specs_remote.py add [specs repo] [address]` as its own Bash call. It is a person's step: the app shows the person the address and the specs repo, and it runs only on their Allow; if they deny it or the call is refused, stop and say there is no remote. It is the only way the specs repo gets a remote: the gate refuses `git remote add` there, and you never work around it, with `gh repo create --push` or anything else. Run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then read the `feature.md` it created (a Write to an unread file fails) and fill it
@@ -139,10 +144,10 @@ and the challenger judge the finished folder.
    leave the segment out for every pack). Never put a pack in `Policies:`, which is Chock's. Name no pack from memory.
    The driver delivers each feature to the project branch by fast-forward; there is no merge setting to choose.
 9. **Check.** First copy rules.md's Sensitive paths into the settings file with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [project]/[split]` (the person never edits that line; if it
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [specs repo]/[project]/[split]` (the person never edits that line; if it
    stops because the settings file lists a path rules.md does not, add that path to rules.md and run it again). Then
-   run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]` and fix what it
-   refuses, and `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [project]/[split]` from the production repo:
+   run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [specs repo]/[project]/[split]` and fix what it
+   refuses, and `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [specs repo]/[project]/[split]` from the production repo:
    every check but the approval, the agent probe and the settings lines. Fix each `fail` that comes from a file you wrote
    (`preflight.md`, `rules.md`, the settings file) before the reviewers start, so the person never edits a line you
    wrote. A `fail` of the machine (a program, a key, the agent tool) is the person's: put it in the summary with the
@@ -187,7 +192,7 @@ and the challenger judge the finished folder.
      an edited split document stops `resume` because the approved content changed after the run began; approving again
      does not clear that for a started split: the route is `project_run.py amend`, the edit, `approve`, then `resume --approval HASH`,
      or `amend --cancel` to abandon it, each run by you at the app's permission prompt, see `## Amend`), the split
-     budget reached, the "Stop after" run of failed or parked features (each feature counts once; the person's `resume` lifts the stop), a red project branch after a repair run, a
+     budget reached, the "Stop after" run of failed or parked features (each feature counts once; only the person's `resume --lift-stop` lifts the stop), a red project branch after a repair run, a
      stop request;
    - that each feature reaches the project branch by fast-forward through the driver, with no pull request;
    - that nothing merges into the default branch;
@@ -201,21 +206,22 @@ and the challenger judge the finished folder.
    the next command asks them at the app's permission prompt: their Allow is their approval, Deny stops it. Approval has
    two levels: the split documents, then each feature. Run `approve` yourself with the Bash tool, one
    command on its own, every word written out (the plugin's script path in full, no `$` or backtick, or the gate refuses it):
-   `python [plugin scripts path]/check_backlog.py approve [project]/[split] --features [a,b] --by [name]`, `[name]` being
+   `python [plugin scripts path]/check_backlog.py approve [specs repo]/[project]/[split] --features [a,b] --by [name]`, `[name]` being
    the person's name as they give it. That approves the split and only the named features in one grant; a feature not named
-   is not approved. To approve the documents alone use `approve [project]/[split] --by [name]`; to approve one later feature
-   of an approved split use `approve [project]/[split]/[feature] --by [name]`. Never run one in a permission mode that does
+   is not approved. To approve the documents alone use `approve [specs repo]/[project]/[split] --by [name]`; to approve one later feature
+   of an approved split use `approve [specs repo]/[project]/[split]/[feature] --by [name]`. Never run one in a permission mode that does
    not prompt (the gate refuses it there) and never with an agent marker unset; a refusal is reported, not worked around.
    `approve` writes `approval.json` and the settings lines
-   and commits nothing: once it exits 0, commit `[project]/[split]/approval.json`, each approved feature's
-   `[project]/[split]/[feature]/approval.json`, and the settings file `[project]/[split]/engineering-loop.md`, by file, as
+   and commits nothing: once it exits 0, commit `[specs repo]/[project]/[split]/approval.json`, each approved feature's
+   `[specs repo]/[project]/[split]/[feature]/approval.json`, and the settings file
+   `[specs repo]/[project]/[split]/engineering-loop.md`, by file, as
    above. Never edit the folder after it.
 11. **Lead the project.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
-    verify-approval [project]/[split]`, then the same `verify-approval` for each approved
-    `[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`
+    verify-approval [specs repo]/[project]/[split]`, then the same `verify-approval` for each approved
+    `[specs repo]/[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [specs repo]/[project]/[split]`
     from the production repo; report each `fail` and stop on one. A `fail` of check 7 (outside programs), 8 (keys) or 11
     (the agent probe) that the person decides to accept for this split is recorded, with their name and reason, by
-    `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight_accept.py" accept-check [project]/[split] --check [N] --by [name] --reason [why]`,
+    `python [plugin scripts path]/preflight_accept.py accept-check [specs repo]/[project]/[split] --check [N] --by [name] --reason [why]`,
     run with the Bash tool as one command, every word written out: the person's Allow at the app's permission prompt is
     the acceptance, Deny records nothing. It holds for this approval only; `preflight.py check` then passes that check as
     "accepted by [name]: [reason]" and still stops on every other `fail`. Never set an environment variable to get past a check. On every `pass` or `skipped` load `engineering-loop:project-lead` and
@@ -269,7 +275,7 @@ Allow is the step, their Deny stops it (a refusal is reported, never worked arou
    command of Intake step 9, fix each blocking finding at the folder and
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
 6. **Approve and re-pin.** Show the person the record and what changed. They approve at the permission prompt, as
-   Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
+   Intake step 10 says: `approve [specs repo]/[project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
    needs the person's approval again after a split change). `approve` prints `approved content: HASH` (12 hex digits)
    and, while an amendment is open, the next command; copy `HASH` from that line and run, at the prompt,
    `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`.
@@ -286,4 +292,4 @@ A feature-only change (a new feature, or an edit of an unstarted feature's own f
 changed) is not an amendment. A feature-only change does not re-pin and is not recorded in `amendments.md`, which
 holds one block per re-pin. Record its reason in the new or changed feature's own `spec.md`: its feature approval
 covers it, and `check` accepts it with no finding. The person approves that feature with `approve
-[project]/[split]/[feature] --by [name]`.
+[specs repo]/[project]/[split]/[feature] --by [name]`.

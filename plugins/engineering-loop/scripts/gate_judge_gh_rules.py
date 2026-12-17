@@ -1,5 +1,8 @@
 """The gh rules of the loop gate's judge: gh commands and pull requests."""
+import gate_folders
+import gate_layout2
 import loop_paths
+import os
 import re
 from gate_base import ALIAS_DEPTH, BRACES, BRANCH, EXPANSION, GH_VALUE_FLAGS, LOOP_REF, UNREADABLE, head_branch
 from gate_ghwords import (
@@ -15,6 +18,10 @@ from gate_judge_gh_names import (
     REVIEW_ENDPOINT, MERGE_ENDPOINT, PULL_ENDPOINT, PULL_CREATE, PULL_EDIT, GRAPHQL_UPDATE, GRAPHQL_MERGE,
     GRAPHQL_REF, GRAPHQL_REF_ANY, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CHECKS_ENDPOINT, GRAPHQL_CHECKS,
 )
+
+
+SPECS_CREATE_REFUSAL = ("specs repo: gh repo create --source adds a remote to a specs repo (and --push sends it), "
+                        "which an agent may not do by hand either. Only a person adds the specs remote.")
 
 
 class JudgeGhRules:
@@ -34,6 +41,28 @@ class JudgeGhRules:
             rest = [*rest[:index + 1], *after]
         return moved + self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
 
+    def repo_create(self, args, folder):
+        """Return the refusal for gh repo create --source naming a specs repo: gh adds the new repo as a remote there
+        (--remote names it) and --push sends the specs repo's branch, which `git remote add` and `git push` do not
+        allow an agent either. Without --source nothing local changes. A source built at run time is unreadable."""
+        source = None
+        for at, token in enumerate(args):
+            flag, equals, value = token.partition("=")
+            if flag in ("--source", "-s") and equals:
+                source = value
+            elif re.match(r"^-s.", token) and not token.startswith("--"):
+                source = token[2:]
+            elif token in ("--source", "-s") and at + 1 < len(args):
+                source = args[at + 1]
+        if source is None:
+            return []
+        if EXPANSION.search(source) or BRACES.search(source):
+            return self.unreadable(folder, "gh repo create --source names a folder built at run time")
+        place = os.path.realpath(os.path.join(folder, os.path.expanduser(source)))
+        if gate_layout2.is_specs_repo(place, gate_folders.known_specs()):
+            return [SPECS_CREATE_REFUSAL]
+        return []
+
     def gh_rules(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""
         index, word = subcommand(rest, GH_VALUE_FLAGS)
@@ -51,6 +80,8 @@ class JudgeGhRules:
                 return [f"gh alias {kind} changes what later gh commands mean, where the gate cannot follow. Only a "
                         "person sets gh aliases."]
             return []
+        if word == "repo" and subcommand(after, GH_VALUE_FLAGS)[1] == "create":
+            return self.repo_create(after, folder)
         if word == "config":
             kind = subcommand(after, GH_VALUE_FLAGS)[1]
             if kind == "set" and known(folder):

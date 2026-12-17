@@ -1111,6 +1111,7 @@ class LoopGate(RepoCase):
 
     def test_a_redirection_target_that_names_a_command_is_data_and_a_quoted_arrow_is_text(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.git("add", "src/export.py")  # a plain commit holds the index
         self.assertIsNone(self.hook("echo hi > 'git commit -am wip'"))
         self.assertIsNotNone(self.hook('git commit -m "a > b; c" 2>&1'))
 
@@ -1617,8 +1618,8 @@ class LoopGate(RepoCase):
             self.assertEqual(loop_gate.pushed_to(self.repo, ["origin"], ["-c", "remote.origin.pushurl=https://x/a"]),
                              ["https://x/a"])
             self.assertEqual(loop_gate.pushed_to(
-                self.repo, ["origin"], ["-c", f"url.https://h/.pushInsteadOf={sandbox}/"]),
-                [os.path.join("https://h/", "origin.git")])
+                self.repo, ["origin"], ["-c", f"url.https://h/.pushInsteadOf={os.path.join(sandbox, '')}"]),
+                ["https://h/origin.git"])  # the prefix is the sandbox and the system's separator, as the path is held
             self.assertEqual(loop_gate.pushed_to(self.repo, ["real"], []), ["https://github.com/example/app.git"])
 
     def test_R3_P1_a_dry_run_still_pushes_to_its_own_origin_with_ordinary_options(self):

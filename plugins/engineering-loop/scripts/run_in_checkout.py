@@ -120,8 +120,9 @@ def wait_for(process, command, seconds):
     """Wait for the command's leader for at most seconds, then sweep its group; return its exit code."""
     import project_run
     project_run.join_job(process)
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))  # so the cleanup below runs
+    for name in ("SIGTERM", "SIGHUP"):  # a terminate or a hang-up of this helper ends the command too
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, _frame: sys.exit(128 + number))  # so cleanup runs
     try:
         project_run.wait_leader(process, seconds)
     except subprocess.TimeoutExpired:
@@ -199,11 +200,14 @@ def main(argv=None):
         if refused is not None:
             return refused
     else:
-        recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        recorded, rewritten = verify_checkout.trusted_commit(checkout)
+        if rewritten:
+            stop(f"{checkout} is not what prepare recorded: its marker and the record in the loop's home name "
+                 "different commits")
         head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
         if head != recorded:
-            stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): "
-                 "it is not what was verified")
+            stop(f"{checkout} is at {head}, not at the commit prepare recorded: it is not what was verified")
         if os.path.realpath(checkout) not in verify_checkout.read_record():
             stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
     commands = allowed_commands()

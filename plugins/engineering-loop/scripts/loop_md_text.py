@@ -20,10 +20,62 @@ def fence_marker(line, open_marker):
     return marker if marker[0] == open_marker[0] and len(marker) >= len(open_marker) and not rest.strip() else None
 
 
-def section(text, heading):
-    """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped."""
-    lines, inside, fence = [], False, None
+# a level 1 or 2 heading as markdown reads it: up to three spaces before it, any blank run after the marks, and an
+# optional closing run of marks (`## X ##`); group 1 is the marks, group 2 the heading's text
+TOP_HEADING = re.compile(r"^ {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+
+
+_COMMENT_PART = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)|<!--")
+
+
+def _uncommented(line, in_comment):
+    """Return (the line without its HTML comments, whether a comment is still open at its end); code is literal."""
+    kept, at = [], 0
+    while True:
+        if in_comment:
+            end = line.find("-->", at)
+            if end < 0:
+                return "".join(kept), True
+            at, in_comment = end + 3, False
+            continue
+        for found in _COMMENT_PART.finditer(line, at):
+            if found.group(0) == "<!--":
+                kept.append(line[at:found.start()])
+                at, in_comment = found.end(), True
+                break
+        else:
+            kept.append(line[at:])
+            return "".join(kept), False
+
+
+def visible_lines(text):
+    """Return the text's lines as GitHub shows them: HTML comments dropped, fenced code kept as written."""
+    lines, fence, in_comment = [], None, False
     for line in text.splitlines():
+        if not in_comment:
+            marker = fence_marker(line, fence)
+            if marker:
+                fence = None if fence else marker
+                lines.append(line)
+                continue
+            if fence:
+                lines.append(line)
+                continue
+        line, in_comment = _uncommented(line, in_comment)
+        lines.append(line)
+    return lines
+
+
+def section(text, heading, raw=False):
+    """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped.
+
+    A heading matches when its words do (runs of spaces count as one); an HTML comment is not read, as it is not shown,
+    unless raw: a caller that looks for hidden HTML reads the text as written.
+    """
+    lines, inside, fence = [], False, None
+    wanted = " ".join(heading.lower().split())
+    text = text.lstrip("\ufeff")  # a BOM before the first heading is no part of it
+    for line in (text.splitlines() if raw else visible_lines(text)):
         marker = fence_marker(line, fence)
         if marker:
             fence = None if fence else marker
@@ -34,8 +86,9 @@ def section(text, heading):
             if inside:
                 lines.append(line)
             continue
-        if re.match(r"^#{1,2} ", line):
-            inside = line.strip().lower() == f"## {heading}".lower()
+        found = TOP_HEADING.match(line)
+        if found:
+            inside = len(found.group(1)) == 2 and " ".join((found.group(2) or "").lower().split()) == wanted
             continue
         if inside:
             lines.append(line)
@@ -43,8 +96,14 @@ def section(text, heading):
 
 
 def row_cells(line):
-    """Return the cells of one table line, outer pipes dropped and an escaped pipe read as a pipe."""
-    return [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(line.strip().strip("|"))]
+    """Return the cells of one table line, one outer pipe each side dropped and an escaped pipe read as a pipe.
+
+    As on GitHub, a row that starts '||' has an empty first cell: the second pipe is not an outer one.
+    """
+    text = line.strip()
+    text = text[1:] if text.startswith("|") else text
+    text = text[:-1] if re.search(r"(?<!\\)\|$", text) else text
+    return [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(text)]
 
 
 def table_rows(lines):

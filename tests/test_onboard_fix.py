@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, file_url, own_scripts, run_script
 import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
@@ -365,7 +365,7 @@ class HookAsks(unittest.TestCase):
     def answer(self, command, mode="auto"):
         """Send a pre-tool hook event and return the hook's parsed answer, or None when it is silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.work, "session_id": SESSION,
-                   "tool_use_id": "toolu_1", "tool_input": {"command": command}, "permission_mode": mode}
+                   "tool_use_id": "toolu_1", "tool_input": {"command": own_scripts(command)}, "permission_mode": mode}
         code, out, err = run_script("loop_gate.py", "hook", env={"ENGINEERING_LOOP_HOME": self.home,
                                                                    "ENGINEERING_LOOP_SPECS": ""},
                                     stdin=json.dumps(payload))
@@ -427,8 +427,7 @@ class Cli(unittest.TestCase):
                 handle.write("#!/bin/sh\n" + body)
             os.chmod(path, 0o700)
         self.env = {"PATH": self.bin, "LOG": self.log, "ENGINEERING_LOOP_HOME": os.path.join(self.top, "home"),
-                    "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
-                        SCRIPTS, "..", ".claude-plugin", "plugin.json"),
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": file_url(os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json")),
                     "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 
     def calls(self):

@@ -6,6 +6,7 @@ test_check_backlog
 test_command_census
 test_confirmation2_commands
 test_confirmation2_driver
+test_docs2
 test_driver_cleanup
 test_dry_run_agent
 test_dry_run_layout2
@@ -21,6 +22,7 @@ test_folder_mode_outside
 test_folder_mode_project_e2e
 test_folder_specs
 test_gate_deny_count
+test_gate_fix_l1
 test_gate_layout2
 test_gate_project_active
 test_gate_records_env
@@ -30,6 +32,7 @@ test_guard_packs_choice
 test_headless_agents
 test_headless_rules
 test_lazy_fetch_direct
+test_lead_fix_3_skills
 test_model_choice
 test_person_step
 test_preflight
@@ -71,8 +74,10 @@ test_project_run_progress
 test_project_stall
 test_project_state2
 test_project_step
+test_project_step_clone_restore
 test_project_step_parallel
 test_project_step_record
+test_project_step_repair_split
 test_project_step_retry
 test_project_suite_reach
 test_project_sync_layout2
@@ -89,6 +94,7 @@ test_record_placeholders
 test_review3_checks
 test_review3_driver
 test_run_in_checkout
+test_runlog_fix
 test_select_tests
 test_session_environment
 test_skill_commands

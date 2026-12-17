@@ -95,7 +95,7 @@ class ParkStops(test_project_deliver.ProjectLock):
         stopped = self.status["stopped"]
         self.assertIn("W002 is parked: changes an earlier item's locked test tests/test_export.py", stopped["reason"])
         self.assertIn("a person to read the reason; once its change is approved, a person runs project_run.py unpark "
-                      "--item W002 --repo PATH [--split SPLIT], then project_run.py resume",
+                      "--item W002 --repo PATH [--split SPLIT], then project_step.py resume (the lead) or project_run.py resume",
                       stopped["needs"])
         self.assertEqual(project_run.load_status(self.loop_ctx())["stopped"], stopped, "saved")
         code, said = self.unpark(test_project_unpark.PERSON)
@@ -130,7 +130,7 @@ class ParkStops(test_project_deliver.ProjectLock):
         self.assertEqual(code, 1, out)
         self.assertEqual(self.states(), {"W001": "merged", "W002": "parked", "W003": "ready"}, out)
         self.assertEqual(self.status["stopped"], {"reason": "W002 is parked: project branch moved",
-                                                  "needs": "a person to read the reason"})
+                                                  "needs": "the lead: project_step.py resume, then project_step.py retry --item W002"})
         self.assertEqual(self.sessions, [])
 
 

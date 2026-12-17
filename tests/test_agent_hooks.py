@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, SH
+from helpers import SCRIPTS, SH, file_url
 from test_state_integrity import MARKER, StateGateBase
 
 import gate_agents  # noqa: E402
@@ -310,7 +310,7 @@ class OpenCodePlugin(StateGateBase):
         script = ("import(process.argv[1]).then(async (m) => { const p = await m.EngineeringLoopGate({directory: "
                   "process.argv[2]}); try { await p['tool.execute.before']({tool: process.argv[3]}, "
                   "{args: JSON.parse(process.argv[4])}); } catch (e) { process.stdout.write('THROWN:' + e.message); } })")
-        done = subprocess.run(["node", "-e", script, os.path.join(HOOKS, "opencode-gate.js"), self.repo, tool,
+        done = subprocess.run(["node", "-e", script, file_url(os.path.join(HOOKS, "opencode-gate.js")), self.repo, tool,
                                json.dumps(args)], capture_output=True, text=True, env={**os.environ, **self.env}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout

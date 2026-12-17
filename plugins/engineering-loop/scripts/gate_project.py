@@ -20,6 +20,7 @@ LEAVES = {"merge": ("abort", "quit"), "rebase": ("abort", "quit", "show-current-
           "cherry-pick": ("abort", "quit"), "revert": ("abort", "quit"), "am": ("abort", "quit", "show-current-patch")}
 LISTS = ("list", "show-current", "set-upstream-to", "unset-upstream", "edit-description", "contains", "no-contains",
          "merged", "no-merged", "points-at", "remotes", "all")  # git 2.43: -v, --sort, --format still create one
+TODO_RUNS = ("exec", "x", "update-ref", "u")  # the todo lines that run a command or move a ref when the rebase goes on
 REVISION = re.compile(r"^:|[\^~]|@\{")  # :/text, :n:path, rev^, rev~n, rev@{n}: read as a revision, in doubt
 
 
@@ -152,6 +153,9 @@ def rebase_moves(found, names, state):
     if "update-refs" in names or state.update_refs and "no-update-refs" not in names:
         return "--update-refs (rebase.updateRefs), which moves every branch that points into what it rebases"
     if names & {"continue", "skip"}:
+        runs = state.todo is None or any(word in TODO_RUNS for word in state.todo)
+        if state.projects and runs:
+            return "continuing a rebase whose todo list has an exec or update-ref line, or cannot be read"
         return on_branch(state.rebasing or "", state)
     words = found.operands + found.paths
     named = words[:1] if "root" in names else words[1:2]
@@ -164,6 +168,7 @@ def fetch_moves(found, names, state):
         raise Unread("git fetch --stdin, refspecs from its input")
     words = found.operands + found.paths
     specs = [] if names & {"all", "multiple"} else words[1:]
+    specs += [value for name, value in found.options if name == "refmap" and value]  # --refmap=<spec> writes by it too
     hit = next((spec for spec in specs if fetched_onto(spec, state)), None)
     return f"writes {hit}" if hit else configured_hit(state)
 

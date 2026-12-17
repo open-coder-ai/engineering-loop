@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, file_url, run_script
 from test_onboard import MODELS, Onboard
 
 sys.path.insert(0, SCRIPTS)
@@ -66,7 +66,7 @@ class Doctor(unittest.TestCase):
         market = os.path.join(self.top, "market.json")
         with open(market, "w", encoding="utf-8") as handle:
             json.dump({"version": "99.0.0"}, handle)
-        self.env["ENGINEERING_LOOP_MARKETPLACE_URL"] = "file://" + market
+        self.env["ENGINEERING_LOOP_MARKETPLACE_URL"] = file_url(market)
         code, said = self.doctor()
         self.assertEqual(code, 1, said)
         self.assertIn("doctor: fix: plugin: version", said)
@@ -77,7 +77,7 @@ class Doctor(unittest.TestCase):
 
     def test_a_marketplace_that_cannot_be_read_is_skipped_not_failed(self):
         self.fake_gh()
-        self.env["ENGINEERING_LOOP_MARKETPLACE_URL"] = "file://" + os.path.join(self.top, "none.json")
+        self.env["ENGINEERING_LOOP_MARKETPLACE_URL"] = file_url(os.path.join(self.top, "none.json"))
         code, said = self.doctor()
         self.assertEqual(code, 0, said)
         self.assertIn("doctor: skip: plugin:", said)

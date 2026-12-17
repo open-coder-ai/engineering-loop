@@ -19,6 +19,8 @@ test_finding_check
 test_folder_mode_e2e
 test_folder_scripts
 test_gate_a4
+test_gate_fix_l1
+test_gate_folders
 test_gate_layout2
 test_gate_own_specs
 test_gate_spec_lock

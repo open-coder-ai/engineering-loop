@@ -4,4 +4,5 @@ test_git_routing
 test_retro_skill
 test_run_trace
 test_run_trace_agents
+test_runlog_fix
 test_skill_commands

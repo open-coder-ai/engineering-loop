@@ -142,7 +142,8 @@ class ClaudeCode:
 
     NAME = "claude"
     rows = None
-    TYPES = ("user", "assistant", "system", "summary", "file-history-snapshot", "queue-operation")
+    TYPES = ("user", "assistant", "system", "summary", "file-history-snapshot", "queue-operation", "attachment",
+             "derived-from")  # real transcripts open with an attachment or a derived-from row
 
     @staticmethod
     def recognise(first, whole):

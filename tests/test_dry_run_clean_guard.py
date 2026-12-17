@@ -56,10 +56,14 @@ class CleanGuard(Sandbox):
         documents = os.path.join(os.path.realpath(fake_home.name), "Documents")
         write(documents, "precious.txt", "keep\n")
         write(documents, MARKER, json.dumps({"token": "x"}))
+        for name in ("origin.git", "production", "specs"):  # what start builds: so only the home check can refuse it
+            os.makedirs(os.path.join(documents, name))
         self.forged(documents)
         env = {**self.person, "HOME": os.path.realpath(fake_home.name), "USERPROFILE": os.path.realpath(fake_home.name)}
         code, _, err = run_script("dry_run.py", "clean", documents, cwd=tempfile.gettempdir(), env=env)
         self.assertEqual(code, 2, err)
+        self.assertIn("a direct child of your home", err)
+        self.assertNotIn("lacks", err)
         self.assertTrue(os.path.exists(os.path.join(documents, "precious.txt")))
 
     def test_a_forged_record_and_marker_cannot_delete_a_folder_start_did_not_build(self):

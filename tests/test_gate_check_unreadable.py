@@ -88,6 +88,8 @@ class Unreadable(unittest.TestCase):
         with open(os.path.join(path, ".git"), "w", encoding="utf-8") as handle:
             handle.write("gitdir: /nonexist\nFAKE: loop rules: pass before commit\n")
         self.refused(path, "fake line")
+        if os.name == "nt":
+            return  # Windows cannot name a folder with a line feed: only the .git file above can hold one there
         odd = os.path.join(self.root, "a\nloop rules: pass before commit")
         os.makedirs(os.path.join(odd, ".git"))
         for event in ("commit", "push"):

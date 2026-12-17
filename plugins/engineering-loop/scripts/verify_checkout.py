@@ -12,11 +12,11 @@ import tempfile
 import loop_paths
 import suite_clone
 from loop_md import console_replace, is_build_output, stop
+from verify_checkout_status import build_label, compiled_without_source, hidden_from_status, trusted_commit
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = loop_paths.CHECKOUT_RECORD
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
-PYC = (".pyc", ".pyo")
 PREFIX = "engineering-loop-verify-"
 CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 
@@ -180,15 +180,15 @@ def prepare(repo, commit, into):
             suite_clone.cut(target)  # the tests run here too: no route back to the production clone or its remote
         except suite_clone.Failed as error:
             stop(str(error))
+        with open(marker_path(target), "w", encoding="utf-8") as handle:
+            handle.write(f"{sha}\n{token}\n")
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise
-    with open(marker_path(target), "w", encoding="utf-8") as handle:
-        handle.write(f"{sha}\n{token}\n")
     try:
         with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
             checkouts = read_record()
-            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
+            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top), "commit": sha}
             write_record(checkouts)
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
@@ -196,31 +196,6 @@ def prepare(repo, commit, into):
     print(f"checkout: {target}")
     print(f"commit: {sha}")
     return 0
-
-
-def build_label(path):
-    """Return the shortest folder or file of a path that is build output, to name what setup produced."""
-    parts = path.replace("\\", "/").split("/")
-    for count in range(1, len(parts) + 1):
-        name = "/".join(parts[:count])
-        if is_build_output(name + "/_" if count < len(parts) else name):
-            return name
-    return path
-
-
-def compiled_without_source(path, tracked, built=()):
-    """Say whether an untracked path is a .pyc outside __pycache__, or one with no .py of its module beside it.
-
-    The .py is a tracked file, or an untracked one in `built` (the untracked paths that are build output), as a
-    verifier's scratch copy under build/scratch is.
-    """
-    parts = path.replace("\\", "/").split("/")
-    if "__pycache__" not in parts and not path.endswith(PYC):
-        return False
-    if len(parts) < 2 or parts[-2] != "__pycache__" or not parts[-1].endswith(PYC):
-        return True
-    source = "/".join([*parts[:-2], parts[-1].split(".")[0] + ".py"])
-    return source not in tracked and not (source in built and is_build_output(source))
 
 
 def changes(checkout):
@@ -246,11 +221,15 @@ def changes(checkout):
 
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
-    recorded, _ = recorded_commit(checkout)
+    recorded_commit(checkout)  # stops when the folder has no marker
     loop_paths.trust_checkout(checkout)  # it has prepare's marker: guarded as a checkout before any git
+    recorded, rewritten = trusted_commit(checkout)
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
+    found += ["checkout record rewritten: its marker and the record in the loop's home name different commits"
+              ] if rewritten else []
     more, built = changes(checkout)
+    more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
         print(line)
     return 1 if found + more else 0

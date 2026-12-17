@@ -23,7 +23,7 @@ from gate_gitrepo_attacks import (  # noqa: F401
 from gate_gitrepo_scripts import SCRIPT_LIMIT, SHELL_SHEBANG, mentioned, read_script, script_of  # noqa: F401
 from gate_gitrepo_commits import (  # noqa: F401
     CAT_HEREDOC, HEREDOC_OPERATOR, MESSAGE_BYTES, NONBLOCK, amends, commit_subject, heredoc_subject, moves_head,
-    operands, short_flags,
+    index_only, operands, short_flags,
 )
 from gate_gitrepo_paths import MODE_WORD, directory_sources, sweep, written_paths  # noqa: F401
 from gate_gitrepo_specs import name_in_use, number_in_use, outside_run, specs_projects, state_file  # noqa: F401
@@ -128,7 +128,11 @@ def plain_name(token):
     text = gate_trust.local_path(token, WINDOWS or os.path.sep == "\\")
     head, tail = os.path.split(text.rstrip("/\\") or text)
     stripped = tail.rstrip(" .")
-    return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
+    if not stripped or tail in (".", ".."):
+        return text
+    joined = os.path.join(head, stripped)
+    base = text.rstrip("/\\") or text
+    return base if joined.replace("\\", "/") == base.replace("\\", "/") else joined  # keep the given slashes
 
 
 def feeds_writer(command):

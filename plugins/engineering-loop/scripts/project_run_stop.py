@@ -2,6 +2,7 @@
 import contextlib
 import os
 
+import check_backlog
 import loop_paths
 import project_trust
 import project_unpark
@@ -58,16 +59,20 @@ def stop_at_park(ctx, status, item):
         print(f"{item} is parked: the project branch moved on; next: project_step.py run {item_words(ctx, item)} "
               "(a catch-up session merges the branch in)")
         return
-    needs = "a person to read the reason"
-    if unpark_accepts(ctx, item, entry):
-        needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                  f"{WHERE}, then project_run.py resume {WHERE}")
+    approval = unpark_accepts(ctx, item, entry)
+    entry["approval"] = True if approval else None  # kept on the item: the loop clears the stop, this stays
+    needs = f"the lead: project_step.py resume, then project_step.py retry {item_words(ctx, item)}"
+    if approval:  # its change needs a person's approval: the lead reports it and stops, never resumes around it
+        needs = (f"a person to read the reason; once its change is approved, a person runs project_run.py unpark "
+                 f"{item_words(ctx, item)} {WHERE}, then project_step.py resume (the lead) or project_run.py resume "
+                 "(the driver)")
     print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
           f"retry {item_words(ctx, item)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
-    raise Stopped(reason, needs)
+    raise Stopped(reason, needs, person=bool(approval) or status["streak"] >= ctx["cfg"]["stop_after"],
+                  item=item if approval else None)
 
 
 STREAK_WORDS = "the run stopped after"  # the words of the `Stop after` stop, whoever raises it
@@ -81,7 +86,32 @@ def streak_stop(ctx, status):
     if status["streak"] < ctx["cfg"]["stop_after"]:
         return
     raise Stopped(f"{STREAK_WORDS} {status['streak']} failed or parked features ({', '.join(counted(status))})",
-                  "a person to read the reasons, then run project_step.py resume to go on")
+                  "a person to read the reasons, then run project_step.py resume --lift-stop to go on", person=True)
+
+
+def approval_hold(ctx, status, doing):
+    """Refuse, in an agent's shell, to go past an approval park that stands (its item parked, not yet unparked by a
+    person), by any path. A person's own terminal and a lead's granted `resume --lift-stop` are free."""
+    if ctx.get("lift_stop") or not check_backlog.agent_signal():
+        return
+    held = [name for name, entry in status["items"].items() if entry.get("state") == "parked" and entry.get("approval")]
+    if held:
+        raise Refused(f"{', '.join(held)} is parked and its change needs a person's approval: a person runs "
+                      f"project_run.py unpark for it before {doing}; never go around it")
+
+
+def person_hold(status):
+    """Return the reason of a stop only a person lifts, else None: the `Stop after` brake, or an approval park that
+    still stands (its item parked); an approval park whose item was unparked no longer holds."""
+    stop = status.get("stopped")
+    if not isinstance(stop, dict):
+        return None
+    item = stop.get("item")
+    if item and (status["items"].get(item) or {}).get("state") != "parked":
+        return None
+    if stop.get("person") or str(stop.get("reason")).startswith(STREAK_WORDS):
+        return stop["reason"]
+    return None
 
 
 def counted(status):

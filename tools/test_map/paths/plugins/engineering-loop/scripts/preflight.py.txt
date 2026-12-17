@@ -1,10 +1,12 @@
 test_approval_chain_layout2
 test_branch_grammar_single_source
 test_budget_one_verdict
+test_check6_cause
 test_check_backlog
 test_check_backlog_layout2
 test_command_census
 test_confirmation2_commands
+test_docs2
 test_dry_run_agent
 test_dry_run_isolation
 test_dry_run_layout2
@@ -24,6 +26,7 @@ test_git_routing
 test_guard_packs_choice
 test_headless_rules
 test_import_spec_publish
+test_intake_fix
 test_lazy_fetch_paths
 test_loop_migrate
 test_names_convention
@@ -67,6 +70,7 @@ test_review3_records
 test_review_fixes_record
 test_run_in_checkout
 test_run_in_worktree
+test_runlog_fix
 test_select_checks_layout2
 test_session_environment
 test_skill_commands

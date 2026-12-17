@@ -26,6 +26,7 @@ test_gate_deep_nesting
 test_gate_deny_count
 test_gate_dry_run_record
 test_gate_fail_closed
+test_gate_fix_l1
 test_gate_git_calls
 test_gate_git_options
 test_gate_hooks_failopen
@@ -51,6 +52,7 @@ test_gate_spec_lock
 test_gate_split
 test_gate_trust
 test_gate_unread_item
+test_gate_windows_forms
 test_gate_wrappers
 test_git_routing
 test_hook_seen_count

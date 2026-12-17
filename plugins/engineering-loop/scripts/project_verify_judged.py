@@ -9,13 +9,18 @@ import folder_lock
 import folder_specs_verify
 import loop_paths
 import verify_record
-from hidden_text import CODE_SPAN, COMMENT, HTML
+from hidden_text import COMMENT, HTML, strip_code
 from loop_md import section
 from project_verify_base import NOT_YET, CannotCheck, git_out, is_split, read, rows_of
 from project_verify_sections import goals_of, humans_of, rules_of
 
 SECTIONS = ("Commands run (real output)", "Every goal", "Every rule", "Every item", "Human checks still to do", "Scope")
 RESULTS = ("pass", "fail", "cannot tell")
+
+
+def html_hides(lines):
+    """Say whether a line holds HTML (a comment or a tag) outside a code span; each line is read in linear time."""
+    return any(HTML.search(strip_code(line)) for line in lines)
 
 
 def human_problems(text, inner):
@@ -31,12 +36,12 @@ def human_problems(text, inner):
     found += [f"{heading}: {name} has more than one row." for name in dict.fromkeys(ids) if ids.count(name) > 1]
     found += [f"{heading}: the row of {cells[0]} has {len(cells)} cells; it must have 3 (ID, check, items)."
               for cells in rows if len(cells) > 3]
-    lines = section(text, "Human checks still to do")
+    lines = section(text, "Human checks still to do", raw=True)  # as written: a comment is what it looks for
     hidden = [("a code fence", any(line.strip().startswith(("```", "~~~")) for line in lines)),
               ("<details>", any(re.match(r"\s*<details\b", line, re.I) for line in lines)),
               ("<pre>", any(re.match(r"\s*<pre\b", line, re.I) for line in lines)),
               ("lines indented as code", any(line.strip() and re.match(r" {4}", line.expandtabs(4)) for line in lines)),
-              ("HTML (a comment or a tag)", any(HTML.search(re.sub(CODE_SPAN, "", line)) for line in lines))]
+              ("HTML (a comment or a tag)", html_hides(lines))]
     found += [f"{heading}: the section holds {what}; write the table as a table, so a person sees the checks."
               for what, there in hidden if there]
     return found + [f"{heading}: the row of {cells[0]} differs from human-checks.md ({'; '.join(wanted[cells[0]])})."
