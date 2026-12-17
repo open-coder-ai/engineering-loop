@@ -21,6 +21,7 @@ test_ship_folder
 test_skill_commands
 test_skills_text_2
 test_typed2
+test_verify_fix2_folder
 test_verify_fix_checkout
 test_verify_fix_ship
 test_verify_folder

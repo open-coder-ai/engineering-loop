@@ -272,7 +272,27 @@ class Accept(CloseCase):
                         else os.environ.__setitem__("ENGINEERING_LOOP_HOME", old))
         person_step.write_grant("close_review.py", words, self.spec, "x", "toolu_1", "s-1")
         self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 0)
-        self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 1)  # the grant served once
+        written = self.accepted_bytes()
+        code, out = self.accept(env=env, reason="ok", cwd=self.spec)  # the row is accepted now, so it is not open
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.accepted_bytes(), written)
+
+    def test_a_mistyped_row_or_empty_reason_does_not_spend_the_grant(self):
+        self.review(findings(ROW))
+        env = {**self.env, **AGENT, person_step.SESSION_ENV: "s-1"}
+        old = os.environ.get("ENGINEERING_LOOP_HOME")
+        os.environ["ENGINEERING_LOOP_HOME"] = self.home
+        self.addCleanup(lambda: os.environ.pop("ENGINEERING_LOOP_HOME") if old is None
+                        else os.environ.__setitem__("ENGINEERING_LOOP_HOME", old))
+        for digest, reason in (("0" * 40, "ok"), (person_step_digest(ROW), "  ")):
+            words = ["accept-finding", self.spec, "--head", HEAD, "--row", digest, "--reason", reason]
+            person_step.write_grant("close_review.py", words, self.spec, "x", "toolu_1", "s-1")
+            self.assertEqual(self.accept(env=env, digest=digest, reason=reason, cwd=self.spec)[0], 2)
+            self.assertEqual(self.accept(env=env, digest=digest, reason=reason, cwd=self.spec)[0], 2,
+                             "the grant is still there for the next try")
+        words = ["accept-finding", self.spec, "--head", HEAD, "--row", person_step_digest(ROW), "--reason", "ok"]
+        person_step.write_grant("close_review.py", words, self.spec, "x", "toolu_2", "s-1")
+        self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 0)
 
     @person_only
     def test_it_is_refused_without_a_reason(self):

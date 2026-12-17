@@ -9,8 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.112.
+Version 0.3.119.
 
+- VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
+  folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
+  empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
+  interpreter's limit (`loop_paths._open_up` no longer recurses). Folder-mode `prepare` and `clean` change the
+  checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
+  "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
+  reason and the row before it spends the person's grant. A bare `claude.ai/code/<page-name>` link is no session link
+  (an id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
+  merge. Not changed: `check pr` with no close review begun (C-V-d1, awaiting a decision).
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the

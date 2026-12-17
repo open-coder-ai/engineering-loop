@@ -84,17 +84,19 @@ def _writable(path):
 
 
 def _open_up(path):
-    """Make every real folder under path enterable and listable, without following symlinks."""
-    try:
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            return
-        _writable(path)
-        with os.scandir(path) as entries:
-            children = [entry.path for entry in entries]
-    except OSError:
-        return
-    for child in children:
-        _open_up(child)
+    """Make every real folder under path enterable and listable, without following symlinks (no recursion: a tree
+    deeper than the interpreter's limit is opened as well)."""
+    pending = [path]
+    while pending:
+        here = pending.pop()
+        try:
+            if not stat.S_ISDIR(os.lstat(here).st_mode):
+                continue
+            _writable(here)
+            with os.scandir(here) as entries:
+                pending += [entry.path for entry in entries]
+        except OSError:
+            continue
 
 
 REMOVE_PASSES, REMOVE_SECONDS = 5, 2.0  # how hard the loop tries to delete a private folder a writer keeps filling

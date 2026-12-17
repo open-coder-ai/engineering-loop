@@ -163,12 +163,6 @@ def check(args):
 
 def accept(args, argv):
     """A person's step: accept one open blocking row for this head with a reason; return the exit code."""
-    signal = check_backlog.agent_signal()
-    if signal:
-        why = person_step.use_grant("close_review.py", argv)
-        if why:
-            print(person_step.refusal("accept-finding", signal, why))
-            return 1
     if not args.reason.strip():
         print("accept-finding: REFUSED, nothing recorded: --reason says why a person accepts this row")
         return 2
@@ -177,6 +171,12 @@ def accept(args, argv):
         print(f"accept-finding: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row of head "
               f"{args.head}" + (f" ({why})" if why else ""))
         return 2
+    signal = check_backlog.agent_signal()  # the grant is spent only once the reason and the row are right
+    if signal:
+        why = person_step.use_grant("close_review.py", argv)
+        if why:
+            print(person_step.refusal("accept-finding", signal, why))
+            return 1
     key = os.path.realpath(args.spec_dir)
     with loop_paths.exclusive(loop_paths.home(), "the accept record"):  # read, change and write under one lock
         held = held_record()

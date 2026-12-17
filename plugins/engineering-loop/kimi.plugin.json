@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "version": "0.3.112",
+  "version": "0.3.119",
   "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
   "skills": "./skills/"
 }

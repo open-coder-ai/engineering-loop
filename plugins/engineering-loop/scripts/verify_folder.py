@@ -130,10 +130,11 @@ def prepare(folder, ref, into, anchor=None):
         token = secrets.token_hex(16)
         with open(os.path.join(target, MARKER), "w", encoding="utf-8") as marker:
             marker.write(token + "\n")
-        registry = read_registry()
-        registry[target] = {"token": token, "folder": real, "state": state, "snapshot": entry["n"],
-                            "manifest": entry["manifest"], "parent": parent}
-        loop_paths.write_atomic(registry_path(), json.dumps(registry, indent=1, sort_keys=True))
+        with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):  # read, change and write as one step
+            registry = read_registry()
+            registry[target] = {"token": token, "folder": real, "state": state, "snapshot": entry["n"],
+                                "manifest": entry["manifest"], "parent": parent}
+            loop_paths.write_atomic(registry_path(), json.dumps(registry, indent=1, sort_keys=True))
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise
@@ -158,9 +159,12 @@ def differences(checkout):
     found = record_of(checkout)
     try:
         want = folder_backend.manifest_of(found["state"], {"n": found.get("snapshot"), "manifest": found["manifest"]})
-        have = folder_backend.scan(os.path.realpath(checkout), found["state"], limits())[0]
+        have, _, unreadable = folder_backend.scan(os.path.realpath(checkout), found["state"], limits())
     except folder_backend.Stop as error:
         raise Cannot(str(error)) from error
+    if unreadable:  # a file that cannot be opened is not a removed one: say it cannot be checked
+        shown = ", ".join(unreadable[:10]) + (" ..." if len(unreadable) > 10 else "")
+        raise Cannot(f"cannot check: {len(unreadable)} files in {checkout} could not be read: {shown}")
     have.pop(MARKER, None)
     added, removed, modified = folder_backend.compare(want, have)
     lines = [f"modified: {name}" for name in modified] + [f"removed: {name}" for name in removed]
@@ -210,8 +214,10 @@ def clean(checkout):
         raise Cannot(f"{checkout} is, or holds, the project folder, the store, your home, the loop folder or the "
                      "current folder: left alone")
     loop_paths.rmtree(real)
-    del registry[real]
-    loop_paths.write_atomic(registry_path(), json.dumps(registry, indent=1, sort_keys=True))
+    with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):  # read again: another record may be new
+        registry = read_registry()
+        registry.pop(real, None)
+        loop_paths.write_atomic(registry_path(), json.dumps(registry, indent=1, sort_keys=True))
     print(f"removed: {checkout}")
     return 0
 

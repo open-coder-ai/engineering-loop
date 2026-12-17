@@ -108,10 +108,19 @@ class RepeatNewTests(RepoCase):
         self.record()
         self.preflight("3")
         for number in (1, 2, 3):
-            write(self.spec, f".run/repeat-{number}.txt", "" if number == 1 else f"commit {self.sha()}\n")
+            write(self.spec, f".run/repeat-{number}.txt", f"commit {self.sha()}\n")
         code, out = self.check()
         self.assertEqual(code, 0, out)
         self.assertIn("repeat new tests: no new test", out)
+
+    def test_an_empty_repeat_file_names_no_commit_and_is_refused(self):
+        self.record()
+        self.preflight("2")
+        for number in (1, 2):
+            write(self.spec, f".run/repeat-{number}.txt", "" if number == 1 else f"commit {self.sha()}\n")
+        self.refused("repeat-1.txt is not about commit")
+        write(self.spec, ".run/repeat-1.txt", "\n\n")
+        self.refused("repeat-1.txt is not about commit")
 
     def test_blank_lines_and_skips_are_accepted_and_a_skip_is_not_flaky(self):
         self.record()
