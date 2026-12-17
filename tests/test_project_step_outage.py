@@ -58,7 +58,7 @@ class Outage(StepLayout2):
         self.assertEqual([code[0] for code in codes[:-1]], [2, 2])
         self.assertEqual(codes[-1][0], 1, codes[-1][1] + codes[-1][2])
         stop = self.status()["stopped"]
-        self.assertIn("Couldn't connect to server", stop["needs"])
+        self.assertRegex(stop["needs"], r"Couldn't connect to server|Could not connect to server")  # git on Windows
         self.assertRegex(stop["needs"], r"first failed at \d{4}-\d\d-\d\dT")
         self.assertIn("resume", stop["needs"])
         self.assertNotIn("a person to fix", stop["needs"])

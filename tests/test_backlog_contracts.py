@@ -1,9 +1,16 @@
 """Tests for the optional shared contracts of a split: held by the approval hash, silent when unused."""
+import contextlib
+import io
 import os
+import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from test_check_backlog_layout2 import FEATURES, Layout2, run
+
+sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
 
 CONTRACTS = """# Contracts: demo
 
@@ -38,6 +45,15 @@ class Approval(Layout2):
     def verify(self, path):
         """Run verify-approval on a path as a person."""
         return run("verify-approval", path)
+
+    def test_verify_approval_of_a_feature_walks_and_hashes_it_once(self):
+        """A pass is counted from the walk that compared it, as for a project folder."""
+        self.approved("project-skeleton", "lock-key")
+        with mock.patch.object(check_backlog, "feature_files", wraps=check_backlog.feature_files) as walked, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check_backlog.verify(self.feature("lock-key")), 0)
+        self.assertEqual(walked.call_count, 1)
+        self.assertRegex(out.getvalue(), r"pass \(\d+ file\(s\) match")
 
     def test_the_split_with_contracts_checks_approves_and_verifies(self):
         self.assertEqual(run("check", self.split)[0], 0)

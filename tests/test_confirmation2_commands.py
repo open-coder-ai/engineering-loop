@@ -99,8 +99,8 @@ class RunAsJudged(unittest.TestCase):
         found = {"git": "/Git/cmd/git.exe", "bash": "/Windows/System32/bash.exe"}
         with mock.patch.object(suite_clone.os, "name", "nt"), \
                 mock.patch.object(suite_clone.shutil, "which", side_effect=lambda name, path=None: found[name]), \
-                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: p.replace("\\", "/") == "/Git/bin/bash.exe"):
-            self.assertEqual(suite_clone.shell({"PATH": "x"}).replace("\\", "/"), "/Git/bin/bash.exe")
+                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: os.path.splitdrive(p)[1].replace("\\", "/") == "/Git/bin/bash.exe"):  # a drive on Windows
+            self.assertEqual(os.path.splitdrive(suite_clone.shell({"PATH": "x"}))[1].replace("\\", "/"), "/Git/bin/bash.exe")
 
     def test_check_six_runs_the_command_as_judged(self):
         with patch_preflight("run", return_value=(0, "")) as ran, \
