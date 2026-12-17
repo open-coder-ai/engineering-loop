@@ -1,3 +1,4 @@
+test_budget_fix
 test_figure
 test_gate_windows_forms
 test_manifests
