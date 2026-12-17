@@ -86,6 +86,11 @@ class FirstTaskOnANewPackage(unittest.TestCase):
             "a return annotation call": "def add(a) -> print('x'):\n    raise NotImplementedError\n",
             "a base call": "class Calc(make_base()):\n    def add(self):\n        raise NotImplementedError\n",
             "a field annotation call": "class Calc:\n    x: print('x')\n\n    def add(self):\n        raise NotImplementedError\n",
+            "an unknown decorator": "def mark(f):\n    return f\n\n\n@mark\ndef add(a, b):\n    raise NotImplementedError\n",
+            "a standard name from another module": "from os import abort as property\n\n\n@property\n"
+                                                   "def add(a, b):\n    raise NotImplementedError\n",
+            "an allowed decorator given a call": "from functools import lru_cache\n\n\n@lru_cache(maxsize=sum(range(3)))\n"
+                                                 "def add(a, b):\n    raise NotImplementedError\n",
             "a bare decorator": "import os\n\n\n@os.abort\ndef add(a, b):\n    raise NotImplementedError\n",
             "a bare class decorator": "import os\n\n\n@os.abort\nclass Calc:\n    def add(self):\n"
                                       "        raise NotImplementedError\n",
@@ -103,6 +108,16 @@ class FirstTaskOnANewPackage(unittest.TestCase):
         write(self.repo, "calc.py", "import abc\n\n\nclass Calc(abc.ABC):\n    x: int\n    names: list[str]\n\n"
               "    def add(self, a: int = -1, b: 'int' = 2, *rest: str, mode=None, items=(1, 2), **kw) -> 'Calc':\n"
               "        raise NotImplementedError\n\n    def make(text='a'):\n        raise NotImplementedError\n")
+        self.assertEqual(self.red(STUBBED, "calc.py"), (0, ""))
+
+    def test_the_standard_decorators_of_a_skeleton_pass(self):
+        write(self.repo, "calc.py", "import abc\nimport dataclasses\nimport functools\nfrom typing import final, overload\n\n\n"
+              "@dataclasses.dataclass(frozen=True)\nclass Calc(abc.ABC):\n    x: int\n\n    @property\n"
+              "    def size(self):\n        raise NotImplementedError\n\n    @size.setter\n"
+              "    def size(self, value):\n        raise NotImplementedError\n\n    @staticmethod\n    @abc.abstractmethod\n"
+              "    def make(text='a'):\n        raise NotImplementedError\n\n    @classmethod\n    @functools.lru_cache(maxsize=8)\n"
+              "    def build(cls):\n        raise NotImplementedError\n\n    @final\n    @functools.cache\n"
+              "    def run(self):\n        raise NotImplementedError\n\n    @overload\n    def pick(self, a: int) -> int:\n        raise NotImplementedError\n")
         self.assertEqual(self.red(STUBBED, "calc.py"), (0, ""))
 
     def test_a_stub_file_with_no_function_in_it_is_refused(self):

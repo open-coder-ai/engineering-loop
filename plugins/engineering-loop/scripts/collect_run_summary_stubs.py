@@ -32,19 +32,57 @@ def plain(node):
     return node is None or all(isinstance(part, PLAIN) for part in ast.walk(node))
 
 
-def decorator_problem(node):
-    """Return why a decorator is refused: it is a call to code that runs when the file is imported, whatever its name
-    (a stub has no use for one)."""
-    return f"line {node.lineno} has a decorator: it runs when the file is imported"
+# decorators a skeleton may carry, by what they resolve to; anything else could run code when the file is imported
+DECORATORS = {"builtins.property", "builtins.staticmethod", "builtins.classmethod", "dataclasses.dataclass",
+              "abc.abstractmethod", "typing.overload", "typing.final", "functools.cache", "functools.lru_cache",
+              "functools.wraps"}
+ACCESSORS = ("setter", "getter", "deleter")  # `@name.setter` of a property the file defines
 
 
-def signature_problem(node):
+def bindings(tree):
+    """Return {name the module binds by an import: what it names}, so a decorator's real origin is known."""
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                found[alias.asname or top] = alias.name if alias.asname else top
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            for alias in node.names:
+                found[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    return found
+
+
+def resolved(name, bound):
+    """Return the dotted name a decorator's text stands for once its imports are followed, or '' when it is no name."""
+    head, _, tail = name.partition(".")
+    if head in bound:
+        return bound[head] + (f".{tail}" if tail else "")
+    return f"builtins.{name}" if name in ("property", "staticmethod", "classmethod") else ""
+
+
+def decorator_problem(node, bound):
+    """Return why a decorator is refused, or '' for a standard one of DECORATORS (a bare name, or a call whose arguments
+    are literals or names) and a property's accessor; any other could run code when the file is imported."""
+    target = node.func if isinstance(node, ast.Call) else node
+    name = dotted(target)
+    if isinstance(target, ast.Attribute) and target.attr in ACCESSORS and isinstance(target.value, ast.Name) \
+            and not isinstance(node, ast.Call):
+        return ""
+    plain_call = not isinstance(node, ast.Call) or all(
+        literal(part) or dotted(part) for part in [*node.args, *(keyword.value for keyword in node.keywords)])
+    if name and resolved(name, bound) in DECORATORS and plain_call:
+        return ""
+    return f"line {node.lineno} has a decorator that is not a standard one: it could run code when the file is imported"
+
+
+def signature_problem(node, bound):
     """Return why a function's decorators, defaults or annotations would run code on import, or '' when none would."""
     arguments = node.args
     every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
              *([arguments.vararg] if arguments.vararg else []), *([arguments.kwarg] if arguments.kwarg else [])]
     for decorator in node.decorator_list:
-        problem = decorator_problem(decorator)
+        problem = decorator_problem(decorator, bound)
         if problem:
             return f"function {node.name!r}: {problem}"
     defaults = [*arguments.defaults, *(one for one in arguments.kw_defaults if one is not None)]
@@ -55,19 +93,19 @@ def signature_problem(node):
     return ""
 
 
-def body_problem(node):
+def body_problem(node, bound):
     """Return why a function is not a signature with the body `raise NotImplementedError`, or '' when it is."""
     only = node.body[0] if len(node.body) == 1 else None
     if isinstance(only, ast.Raise) and only.cause is None and isinstance(only.exc, ast.Name) \
             and only.exc.id == "NotImplementedError":
-        return signature_problem(node)
+        return signature_problem(node, bound)
     return f"function {node.name!r} (line {node.lineno}) has a body other than exactly `raise NotImplementedError`"
 
 
-def class_problem(node):
+def class_problem(node, bound):
     """Return why a class line (its decorators, bases and keywords) would run code on import, or '' when none would."""
     for decorator in node.decorator_list:
-        problem = decorator_problem(decorator)
+        problem = decorator_problem(decorator, bound)
         if problem:
             return f"class {node.name!r}: {problem}"
     if not all(plain(one) for one in [*node.bases, *(keyword.value for keyword in node.keywords)]):
@@ -75,16 +113,16 @@ def class_problem(node):
     return ""
 
 
-def statement_problem(node, in_class):
+def statement_problem(node, in_class, bound):
     """Return why a statement does not belong in a stub file, or '' when it does."""
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         return ""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return body_problem(node)
+        return body_problem(node, bound)
     if isinstance(node, ast.ClassDef):
-        problem = class_problem(node)
+        problem = class_problem(node, bound)
         for inner in node.body:
-            problem = problem or statement_problem(inner, True)
+            problem = problem or statement_problem(inner, True, bound)
         return problem
     if in_class and isinstance(node, ast.AnnAssign) and node.value is None:
         return "" if plain(node.annotation) else f"line {node.lineno} has an annotation that runs code when imported"
@@ -179,8 +217,9 @@ def stub_refusal(repo, names, test):
                 tree = ast.parse(handle.read(), name)
         except (OSError, SyntaxError, ValueError) as error:
             return f"--stub {name!r} cannot be read as Python: {error}"
+        bound = bindings(tree)
         for node in tree.body:
-            problem = statement_problem(node, False)
+            problem = statement_problem(node, False, bound)
             if problem:
                 return f"--stub {name!r} is not a signature-only stub: {problem}"
         if not defines_signature(tree):
