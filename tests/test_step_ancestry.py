@@ -207,14 +207,28 @@ class Steps(RepoCase):
         self.assertIn("accept-config: recorded", out)
 
     @POSIX
-    def test_a_user_namespace_alone_is_a_persons_terminal(self):
-        """`unshare -Ur` (no PID namespace) from a person's terminal still runs the step: nothing is hidden."""
+    def test_a_user_namespace_alone_is_refused_as_an_agents_and_is_the_named_cost(self):
+        """`unshare -Ur`: a user namespace that is not the host's hides what is above it (a rootless container's shell
+        pays the same, SECURITY.md); a person runs the step from the host."""
         if subprocess.run(["unshare", "-Ur", "true"], capture_output=True, check=False).returncode != 0:
             self.skipTest("this system lets no process make a user namespace (unshare -Ur)")
         self.command = ["unshare", "-Ur", *self.command]
         code, out = self.in_plain_terminal()
-        self.assertEqual(code, 0, out)
-        self.assertIn("accept-config: recorded", out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("could not be read", out)
+
+    @POSIX
+    def test_a_fake_proc_made_in_a_user_and_mount_namespace_hides_nothing(self):
+        """`unshare -Urm` with a tmpfs over /proc holding a fake self, ns links and a ppid-0 stat: it is not procfs."""
+        fake = (
+            "import os,sys; os.makedirs('/proc/self/ns',exist_ok=True); sys.path.insert(0,sys.argv[1]);"
+            "import process_ancestry as a; print(a.signal(start=0))")
+        done = subprocess.run(["unshare", "-Urm", "sh", "-c", f"mount -t tmpfs fake /proc && exec {sys.executable} -c "
+                               f"\"{fake}\" {SCRIPTS}"], capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            self.skipTest(f"this system lets no process mount a tmpfs in a user namespace: {done.stderr[:200]}")
+        self.assertNotEqual(done.stdout.strip(), "None", done.stdout)
+        self.assertIn("could not be read", done.stdout)
 
 
 class Namespaces(unittest.TestCase):
@@ -230,7 +244,7 @@ class Namespaces(unittest.TestCase):
 
     def test_the_hosts_own_namespaces_and_a_containers_hide_nothing(self):
         self.assertFalse(self.hides((self.HOST, False, False, False)))  # a person's terminal
-        self.assertFalse(self.hides((self.HOST, False, True, False)))  # a user namespace alone
+        self.assertTrue(self.hides((self.HOST, False, True, False)))  # a user namespace alone (rootless container)
         self.assertFalse(self.hides((4026532500, False, False, False)))  # a container (its own PID namespace, the host's users)
         self.assertFalse(self.hides(None))  # no /proc namespaces (macOS, Windows): nothing to read
 
@@ -244,6 +258,37 @@ class Namespaces(unittest.TestCase):
         self.assertTrue(self.hides((4026532500, False, False, True)))
         self.assertTrue(self.hides((self.HOST, False, False, True)))
         self.assertFalse(self.hides((4026532500, False, False, False)))  # a new /proc (--mount-proc) agrees with getpid
+
+    def test_a_proc_that_is_not_procfs_is_unreadable_and_a_real_one_is_not(self):
+        import process_ancestry_ns as ns
+        with mock.patch("ctypes.CDLL") as libc:
+            def statfs(path, buffer):
+                """Write the f_type of a tmpfs (0x01021994) into the buffer, as statfs does."""
+                buffer[:8] = (0x01021994).to_bytes(8, sys.byteorder)
+                return 0
+            libc.return_value.statfs = statfs
+            with self.assertRaises(process_ancestry.Unreadable):
+                ns.procfs_is_real()
+            libc.return_value.statfs = lambda path, buffer: (buffer.__setitem__(slice(0, 8), (0x9FA0).to_bytes(
+                8, sys.byteorder)), 0)[1]
+            ns.procfs_is_real()  # procfs: no error
+            libc.return_value.statfs = lambda path, buffer: -1
+            with self.assertRaises(process_ancestry.Unreadable):
+                ns.procfs_is_real()
+
+    def test_a_mount_over_a_process_hides_and_a_containers_masks_do_not(self):
+        import process_ancestry_ns as ns
+        def info(*points):
+            """Return mountinfo text for these mount points."""
+            return "".join(f"{n} 1 0:{n} / {point} ro - tmpfs tmpfs ro\n" for n, point in enumerate(points, 20))
+        for points, expected in ((("/", "/proc", "/proc/sys", "/proc/acpi", "/proc/kcore", "/proc/scsi"), False),
+                                 (("/", "/proc", "/proc/self/ns/pid"), True), (("/", "/proc", "/proc/123/stat"), True),
+                                 (("/", "/proc", "/proc/thread-self"), True), (("/", "/proc", "/procfs/x"), False),
+                                 (("/", "/proc", "/proc/12abc"), False)):
+            with self.subTest(points=points), mock.patch("builtins.open", mock.mock_open(read_data=info(*points))):
+                self.assertEqual(ns.mounted_over_a_process(), expected)
+        with mock.patch("builtins.open", side_effect=OSError("denied")), self.assertRaises(process_ancestry.Unreadable):
+            ns.mounted_over_a_process()
 
     def test_a_link_that_cannot_be_read_does_not_read_as_the_same_namespace(self):
         denied = OSError(errno.EACCES, "denied")

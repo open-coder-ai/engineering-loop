@@ -32,6 +32,10 @@ Version 0.3.81.
   - Recheck of #650: a root `unshare -pf` with no new `/proc` reads as an agent's (the `/proc` belongs to another PID
     namespace: `/proc/self` is not this process's pid); a parent that cannot be read (`/proc` mounted `hidepid=1`)
     is refused with the likely cause and the way out.
+  - Second recheck of #650: where a chain ends at pid 0 or 1 the step checks that /proc is the kernel's procfs
+    (statfs) and has no mount over a process's entries, reads the PID and user namespaces by their inodes, and counts
+    a user namespace that is not the host's as hiding (so `unshare -Urm` with a fake /proc is refused; a rootless
+    container's shell is too). SECURITY.md and gate-layers.md say it is best-effort against a fake process environment.
   - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
     `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.
