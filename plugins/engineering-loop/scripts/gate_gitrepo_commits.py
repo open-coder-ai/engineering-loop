@@ -32,6 +32,7 @@ PLAIN_LONG = ("--message", "--file", "--signoff", "--no-signoff", "--quiet", "--
 PLAIN_SHORT = "sqvnem" + COMMIT_VALUES.replace("c", "").replace("C", "").replace("t", "")
 STAGERS = frozenset({"add", "rm", "mv", "apply", "checkout", "restore", "reset", "stash", "merge", "cherry-pick",
                      "revert", "pull", "rebase", "switch", "am", "update-index", "read-tree", "clean"})
+INSIDE_STAGER = re.compile(r"\bgit\b(?:[^;&|\n]|\\\n)*?\b(?:" + "|".join(sorted(STAGERS)) + r")\b")
 GIT_WITH_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source")
 
 
@@ -39,8 +40,10 @@ def stages_first(source):
     """Say whether a simple command of the line is a git command that may write the index (read from its words, so a
     commit message that says "add" is no such command)."""
     from gate_gitrepo import programs_flat  # noqa: PLC0415 - gate_gitrepo imports this module
-    for tokens, _, _ in programs_flat(source or ""):
+    for tokens, _, text in programs_flat(source or ""):
         if os.path.basename(tokens[0]).removesuffix(".exe") != "git":
+            if INSIDE_STAGER.search(text):  # a shell -c, xargs or env runs a git line the words do not show
+                return True
             continue
         index = 1
         while index < len(tokens) and tokens[index].startswith("-"):
