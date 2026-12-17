@@ -124,9 +124,7 @@ def step_preflight(folder, production):
 
     project_step.py takes no preflight on its command line, and a sandbox has no git host for the real one. The
     sandbox's own marker proves nothing, because a session there can write it: the record dry_run.py start keeps in the
-    loop home this command runs in (the person's, or the sandbox's own copy that start writes and the gate protects from
-    its sessions; not a home the command is merely pointed at) must hold this sandbox, its parent, the marker's token
-    and the agent as its lead. And the
+    loop home it runs in (the person's or the sandbox's own) must hold this sandbox, its parent, token and lead. And the
     step must be the sandbox's own: the project folder in its specs repo, the production repo its production clone,
     beside its origin. Any other specs repo or production repo, in the sandbox or out of it, gets the real preflight.
     """
