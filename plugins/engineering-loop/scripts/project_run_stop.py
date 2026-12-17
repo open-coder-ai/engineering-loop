@@ -90,9 +90,8 @@ def streak_stop(ctx, status):
 
 
 def approval_hold(ctx, status, doing):
-    """Refuse, in an agent's shell, to go past an approval park that stands (its item parked, its change not yet
-    approved by a person's unpark): whatever the path, the driver's resume or a lead's step. A person's own terminal,
-    and a lead's `resume --lift-stop` (ctx["lift_stop"], its grant checked), are free."""
+    """Refuse, in an agent's shell, to go past an approval park that stands (its item parked, not yet unparked by a
+    person), by any path. A person's own terminal and a lead's granted `resume --lift-stop` are free."""
     if ctx.get("lift_stop") or not check_backlog.agent_signal():
         return
     held = [name for name, entry in status["items"].items() if entry.get("state") == "parked" and entry.get("approval")]
