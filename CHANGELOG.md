@@ -19,7 +19,10 @@ Version 0.3.52.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. A step run under another
+  name (a link to the step script or a copy of it, through xargs) is still the step, so clearing the agent markers for
+  it is refused. A commit or pull-request message, a search pattern or an echo that mentions `ENGINEERING_LOOP_HOME` in
+  prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
   - Check 11 passes only on a mark the plugin's hook leaves: the gate's refusal text ("Engineering loop: refused") in
     the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
