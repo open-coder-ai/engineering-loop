@@ -50,6 +50,7 @@ test_project_lock_record
 test_project_permissions
 test_project_probe_and_publish
 test_project_run
+test_project_run_check_output
 test_project_run_layout2
 test_project_stall
 test_project_step

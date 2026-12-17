@@ -28,6 +28,7 @@ LIBRARIES = (
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by write, no CLI
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
+    "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI

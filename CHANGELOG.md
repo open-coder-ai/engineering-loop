@@ -23,6 +23,12 @@ Version 0.3.37.
     with the reason, where it was killed with nothing recorded; a by-hand `begin` still waits 60 seconds and exits 3
     (was 2) when the lock stays held.
   - The summary's Gate refusals line counts only the gate sessions that made a call since the run's first event.
+- A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
+  non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
+  most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
+  The stop reason, which is saved in status.json and published to the specs repo, carries only the failing checks'
+  numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
+  and a failing one still stops.
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
   The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config
