@@ -6,7 +6,7 @@ import sys
 import types
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, bashed, run_script, write
 import test_gate_plugin_reach
 
 sys.path.insert(0, SCRIPTS)
@@ -31,7 +31,7 @@ class TarForms(OnItemBranch):
     """Row 1: -C<dir>, abbreviated long options, bundles and an extract into the cwd."""
 
     def test_every_form_that_extracts_into_the_plugin_is_refused(self):
-        scripts = os.path.join(self.root, "scripts")
+        scripts = bashed(os.path.join(self.root, "scripts"))
         for command in (f"tar -xf a.tar -C{scripts}", f"tar -xf a.tar --direc={scripts}",
                         f"tar -x -f a.tar --dir {scripts}", f"tar --extr -f a.tar --directory={scripts}",
                         f"tar -xvC {scripts} -f a.tar", f"tar xvCf {scripts} a.tar", f"tar -xC{scripts} -f a.tar",
@@ -44,10 +44,11 @@ class TarForms(OnItemBranch):
             self.assertTrue(self.refused(command, scripts), command)
 
     def test_the_correct_forms_pass(self):
-        scripts = os.path.join(self.root, "scripts")
-        for command in (f"tar -xf a.tar -C{self.outside}", f"tar -x -f a.tar --dir {self.outside}",
-                        f"tar -xvC {self.outside} -f a.tar", f"tar -tf a.tar -C{scripts}", f"tar -xOf a.tar x",
-                        f"tar -cf {self.outside}/o.tar -C{scripts} .", "tar -xf a.tar", f"tar -tvf a.tar"):
+        scripts = bashed(os.path.join(self.root, "scripts"))
+        outside = bashed(self.outside)
+        for command in (f"tar -xf a.tar -C{outside}", f"tar -x -f a.tar --dir {outside}",
+                        f"tar -xvC {outside} -f a.tar", f"tar -tf a.tar -C{scripts}", f"tar -xOf a.tar x",
+                        f"tar -cf {outside}/o.tar -C{scripts} .", "tar -xf a.tar", f"tar -tvf a.tar"):
             self.assertFalse(self.refused(command, self.outside if "outside" in command or command == "tar -xf a.tar"
                                           else scripts), command)
         self.assertFalse(self.refused("tar -xf a.tar", self.outside))

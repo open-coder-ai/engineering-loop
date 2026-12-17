@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, person_only, run_script
 
 ALLOWED = "ENGINEERING_LOOP_ALLOWED"
 NOT_AN_ANCHOR = "1" * 64
@@ -90,23 +90,27 @@ class FolderCase(unittest.TestCase):
 class Prepare(FolderCase):
     """prepare --folder copies a snapshot, never the live folder, and records it."""
 
+    @person_only
     def test_copies_the_latest_snapshot_outside_the_folder(self):
         path = self.prepared()
         self.assertTrue(path.startswith(self.parent))
         with open(os.path.join(path, "src", "b.txt"), encoding="utf-8") as source:
             self.assertEqual(source.read(), "two\n")
 
+    @person_only
     def test_names_the_snapshot_it_copied(self):
         code, out, _ = self.prepare()
         self.assertEqual(code, 0)
         self.assertRegex(out, r"snapshot: 1\b")
 
+    @person_only
     def test_a_later_edit_of_the_live_folder_is_not_in_the_checkout(self):
         put(os.path.join(self.folder, "a.txt"), "changed after the snapshot\n")
         path = self.prepared()
         with open(os.path.join(path, "a.txt"), encoding="utf-8") as source:
             self.assertEqual(source.read(), "one\n")
 
+    @person_only
     def test_an_older_snapshot_can_be_named(self):
         put(os.path.join(self.folder, "a.txt"), "two\n")
         self.snapshot()
@@ -116,6 +120,7 @@ class Prepare(FolderCase):
         with open(os.path.join(path, "a.txt"), encoding="utf-8") as source:
             self.assertEqual(source.read(), "one\n")
 
+    @person_only
     def test_folder_mode_not_set_is_refused(self):
         other = os.path.join(self.tmp, "other")
         os.makedirs(other)
@@ -123,10 +128,12 @@ class Prepare(FolderCase):
                             "--anchor", NOT_AN_ANCHOR, env=self.env)
         self.one_line_refusal(result, ["cannot check", "folder mode is not set"])
 
+    @person_only
     def test_no_snapshot_is_refused(self):
         shutil.rmtree(self.state)
         self.one_line_refusal(self.prepare("--anchor", NOT_AN_ANCHOR), ["no snapshot log"])
 
+    @person_only
     def test_a_parent_inside_the_folder_is_refused(self):
         inner = os.path.join(self.folder, "co")
         os.makedirs(inner)
@@ -134,6 +141,7 @@ class Prepare(FolderCase):
                             "--anchor", self.anchor(), env=self.env)
         self.one_line_refusal(result, ["inside"])
 
+    @person_only
     def test_an_altered_store_copy_is_refused_not_checked_out(self):
         blobs = os.path.join(self.state, "blobs")
         victim = os.path.join(blobs, min(os.listdir(blobs)))
@@ -142,6 +150,7 @@ class Prepare(FolderCase):
         self.one_line_refusal(self.prepare(), ["altered"])
         self.assertEqual(os.listdir(self.parent), [])
 
+    @person_only
     def test_a_snapshot_with_an_unreadable_file_is_refused(self):
         entry = os.path.join(self.state, "log.jsonl")
         with open(entry, encoding="utf-8") as source:
@@ -151,6 +160,7 @@ class Prepare(FolderCase):
             out.write(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n")
         self.one_line_refusal(self.prepare(), ["unreadable", "secret.txt"])
 
+    @person_only
     def test_git_prepare_without_folder_still_needs_a_commit_repo(self):
         code, _, err = run_script("verify_checkout.py", "prepare", "--repo", self.folder, "--into", self.parent,
                                   env=self.env)
@@ -161,9 +171,11 @@ class Prepare(FolderCase):
 class StatusAndClean(FolderCase):
     """status compares the checkout with the snapshot; clean removes only what prepare made."""
 
+    @person_only
     def test_untouched_checkout_is_clean(self):
         self.assertEqual(self.verify("status", self.prepared())[0], 0)
 
+    @person_only
     def test_a_changed_file_is_named_and_exits_1(self):
         path = self.prepared()
         put(os.path.join(path, "src", "b.txt"), "edited\n")
@@ -171,6 +183,7 @@ class StatusAndClean(FolderCase):
         self.assertEqual(code, 1)
         self.assertIn("modified: src/b.txt", out)
 
+    @person_only
     def test_an_added_and_a_removed_file_are_named(self):
         path = self.prepared()
         put(os.path.join(path, "new.txt"), "x\n")
@@ -180,6 +193,7 @@ class StatusAndClean(FolderCase):
         self.assertIn("added: new.txt", out)
         self.assertIn("removed: a.txt", out)
 
+    @person_only
     def test_build_output_is_allowed_and_reported(self):
         path = self.prepared()
         put(os.path.join(path, "build", "out.txt"), "built\n")
@@ -187,12 +201,14 @@ class StatusAndClean(FolderCase):
         self.assertEqual(code, 0, out)
         self.assertIn("build output: build", out)
 
+    @person_only
     def test_clean_removes_a_prepared_checkout(self):
         path = self.prepared()
         code, out, _ = self.verify("clean", path)
         self.assertEqual(code, 0, out)
         self.assertFalse(os.path.exists(path))
 
+    @person_only
     def test_clean_leaves_a_folder_prepare_did_not_make(self):
         stranger = os.path.join(self.parent, "engineering-loop-verify-abcd1234")
         put(os.path.join(stranger, "x.txt"), "x\n")
@@ -209,6 +225,7 @@ class RunIn(FolderCase):
         env = {**self.env, ALLOWED: json.dumps(allowed or [f"{sys.executable} -c"])}
         return run_script("run_in_checkout.py", path, *words, env=env)
 
+    @person_only
     def test_runs_in_the_copy_and_leaves_the_live_folder_alone(self):
         path = self.prepared()
         code, out, err = self.run_it(path, sys.executable, "-c", "import os;open('made.txt','w').write('x');"
@@ -217,6 +234,7 @@ class RunIn(FolderCase):
         self.assertEqual(os.path.realpath(out.strip()), os.path.realpath(path))
         self.assertFalse(os.path.exists(os.path.join(self.folder, "made.txt")))
 
+    @person_only
     def test_a_copy_changed_before_the_run_is_refused(self):
         path = self.prepared()
         put(os.path.join(path, "a.txt"), "edited\n")
@@ -225,12 +243,14 @@ class RunIn(FolderCase):
         self.assertNotIn("ran", out)
         self.assertIn("not the snapshot", err)
 
+    @person_only
     def test_a_command_the_preflight_does_not_allow_is_refused(self):
         path = self.prepared()
         code, _, err = self.run_it(path, "echo", "hi")
         self.assertEqual(code, 2)
         self.assertIn("preflight allows", err)
 
+    @person_only
     def test_a_folder_prepare_did_not_record_is_refused(self):
         code, _, err = self.run_it(self.parent, sys.executable, "-c", "1")
         self.assertEqual(code, 2)
@@ -289,16 +309,19 @@ class RecordBase(FolderCase):
 class Record(RecordBase):
     """The folder-mode verify record names the snapshot and calls the run local, never CI."""
 
+    @person_only
     def test_the_stamp_names_the_snapshot_and_the_manifest(self):
         line = self.stamp()
         self.assertRegex(line, r"Snapshot verified: 2 · Manifest: sha256 [0-9a-f]{64}")
         self.assertRegex(line, r"Spec: sha256 [0-9a-f]{64}")
 
+    @person_only
     def test_the_stamp_says_local_and_never_ci(self):
         line = self.stamp()
         self.assertIn("local run", line)
         self.assertNotRegex(line, r"\bCI\b")
 
+    @person_only
     def test_a_sealed_record_edited_afterwards_or_never_sealed_is_refused(self):
         self.write_record(row=ROW.replace("| pass |", "| fail |").replace("| |", "| broke |"))
         self.assertEqual(self.check("--merge")[0], 1)
@@ -313,12 +336,14 @@ class Record(RecordBase):
         self.assertEqual(code, 1)
         self.assertIn("carries no results seal", out)
 
+    @person_only
     def test_a_matching_record_is_ok(self):
         self.write_record()
         code, out, err = self.check("--merge")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("local run", out)
 
+    @person_only
     def test_a_newer_snapshot_makes_the_record_stale(self):
         self.write_record()
         put(os.path.join(self.folder, "a.txt"), "later\n")
@@ -328,6 +353,7 @@ class Record(RecordBase):
         self.assertIn("snapshot 2", out)
         self.assertIn("now at snapshot 3", out)
 
+    @person_only
     def test_a_changed_spec_is_refused(self):
         self.write_record()
         put(os.path.join(self.spec, "spec.md"), SPEC + "\nmore\n")
@@ -335,22 +361,26 @@ class Record(RecordBase):
         self.assertEqual(code, 1)
         self.assertIn("spec.md has changed", out)
 
+    @person_only
     def test_a_header_that_calls_the_run_ci_is_refused(self):
         self.write_record(self.stamp().replace("local run", "CI run"))
         code, out, _ = self.check()
         self.assertEqual(code, 1)
         self.assertIn("CI", out)
 
+    @person_only
     def test_a_fail_row_is_refused_to_merge(self):
         self.write_record(row=ROW.replace("| pass |", "| fail |").replace("| |\n", "| broke |\n"))
         self.assertEqual(self.check("--merge")[0], 1)
 
+    @person_only
     def test_no_record_is_a_finding_not_a_traceback(self):
         code, out, err = self.check()
         self.assertEqual(code, 1)
         self.assertNotIn("Traceback", err)
         self.assertIn("no verify.md", out)
 
+    @person_only
     def test_folder_mode_not_set_is_a_cannot_check(self):
         other = os.path.join(self.tmp, "other")
         os.makedirs(other)
@@ -371,16 +401,19 @@ class Anchor(RecordBase):
         with open(path, "w", encoding="utf-8", newline="\n") as out:  # a hashed log keeps its bytes
             out.writelines(lines[:-1])
 
+    @person_only
     def test_prepare_without_an_anchor_is_refused(self):
         code, out, err = run_script("verify_checkout.py", "prepare", "--folder", self.folder, "--into", self.parent,
                                     env=self.env)
         self.one_line_refusal((code, out, err), ["anchor"])
         self.assertEqual(os.listdir(self.parent), [])
 
+    @person_only
     def test_prepare_with_a_wrong_anchor_is_refused(self):
         self.one_line_refusal(self.prepare("--anchor", NOT_AN_ANCHOR), ["does not reach the anchor"])
         self.assertEqual(os.listdir(self.parent), [])
 
+    @person_only
     def test_stamp_and_check_need_an_anchor(self):
         for command in ("stamp-folder", "check-folder"):
             self.one_line_refusal(run_script("verify_record.py", command, self.spec, "--folder", self.folder,
@@ -388,6 +421,7 @@ class Anchor(RecordBase):
             self.one_line_refusal(run_script("verify_record.py", command, self.spec, "--folder", self.folder,
                                              "--anchor", NOT_AN_ANCHOR, env=self.env), ["does not reach the anchor"])
 
+    @person_only
     def test_a_dropped_newest_entry_is_not_a_good_record(self):
         self.write_record()  # stamped at snapshot 2
         put(os.path.join(self.folder, "a.txt"), "three\n")
@@ -399,6 +433,7 @@ class Anchor(RecordBase):
         self.one_line_refusal(run_script("verify_record.py", "stamp-folder", self.spec, "--folder", self.folder,
                                          "--anchor", kept, env=self.env), ["does not reach the anchor"])
 
+    @person_only
     def test_the_newest_snapshot_is_the_one_the_anchor_covers(self):
         older = self.anchor()  # covers snapshot 2
         put(os.path.join(self.folder, "a.txt"), "three\n")
@@ -408,6 +443,7 @@ class Anchor(RecordBase):
         self.assertRegex(out, r"snapshot: 2\b")
         self.one_line_refusal(self.prepare("--anchor", older, "--snapshot", "3"), ["newer than the anchor"])
 
+    @person_only
     def test_a_record_for_a_snapshot_the_anchor_has_passed_is_stale(self):
         self.write_record()
         older = self.anchor()
@@ -439,6 +475,7 @@ class LiveFolder(RecordBase):
         return done.returncode, done.stdout, done.stderr
 
 
+    @person_only
     def test_an_unreadable_file_in_the_newest_snapshot_is_could_not_check_even_for_a_stale_record(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -451,6 +488,7 @@ class LiveFolder(RecordBase):
         self.assertIn("locked.txt", err)
         self.assertNotIn("ok", out)
 
+    @person_only
     def test_a_live_edit_with_no_new_snapshot_is_not_covered(self):
         self.write_record()
         put(os.path.join(self.folder, "a.txt"), "edited\n")
@@ -460,6 +498,7 @@ class LiveFolder(RecordBase):
         self.assertIn("a.txt", out)
         self.assertNotIn("ok", out.splitlines()[-1])
 
+    @person_only
     def test_an_added_and_a_removed_live_file_are_named(self):
         self.write_record()
         put(os.path.join(self.folder, "new.txt"), "x\n")
@@ -469,6 +508,7 @@ class LiveFolder(RecordBase):
         self.assertIn("new.txt", out)
         self.assertIn("src/b.txt", out)
 
+    @person_only
     def test_an_unreadable_live_file_is_could_not_check_never_clean(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -483,6 +523,7 @@ class LiveFolder(RecordBase):
         self.assertIn("unreadable", err)
         self.assertIn("locked.txt", err)
 
+    @person_only
     def test_the_header_check_ignores_spacing_and_names_github_actions(self):
         for said in ("continuous  integration", "continuous\tintegration", "GitHub  Actions", "github actions"):
             self.write_record(self.stamp().replace("local run", f"{said} run"))
@@ -490,6 +531,7 @@ class LiveFolder(RecordBase):
             self.assertEqual(code, 1, said)
             self.assertIn("calls a local run CI", out, said)
 
+    @person_only
     def test_the_header_may_not_say_continuous_integration(self):
         self.write_record(self.stamp().replace("local run", "continuous integration run"))
         code, out, _ = self.check()
@@ -500,6 +542,7 @@ class LiveFolder(RecordBase):
 class Guards(FolderCase):
     """clean checks more than the registry; git mode never reads the folder-mode record."""
 
+    @person_only
     def test_clean_leaves_a_registered_folder_that_holds_no_marker(self):
         stranger = os.path.join(self.parent, "engineering-loop-verify-abcd1234")
         put(os.path.join(stranger, "x.txt"), "x\n")
@@ -511,6 +554,7 @@ class Guards(FolderCase):
         self.assertEqual(code, 2)
         self.assertTrue(os.path.exists(stranger), err)
 
+    @person_only
     def test_clean_leaves_a_copy_whose_marker_holds_another_token(self):
         path = self.prepared()
         marker = os.path.join(path, ".engineering-loop-verify-folder")
@@ -520,9 +564,11 @@ class Guards(FolderCase):
         self.assertEqual(code, 2)
         self.assertTrue(os.path.exists(path), err)
 
+    @person_only
     def test_a_prepared_copy_is_still_clean_with_its_marker_in_place(self):
         self.assertEqual(self.verify("status", self.prepared())[0], 0)
 
+    @person_only
     def test_a_git_checkout_that_commits_the_marker_name_is_still_git_mode(self):
         os.makedirs(self.home, exist_ok=True)
         with open(os.path.join(self.home, "folder-checkouts.json"), "w", encoding="utf-8") as out:
@@ -539,12 +585,14 @@ class Guards(FolderCase):
         self.assertEqual(run_code, 2)
         self.assertNotIn("folder checkout record", run_err)
 
+    @person_only
     def test_a_snapshot_that_holds_a_git_folder_is_refused_by_prepare(self):
         put(os.path.join(self.folder, ".git", "HEAD"), "ref: refs/heads/main\n")
         self.snapshot()
         self.one_line_refusal(self.prepare(), [".git"])
         self.assertEqual(os.listdir(self.parent), [])
 
+    @person_only
     def test_git_mode_status_and_clean_never_read_a_corrupt_folder_record(self):
         os.makedirs(self.home, exist_ok=True)
         with open(os.path.join(self.home, "folder-checkouts.json"), "w", encoding="utf-8") as out:

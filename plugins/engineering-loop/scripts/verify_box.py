@@ -24,6 +24,7 @@ import argparse
 import errno
 import os
 import signal
+import subprocess
 import sys
 import tempfile
 
@@ -221,6 +222,8 @@ def main(argv=None):
         if hasattr(signal, name):  # not on Windows
             signal.signal(getattr(signal, name), signal.SIG_DFL)
     try:
+        if os.name == "nt":  # execvp there starts a new process and ends this one at once: no exit status, no quoting
+            return subprocess.run(words, check=False).returncode
         os.execvp(words[0], words)
     except OSError as error:
         print(f"error: {words[0]} could not start: {error.strerror}", file=sys.stderr)

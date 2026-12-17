@@ -20,12 +20,12 @@ The approver adds a record of every stop, and refuses the obvious mistakes. It c
 What it does:
 - It refuses to start without a test root and a repository list. The root may not be a system folder, a credentials
   folder, the home folder or a folder that holds it. The log must be outside the root.
-- It answers only for Bash, Read, Write, Edit, MultiEdit, Glob, Grep and NotebookEdit. Every other tool (MCP tools,
+- It answers only for Bash, Monitor (its command is judged like a Bash command), Read, Write, Edit, MultiEdit, Glob, Grep and NotebookEdit. Every other tool (MCP tools,
   WebFetch, Task, any new name) is refused and logged. (Measured: Agent and Skill calls did not prompt in a headless
   default-mode run, so they never reach it.)
 - Paths are normalized (`//`, `/./`, `..`, `~`, braces, symlinks) before any check, for Read, Grep and Glob too. A write
   must be inside the root and not into `.git/` or a git or gh config file; a search may not cover a credentials folder.
-- Bash: it refuses, with a logged rule and reason, an unlisted repository, deleting a repository or branch,
+- Bash and Monitor: it refuses, with a logged rule and reason, an unlisted repository, deleting a repository or branch,
   force-pushing (git's abbreviated options too), writing outside the root (redirects, `-o`/`--output` options,
   `--target-directory`, `git config -f`, env variables that move git's folders), and reading credentials. Where it cannot
   read a command's shape it refuses: a `$` or backtick in a network command, `eval`, `alias`, a shell fed from stdin
