@@ -9,8 +9,7 @@ import re
 import stat
 import sys
 
-import approval_chain
-from hidden_text import drop_comments
+import approval_chain, hidden_text
 import loop_paths
 import person_step
 from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
@@ -342,7 +341,7 @@ def design_findings(folder):
             if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
         return found + ([f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"]
                         if os.path.lexists(os.path.join(folder, TOKENS)) else [])
-    text = drop_comments(read_text(path))
+    text = hidden_text.drop_comments(read_text(path))
     found, named = [], set()
     for token, parts in screen_sections(text.splitlines()):
         mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts.get("mock", []) if line.strip()), "")

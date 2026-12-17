@@ -148,7 +148,7 @@ def mock_problems(text, siblings):
         scan.close()
     except Exception:  # the parser cannot make sense of it: refuse, never pass
         return ["cannot be read as HTML"]
-    bare = drop_between(text, re.compile(r"<!--"), re.compile(r"-->"))
+    bare = drop_between(text, re.compile(r"<!--"), re.compile(r"--!?>"))
     bare = drop_between(bare, re.compile(r"<style\b", re.IGNORECASE), re.compile(r"</style\s*>", re.IGNORECASE))
     if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
         scan.note("holds markup the parser could not read")

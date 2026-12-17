@@ -15,7 +15,7 @@ import check_backlog  # noqa: E402
 import check_backlog_mock  # noqa: E402
 import hidden_text  # noqa: E402
 
-PARTS = ["<!--", "-->", "<style>", "</style>", "</STYLE >", "<style", "a", "\n", "`", "<b>", "-", "!", "<"]
+PARTS = ["<!--", "-->", "--!>", "<style>", "</style>", "</STYLE >", "<style", "a", "\n", "`", "<b>", "-", "!", "<"]
 
 
 def best(function, text):
@@ -78,8 +78,8 @@ class SameReading(unittest.TestCase):
         rand = random.Random(7)
         for _ in range(20000):
             text = "".join(rand.choice(PARTS) for _ in range(rand.randint(0, 14)))
-            self.assertEqual(check_backlog_mock.drop_between(text, re.compile("<!--"), re.compile("-->")),
-                             old_between(text, "<!--", "-->"), text)
+            self.assertEqual(check_backlog_mock.drop_between(text, re.compile("<!--"), re.compile("--!?>")),
+                             old_between(text, "<!--", "--!?>"), text)
             self.assertEqual(
                 check_backlog_mock.drop_between(text, re.compile(r"<style\b", re.I), re.compile(r"</style\s*>", re.I)),
                 old_between(text, r"<style\b", r"</style\s*>", re.I), text)
@@ -87,7 +87,7 @@ class SameReading(unittest.TestCase):
     def test_design_text_with_closed_comments_and_no_ticks_reads_as_before(self):
         rand = random.Random(11)
         for _ in range(20000):
-            text = "".join(rand.choice(PARTS[:2] + PARTS[6:8] + PARTS[9:]) for _ in range(rand.randint(0, 14)))
+            text = "".join(rand.choice(PARTS[:2] + PARTS[7:9] + PARTS[10:]) for _ in range(rand.randint(0, 14)))
             old = old_between(text, "<!--", "-->")
             if "<!--" not in old:  # every comment closed: the one case where the two readings agree
                 self.assertEqual(hidden_text.drop_comments(text), old, text)
