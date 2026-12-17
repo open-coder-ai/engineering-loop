@@ -9,6 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.71.
+
+- CHECK6-2 (cloud test S1b, S1a F1).
+  - Check 6: an Install answered from pip's cache failed in the box with `Permission denied` on the loop's venv and no
+    cause. Cause, measured: pip finds the wheel in its cache (`Using cached`), then writes `site-packages` in the
+    loop's venv, which the box only reads; a download fails earlier, on the network. The box is unchanged (a write
+    grant on the venv would let a boxed command change the python the loop and its sessions run). The line now says
+    the command writes into the loop's python environment and to put what it installs in `requirements.txt` or
+    `pyproject.toml`, which the loop installs before the box. A test pins that the venv stays unwritable and that a
+    secret and a file in the home folder stay unreadable.
+  - Setup: after a failed push the message no longer says "then run this again" beside "do not run setup again". It
+    names the push to finish, once.
+
 Version 0.3.69.
 
 - GATE-FIX-2 (review C-G1, C-G2, C-G4, C-C, C-S): holes in the gate's command reading, each with a test of the record's

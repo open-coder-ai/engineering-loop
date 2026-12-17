@@ -398,7 +398,8 @@
   "test_loop_features_a2": 3.0,
   "test_loop_migrate_a2": 4.3,
   "test_loop_paths_a2": 0.8,
-  "test_gate_fix2_g1_g4": 31.3
+  "test_gate_fix2_g1_g4": 31.3,
+  "test_check6_write": 10.1
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -8288,6 +8289,12 @@
   "test_gate_fix2_g1_g4.StuckRepoRevParse.test_every_other_git_command_there_is_still_refused": 0.144,
   "test_gate_fix2_g1_g4.StuckRepoRevParse.test_the_one_read_the_rules_name_passes_from_the_repo_a_scratch_folder_and_below": 0.061,
   "test_gate_fix2_g1_g4.Worktrees.test_a_push_after_a_worktree_add_in_the_same_command_is_refused": 0.603,
-  "test_gate_fix2_g1_g4.Worktrees.test_a_worktree_add_alone_and_an_ordinary_push_of_the_loop_branch_pass": 0.558
+  "test_gate_fix2_g1_g4.Worktrees.test_a_worktree_add_alone_and_an_ordinary_push_of_the_loop_branch_pass": 0.558,
+  "test_check6_write.Cause.test_a_denial_elsewhere_is_not_blamed_on_the_environment": 0.0,
+  "test_check6_write.Cause.test_pip_denied_on_site_packages_names_the_read_only_environment": 0.0,
+  "test_check6_write.InTheBox.test_a_command_that_writes_the_venv_fails_with_the_cause_and_writes_nothing": 4.713,
+  "test_check6_write.InTheBox.test_a_secret_and_a_file_in_the_home_stay_unreadable_with_the_venv_on_path": 5.005,
+  "test_check6_write.OneInstruction.test_a_failed_push_never_says_to_run_this_again": 0.381,
+  "test_check6_write.OneInstruction.test_the_doctor_fix_still_says_to_run_again": 0.001
  }
 }
