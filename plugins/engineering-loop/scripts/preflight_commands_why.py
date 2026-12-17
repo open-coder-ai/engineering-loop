@@ -13,7 +13,9 @@ NETWORK = re.compile(r"name resolution|resolve|connection (?:refused|reset|error
 WRITE = re.compile(r"Errno 13\]? Permission denied.*site-packages|PermissionError.*site-packages|"
                    r"could not install packages due to an oserror.*permission denied", re.IGNORECASE | re.DOTALL)
 NODE_INSTALL = re.compile(r"(?:^|[\s;&|(])(?:npm|yarn|pnpm)\s+(?:install|i|ci|add)\b")
-NODE_FAIL = re.compile(r"exit handler never called|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
+SYSTEM_WRITE = re.compile(r"\b(?:EACCES|EPERM)\b[^\n]*permission denied[^\n]*?"
+                          r"'(/(?:usr|opt|lib|etc|bin|sbin)/[^'\n]*)'", re.IGNORECASE)
+NODE_FAIL =re.compile(r"exit handler never called|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
                        r"ENETUNREACH|EHOSTUNREACH)\b|npm (?:error|ERR!) network", re.IGNORECASE)
 NOT_FOUND = re.compile(r"(?:^|\n)(?:[\w./-]+: )?(?:line \d+: |\d+: )?([\w.@/+-]+): (?:command )?not found",
                        re.IGNORECASE)
@@ -62,6 +64,12 @@ def cause(command, output, env, tree, code=None):
         return ("the command writes into the loop's python environment, which the box only reads (it writes in the "
                 "clone and the temp folder alone), so a cached install fails there as a downloading one does; put "
                 "what it installs in requirements.txt or pyproject.toml, which the loop installs before the box")
+    system = SYSTEM_WRITE.search(text) if NODE_INSTALL.search(command) else None
+    if system:
+        return (f"the install writes to `{system.group(1)}`, outside the clone, which the box only reads (it writes "
+                "in the clone and the temp folder alone), so a global install (npm install -g) or a system folder "
+                "fails there; install into the project (npm ci or npm install without -g, into node_modules) and "
+                "run it from there")
     if NODE_INSTALL.search(command) and NODE_FAIL.search(text):
         return ("the install needs the network, which the box cuts off while it runs (Install included, as the driver "
                 "runs it), so it passes only when package-lock.json and the npm cache already hold every package; "

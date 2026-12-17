@@ -36,10 +36,27 @@ def is_helper_file(data):
             return False
     for node in ast.walk(tree):
         names = [node.name] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
-        names += [target.id for target in getattr(node, "targets", []) if isinstance(target, ast.Name)]
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) \
+            else []
+        for target in targets:
+            names += target_names(target, attributes=node in tree.body)
         if any(name.lower().startswith("test") for name in names):
             return False
     return True
+
+
+def target_names(target, attributes):
+    """Return the names an assignment target binds. `attributes`: a top-level `Checks.test_x = ...` adds a test to a
+    class, so its attribute counts; `self.test_dir = ...` inside a helper function sets data and does not."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Attribute):
+        return [target.attr] if attributes else []
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [name for each in target.elts for name in target_names(each, attributes)]
+    if isinstance(target, ast.Starred):
+        return target_names(target.value, attributes)
+    return []
 
 
 def locked_helpers(files, read):

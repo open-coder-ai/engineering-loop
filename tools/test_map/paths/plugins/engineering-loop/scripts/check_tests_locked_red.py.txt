@@ -1,2 +1,3 @@
+test_checks_fix_2
 test_figure
 test_skill_commands
