@@ -101,11 +101,25 @@ class Untrusted(RepoCase):
         argv = ["git", "--config-env=user.name=NAME", "push", "origin"]
         self.assertEqual(loop_paths.transport_list(argv, self.repo), "https:ssh:file")
 
+    def test_a_remote_named_by_git_config_global_or_by_config_count_variables_runs_no_hook(self):
+        self.git("remote", "add", "origin", self.good)
+        glob = os.path.join(self.root, "global.cfg")
+        write(self.root, "global.cfg", f"[remote \"side\"]\n\turl = {self.evil}\n")
+        for name, variables in (("GIT_CONFIG_GLOBAL", {"GIT_CONFIG_GLOBAL": glob}),
+                                ("GIT_CONFIG_COUNT", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "remote.side.url",
+                                                      "GIT_CONFIG_VALUE_0": self.evil})):
+            with self.subTest(variable=name), mock.patch.dict(os.environ, variables):
+                done = self.pushed(self.repo, "side", "main")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertFalse(os.path.exists(self.marker), "a hook of the untrusted repo ran")
+                self.assertEqual(loop_paths.transport_list(["git", "push", "side", "main"], self.repo), "https:ssh")
+
     def test_a_remote_defined_in_the_global_config_runs_no_hook(self):
         self.git("remote", "add", "origin", self.good)
         home = os.path.join(self.root, "gh")
         write(home, ".gitconfig", f"[remote \"side\"]\n\turl = {self.evil}\n")
         with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": os.path.join(home, "x")}):
+            os.environ.pop("GIT_CONFIG_GLOBAL", None)  # the harness points it at an empty file; here HOME's is read
             done = self.pushed(self.repo, "side", "main")
             self.assertNotEqual(done.returncode, 0)
             self.assertFalse(os.path.exists(self.marker), "a hook of the untrusted repo ran")

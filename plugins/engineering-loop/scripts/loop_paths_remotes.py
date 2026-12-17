@@ -42,6 +42,18 @@ def option_addresses(argv, at):
     return found
 
 
+CONFIG_VARIABLES = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+                    "GIT_CONFIG_PARAMETERS")
+
+
+def reader_env(environ):
+    """Return the environment to read a repo's remote settings with: every variable but the GIT_* ones, less the ones
+    that choose which config files git reads or hold settings (a global file or a `GIT_CONFIG_KEY_n` pair names a
+    remote the real git run sees too)."""
+    return {name: value for name, value in environ.items() if not name.upper().startswith("GIT_")
+            or name.upper() in CONFIG_VARIABLES or name.upper().startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
+
+
 def config_env_remote(argv):
     """Say whether a git argv sets a remote setting with `--config-env` (`--config-env=<key>=<variable>` or the two
     words): the address is in an environment variable this reader does not look up, so no local path is trusted."""

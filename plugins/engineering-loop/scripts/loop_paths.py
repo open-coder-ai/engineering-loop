@@ -40,7 +40,7 @@ from loop_paths_gitargs import (
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
     MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
-from loop_paths_remotes import address_named, option_addresses, config_env_remote, alternates_value, sparse_flags
+import loop_paths_remotes as remotes
 from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
@@ -521,12 +521,12 @@ def remote_settings(folder):
             "--no-replace-objects", "config", "-z", "--get-regexp", ERE_REMOTE_VALUES]
     done = RAW_RUN(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
                    stdin=subprocess.DEVNULL,  # the system and global config count too: a remote may be named there
-                   env={name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")})
+                   env=remotes.reader_env(os.environ))
     found = set()
     for entry in done.stdout.split("\0") if done.returncode == 0 else []:
         key_, _, value = entry.partition("\n")
         if key_ and REMOTE_VALUES.match(key_):
-            found.add(local_path(address_named(key_, value), folder))
+            found.add(local_path(remotes.address_named(key_, value), folder))
     if GIT_CACHE is not None:
         GIT_CACHE[key] = found
     return found
@@ -542,14 +542,14 @@ def transport_list(argv, cwd):
             folder = os.path.join(folder, str(argv[at + 1]))
         at += 2 if word in VALUE_OPTIONS else 1
     words = [str(word) for word in argv[at + 1:] if not str(word).startswith("-")]
-    named = option_addresses(argv, at)  # `--repo=<path>` and a `-c remote.x.url=<path>` are remotes too
+    named = remotes.option_addresses(argv, at)  # `--repo=<path>` and a `-c remote.x.url=<path>` are remotes too
     if argv[at:at + 1] == ["clone"]:  # the empty folder a clone writes into is its destination, not a remote
         words = [word for word in words if not is_empty_folder(os.path.join(folder, word))]
     places = {local_path(word, folder) for word in [*words, *named] if os.path.exists(os.path.join(folder, word))
               or word.startswith("file://")}
     places |= remote_settings(folder)
     places.discard(None)
-    if places and not config_env_remote(argv) and places <= TRUSTED_LOCAL | local_remote_record():
+    if places and not remotes.config_env_remote(argv) and places <= TRUSTED_LOCAL | local_remote_record():
         return TRANSPORTS + ":file"
     return TRANSPORTS
 
@@ -961,7 +961,7 @@ class Snapshot:
         worktree = any(key.lower() == "extensions.worktreeconfig" and value.lower() in ("true", "1", "yes", "on")
                        for key, value in self.entries)
         if worktree and "config.worktree" in below.listdir(real):
-            self.entries += sparse_flags(parsed_config(read_below(real, "config.worktree", os.path.join(
+            self.entries += remotes.sparse_flags(parsed_config(read_below(real, "config.worktree", os.path.join(
                 self.real, "config.worktree")) or b""))
 
     def objects_info(self, common):
@@ -1043,7 +1043,7 @@ class Snapshot:
         entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"), ("submodule.recurse", "false")))
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
-                 alternates_value(os.path.join(self.common, "objects")), "GIT_OPTIONAL_LOCKS": "0",
+                 remotes.alternates_value(os.path.join(self.common, "objects")), "GIT_OPTIONAL_LOCKS": "0",
                  "GIT_CONFIG_COUNT": str(len(entries))}
         for number, (key, value) in enumerate(entries):
             found[f"GIT_CONFIG_KEY_{number}"], found[f"GIT_CONFIG_VALUE_{number}"] = key, value

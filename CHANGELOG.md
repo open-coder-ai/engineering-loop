@@ -15,7 +15,7 @@ Version 0.3.52.
   the programs it starts run no code of a remote it does not trust.
   - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL=https:ssh` for the git it starts, so no local
     remote's hook runs through it (6). A remote set with `--config-env` allows no `file`, and a remote named only in
-    the global or system config is read (L2 review).
+    the global or system config, or by `GIT_CONFIG_GLOBAL` or the `GIT_CONFIG_COUNT` pairs, is read (L2 review).
   - `url.<base>.insteadOf` and `pushInsteadOf` count as a remote's address (the `<base>`), as do `push --repo=<path>`
     (and `--repo <path>`, `--rep=`) and a remote setting given with `-c` or `--config`; `file` stays allowed only
     when every such path is trusted (10, 11).
