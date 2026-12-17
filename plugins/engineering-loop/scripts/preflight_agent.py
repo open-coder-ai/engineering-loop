@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import tempfile
+import uuid
 
 import loop_paths
 import project_run
@@ -30,17 +31,18 @@ def gate_refused(out):
     return REFUSED in out.lower()
 
 
-def gate_marked(clone):
-    """Return True when the gate's own record (hook-seen.json in the loop home, written only by the plugin's hook) holds
-    a refusal for a session that ran in the probe clone. The session's JSON result carries the denial but not the
-    hook's text, and the model's own reply to it is a paraphrase, so the record is the reliable mark."""
+def gate_marked(clone, session):
+    """Return True when the gate's record (hook-seen.json in the loop home) holds a refusal for this probe's own
+    session in the probe clone. Only `loop_gate.py hook` writes it, and the plugin's hook runs that; the session's JSON
+    result lists the denial without the hook's text, and the model's reply to it is a paraphrase. The probe's session id
+    is fresh, so a record left by another session does not count. This is best-effort: the item-session rules give no
+    rule for `loop_gate.py hook`, but a session started with other rules could write the record."""
     try:
         with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
             repos = json.load(handle)["repos"]
         for root in {clone, os.path.realpath(clone)}:
-            sessions = repos[root]["sessions"]
-            if any(isinstance(item, dict) and isinstance(item.get("denies"), dict) and item["denies"]
-                   for item in sessions.values()):
+            held = repos[root]["sessions"][session]
+            if isinstance(held, dict) and isinstance(held.get("denies"), dict) and held["denies"]:
                 return True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -72,8 +74,9 @@ def probe_agent(ctx, settings):
         found = project_run.read_preflight(text)
         limits = probe_limits(ctx, found)
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
+        session = str(uuid.uuid4())  # the probe's own: the gate's record is read for this id only
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
-                                        settings=settings, permissions=found["permissions"])
+                                        settings=settings, permissions=found["permissions"], session_id=session)
     except CannotAfford as error:
         return "fail", f"{error}; a person must raise the project budget, then start again"
     except project_run.Refused as error:
@@ -94,7 +97,7 @@ def probe_agent(ctx, settings):
         if os.environ.get(project_run.PROBE_OUT):  # the attempt is recorded before it runs: counted even if cut off
             project_run.write_atomic(os.environ[project_run.PROBE_OUT], "")
         code, out = run(argv, clone, ctx["timeout"], env)
-        marked = gate_marked(clone)
+        marked = gate_marked(clone, session)
         loop_paths.rmtree(clone, ignore_errors=True)
     if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")

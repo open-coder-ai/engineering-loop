@@ -16,7 +16,8 @@ Version 0.3.47.
     the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
     lists the denial without the hook's text, and the model's reply quotes it only some of the time). A denial of the
     probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's hook may not
-    be installed (it passed on any listed denial before).
+    be installed (it passed on any listed denial before). The record counts only for the probe's own fresh session id, and
+    item and probe sessions get no rule for `loop_gate.py hook` (only `check`), so a session cannot write it.
   - A background notice closes its own launch's start (its task and findings file), not any open start of the same
     stage and agent, so a late notice no longer closes another task's start and loses its return. A completion notice
     is read only where the harness wrote it: a subagent's `<result>` or `<summary>` text sets no token count, no

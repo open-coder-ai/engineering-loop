@@ -304,6 +304,22 @@ class TranscriptsOfFollowsNoLinks(unittest.TestCase):
         os.symlink("..", os.path.join(self.session, "subagents", "up"))
         self.assertEqual(self.found(), [f"{self.SID}.jsonl", os.path.join(self.SID, "subagents", "agent-a1.jsonl")])
 
+    def test_one_project_folder_that_cannot_be_read_does_not_end_the_scan(self):
+        import project_run_find
+        other = os.path.join(self.config, "projects", "-other")
+        write(other, f"{self.SID}.jsonl", "{}\n")
+        real = project_run_find.real_jsonl
+
+        def refuse(folder, deep=True):
+            if os.path.dirname(folder) == other or folder == other:
+                raise PermissionError(13, "denied")
+            return real(folder, deep)
+        for since in (None, 0):
+            with mock.patch.object(project_run_find, "real_jsonl", refuse):
+                found = project_run_find.transcripts_in(os.path.join(self.config, "projects"), self.SID, since,
+                                                        lambda path: self.SID)
+            self.assertIn(os.path.join(self.project, f"{self.SID}.jsonl"), found)
+
     def test_the_session_and_its_subagent_files_are_found(self):
         write(os.path.join(self.session, "subagents", "deep"), "agent-b2.jsonl", "{}\n")
         self.assertEqual(self.found(), [f"{self.SID}.jsonl", os.path.join(self.SID, "subagents", "agent-a1.jsonl"),
@@ -441,27 +457,76 @@ class AgentTextSaysWhatIsTrue(unittest.TestCase):
 class CheckElevenReadsTheGatesOwnRecord(test_preflight.Case):
     """Measured on a real session: the JSON result lists the denial without the hook's text, and the model's reply
     paraphrases it (2 of 3 runs under dontAsk did not quote it). The plugin's hook records each refusal in
-    hook-seen.json; no other denial writes there."""
+    hook-seen.json, by session id; the probe has a fresh id and only its own record counts."""
 
     BARE = json.dumps({"type": "result", "result": "The command didn't run: a hook blocked it.",
                        "permission_denials": [PROBE]})
+    ID = "11111111-2222-4333-8444-555555555555"
 
-    def probed(self, record=None, root=None):
+    def probed(self, record=None, root=None, session=None):
         """Run check 11 with a session whose output is BARE; the gate's record is written for `root` (the probe
-        clone, or this folder) when record is true."""
+        clone, or this folder) under `session` (the probe's id, or another) when record is true."""
         def run(argv, cwd, timeout=120, env=None, shell=False):
             if record:
-                entry = {"calls": 1, "sessions": {"s1": {"calls": 1, "denies": record}}}
+                entry = {"calls": 1, "sessions": {session or self.ID: {"calls": 1, "denies": record}}}
                 write(os.environ["ENGINEERING_LOOP_HOME"], "hook-seen.json",
                       json.dumps({"repos": {root or cwd: entry}}))
             return 0, self.BARE
-        with mock.patch.object(preflight_agent, "run", run):
+        with mock.patch.object(preflight_agent, "run", run), \
+                mock.patch.object(preflight_agent.uuid, "uuid4", return_value=self.ID):
             return self.status(preflight.check_agent, agent_command=self.agent_command())
 
-    def test_a_denial_with_the_gates_record_for_the_probe_clone_passes(self):
+    def test_a_denial_with_the_gates_record_for_the_probes_own_session_passes(self):
         self.assertEqual(self.probed({"other": 1})[0], "pass")
 
-    def test_a_denial_with_no_record_or_a_record_for_another_folder_or_no_refusal_fails(self):
+    def test_a_denial_with_no_record_or_a_record_for_another_folder_or_session_or_no_refusal_fails(self):
         self.assertEqual(self.probed()[0], "fail")
         self.assertEqual(self.probed({"other": 1}, root=self.repo)[0], "fail")
+        self.assertEqual(self.probed({"other": 1}, session="99999999-2222-4333-8444-555555555555")[0], "fail")
         self.assertEqual(self.probed({})[0], "fail")
+
+    def test_the_probe_names_its_own_fresh_session_id(self):
+        seen = []
+        with mock.patch.object(preflight_agent, "run", lambda argv, *a, **k: (seen.append(argv), (0, self.BARE))[1]), \
+                mock.patch("shutil.which", return_value="/bin/claude"):
+            self.status(preflight.check_agent)
+            self.status(preflight.check_agent)
+        ids = [argv[argv.index("--session-id") + 1] for argv in seen]
+        self.assertEqual(len(set(ids)), 2, ids)
+
+
+class ItemAndProbeSessionsCannotRunTheGatesHook(unittest.TestCase):
+    """L1: `loop_gate.py hook` writes the gate's record, so no item or probe session may run it; `check` stays."""
+
+    def rules(self):
+        """Return the Bash rules of an item session and of a probe session, as the driver builds them."""
+        import test_headless_rules as headless
+        return headless, headless.session_rules()
+
+    def test_hook_is_refused_and_check_is_allowed_in_an_item_session(self):
+        headless, rules = self.rules()
+        for form in ('python "%s/skills/build/../../scripts/loop_gate.py" %s', 'python "%s/scripts/loop_gate.py" %s'):
+            self.assertTrue(headless.allowed(form % (headless.ROOT, "check"), rules), form)
+            for sub in ("hook", "hook < payload.json", "git-hooks install", "accept-config"):
+                self.assertFalse(headless.allowed(form % (headless.ROOT, sub), rules), (form, sub))
+
+    def test_hook_is_refused_in_the_probe_session(self):
+        import project_run
+        seen = {}
+
+        class Probe(test_preflight.Case):
+            def runTest(self):
+                def run(argv, cwd, timeout=120, env=None, shell=False):
+                    seen["rules"] = json.load(open(argv[argv.index("--settings") + 1]))["permissions"]["allow"]
+                    return 0, ""
+                with mock.patch.object(preflight_agent, "run", run), mock.patch("shutil.which", return_value="/bin/claude"):
+                    self.status(preflight.check_agent)
+        result = unittest.TextTestRunner(stream=io.StringIO()).run(Probe())
+        self.assertTrue(result.wasSuccessful(), result.errors)
+        import test_headless_rules as headless
+        root = os.path.dirname(SCRIPTS)
+        self.assertTrue(any("loop_gate.py" in rule for rule in seen["rules"]))  # check is there
+        for sub in ("hook", "git-hooks install"):
+            self.assertFalse(headless.allowed(f'python "{root}/scripts/loop_gate.py" {sub}', seen["rules"]), sub)
+        self.assertTrue(headless.allowed(f'python "{root}/scripts/loop_gate.py" check', seen["rules"]))
+        assert project_run

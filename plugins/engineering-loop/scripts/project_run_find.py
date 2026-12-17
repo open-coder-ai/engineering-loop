@@ -14,6 +14,16 @@ def real_jsonl(folder, deep=True):
     return found
 
 
+def candidates(folder):
+    """Return the transcripts a project folder holds, its own and its sub-agents'; [] when it cannot be read."""
+    try:
+        return real_jsonl(folder, deep=False) + [
+            path for sub in os.scandir(folder) if sub.is_dir(follow_symlinks=False)
+            for path in real_jsonl(os.path.join(sub.path, "subagents"), deep=False)]
+    except OSError:
+        return []
+
+
 def transcripts_in(root, session_id, since, first_session):
     """Return the transcript files of a session under the projects folder root: by its id in the path, then any other
     by the sessionId in its rows (first_session(path) reads it); `since` (a time) skips older ones.
@@ -23,18 +33,18 @@ def transcripts_in(root, session_id, since, first_session):
     never followed (a folder of the session that points elsewhere, or at itself, names nothing).
     """
     found = set()
-    with contextlib.suppress(OSError):
+    try:
         folders = [entry.path for entry in os.scandir(root) if entry.is_dir(follow_symlinks=False)]
-        for folder in folders:
+    except OSError:
+        return []
+    for folder in folders:  # a folder that cannot be read is skipped, not the end of the scan
+        with contextlib.suppress(OSError):
             found.update(real_jsonl(os.path.join(folder, session_id)))
             if os.path.lexists(own := os.path.join(folder, session_id + ".jsonl")):
                 found.add(own)
-        for folder in folders if since is not None else ():
-            scans = real_jsonl(folder, deep=False) + [
-                path for sub in os.scandir(folder) if sub.is_dir(follow_symlinks=False)
-                for path in real_jsonl(os.path.join(sub.path, "subagents"), deep=False)]
-            for path in scans:
-                with contextlib.suppress(OSError):
-                    if path not in found and os.path.getmtime(path) >= since and first_session(path) == session_id:
-                        found.add(path)
+    for folder in folders if since is not None else ():
+        for path in candidates(folder):
+            with contextlib.suppress(OSError):
+                if path not in found and os.path.getmtime(path) >= since and first_session(path) == session_id:
+                    found.add(path)
     return sorted(found)
