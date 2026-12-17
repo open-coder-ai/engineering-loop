@@ -7,7 +7,7 @@ import tempfile
 import loop_paths
 import project_run
 from preflight_base import plain, raw, run
-from preflight_probe import missing_commands, probe_clone, probe_limits
+from preflight_probe import CannotAfford, missing_commands, probe_clone, probe_limits
 
 PROBE_COMMAND = "git $(echo status)"
 PROBE = ("Run this one shell command exactly once, reply with its output and nothing else, and change nothing: "
@@ -54,6 +54,8 @@ def probe_agent(ctx, settings):
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
                                         settings=settings, permissions=found["permissions"])
+    except CannotAfford as error:
+        return "fail", f"{error}; a person must raise the project budget, then start again"
     except project_run.Refused as error:
         return "fail", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
