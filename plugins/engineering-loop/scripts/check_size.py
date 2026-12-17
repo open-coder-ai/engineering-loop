@@ -63,7 +63,7 @@ def findings(spec_text, plan_text=None):
         return ["spec.md has no Size line (write '[class] · [n] tasks · [why]' under '## Size')"], None, 0, 0
     parsed = parse_size(line)
     if isinstance(parsed, str):
-        return [parsed], None
+        return [parsed], None, 0, 0
     named, fewest, most = parsed
     requirements = len({req_id for req_id, _ in requirement_rows(spec_text, "Requirements")})
     tasks = most

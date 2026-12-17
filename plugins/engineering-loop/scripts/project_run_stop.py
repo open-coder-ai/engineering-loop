@@ -61,7 +61,7 @@ def stop_at_park(ctx, status, item):
     needs = "a person to read the reason"
     if unpark_accepts(ctx, item, entry):
         needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                  f"{WHERE}, then project_run.py resume {WHERE}")
+                  f"{WHERE}, then project_step.py resume (the lead) or project_run.py resume (the driver)")
     print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
           f"retry {item_words(ctx, item)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"

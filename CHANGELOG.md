@@ -23,7 +23,11 @@ Version 0.3.41.
   seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
   mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
   make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
-  longer blamed on the item.
+  longer blamed on the item. From review C-S: `check_size.py` no longer crashes with a ValueError on a Size line it
+  cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
+  one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
+  lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
+  without `--split`.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

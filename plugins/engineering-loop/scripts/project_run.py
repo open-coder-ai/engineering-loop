@@ -1608,7 +1608,7 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
         ctx["test_changes"] = (item, listed or [])  # deliver records them once the branch has moved
         return None
     accept_it = (f"once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                 f"{WHERE}, then project_run.py resume {WHERE} (the committed lock's sha256 is {digest})"
+                 f"{WHERE}, then project_step.py resume or project_run.py resume (the committed lock's sha256 {digest})"
                  ) if digest else \
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
@@ -2486,8 +2486,8 @@ def unpark(args):
     finally:
         drop_lock(ctx)
     print(f"accepted {item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
-    print(f"next: project_run.py resume {WHERE}; the item's checks all run again "
-          "before it is delivered")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver); the "
+          "item's checks all run again before it is delivered")
     return 0
 
 

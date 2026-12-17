@@ -61,6 +61,12 @@ class Classes(unittest.TestCase):
         for line in ("normal · one line on why", "normal", "normal · 0 tasks", "normal · 6-4 tasks"):
             self.assertIn("names no task count", check_size.parse_size(line), line)
 
+    def test_findings_on_a_size_line_that_cannot_be_read_returns_the_same_four_values(self):
+        """Review C-S, S-T1: a 2-tuple on this path crashed the caller's unpacking with a ValueError."""
+        for line in ("medium · 3 tasks · x", "normal · one line on why"):
+            found, name, requirements, tasks = check_size.findings(spec(2, line))
+            self.assertEqual((len(found), name, requirements, tasks), (1, None, 0, 0), line)
+
 
 class Findings(unittest.TestCase):
     """The Size line against the spec's requirements and the plan's tasks."""
@@ -137,6 +143,14 @@ class Script(unittest.TestCase):
         high = plan(1).replace("Risk: normal", "Risk: high")
         out = run_script("check_size.py", self.folder(spec(2, "small · 1 task · x"), high))[1]
         self.assertIn("plan challenger: up to 1 fix round(s)", out)
+
+    def test_a_size_line_it_cannot_read_exits_1_with_what_to_write_and_no_traceback(self):
+        for stage in ("spec", "plan"):
+            for size in ("medium · 3 tasks · x", "normal · why only"):
+                code, out, err = run_script("check_size.py", self.folder(spec(2, size), plan(2)), "--stage", stage)
+                self.assertEqual(code, 1, out + err)
+                self.assertNotIn("Traceback", out + err)
+                self.assertIn("size: fail (1 finding(s))", out)
 
     def test_a_mismatch_exits_1_and_says_what_to_change(self):
         code, out, _ = run_script("check_size.py", self.folder(spec(16, "normal · 5-6 tasks · x"), plan(4)))
