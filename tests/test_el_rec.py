@@ -80,8 +80,8 @@ class GateRefusals(Case):
                          "--where", "pre-tool")
         code, out = self.run_summary("write", self.spec)
         self.assertEqual(code, 0, out)
-        self.assertIn("- Gate refusals: 10 (timeout ×5, other ×3, tests locked ×2) · from the gate's own record",
-                      self.summary().splitlines())
+        self.assertIn("- Gate refusals: at most 10 (timeout ×5, other ×3, tests locked ×2) · from the gate's own record"
+                      "; a session already running when the run began is counted whole", self.summary().splitlines())
 
     def test_a_repo_the_gate_kept_nothing_for_is_unmeasured_never_zero(self):
         self.spec_md()
@@ -97,7 +97,8 @@ class GateRefusals(Case):
         self.gate_record(one={"timeout": 7})
         self.run_summary("write", self.spec)
         self.assertEqual([line for line in self.summary().splitlines() if line.startswith("- Gate refusals:")],
-                         ["- Gate refusals: 7 (timeout ×7) · from the gate's own record"])
+                         ["- Gate refusals: at most 7 (timeout ×7) · from the gate's own record"
+                          "; a session already running when the run began is counted whole"])
 
 
 class SavedReplyClosesItsEnd(Case):
