@@ -11,6 +11,7 @@ test_dry_run_agent
 test_dry_run_project
 test_dry_run_strict
 test_figure
+test_gate_fix2_g1_g4
 test_gate_layout2
 test_git_routing
 test_guard_packs_choice

@@ -1,6 +1,8 @@
 """Join a shell command's backslash-newline continuations as the shell does, outside comments and quotes."""
 import re
 
+from gate_heredoc import heredocs
+
 COMMENT = re.compile(r"(?:^|[ \t;&|()])#")
 
 
@@ -8,9 +10,15 @@ def joined(command, broken=False):
     """Return the command with each backslash-newline removed, except in single quotes, $'...' and comments.
 
     With broken, a backslash-newline on a line that holds a # starting a word stays a newline: a comment may end there.
+    The body of a quoted heredoc (<<'EOF', <<"EOF", <<\\EOF) is copied as it is: bash keeps its backslash-newlines.
     """
     out, quote, index, size = [], None, 0, len(command)
+    verbatim = {start: after for start, _, after, quoted in heredocs(command) if quoted} if "<<" in command else {}
     while index < size:
+        if index in verbatim:
+            out.append(command[index:verbatim[index]])
+            index = verbatim[index]
+            continue
         char = command[index]
         pair = command[index:index + 2]
         if quote == "'":
