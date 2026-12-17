@@ -1,1 +1,6 @@
+test_ai_signals
+test_eval_probes
+test_readme_contracts
+test_select_checks
+test_select_tests
 test_skill_eval

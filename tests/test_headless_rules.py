@@ -7,6 +7,7 @@ import ntpath
 import os
 import re
 import sys
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -122,9 +123,9 @@ def session_rules():
     """Return the Bash rules the driver builds for the case's own project."""
     with open(CASE, encoding="utf-8") as handle:
         commands = project_run.allowed_commands(handle.read())
-    where = tempfile.mkdtemp()
-    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
-                                             settings=os.path.join(where, "s.json")))
+    with tempfile.TemporaryDirectory() as where:
+        return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
+                                                 settings=os.path.join(where, "s.json")))
 
 
 class EveryCommandTheSkillsGive(unittest.TestCase):
@@ -223,8 +224,9 @@ def rules_with(*prefixes):
     """Return the session rules for the case's commands and more project prefixes, as the driver builds them."""
     with open(CASE, encoding="utf-8") as handle:
         commands = project_run.allowed_commands(handle.read()) + list(prefixes)
-    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
-                                             settings=os.path.join(tempfile.mkdtemp(), "s.json")))
+    with tempfile.TemporaryDirectory() as where:
+        return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
+                                                 settings=os.path.join(where, "s.json")))
 
 
 CHECKOUT = os.path.join(os.sep, "scratch", "engineering-loop-verify-abcd1234")
@@ -419,9 +421,15 @@ class WindowsPlainPaths(unittest.TestCase):
 class RulesInASettingsFile(unittest.TestCase):
     """The allow rules ride in a per-session settings file, so the command line does not grow with them."""
 
+    def scratch(self):
+        """Return a new empty folder that is removed when the test ends."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
     def argv(self, here):
         """Return (argv, settings path) built as if the plugin were at here."""
-        path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
+        path = os.path.join(self.scratch(), "session-0001.settings.json")
         with mock.patch.object(project_run, "HERE", here), \
                 mock.patch.object(project_run.os.path, "isdir", return_value=True), \
                 mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value + "/r"):
@@ -465,7 +473,7 @@ class RulesInASettingsFile(unittest.TestCase):
         argv, _ = self.argv(SCRIPTS)
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep,Edit,Write,Skill,Agent")
         stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__ __MODE__",
-                                            settings=os.path.join(tempfile.mkdtemp(), "x.json"))
+                                            settings=os.path.join(self.scratch(), "x.json"))
         self.assertNotIn("--settings", stand_in)
 
     def test_the_driver_passes_a_settings_path_beside_the_session_files(self):
@@ -484,6 +492,12 @@ WINDOWS_HERE = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\eng
 
 class WindowsRootSpellings(unittest.TestCase):
     """A Windows root (backslashes, a real path in another case) adds no skill-folder rule and keeps the file small."""
+
+    def scratch(self):
+        """Return a new empty folder that is removed when the test ends."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
 
     def build(self, real, call):
         """Return call(), run as if the plugin were at WINDOWS_HERE on Windows and realpath gave real(path)."""
@@ -505,7 +519,7 @@ class WindowsRootSpellings(unittest.TestCase):
         self.assertTrue([rule for rule in rules if "C:/Users/owner" in rule and "/skills/" not in rule])
 
     def test_the_settings_file_for_a_windows_root_stays_under_the_cap(self):
-        path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
+        path = os.path.join(self.scratch(), "session-0001.settings.json")
         self.build(lambda value: value + "/r", lambda: project_run.session_argv(
             "claude", "p", ["git status"], add_dir=SPECS, settings=path))
         # 80,104 bytes measured before the fix for this Windows-shaped root on Linux (ntpath.dirname, a real path that
