@@ -19,9 +19,11 @@ Version 0.3.54.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. A step run under another
-  name (a link to the step script or a copy of it, through xargs) is still the step, so clearing the agent markers for
-  it is refused. A commit or pull-request message, a search pattern or an echo that mentions `ENGINEERING_LOOP_HOME` in
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. In an agent's shell any
+  clearing or unsetting of CLAUDECODE, AI_AGENT or CHOCK_AGENT_COMMIT is refused whatever the command runs (owner
+  decision: a wrapper script, a link or copy of a step, xargs, and `env -i git commit`, which hides the agent from the
+  loop's git hooks, were ways round it); `env -u CLAUDECODE python3 other.py` and `env -iC . git push` were allowed
+  before and are refused now. A commit or pull-request message, a search pattern or an echo that mentions `ENGINEERING_LOOP_HOME` in
   prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real

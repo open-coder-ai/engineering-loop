@@ -7954,6 +7954,8 @@
   "test_gate_step_env.EnvOptionsAreRead.test_a_correct_env_or_assignment_still_passes": 1.385,
   "test_gate_step_env.EnvOptionsAreRead.test_a_step_under_another_name_and_every_clearing_form_are_refused_whatever_the_command_names": 1.735,
   "test_gate_step_env.EnvOptionsAreRead.test_a_clearing_for_a_program_that_is_no_step_and_a_correct_env_still_pass": 0.223,
-  "test_gate_step_env.EnvOptionsAreRead.test_a_step_under_another_name_is_still_the_step": 1.855
+  "test_gate_step_env.EnvOptionsAreRead.test_a_step_under_another_name_is_still_the_step": 1.855,
+  "test_gate_step_env.EnvOptionsAreRead.test_a_correct_env_still_passes": 0.209,
+  "test_gate_step_env.EnvOptionsAreRead.test_any_clearing_is_refused_whatever_runs": 1.972
  }
 }

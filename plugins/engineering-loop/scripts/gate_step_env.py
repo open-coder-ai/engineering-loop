@@ -116,9 +116,9 @@ CLEARING = re.compile(
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )
 CLEARING_REFUSAL = ("person step: this command clears or changes the marker that tells a person's step it runs in an "
-                    "agent's shell ({marker}) and names a person's step ({step}); the step is a person's, at a "
-                    "terminal. Run it without setting, blanking or unsetting {marker} (env -u, env -i, NAME=, "
-                    "unset).")
+                    "agent's shell ({marker}); a person's step ({step}) is a person's, at a terminal, and no "
+                    "agent command needs it. Run it without setting, blanking or unsetting {marker} (env -u, env -i, "
+                    "NAME=, unset).")
 
 
 def linked_step(command):
@@ -144,13 +144,13 @@ def linked_step(command):
 
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
-    CHOCK_AGENT_COMMIT) and whose text names a person's step script (person_step.STEPS), or a file that is a link to
-    one or a copy of one, wherever it sits: in a shell -c or `script -c` string and through xargs too. A text reading:
-    a step run by a path the line builds is not seen."""
+    CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
+    a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
+    no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
     found = CLEARING.search(command or "")
-    step = next((name for name in person_step.STEPS if name in (command or "")), None) or linked_step(command or "")
-    if not found or not step:
+    if not found:
         return []
+    step = next((name for name in person_step.STEPS if name in command), None) or linked_step(command) or "any step"
     marker = next((name for name in MARKERS if name in found.group(0)), None) or next(
         (name for name in MARKERS if name in command), MARKERS[0])
     return [CLEARING_REFUSAL.format(marker=marker, step=step)]

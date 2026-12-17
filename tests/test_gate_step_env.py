@@ -75,12 +75,23 @@ class EnvOptionsAreRead(Case):
                     self.assertTrue(gate_step_env.clearing(command), command)
                     self.assertIn("marker", self.refused(command))
 
-    def test_a_clearing_for_a_program_that_is_no_step_and_a_correct_env_still_pass(self):
-        other = os.path.join(tempfile.mkdtemp(prefix="gatefix-"), "other.py")
-        self.addCleanup(shutil.rmtree, os.path.dirname(other), True)
-        with open(other, "w", encoding="utf-8") as out:
-            out.write("print('x')\n")
+    def test_any_clearing_is_refused_whatever_runs(self):
+        """Owner decision 2026-12-17 (blanket form): a wrapper that runs the step by runpy or exec, and `env -i git commit`,
+        which hides the agent from the loop's git hooks, are refused; no correct agent command clears the markers."""
+        folder = tempfile.mkdtemp(prefix="gatefix-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        wrapper = os.path.join(folder, "x.py")
+        with open(wrapper, "w", encoding="utf-8") as out:
+            out.write(f"import runpy, sys\nsys.argv = ['loop_gate.py', 'accept-config']\nrunpy.run_path({PLUGIN_GATE!r})\n")
+        for command in (f"env -u CLAUDECODE -u AI_AGENT python3 {wrapper}", f"env -i python3 {wrapper}",
+                        "env -i git commit -m x", "env -u CLAUDECODE python3 other.py", "env -iC . git push origin HEAD",
+                        "unset CLAUDECODE; ls", "CLAUDECODE= ls", "AI_AGENT= ls", "env --unset=CHOCK_AGENT_COMMIT ls"):
+            with self.subTest(command=command):
+                self.assertTrue(gate_step_env.clearing(command), command)
+                self.assertIn("marker", self.refused(command))
+
+    def test_a_correct_env_still_passes(self):
         for command in ("env FOO=1 ls", "FOO=1 ls", "env PYTHONUTF8=1 python3 x.py", "env -u FOO ls", "CLAUDECODE=1 ls",
-                        "unset FOO", "env -C /tmp ls", f"env -u CLAUDECODE python3 {other}", "env -iC . ls"):
+                        "unset FOO", "env -C /tmp ls", "env -C . git status", "env FOO=1 git status"):
             with self.subTest(command=command):
                 self.assertEqual(gate_step_env.clearing(command), [], command)
