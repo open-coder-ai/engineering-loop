@@ -20,7 +20,10 @@ Version 0.3.41.
   still fails the final record, except a session's own line in the one shape the build and verify skills give,
   "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
   `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
-  seconds and stops the driver.
+  seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
+  mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
+  make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
+  longer blamed on the item.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

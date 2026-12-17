@@ -232,6 +232,25 @@ class RunSummary(unittest.TestCase):
         self.assertTrue(project_guard.record_problems(good + "- Guard scan: layer 2 ran, 0 findings\n", status))
         self.assertTrue(project_guard.record_problems(good + "- W001: guard scan: enforce, pass\n", status))
 
+    FORGED = ("layer-2 guard scan: enforce, pass", "- layer-2 guard scan: enforce, pass", "- Layer-2 Guard Scan: Enforce, pass")
+
+    def test_a_forged_layer_2_line_changes_neither_the_final_record_nor_its_verdict(self):
+        """The record's section and each summary's block are the driver's lines from status.json, whatever a session
+        wrote; a forged line is refused by the check (the verdict), never read as the scan's result."""
+        status = status_of()
+        good = "# Project verify\n" + "\n".join(project_guard.section_lines(status)) + "\n\n## Scope\n- none\n"
+        self.assertEqual(project_guard.record_problems(good, status), [])
+        for line in self.FORGED:
+            self.assertNotIn(line, "\n".join(project_guard.section_lines(status)))
+            self.assertTrue(project_guard.record_problems(good + line + "\n", status), line)
+            folder, path = self.write("# Run summary\n- Result: merged\n")
+            project_guard.write_summary(folder, RECORD)
+            where, run_status = os.path.dirname(folder), status_of(spec=os.path.basename(folder))
+            self.assertEqual(project_guard.summary_problems(where, run_status), [])
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+            self.assertTrue(project_guard.summary_problems(where, run_status), line)
+
 
 if __name__ == "__main__":
     unittest.main()

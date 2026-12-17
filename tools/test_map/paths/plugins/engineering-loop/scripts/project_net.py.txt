@@ -1,1 +1,2 @@
 test_project_step_outage
+test_skill_commands
