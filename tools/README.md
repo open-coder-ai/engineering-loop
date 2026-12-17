@@ -46,6 +46,12 @@ the real shell is never above it). Within one command a `cd` in a plain list (`;
 subshell, pipe, `||` or loop makes paths come from the test root instead, which is safe but refuses `../sibling`
 there. A path that climbs out of the root is refused wherever it starts.
 
+`cd` may go anywhere, to read: `cd /usr/share && ls` passes. Every write is judged by the folder it resolves to, so
+`cd /etc && touch x` is refused. While the working folder is outside the root, or cannot be read (`cd -`, `cd $D`, or a
+`cd` outside the root inside a subshell, pipe or loop), only read-only and judged commands run (`ls`, `cat`, `grep`,
+`find`, `git log` and the like, `bash -c`): `npm`, `python3`, `curl` and `make` are refused there, since they can write
+to their own folder. `cd` into `.git` is still refused.
+
 Known Bash limits, not judged:
 - a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and any script does once it runs
   (`bash script.sh` runs a file the approver never reads);

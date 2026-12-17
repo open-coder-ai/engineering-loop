@@ -8782,6 +8782,9 @@
   "test_approver.WorkingFolder.test_a_cd_in_a_subshell_pipe_or_loop_makes_paths_come_from_the_root": 0.003,
   "test_approver.WorkingFolder.test_a_path_that_climbs_out_of_the_root_is_still_refused": 0.003,
   "test_approver.WorkingFolder.test_a_path_that_climbs_to_a_sibling_inside_the_root_passes": 0.004,
-  "test_approver.WorkingFolder.test_the_folder_is_the_approvers_own_unless_given_or_outside_the_root": 0.003
+  "test_approver.WorkingFolder.test_the_folder_is_the_approvers_own_unless_given_or_outside_the_root": 0.003,
+  "test_approver.CdAnywhere.test_a_cd_back_into_the_root_and_a_cd_into_git_dir_behave": 0.002,
+  "test_approver.CdAnywhere.test_a_read_only_cd_outside_the_root_passes": 0.003,
+  "test_approver.CdAnywhere.test_a_write_after_a_cd_outside_the_root_is_refused": 0.004
  }
 }

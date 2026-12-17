@@ -121,7 +121,7 @@ class Writes(Base):
                         "touch ~/z", f"cp a.txt {outside}", f"mv {outside}/a b.txt", "tee /etc/x < a",
                         "sed -i s/a/b/ /etc/hosts", "dd if=a of=/dev/sda", "curl -o /etc/x https://x.test",
                         "git clone https://github.com/acme/el-test-s1 /opt/x", "git config --global user.name x",
-                        "git -C / commit -m x", "cd / && ls", "cd", "cd -", "cd ~-", "mktemp", "echo x > $HOME/a", "ln -s a /usr/b",
+                        "git -C / commit -m x", "mktemp", "echo x > $HOME/a", "ln -s a /usr/b",
                         "find / -delete", "find . -exec rm /etc/x {} ;", "bash -c 'echo x > /etc/y'",
                         "echo $(touch /etc/q)", "tar -x -C /usr -f a.tar"]:
             self.refused(command, "write-outside-root")
@@ -464,7 +464,7 @@ class FifthRound(Base):
                         "curl -D /etc/x https://x.test", "curl --dump-header /etc/x https://x.test",
                         "curl --output=/etc/x https://x.test", "wget --output-document=/etc/x https://x.test",
                         "wget -O /etc/x https://x.test", "wget -o/etc/log https://x.test", "git config -f /etc/x a b",
-                        "git config --file=/etc/x a b", "CDPATH=/etc cd x", "cd ~-", "cd -",
+                        "git config --file=/etc/x a b", "CDPATH=/etc cd x",
                         "perl -pi -e s/a/b/ /etc/hosts", "perl -i.bak -e 1 /etc/hosts", "git bundle create /etc/x HEAD",
                         "git format-patch -o /etc HEAD~1"]:
             self.refused(command, "write-outside-root")
@@ -615,7 +615,7 @@ class WorkingFolder(Base):
 
     def test_a_path_that_climbs_out_of_the_root_is_still_refused(self):
         for command in ["echo x > ../../outside", "sed -i s/a/b/ ../../x", "git -C ../.. add .", "cp a ../../x",
-                        "cd .. && rm ../x", "cd ../q && rm ../../x", "rm ../../x", "cd ../..", "echo x >> ../q/../../y",
+                        "cd .. && rm ../x", "cd ../q && rm ../../x", "rm ../../x", "echo x >> ../q/../../y",
                         "git -C ../q/../.. add ."]:
             self.refused(command, "write-outside-root")
         self.assertEqual(self.tool("Write", file_path="../../b.txt"), (False, "write-outside-root"))
@@ -643,6 +643,36 @@ class WorkingFolder(Base):
 
     def tool(self, name, **tool_input):
         return approver.decide(name, tool_input, self.cfg)[:2]
+
+
+class CdAnywhere(Base):
+    """A cd may go anywhere to read; every write is judged by the folder it resolves to."""
+
+    def test_a_read_only_cd_outside_the_root_passes(self):
+        for command in ["cd /usr/share && ls", "cd /etc; cat hostname", "cd / && ls", "cd /usr/share", "cd ~ && ls",
+                        "cd - && ls", "cd && ls", "(cd /usr/share; ls)", "cd /usr/share | cat", "cd ~- && ls",
+                        "cd /usr/share && git log", "cd /usr/share && find . -name x", "cd /usr/share && du -sh",
+                        "cd /usr/share && grep -r x . | head", "cd /usr && cd $HOME && ls"]:
+            self.passes(command)
+
+    def test_a_write_after_a_cd_outside_the_root_is_refused(self):
+        for command in ["cd /etc && touch x", "cd /etc; echo x > y", "cd /usr/share && rm a", "cd - && touch x",
+                        "cd ~ && touch x", "cd ~- && echo x > y", "cd $D && touch x", "(cd /etc; touch x)",
+                        "cd /etc | cat; touch x", "for d in /usr; do cd /usr; touch x; done", "cd /etc || true; touch x",
+                        "cd && touch x", "cd /usr && cd .. && touch x", "cd /etc && git add x",
+                        "cd /etc && cp a b", "cd /usr/share && sed -i s/a/b/ f", "cd /usr/share && cat /etc/hostname > out.txt",
+                        "cd /usr && npm install", "cd /usr && python3 x.py", "cd /usr && curl -O https://x.test/a",
+                        "cd /usr && make", "cd /etc && git init", "cd /etc && git commit -m x"]:
+            self.refused(command, "write-outside-root")
+
+    def test_a_cd_back_into_the_root_and_a_cd_into_git_dir_behave(self):
+        os.makedirs(os.path.join(self.root, "sub"))
+        for command in [f"cd /usr && cd {self.root}/sub && echo x > f", f"cd /etc; cd {self.root} && touch y"]:
+            self.passes(command)
+        for command in ["cd .git", "cd sub/.git", "cd /usr && cd .git", f"cd {self.root}/.git"]:
+            self.refused(command, "write-outside-root")
+        for command in ["env | grep GIT_", "for p in a b; do $p; done"]:
+            self.assertFalse(self.bash(command)[0], command)
 
 
 class Log(Base):

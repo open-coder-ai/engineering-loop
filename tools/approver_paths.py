@@ -31,6 +31,7 @@ INSIDE_SYSTEM = ("/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/
 HOME_CREDENTIALS = (".ssh", ".aws", ".config/gh", ".gnupg", ".docker", ".kube", ".netrc", ".git-credentials",
                     ".npmrc", ".pypirc", ".claude", ".claude.json", ".config/git", ".config/gcloud")
 MAX_BRACES = 64
+UNKNOWN_FOLDER = "/.approver-unknown-folder"  # outside every test root: a relative path from an unknown folder
 
 
 class StartError(ValueError):
@@ -86,6 +87,8 @@ class Config:
     def resolve(self, path):
         """Return a path's real location (~ expanded; a relative path is taken from the working folder)."""
         path = os.path.expanduser(path)
+        if not os.path.isabs(path) and self.base is None:  # the folder is unknown (a cd that cannot be followed)
+            return os.path.normpath(os.path.join(UNKNOWN_FOLDER, path))
         return os.path.realpath(path if os.path.isabs(path) else os.path.join(self.base, path))
 
     def writable(self, path, git=True):
@@ -113,7 +116,12 @@ class Config:
 
     def in_git(self, path):
         """Return True when the path is, or is inside, a .git folder (a shell that cd'd there would write config)."""
-        return any(".git" in self.resolve(v)[len(self.root):].split(os.sep) for v in expand_braces(path) or [path])
+        for variant in expand_braces(path) or [path]:
+            resolved = self.resolve(variant)
+            parts = (resolved[len(self.root):] if self.inside(resolved) else resolved).split(os.sep)
+            if ".git" in parts:
+                return True
+        return False
 
     def search_problem(self, path):
         """Return why reading or searching this path would reach credentials (a folder that holds them too)."""

@@ -23,6 +23,9 @@ DATA_COMMANDS = {"echo", "printf", "cat", "ls", "grep", "egrep", "fgrep", "rg", 
 JUDGED = ({"git", "gh", "curl", "wget", "cd", "pushd", "find", "mktemp", "ln", "cp", "install"}
           | approver_writes.ALL_PATHS | DATA_COMMANDS)
 ENV_VALUES = {"-C", "-u", "--chdir", "--unset"}
+OUTSIDE_OK = (DATA_COMMANDS | SHELLS | {"git", "find", "cd", "pushd", "popd", "sort", "du", "df", "tree", "od", "xxd",
+                                        "strings", "md5sum", "sha1sum", "sha256sum", "nl", "tac", "rev", "comm",
+                                        "paste", "script", "su", ":"})
 COMMAND_FLAG = re.compile(r"^-[A-Za-z]*c$|^--command$")
 REMOTE_TOOLS = {"ssh", "scp", "sftp", "nc", "ncat", "netcat", "telnet"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}", "coproc"}
@@ -102,14 +105,17 @@ def judge_words(words, cfg, depth):
             why = cfg.writable(target)
             if why:
                 return "write-outside-root", f"ln: a link to {target!r} would let later writes go outside ({why})"
-    if cmd in ("cd", "pushd"):
+    if cmd in ("cd", "pushd"):  # reading anywhere is fine; every write is judged by the folder it resolves to
         target = (cmds.positionals(words[1:]) or ["~"])[0]
-        why = "cd - goes to a folder this approver does not track" if target == "-" else cfg.writable(target, git=False)
-        if not why and cfg.in_git(target):
-            why = "a shell inside .git/ would write git's config with a plain file name"
-        if not why and cfg.track_cd and target != "-" and os.path.isdir(cfg.resolve(target)):
-            cfg.base = cfg.resolve(target)  # the cd succeeds, and is inside the root (writable checked it)
-        return ("write-outside-root", f"cd out of the test root: {why}") if why else None
+        if "$" in target or "`" in target or target == "-" or re.match(r"^~[^/]", target):
+            cfg.base = None  # where it goes cannot be read: relative writes after it are refused
+        elif cfg.in_git(target):
+            return "write-outside-root", "a shell inside .git/ would write git's config with a plain file name"
+        elif cfg.track_cd and os.path.isdir(cfg.resolve(target)):
+            cfg.base = cfg.resolve(target)
+        return None
+    if (cfg.base is None or not cfg.inside(cfg.base)) and cmd not in OUTSIDE_OK:
+        return "write-outside-root", f"{cmd} would run in a folder outside the test root, where it could write"
     problem = (approver_git.git_rules(words, cfg) if cmd == "git" else cmds.gh_rules(words, cfg) if cmd == "gh"
                else cmds.http_rules(words, cfg) if cmd in ("curl", "wget") else None)
     if problem:
@@ -139,6 +145,27 @@ CD_WORD = re.compile(r"(?:^|[\s;&|(){`])(?:cd|pushd|popd)(?:\s|$|;)")
 COMPLEX = re.compile(r"[()|{}`]|\$\(|&(?!&)|\b(?:for|while|until|select|case|function|trap|popd)\b")
 
 
+def cd_base_when_complex(text, cfg):
+    """Return where relative paths are taken from in a command with a cd in a subshell, pipe or loop: the test root
+    when every cd goes to a plain folder inside it (no folder inside it can make that wrong), else None (unknown)."""
+    try:
+        parts = segments(text)
+    except ValueError:
+        return None
+    for words, _ in parts:
+        words = unwrap(words)
+        if words and os.path.basename(words[0]) in ("popd", "pushd", "cd"):
+            target = (cmds.positionals(words[1:]) or ["~"])[0] if os.path.basename(words[0]) != "popd" else "-"
+            saved, cfg.base = cfg.base, cfg.root
+            try:
+                unreadable = "$" in target or "`" in target or target == "-" or re.match(r"^~", target)
+                if unreadable or not cfg.inside(cfg.resolve(target)):
+                    return None
+            finally:
+                cfg.base = saved
+    return cfg.root
+
+
 def judge_text(text, cfg, depth=0):
     """Return a Problem for a shell command text, or None.
 
@@ -149,7 +176,7 @@ def judge_text(text, cfg, depth=0):
     saved = cfg.base, cfg.track_cd
     plain = not COMPLEX.search(text.replace("&&", ";"))
     if CD_WORD.search(text) and not plain:
-        cfg.base = cfg.root
+        cfg.base = cd_base_when_complex(text, cfg)
     cfg.track_cd = plain
     try:
         return judge_text_body(text, cfg, depth)

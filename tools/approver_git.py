@@ -85,7 +85,7 @@ def git_rules(words, cfg):
     if sub is None:
         return None
     if sub not in READ_ONLY_GIT:
-        for place in places:
+        for place in places or ["."]:  # no -C: the repository is the one the working folder is in
             why = cfg.writable(place, git=False)
             if why:
                 return "write-outside-root", f"git {sub} would change a repository: {why}"
