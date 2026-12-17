@@ -85,6 +85,8 @@ class JudgeSpecsFiles:
                     if gate_records.home_record(path, loop_paths.home()):
                         refusal = STATE_REFUSAL.format(name=name, how=how)
                         found.append(refusal.replace("specs repo: ", "driver record: ", 1))
+                elif name == "run-log.jsonl" and os.path.basename(os.path.dirname(path)).casefold() == ".run":
+                    found.append(STATE_REFUSAL.format(name=name, how=how))  # any spec folder: only the hook writes it
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):
                         found.append(STATE_REFUSAL.format(name=name, how=how))

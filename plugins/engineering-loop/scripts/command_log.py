@@ -22,6 +22,9 @@ def open_log(path, checkout):
     if verify_checkout.inside(path, checkout):
         stop(f"--log {path} is inside the checkout the command runs in: name a file in the spec folder")
     start = next(n for n in range(len(parts)) if parts[n:n + 2] == [".run", "handoff"])
+    spec = "/".join(path.replace("\\", "/").split("/")[:start]) or "/"
+    if not any(os.path.isfile(os.path.join(spec, name)) for name in ("spec.md", "item.json")):
+        stop(f"--log {path} is not in a spec folder's .run/handoff: {spec} holds no spec.md or item.json")
     walked = path.replace("\\", "/").split("/")
     for end in range(start + 1, len(walked) + 1):  # .run, .run/handoff, ... down to the file: none may be a link
         if os.path.islink("/".join(walked[:end]) or "/"):

@@ -105,6 +105,8 @@ class Session(unittest.TestCase):
     @unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")
     def test_log_keeps_the_whole_output_in_the_spec_folders_run_handoff_and_prints_its_end(self):
         log = os.path.join(self.other, ".run", "handoff", "T01", "tests.log")
+        with open(os.path.join(self.other, "spec.md"), "w", encoding="utf-8") as spec:
+            spec.write("# spec\n")  # the log's folder is a spec folder
         code, out, err = run_script("run_in_worktree.py", "--log", log, EXE, "-c",
                                     "for n in range(100): print('row', n)\nraise SystemExit(4)", cwd=self.work,
                                     env=self.env)

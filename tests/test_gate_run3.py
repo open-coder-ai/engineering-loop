@@ -192,3 +192,26 @@ class MoveInsideRunFolder(Run3):
                              f"mv {self.inner}/approval.json {run}/x.json",
                              f"mv {run}/plan-review.json {self.inner}/approval.json",
                              f"mv {self.inner}/tests-lock.json {run}/tests-lock.prev.json"], "loop's own state")
+
+
+class ForgedRunLogAppend(Run3):
+    """Only the run-log hook writes .run/run-log.jsonl: a shell append is refused in any spec folder."""
+
+    def log_in(self, base):
+        """Return a run log made at base/.run."""
+        os.makedirs(os.path.join(base, ".run"), exist_ok=True)
+        path = os.path.join(base, ".run", "run-log.jsonl")
+        with open(path, "w", encoding="utf-8") as out:
+            out.write("{}\n")
+        return path
+
+    def test_a_forged_append_is_refused_inside_and_outside_a_specs_project(self):
+        for base in (self.inner, self.repo, os.path.join(self.repo, "specs", "001-x"), self.specs):
+            log = self.log_in(base)
+            self.assert_refused([f"echo '{{\"kind\":\"usage\"}}' >> {log}", f"printf x | tee -a {log}",
+                                 f"cd {base} && echo x >> .run/run-log.jsonl"], "run-log.jsonl is the loop's own")
+
+    def test_a_read_and_a_sibling_file_pass(self):
+        log = self.log_in(self.repo)
+        self.assert_passes([f"cat {log}", f"echo x >> {os.path.dirname(log)}/notes.md",
+                            f"echo x >> {self.repo}/run-log.jsonl"])

@@ -282,7 +282,7 @@ class FailsOpen(Case):
             code = run_log_hook.main(["pre"], io.StringIO(json.dumps(self.call())))
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue())["systemMessage"],
-                         "[plan] planner run-log hook failed (RuntimeError); this call was let through, not recorded")
+                         "[plan] planner run-log hook failed (RuntimeError: boom); this call was let through, not recorded")
 
     def test_a_crash_while_recording_a_return_does_the_same(self):
         out = io.StringIO()
@@ -290,7 +290,22 @@ class FailsOpen(Case):
                 mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
             code = run_log_hook.main(["post"], io.StringIO(json.dumps(self.call(reply={}))))
         self.assertEqual(code, 0)
-        self.assertIn("run-log hook failed (OSError)", json.loads(out.getvalue())["systemMessage"])
+        said = json.loads(out.getvalue())["systemMessage"]
+        self.assertIn("run-log hook failed (OSError: disk)", said)
+        self.assertIn("the call had already run; its return is not recorded", said)
+        self.assertNotIn("let through", said)
+
+    def test_a_lead_note_failure_does_not_say_the_start_was_not_recorded(self):
+        out = io.StringIO()
+        with mock.patch("run_log_background.note_lead", side_effect=RuntimeError("no lead")), \
+                mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+            code = run_log_hook.main(["pre"], io.StringIO(json.dumps(self.call())))
+        said = json.loads(out.getvalue())["systemMessage"]
+        self.assertEqual(code, 0)
+        self.assertIn("started", said)
+        self.assertIn("the lead note failed (RuntimeError: no lead)", said)
+        self.assertNotIn("not recorded", said)
+        self.assertEqual([event["kind"] for event in self.log()], ["start"])
 
     def test_a_spec_folder_that_cannot_be_written_lets_the_call_through(self):
         blocker = os.path.join(os.path.dirname(self.spec), "file")
@@ -325,6 +340,90 @@ class FailsOpen(Case):
                                   env={"PATH": "/nonexistent", "CLAUDE_PLUGIN_ROOT": PLUGIN}, check=False)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("not recorded", json.loads(done.stdout)["systemMessage"])
+
+
+class BusyRetry(Case):
+    """The post hook retries a busy lock a bounded number of times, then still fails loudly."""
+
+    def busy_then(self, free_after):
+        """Return an `end` stand-in that reports LOCK_BUSY `free_after` times, then records for real."""
+        import collect_run_summary_agent as agent
+        real, calls = agent.end, []
+
+        def end(args):
+            """Report busy until `free_after` calls have been made."""
+            calls.append(1)
+            if len(calls) <= free_after:
+                print("error: run log: held by another call")
+                return agent.LOCK_BUSY
+            return real(args)
+        return end, calls
+
+    def post_with(self, free_after):
+        """Start the agent, then run the post hook with the lock busy `free_after` times; return (message, calls)."""
+        self.run_hook("pre", self.call())
+        end, calls = self.busy_then(free_after)
+        out = io.StringIO()
+        with mock.patch("collect_run_summary_agent.end", end), mock.patch("run_log_hook.time.sleep"), \
+                mock.patch("sys.stdout", out), mock.patch("sys.stdin", io.StringIO(json.dumps(
+                    self.call(reply={"totalDurationMs": 5000, "totalTokens": 7})))):
+            code = run_log_hook.main(["post"])
+        return code, json.loads(out.getvalue())["systemMessage"], len(calls)
+
+    def test_busy_then_free_is_written(self):
+        code, said, calls = self.post_with(2)
+        self.assertEqual((code, said, calls), (0, "[plan] planner done 5s", 3))
+        self.assertEqual([event["kind"] for event in self.log()], ["start", "agent"])
+
+    def test_busy_throughout_fails_loudly_within_the_bound(self):
+        code, said, calls = self.post_with(10_000)
+        self.assertEqual(code, 0)
+        self.assertIn("return not recorded", said)
+        self.assertEqual(calls, run_log_hook.RETRIES + 1)
+        self.assertEqual([event["kind"] for event in self.log()], ["start"])
+
+
+class HookAppend(Case):
+    """The hook's own append to the run log is accepted."""
+
+    def test_the_hooks_own_append_is_accepted(self):
+        self.run_hook("pre", self.call())
+        code, _out, err = self.run_hook("post", self.call(reply={"totalDurationMs": 1000, "totalTokens": 9}))
+        self.assertEqual(code, 0, err)
+        self.assertEqual([event["kind"] for event in self.log()], ["start", "agent"])
+
+
+class BigLog(Case):
+    """A run log over the reader's cap is refused with its cause, not with a repair that cannot help."""
+
+    def test_an_oversize_log_names_its_size_and_the_person_step_not_repair(self):
+        line = json.dumps({"kind": "stage", "stage": "spec", "time": "2026-01-01T00:00:00Z", "pad": "x" * 100}) + "\n"
+        write(self.spec, ".run/run-log.jsonl", line * (2 * 1024 * 1024 // len(line) + 10))
+        code, _out, err = self.run_hook("pre", self.call())
+        self.assertEqual(code, 2)
+        self.assertIn("bytes, over the 2097152", err)
+        self.assertNotIn("repair", err)
+
+    def test_a_log_under_the_cap_is_not_refused(self):
+        self.assertEqual(self.run_hook("pre", self.call())[0], 0)
+
+
+class SpecMustBeASpecFolder(Case):
+    """spec= names a spec folder: any other path gets no .run folder from the hook."""
+
+    def test_a_path_that_is_not_a_spec_folder_is_not_written_to(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other)
+        prompt = f"Do it.\nRUN-LOG: spec={other.replace(os.sep, '/')} stage=plan agent=planner-agent task=T01\n"
+        code, out, err = self.run_hook("pre", self.call(prompt=prompt))
+        self.assertEqual(code, 0, err)
+        self.assertIn("is not a spec folder", self.said(out))
+        self.assertFalse(os.path.exists(os.path.join(other, ".run")))
+
+    def test_the_real_spec_folder_is_still_recorded(self):
+        code, out, err = self.run_hook("pre", self.call())
+        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model sonnet)"), err)
+        self.assertTrue(os.path.isdir(os.path.join(self.spec, ".run")))
 
 
 class TwoRunsAllowed(Case):

@@ -8,12 +8,15 @@ import os
 import re
 import shlex
 import sys
+import time
 import traceback
 from types import SimpleNamespace
 
 import run_log_background as back
 
 MARK = re.compile(r"^[ \t>*-]*RUN-LOG:[ \t]*(.*)$", re.MULTILINE)
+RETRIES = 4  # more tries of a busy end, PAUSE seconds apart: the bound
+PAUSE = 0.5
 KEYS = ("spec", "stage", "agent", "task", "findings", "head", "model")
 
 
@@ -143,6 +146,11 @@ def log_refusal(args):
     code, lines = quiet(read, args)
     if code == 0:
         return ""
+    import loop_md
+    path = log.log_path(args.spec_dir)
+    if os.path.isfile(path) and os.path.getsize(path) > loop_md.MAX_BYTES:  # `repair` cannot shrink a whole log
+        return (f"the run log is {os.path.getsize(path)} bytes, over the {loop_md.MAX_BYTES} a reader takes; no agent "
+                f"starts until a person keeps it (keep_run_log.py) and moves {path} aside")
     return f"{'; '.join(lines) or 'the run log cannot be read'}; run collect_run_summary.py repair {args.spec_dir}"
 
 
@@ -182,6 +190,11 @@ def returned(args, ran, events):
     if not args.findings_file and any(file for task, file in open_starts if task == args.task):
         return f"done{took}; its start named a findings file: add findings= to the RUN-LOG line", False
     code, lines = quiet(agent.end, args)
+    for _ in range(RETRIES):
+        if code != agent.LOCK_BUSY:
+            break
+        time.sleep(PAUSE)
+        code, lines = quiet(agent.end, args)
     if code == 0:
         return f"done{took}", True
     return f"done{took}; return not recorded ({'; '.join(lines) or f'end exited {code}'})", False
@@ -232,14 +245,23 @@ def main(argv=None, stdin=None):
         import collect_run_summary_log as log
         if fields["stage"] not in log.STAGES:
             return notice(f"{label} run-log: stage {fields['stage']!r} is not one of {', '.join(log.STAGES)}")
+        if not any(os.path.isfile(os.path.join(fields["spec"], name)) for name in ("spec.md", "item.json")):
+            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json); "
+                          "not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:
-            back.note_lead(call, args.spec_dir, quiet)
+            try:
+                back.note_lead(call, args.spec_dir, quiet)
+            except Exception as error:  # noqa: BLE001  the start is recorded: say only that the lead note failed
+                traceback.print_exc(file=sys.stderr)
+                text += f"; the lead note failed ({type(error).__name__}: {error})"
         return notice("; ".join([f"{label} {text}", *closed]), code)
     except BaseException as error:  # noqa: BLE001  fail open: a hook that breaks must never stop the agent call
         traceback.print_exc(file=sys.stderr)
-        return notice(f"{label} run-log hook failed ({type(error).__name__}); this call was let through, not recorded")
+        what = ("this call was let through, not recorded" if event == ["pre"]
+                else "the call had already run; its return is not recorded")
+        return notice(f"{label} run-log hook failed ({type(error).__name__}: {error}); {what}")
 
 
 if __name__ == "__main__":
