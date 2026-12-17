@@ -110,7 +110,7 @@ def layout_of(folder):
     """
     marker = os.path.join(folder, LAYOUT)
     try:
-        with open(marker, encoding="utf-8") as handle:
+        with open(marker, encoding="utf-8-sig") as handle:  # a BOM (some Windows editors) is no part of the text
             text = handle.read().strip()
     except FileNotFoundError:
         text = None
@@ -157,7 +157,7 @@ def split_kind(folder):
     """Return 'project' or 'single', the kind split.md in this split folder names; anything else raises NotSet."""
     path = os.path.join(folder, SPLIT_FILE)
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8-sig") as handle:
             found = SPLIT_KIND.search(handle.read())
     except OSError as error:
         raise NotSet(f"cannot read {path}: {error.strerror}") from error
