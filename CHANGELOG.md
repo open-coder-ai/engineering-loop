@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.34.
+Version 0.3.35.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` puts the check's own `fail` lines and its summary line in the Stopped message and writes the
@@ -18,6 +18,16 @@ Version 0.3.34.
   non-empty lines of its output, so a traceback's last line is read. A check that cannot run is still refused, and a
   failing one still stops.
 
+
+- RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
+  The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config
+  where the driver runs git with no account config and only the credential helpers it passes on (a bare built-in one,
+  or gh's own), so an https remote read for the person (for example through a Git Credential Manager program on WSL)
+  was chosen, recorded and then unreadable for the loop; it now runs the driver's hardened git. `onboard.py doctor
+  --fix` also runs `gh auth setup-git` in its one Allow when gh is signed in and git has no gh credential helper (it
+  was a typed command); the refusal text says so. The unaccepted-config block let through only an unquoted
+  `loop_gate.py accept-config`, while its own refusal prints the quoted form, so the command it told the agent to run
+  was itself refused: the quoted form now reaches the Allow prompt, and every other command stays refused.
 - `onboard.py doctor --fix` installs what the machine lacks, at one Allow (ES-11): for the failing lines only, one
   fix from the system's own package manager (`apt-get install -y` of python3, git and gh on Debian, Ubuntu and WSL,
   `brew install`, `winget install --source winget`), shown with each package named, run only on the Allow, then the

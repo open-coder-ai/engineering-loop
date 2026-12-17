@@ -1,0 +1,421 @@
+{
+ "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
+ "layout": "catalog",
+ "width": 880,
+ "height": 819,
+ "title": "Skills and agents",
+ "counts": {
+  "skills": 13,
+  "agents": 15
+ },
+ "groups": {
+  "explore": "ok",
+  "write": "accent",
+  "review": "warm",
+  "lead": "ink"
+ },
+ "key": {
+  "x": 696,
+  "y": 110,
+  "w": 156,
+  "h": 126
+ },
+ "legend": {
+  "agents": "agent model group",
+  "lead": "lead, runs skills"
+ },
+ "guards": {
+  "text": "14 always-on guards · 8 scan checks",
+  "counts": {
+   "guards": 14,
+   "checks": 8
+  },
+  "x": 24,
+  "y": 765,
+  "w": 832,
+  "h": 34
+ },
+ "sections": [
+  {
+   "label": "start here",
+   "x": 24,
+   "y": 96
+  },
+  {
+   "label": "the five stages",
+   "x": 24,
+   "y": 339
+  },
+  {
+   "label": "around the loop",
+   "x": 24,
+   "y": 632
+  }
+ ],
+ "skills": [
+  {
+   "n": 1,
+   "name": "setup",
+   "lines": [
+    "One-time setup of a",
+    "repo for the",
+    "engineering loop"
+   ],
+   "x": 24,
+   "y": 110,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 2,
+   "name": "idea-to-pr",
+   "lines": [
+    "Project intake for",
+    "the engineering loop"
+   ],
+   "x": 192,
+   "y": 110,
+   "w": 156,
+   "h": 95,
+   "fill": "agent"
+  },
+  {
+   "n": 3,
+   "name": "run",
+   "lines": [
+    "Run the whole",
+    "engineering loop end",
+    "to end"
+   ],
+   "x": 360,
+   "y": 110,
+   "w": 156,
+   "h": 95,
+   "fill": "agent"
+  },
+  {
+   "n": 4,
+   "name": "project-lead",
+   "lines": [
+    "Lead an approved",
+    "split from this",
+    "session"
+   ],
+   "x": 528,
+   "y": 110,
+   "w": 156,
+   "h": 95,
+   "fill": "agent"
+  },
+  {
+   "n": 5,
+   "name": "spec",
+   "lines": [
+    "Turn an idea or",
+    "issue into a short,",
+    "testable spec.md"
+   ],
+   "x": 24,
+   "y": 353,
+   "w": 156,
+   "h": 95,
+   "fill": "spec"
+  },
+  {
+   "n": 6,
+   "name": "plan",
+   "lines": [
+    "Turn spec.md into",
+    "plan.md using an",
+    "explorer agent"
+   ],
+   "x": 192,
+   "y": 353,
+   "w": 156,
+   "h": 95,
+   "fill": "plan"
+  },
+  {
+   "n": 7,
+   "name": "build",
+   "lines": [
+    "Build the tasks in",
+    "plan.md on the",
+    "feature branch"
+   ],
+   "x": 360,
+   "y": 353,
+   "w": 156,
+   "h": 95,
+   "fill": "build"
+  },
+  {
+   "n": 8,
+   "name": "verify",
+   "lines": [
+    "A fresh verifier",
+    "agent proves every",
+    "requirement"
+   ],
+   "x": 528,
+   "y": 353,
+   "w": 156,
+   "h": 95,
+   "fill": "verify"
+  },
+  {
+   "n": 9,
+   "name": "ship",
+   "lines": [
+    "Push the verified",
+    "branch, open the",
+    "pull request with gh"
+   ],
+   "x": 696,
+   "y": 353,
+   "w": 156,
+   "h": 95,
+   "fill": "ship"
+  },
+  {
+   "n": 10,
+   "name": "dry-run",
+   "lines": [
+    "Try the engineering",
+    "loop end to end on a",
+    "built-in use case"
+   ],
+   "x": 24,
+   "y": 646,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 11,
+   "name": "retro",
+   "lines": [
+    "Review how the",
+    "engineering loop",
+    "itself is performing"
+   ],
+   "x": 192,
+   "y": 646,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 12,
+   "name": "import-spec",
+   "lines": [
+    "Draft the intake",
+    "folder of a project"
+   ],
+   "x": 360,
+   "y": 646,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 13,
+   "name": "rules",
+   "lines": [
+    "The shared rules of",
+    "the engineering-loop",
+    "plugin"
+   ],
+   "x": 528,
+   "y": 646,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  }
+ ],
+ "agents": [
+  {
+   "name": "backlog-challenger-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "backlog-",
+    "challenger"
+   ],
+   "x": 202,
+   "y": 211,
+   "w": 146,
+   "h": 40
+  },
+  {
+   "name": "design-reviewer-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "design-reviewer"
+   ],
+   "x": 202,
+   "y": 257,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "runs-on-reviewer-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "runs-on-reviewer"
+   ],
+   "x": 202,
+   "y": 289,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "spec-critic-agent",
+   "skill": "spec",
+   "group": "review",
+   "lines": [
+    "spec-critic"
+   ],
+   "x": 34,
+   "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "explorer-agent",
+   "skill": "plan",
+   "group": "explore",
+   "lines": [
+    "explorer"
+   ],
+   "x": 202,
+   "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "plan-challenger-agent",
+   "skill": "plan",
+   "group": "review",
+   "lines": [
+    "plan-challenger"
+   ],
+   "x": 202,
+   "y": 486,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "plan-reviewer-agent",
+   "skill": "plan",
+   "group": "review",
+   "lines": [
+    "plan-reviewer"
+   ],
+   "x": 202,
+   "y": 518,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "planner-agent",
+   "skill": "plan",
+   "group": "write",
+   "lines": [
+    "planner"
+   ],
+   "x": 202,
+   "y": 550,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "builder-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "builder"
+   ],
+   "x": 370,
+   "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "implementer-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "implementer"
+   ],
+   "x": 370,
+   "y": 486,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "reviewer-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "reviewer"
+   ],
+   "x": 370,
+   "y": 518,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "security-reviewer-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "security-reviewer"
+   ],
+   "x": 370,
+   "y": 550,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "test-author-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "test-author"
+   ],
+   "x": 370,
+   "y": 582,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "verifier-agent",
+   "skill": "verify",
+   "group": "review",
+   "lines": [
+    "verifier"
+   ],
+   "x": 538,
+   "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "close-security-reviewer-agent",
+   "skill": "ship",
+   "group": "review",
+   "lines": [
+    "close-security-",
+    "reviewer"
+   ],
+   "x": 706,
+   "y": 454,
+   "w": 146,
+   "h": 40
+  }
+ ]
+}

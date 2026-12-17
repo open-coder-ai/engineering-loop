@@ -28,7 +28,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    against the marketplace, whether the loop's own git reads the remotes), each line a pass or the one fix; `run`
    makes the same checks first and stops, making nothing, on a fix its answers need. `onboard.py doctor --fix` is a
    person's step: run it only at the app's permission prompt, whose text names each package (python3, git, gh, only
-   the ones that failed); it installs nothing else, and prints the one line when sudo needs a password.
+   the ones that failed); it installs nothing else, and prints the one line when sudo needs a password. When gh is
+   signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
@@ -55,8 +56,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    first commit when the folder has none, and the push; a file that looks like a secret stops it before anything is
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
-   prints the one fix: an ssh remote, `--remote local` for a path remote, or a sign-in only the person can do; a new GitHub remote is made in the form, https or ssh,
-   that the loop's own git reads, and the last lines say which), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
+   prints the one fix: an ssh remote, `--remote local` for a path remote, or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
+   that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email`), then run it again at their word.
    Never work round a failure by hand and never leave a half-made folder.
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,

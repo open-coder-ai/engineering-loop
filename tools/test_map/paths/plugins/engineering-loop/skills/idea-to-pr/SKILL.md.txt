@@ -64,6 +64,7 @@ test_skill_commands
 test_skill_eval
 test_skills_es8
 test_skills_followable
+test_skills_picture
 test_smallest_change_rule
 test_standards_page
 test_state_integrity
