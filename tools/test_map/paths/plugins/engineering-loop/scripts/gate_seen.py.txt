@@ -4,3 +4,4 @@ test_gate_seen_labels
 test_select_tests
 test_skill_commands
 test_skill_eval
+test_skills_text_2

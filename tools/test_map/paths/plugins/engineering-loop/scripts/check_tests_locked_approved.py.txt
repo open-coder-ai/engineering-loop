@@ -33,6 +33,7 @@ test_project_step
 test_project_unpark
 test_record_placeholders
 test_skill_commands
+test_skills_text_2
 test_specs_hooks
 test_specs_routing
 test_verify_forged_record

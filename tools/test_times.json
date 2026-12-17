@@ -416,7 +416,8 @@
   "test_gate_fix4_review": 2.0,
   "test_step_ancestry": 3.7,
   "test_gate_step_env_driver_names": 12.7,
-  "test_person_only": 0.0
+  "test_person_only": 0.0,
+  "test_skills_text_2": 0.7
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -9020,6 +9021,34 @@
   "test_person_only.Verdict.test_a_persons_terminal_and_ci_with_no_agent_run_it": 0.0,
   "test_person_only.Verdict.test_in_ci_no_person_only_test_was_skipped": 0.0,
   "test_person_only.Verdict.test_the_decorator_skips_with_the_reason_and_the_guard_fails_loudly": 0.001,
-  "test_person_only.Verdict.test_under_an_agent_it_is_skipped_and_in_ci_it_fails": 0.0
+  "test_person_only.Verdict.test_under_an_agent_it_is_skipped_and_in_ci_it_fails": 0.0,
+  "test_skills_text_2.BuildNamesTheLayout.test_the_script_stops_with_no_work_checkout_and_the_skill_names_that_stop": 0.057,
+  "test_skills_text_2.BuildNamesTheLayout.test_the_session_that_is_not_an_item_session_is_still_named_as_refused": 0.0,
+  "test_skills_text_2.ItemSessionsAreJudgedOnEveryBranch.test_a_secret_file_commit_on_a_plain_branch_is_refused_in_an_item_session_and_silent_in_a_persons": 0.441,
+  "test_skills_text_2.ItemSessionsAreJudgedOnEveryBranch.test_the_rules_text_no_longer_says_nowhere_else": 0.049,
+  "test_skills_text_2.LeadTextMatchesTheCode.test_a_deleted_status_file_is_a_refusal_and_the_skill_calls_it_one": 0.001,
+  "test_skills_text_2.LeadTextMatchesTheCode.test_the_overlap_fetch_is_the_named_exception_to_run_nothing_else": 0.0,
+  "test_skills_text_2.LockShapeAndSpecRead.test_the_lock_reads_its_test_files_from_tasks_task_files": 0.0,
+  "test_skills_text_2.LockShapeAndSpecRead.test_the_spec_skill_still_asks_for_that_line_where_the_template_puts_it": 0.0,
+  "test_skills_text_2.LockShapeAndSpecRead.test_the_template_has_the_read_line_directly_under_the_title_above_every_section": 0.0,
+  "test_skills_text_2.LockShapeAndSpecRead.test_the_verifier_agent_names_that_shape": 0.0,
+  "test_skills_text_2.ModelsAreAnInstruction.test_a_real_model_name_is_still_an_answer": 0.0,
+  "test_skills_text_2.ModelsAreAnInstruction.test_every_word_the_code_reads_as_no_answer_is_named_in_models_md": 0.0,
+  "test_skills_text_2.ModelsAreAnInstruction.test_record_in_fact_takes_any_model_name_with_no_question_on_record": 0.106,
+  "test_skills_text_2.ModelsAreAnInstruction.test_the_text_and_the_script_say_record_does_not_check_the_person_gave_the_answer": 0.0,
+  "test_skills_text_2.NoTypedCommandsForThePerson.test_a_snapshot_is_still_the_persons_step": 0.0,
+  "test_skills_text_2.NoTypedCommandsForThePerson.test_folder_mode_runs_diff_and_changed_itself_and_they_are_not_a_persons_step": 0.002,
+  "test_skills_text_2.NoTypedCommandsForThePerson.test_migrate_is_run_by_the_agent_with_apply_only_after_the_person_agrees": 0.048,
+  "test_skills_text_2.RetroListsEveryId.test_retro_names_every_one_and_still_reads_the_labels_from_the_file": 0.0,
+  "test_skills_text_2.RetroListsEveryId.test_the_gate_counts_an_id_it_has_no_label_for_under_other": 0.0,
+  "test_skills_text_2.RetroListsEveryId.test_the_hook_records_these_four_ids_and_the_gate_seen_labels_hold_none_of_them": 0.0,
+  "test_skills_text_2.RulesAgree.test_plan_names_the_file_the_rule_names_and_ship_still_reads_it": 0.0,
+  "test_skills_text_2.RulesAgree.test_the_assumed_line_is_written_by_reading_the_file_first_not_by_a_plain_write": 0.001,
+  "test_skills_text_2.RulesAgree.test_the_planner_choice_is_not_called_a_question_to_ask_from_the_plan_stage_on": 0.001,
+  "test_skills_text_2.SetupWritesTheModels.test_the_settings_line_holds_the_named_models_not_unset": 0.002,
+  "test_skills_text_2.SetupWritesTheModels.test_the_setup_text_says_that_and_no_longer_says_to_write_unset": 0.0,
+  "test_skills_text_2.SkeletonAgrees.test_the_challenger_does_not_say_an_empty_repos_first_feature_is_a_skeleton": 0.0,
+  "test_skills_text_2.SkeletonAgrees.test_the_intake_skill_still_says_the_same": 0.001,
+  "test_skills_text_2.ModelsAreAnInstruction.test_models_md_names_onboard_as_the_one_writer_of_the_line_so_it_agrees_with_setup": 0.001
  }
 }

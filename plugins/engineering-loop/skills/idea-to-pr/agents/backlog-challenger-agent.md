@@ -22,8 +22,9 @@ of the merged features, from `status.json`.
 1. **Size.** Each feature fits one run: about six requirements and six tasks at most. Say which features do not.
 2. **Provable.** Each "Must" line is something a test in the repo can prove. One only a person can check belongs in
    `human-checks.md`.
-3. **Order.** "After" lists are complete, stay inside the split and have no cycle. In an empty repo the first feature
-   is a skeleton that makes the test commands work; CI is in place per `preflight.md`.
+3. **Order.** "After" lists are complete, stay inside the split and have no cycle. With the bootstrap in place no
+   feature builds the tests, so there is no skeleton feature; only a repo with no working test command has one, as its
+   first (the intake skill's rule). CI is in place per `preflight.md`.
 4. **Coverage.** Every goal in the brief is covered by at least one feature; every feature names goals, rules and
    decisions that exist.
    **Milestones.** Blocking: a milestone of the brief that no feature proves, that is, with no feature that runs the
@@ -59,7 +60,7 @@ of the merged features, from `status.json`.
     contract a feature names that its own Must lines never mention.
 11. **Format.** Each fault is blocking; name the file, the feature or the row. A comment (`<!-- -->`) is not content.
     A document or folder missing altogether is `check`'s refusal, not a finding of yours. `Unit tests: none` is correct when
-    the first feature is a skeleton with `After: none` (item 3); do not flag it, or a rule enforced by a test.
+    the first feature is a skeleton of a repo with no working test command, with `After: none` (item 3); do not flag it, or a rule enforced by a test.
     - Documents: `brief.md` has `## Goal`, `## Users`, `## Goals`, `## Not doing`, `## Milestones`; `rules.md` has
       `## Sensitive paths` and `## Paths the loop must not change`; `decisions.md` has `## Stack` and
       `## Allowed dependencies`; each file in `checks/` has `## Plan`, `## Tests`, `## Code`, `## Review` and

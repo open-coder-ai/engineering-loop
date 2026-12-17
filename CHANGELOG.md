@@ -11,6 +11,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.106.
 
+- SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
+  question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
+  judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
+  person agrees). Folder mode runs `folder_backend.py diff` and `changed` itself (only `snapshot` is a person's step).
+  `models.md` lists every no-answer word `model_choice.py` reads (`none`, `n/a`, `default`, `null` too) and says
+  `run_models.py record` checks a name, not that the person gave it (also in its docstring). Setup says `onboard.py run`
+  writes the named models, and `models.md` names it as the one writer of the settings line. `loop_migrate.py --apply`
+  "only when the person agrees" is labelled an instruction, not enforced. The backlog challenger no longer calls an empty repo's first feature a skeleton. The lead
+  skill names its overlap `git fetch` as the one exception and calls a deleted `status.json` a refusal. The verifier
+  reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
+  script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
+  works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
+
+
 - GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
   `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
   on a commit, a push, check pr and check merge; a person's own terminal, or a session that is not an item session on
@@ -24,6 +38,8 @@ Version 0.3.106.
   and project pictures (regenerated) and in every page and alt text that counted three or called a merge the way in; a
   test reads every tracked .md and .json file for the old phrases. The GitHub render of the README and 18 docs pages
   was read through the API: no stray markdown, and every relative link and anchor resolves.
+
+Version 0.3.101.
 
 - LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
   - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
