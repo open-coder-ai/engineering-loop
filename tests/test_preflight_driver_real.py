@@ -18,7 +18,8 @@ import project_run  # noqa: E402
 # a `claude` that answers the probe as a session whose hook refused the probe command
 CLAUDE = '''#!{python}
 import json
-print(json.dumps({"type": "result", "permission_denials": [{"tool_input": {"command": "git $(echo status)"}}]}))
+print(json.dumps({"type": "result", "result": "Engineering loop: refused. The gate read a command substitution.",
+                  "permission_denials": [{"tool_input": {"command": "git $(echo status)"}}]}))
 '''
 SEE = "import json, os\njson.dump(dict(os.environ), open(%r, 'w'))\n"
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": "", "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x.y",

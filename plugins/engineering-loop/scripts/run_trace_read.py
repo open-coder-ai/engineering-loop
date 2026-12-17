@@ -88,9 +88,13 @@ def rows_of(path, deadline, skipped):
                 raise Cannot(f"{path} was not read in {MAX_SECONDS} s")
             if len(line) > MAX_LINE:
                 skipped.append(f"{path}:{number}: over {MAX_LINE >> 20} MB")
-                while len(line) > MAX_LINE and not line.endswith(b"\n"):
+                while len(line) > MAX_LINE and not line.endswith(b"\n"):  # the skipped part counts toward both limits
                     line = handle.readline(MAX_LINE + 1)
                     total += len(line)
+                    if total > MAX_FILE:
+                        raise Cannot(f"{path} is over {MAX_FILE >> 20} MB")
+                    if time.monotonic() > deadline:
+                        raise Cannot(f"{path} was not read in {MAX_SECONDS} s")
                 continue
             try:
                 row = json.loads(line)
