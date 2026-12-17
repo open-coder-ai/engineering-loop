@@ -17,6 +17,22 @@ MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
 MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
 
 
+def drop_between(text, opener, closer):
+    """Return the text with each opener-to-closer stretch removed, as re.sub(opener.*?closer, flags=DOTALL) did, linear.
+
+    An opener with no closer after it stays, and so does everything after it (the regex tried each later opener and
+    failed the same way, from every one of them).
+    """
+    out, pos = [], 0
+    while True:
+        start = opener.search(text, pos)
+        end = start and closer.search(text, start.end())
+        if not end:
+            return "".join(out) + text[pos:]
+        out.append(text[pos:start.start()])
+        pos = end.end()
+
+
 def screen_sections(lines):
     """Return [(token, {part name in lower case: its lines})] for each '## S..' section of design.md, in order."""
     found, part = [], None
@@ -132,8 +148,8 @@ def mock_problems(text, siblings):
         scan.close()
     except Exception:  # the parser cannot make sense of it: refuse, never pass
         return ["cannot be read as HTML"]
-    bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
-    bare = re.sub(r"<style\b.*?</style\s*>", "", bare, flags=re.DOTALL | re.IGNORECASE)
+    bare = drop_between(text, re.compile(r"<!--"), re.compile(r"-->"))
+    bare = drop_between(bare, re.compile(r"<style\b", re.IGNORECASE), re.compile(r"</style\s*>", re.IGNORECASE))
     if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
         scan.note("holds markup the parser could not read")
     if re.search(r"<\s*script", text, re.IGNORECASE):
