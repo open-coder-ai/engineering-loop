@@ -211,7 +211,7 @@ class AmendSection(unittest.TestCase):
         for words in ("what changes and why", "which unstarted features", "merged work changes only by new features",
                       "never by editing a merged feature's block, spec or locked tests",
                       "the lock's approved-correction route", "amend --split", "a person's step", "amendments.md",
-                      "`check`", "backlog-challenger-agent", "amendment checks", "in their own terminal",
+                      "`check`", "backlog-challenger-agent", "amendment checks", "at the permission prompt",
                       "resume --approval"):
             self.assertIn(words.lower(), self.text.lower())
 
@@ -220,9 +220,15 @@ class AmendSection(unittest.TestCase):
                       "the new or changed feature's own `spec.md`", "its feature approval covers it"):
             self.assertIn(words, self.text)
 
-    def test_it_runs_no_step_of_a_person(self):
-        self.assertIn("you never run `project_run.py amend`, `project_run.py amend --cancel`, "
-                      "`project_run.py resume --approval HASH` or `check_backlog.py approve` for it", self.text)
+    def test_it_runs_each_step_of_a_person_only_at_the_permission_prompt_and_types_none(self):
+        """ES-8: a person's step is an Allow prompt (person_step.py), never a command the person types."""
+        self.assertIn("none is typed: you run `project_run.py amend`, `project_run.py amend --cancel`, "
+                      "`project_run.py resume --approval HASH` and `check_backlog.py approve` each as one command "
+                      "on its own", self.text)
+        self.assertIn("their Allow is the step, their Deny stops it", self.text)
+        self.assertNotIn("own terminal", self.text)
+        for step in ("amend", "resume", "approve"):
+            self.assertTrue(any(step in names for names in person_step.STEPS.values()), step)
 
 
 class FeatureOnlyReason(amending.EndToEnd):

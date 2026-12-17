@@ -5,7 +5,9 @@ import json
 import os
 import tempfile
 
+import check_backlog
 import loop_paths
+import person_step
 from dry_run_agent import MARKER
 
 SANDBOXES = "dry-run-sandboxes.json"
@@ -157,3 +159,30 @@ def in_home(sandbox, function, *args):
     """Return function(*args) run inside the sandbox's own loop home."""
     with inside_home(sandbox):
         return function(*args)
+
+
+def refuse_failed(sandbox, failed_too):
+    """Stop when the sandbox's last report failed, unless the person passed --failed-too: a failed run is evidence."""
+    if person_record().get(sandbox, {}).get("last_report") == "fail" and not failed_too:
+        raise Stop(f"{sandbox} has a failed dry run, which is evidence: left alone; a person removes it with "
+                   "clean --failed-too")
+
+
+def remember_gone(sandbox):
+    """Forget the last-started pointer when it names the sandbox that was just removed; a pointer that is a link or
+    corrupt is left as it is and never stops the clean."""
+    try:
+        ours = read_last() is not None and os.path.realpath(read_last()) == sandbox
+    except Stop:
+        return
+    if ours:
+        remember(None)
+
+
+def step_refused(args):
+    """Return the refusal line when an agent's shell runs `clean --failed-too` with no grant from the permission
+    prompt (a person's step), else None."""
+    signal = check_backlog.agent_signal() if args.failed_too else None
+    why = person_step.use_grant("dry_run.py", getattr(args, "argv", [])) if signal else None
+    return person_step.refusal("clean --failed-too", signal, why) if why else None
+
