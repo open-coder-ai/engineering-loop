@@ -104,6 +104,28 @@ class OddName(unittest.TestCase):
             self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
             self.assertTrue(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
 
+    def children_file(self, text):
+        """Return a patch that makes every process's child list read `text`."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "children")
+        with open(path, "w", encoding="ascii") as handle:
+            handle.write(text)
+        return mock.patch.object(project_trust_sweep.glob, "glob", return_value=[path])
+
+    def test_the_skipped_process_is_reported_when_it_is_in_no_child_list_of_the_driver(self):
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.children_file("1234 5678"):
+            self.assertNotIn(999999, project_trust.processes())
+            self.assertEqual(project_trust.ADOPTED["skipped"], [999999])
+
+    def test_a_process_in_the_drivers_own_tree_that_became_another_user_is_still_counted(self):
+        first, second, third = self.hidden(os.getuid() + 1)
+        with first, second, third, self.children_file("1234 999999"):
+            self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
+            self.assertEqual(project_trust.ADOPTED["skipped"], [])
+            self.assertTrue(project_trust.kill_round(set(), {os.getpgrp(), os.getsid(0)}))
+
 
 class Anchor(unittest.TestCase):
     """G2 and G3: a status read back must hold the pin, items, delivered tip and outside ranges the record holds."""

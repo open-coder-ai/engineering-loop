@@ -52,6 +52,7 @@ import project_run_folder
 import project_run_failure
 import project_run_floor
 import project_run_merge
+import project_net
 import project_run_transcripts
 import project_run_outside
 import project_status_rebuild
@@ -1179,8 +1180,7 @@ def project_tip(ctx, status):
         return project_run_folder.project_tip(ctx, status)
     repo, branch = ctx["production"], status["branch"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
-    if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
-        raise NotNow(f"cannot fetch origin, so the project branch tip may be stale: {output}; retry, no person needed")
+    project_net.fetched(ctx, code, output, lambda: run_git(repo, "remote", "get-url", "origin")[0] == 0)
     remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")
     code, tip = remote if remote[0] == 0 else run_git(repo, "rev-parse", "--verify", "--quiet", branch)
     if code != 0:

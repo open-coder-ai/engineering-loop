@@ -7,6 +7,7 @@ import tempfile
 
 import folder_specs
 import loop_paths
+import project_net
 import project_run as run
 import project_run_folder
 import suite_clone
@@ -63,8 +64,7 @@ def plain_clone(url, folder):
         if (now.st_ino, now.st_dev) != (made.st_ino, made.st_dev) or not stat.S_ISDIR(now.st_mode):
             raise run.Refused(f"{scratch} was replaced while it was cloned into: refused, nothing was registered")
         if done.returncode != 0:
-            raise run.NotNow(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}; a brief "
-                             "outage ends by itself: no person is needed, run the same step again")
+            raise project_net.failure("clone", "git clone failed in the work checkout", done.stdout + done.stderr)
         if os.path.lexists(folder):
             raise run.Refused(f"{folder} appeared while it was cloned: refused")
         os.rename(scratch, folder)
@@ -103,7 +103,11 @@ def make_work(ctx, status, feature):
     folder = work_folder(ctx, feature)
     clear_path(folder)
     settle_left(folder, ctx["production"])
-    plain_clone(url, folder)
+    try:
+        plain_clone(url, folder)
+    except project_net.Outage as error:  # a brief outage: told again, and the third one running is a stop
+        project_net.counted(ctx, error)
+    project_net.done(ctx, "clone")
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
     git_in(folder, "checkout", "--quiet", "--no-track", "-B", f"loop/{feature}", start)
