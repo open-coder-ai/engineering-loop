@@ -11,6 +11,7 @@ import loop_folder
 import loop_md
 import loop_paths
 from loop_md import stop
+from loop_md_git import read_pipe
 from select_checks_read import NotRead, read_capped
 
 ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, '"': 34, "\\": 92}
@@ -62,7 +63,7 @@ def bounded_git(argv, env=None):
         timer = threading.Timer(DIFF_SECONDS, expire)
         timer.start()
         try:
-            data = process.stdout.read(MAX_DIFF_BYTES + 1)
+            data = read_pipe(process.stdout, MAX_DIFF_BYTES)
             if len(data) > MAX_DIFF_BYTES:
                 process.kill()
         finally:
