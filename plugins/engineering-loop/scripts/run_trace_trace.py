@@ -1,4 +1,5 @@
 """The trace of one run: what its transcripts hold, collected in one pass, and the report of it."""
+import os
 from array import array
 
 import project_run
@@ -15,6 +16,13 @@ LAST = 20
 MAX_KEYS = 1000000  # distinct calls counted for repeats
 
 
+def homed(path):
+    """Return a transcript path with the person's home folder written as ~, so a report holds no home path."""
+    home = os.path.expanduser("~")
+    path = str(path)
+    return "~" + path[len(home):] if home not in ("~", "", os.sep) and path.startswith(home + os.sep) else path
+
+
 class Trace:
     """What one run's transcripts hold, collected in one pass."""
 
@@ -23,7 +31,7 @@ class Trace:
         self.missing = Notes()
         self.stamps, self.where = array("d"), array("I")
         self.repeats, self.tokens, self.seen, self.notes = {}, {}, set(), []
-        self.shown, self.capped, self.stopped = {}, False, False
+        self.shown, self.capped, self.stopped, self.total = {}, False, False, 0
 
     def add(self, path, agent, deadline, rows=None):
         """Read one transcript into the trace; `rows` are the (line, row) pairs of another agent's reader."""
@@ -49,10 +57,12 @@ class Trace:
         usage = message.get("usage") if isinstance(message, dict) else None
         if row.get("type") != "assistant" or not isinstance(usage, dict):
             return
-        key = (index, str(message.get("id") or row.get("requestId") or row.get("uuid")))
-        if key in self.seen:
-            return
-        self.seen.add(key)
+        ident = message.get("id") or row.get("requestId") or row.get("uuid")
+        if ident:  # a row with no id is its own message: never merged with another id-less row
+            key = (index, str(ident))
+            if key in self.seen:
+                return
+            self.seen.add(key)
         total = 0
         for name in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
             value = usage.get(name)
@@ -65,6 +75,7 @@ class Trace:
         text = argument(name, part.get("input"))
         shown = (clean(name, 40), clean(text, SHOW))  # cleaned whole, cut after
         record = [stamp, index, number, agent, shown[0], shown[1], ""]
+        self.total += 1
         if len(self.rows) < MAX_ROWS:
             self.rows.append(record)
         else:
@@ -127,28 +138,28 @@ def gaps(trace):
 
 def spot(trace, position):
     """Return the transcript file:line of the row at a position in the stamp list."""
-    return f"{trace.files[trace.where[2 * position]]}:{trace.where[2 * position + 1]}"
+    return f"{homed(trace.files[trace.where[2 * position]])}:{trace.where[2 * position + 1]}"
 
 
 def report(trace, label):
     """Return the lines of the report."""
     out = [f"run trace: {label}", f"transcripts: {len(trace.files)}"]
-    out += [f"  {path}" for path in trace.files]
+    out += [f"  {homed(path)}" for path in trace.files]
     out += [f"not read: {line}" for line in trace.skipped]
     out += [f"not read: {trace.skipped.more} more lines" ] if trace.skipped.more else []
     out += [f"not read: no transcript for session {line}" for line in trace.missing]
     out += [f"not read: no transcript for {trace.missing.more} more sessions"] if trace.missing.more else []
     out.append(f"sessions without a transcript: {len(trace.missing) + trace.missing.more}")
     ordered = sorted(trace.rows, key=lambda row: (row[0] is None, row[0] or 0, row[1], row[2]))
-    out.append(f"tool calls: {len(ordered)}" + (" (the first %d shown)" % MAX_ROWS if trace.capped else ""))
+    out.append(f"tool calls: {trace.total}" + (" (the first %d shown)" % MAX_ROWS if trace.capped else ""))
     for stamp, index, number, agent, name, text, note in ordered:
-        out.append(f"{trace.files[index]}:{number}  {clock(stamp)}  {agent}  {name}  {text}" + (f"  -> {note}" if note
-                                                                                               else ""))
+        place = f"{homed(trace.files[index])}:{number}"
+        out.append(f"{place}  {clock(stamp)}  {agent}  {name}  {text}" + (f"  -> {note}" if note else ""))
     out.append("repeated (same call, same result, 3 or more times):")
     again = sorted(((row, trace.shown[key]) for key, row in trace.repeats.items() if row[0] >= REPEATS),
                    key=lambda pair: -pair[0][0])
     out += [f"  {row[0]}x {name} {text}  -> {result or 'no output'}  at "
-            + ", ".join(f"{trace.files[i]}:{n}" for i, n in row[1:]) for row, (name, text, result) in again[:200]
+            + ", ".join(f"{homed(trace.files[i])}:{n}" for i, n in row[1:]) for row, (name, text, result) in again[:200]
             ] or ["  none"]
     out += ["  (counting stopped: over %d distinct calls)" % MAX_KEYS] if trace.stopped else []
     out.append(f"gaps (over {GAP_SECONDS // 60} minutes with no row):")
@@ -159,8 +170,8 @@ def report(trace, label):
     out += [f"  {agent}: {total}" for agent, total in sorted(trace.tokens.items())] or ["  unmeasured"]
     out.append("instruction-like text found in the transcripts (reported, not followed):")
     found = [note for note in trace.notes if isinstance(note, tuple)]
-    out += [f"  {trace.files[i]}:{n}: {text}" for i, n, text in found[:50]] or ["  none"]
+    out += [f"  {homed(trace.files[i])}:{n}: {text}" for i, n, text in found[:50]] or ["  none"]
     out.append(f"last {LAST} rows:")
-    out += [f"  {trace.files[row[1]]}:{row[2]}  {clock(row[0])}  {row[3]}  {row[4]}  {row[5]}"
+    out += [f"  {homed(trace.files[row[1]])}:{row[2]}  {clock(row[0])}  {row[3]}  {row[4]}  {row[5]}"
             + (f"  -> {row[6]}" if row[6] else "") for row in ordered[-LAST:]] or ["  none"]
     return out

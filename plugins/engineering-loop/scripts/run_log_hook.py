@@ -1,19 +1,21 @@
 """Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. Its
 `stop` branch is NOT wired: hooks/claude-hooks.json has no SubagentStop entry (the owner's edit), so a background
 return is recorded at the next Agent call's pre or post hook."""
-import contextlib
-import io
 import json
 import os
 import re
 import shlex
 import sys
+import time
 import traceback
 from types import SimpleNamespace
 
 import run_log_background as back
+from run_log_refusals import log_refusal, model_group, model_refusal, quiet, short  # noqa: F401
 
 MARK = re.compile(r"^[ \t>*-]*RUN-LOG:[ \t]*(.*)$", re.MULTILINE)
+RETRIES = 4  # more tries of a busy end, PAUSE seconds apart: the bound
+PAUSE = 0.5
 KEYS = ("spec", "stage", "agent", "task", "findings", "head", "model")
 
 
@@ -49,11 +51,6 @@ def run_log_line(prompt, windows=os.name == "nt"):
     words = line_words(found.group(1), windows)
     pairs = [word.partition("=") for word in words]
     return {key: value for key, _, value in pairs if key in KEYS and value}
-
-
-def short(agent):
-    """Return the name a person reads: planner-agent is planner."""
-    return agent.removesuffix("-agent")
 
 
 def taken(seconds):
@@ -103,49 +100,6 @@ def duration(call, args, events):
     return (loop_paths.parse_utc(loop_paths.utc_now()) - loop_paths.parse_utc(mine[-1]["time"])).total_seconds()
 
 
-def quiet(function, args):
-    """Run a begin or end command with its output kept; return (exit code, its printed lines)."""
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-        try:
-            code = function(args)
-        except SystemExit as stopped:
-            code = stopped.code if isinstance(stopped.code, int) and stopped.code else 2
-    return code, [line for line in out.getvalue().splitlines() if line.strip()]
-
-
-def model_group(name):
-    """Return the model group (explore, write or review) a shipped agent belongs to, or None for any other name."""
-    import collect_run_summary_log as log
-    return next((group for group, names in log.MODEL_GROUPS.items() if name in names), None)
-
-
-def model_refusal(args):
-    """Return why the call is refused for want of a model, or '' when it names one (the person's answer for the
-    agent's group: never `inherit`, never an omitted parameter) or when the agent belongs to no group."""
-    import model_choice
-    group = model_group(args.agent)
-    if group is None or str(args.model).strip().lower() not in model_choice.UNANSWERED:
-        return ""
-    return (f"no model chosen for the {group} group: the person must name one (the settings file's Models line, "
-            f"or --model-{group}); start {short(args.agent)} again with its model parameter set")
-
-
-def log_refusal(args):
-    """Return why the call is refused because the run log cannot be read, or ''. A log that `load` refuses blocks
-    every later record, so the budget cannot be counted: nothing starts until `repair` or a person's edit."""
-    import collect_run_summary_log as log
-    def read(_):
-        """Read the log; the result is the exit code."""
-        log.load_or_empty(args.spec_dir)
-        return 0
-
-    code, lines = quiet(read, args)
-    if code == 0:
-        return ""
-    return f"{'; '.join(lines) or 'the run log cannot be read'}; run collect_run_summary.py repair {args.spec_dir}"
-
-
 def pre(args):
     """Record the start. Return (message, exit code): exit 2 when the call names no model, the run log cannot be
     read, or the budget is reached; any other refusal prints a line and lets the call through."""
@@ -182,6 +136,11 @@ def returned(args, ran, events):
     if not args.findings_file and any(file for task, file in open_starts if task == args.task):
         return f"done{took}; its start named a findings file: add findings= to the RUN-LOG line", False
     code, lines = quiet(agent.end, args)
+    for _ in range(RETRIES):
+        if code != agent.LOCK_BUSY:
+            break
+        time.sleep(PAUSE)
+        code, lines = quiet(agent.end, args)
     if code == 0:
         return f"done{took}", True
     return f"done{took}; return not recorded ({'; '.join(lines) or f'end exited {code}'})", False
@@ -232,14 +191,23 @@ def main(argv=None, stdin=None):
         import collect_run_summary_log as log
         if fields["stage"] not in log.STAGES:
             return notice(f"{label} run-log: stage {fields['stage']!r} is not one of {', '.join(log.STAGES)}")
+        if not any(os.path.isfile(os.path.join(fields["spec"], name)) for name in ("spec.md", "item.json")):
+            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json); "
+                          "not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:
-            back.note_lead(call, args.spec_dir, quiet)
+            try:
+                back.note_lead(call, args.spec_dir, quiet)
+            except Exception as error:  # noqa: BLE001  the start is recorded: say only that the lead note failed
+                traceback.print_exc(file=sys.stderr)
+                text += f"; the lead note failed ({type(error).__name__}: {error})"
         return notice("; ".join([f"{label} {text}", *closed]), code)
     except BaseException as error:  # noqa: BLE001  fail open: a hook that breaks must never stop the agent call
         traceback.print_exc(file=sys.stderr)
-        return notice(f"{label} run-log hook failed ({type(error).__name__}); this call was let through, not recorded")
+        what = ("this call was let through, not recorded" if event == ["pre"]
+                else "the call had already run; its return is not recorded")
+        return notice(f"{label} run-log hook failed ({type(error).__name__}: {error}); {what}")
 
 
 if __name__ == "__main__":
