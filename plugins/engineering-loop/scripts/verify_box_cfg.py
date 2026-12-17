@@ -5,17 +5,22 @@ import re
 from verify_box_scan import denied
 from verify_box_sys import plain_config
 
+KEYS = {"home", "include-system-site-packages", "version", "version_info", "executable", "command", "prompt",
+        "implementation", "virtualenv", "uv", "extends-environment", "base-prefix", "base-exec-prefix",
+        "base-executable"}  # the keys venv, virtualenv and uv write
 LINE = re.compile(r"[A-Za-z0-9_.-]+[ \t]*=.*")  # a pyvenv.cfg line: key = value
 
 
 def looks_like_config(head):
-    """Say whether bytes are a pyvenv.cfg: only `key = value` lines (blank and # lines too), with a `home` key."""
+    """Say whether bytes are a pyvenv.cfg: only `key = value` lines (blank and # lines too), every key one KEYS names,
+    and a `home` key (a .env or another settings file has keys that are not)."""
     try:
         lines = [line.strip() for line in head.decode("utf-8").splitlines() if line.strip()]
     except UnicodeDecodeError:
         return False
     keys = [line.split("=", 1)[0].strip().lower() for line in lines if not line.startswith("#")]
-    return all(LINE.fullmatch(line) for line in lines if not line.startswith("#")) and "home" in keys
+    return (all(LINE.fullmatch(line) for line in lines if not line.startswith("#")) and "home" in keys
+            and all(key in KEYS for key in keys))
 
 
 def look_at(path):

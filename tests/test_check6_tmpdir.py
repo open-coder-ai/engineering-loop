@@ -97,12 +97,20 @@ class Granting(Base):
 
     def test_a_file_that_does_not_read_as_a_pyvenv_cfg_is_not_granted(self):
         folder = self.path_folder(os.path.join(self.top, "tmp"))
-        for text in ("-----BEGIN OPENSSH PRIVATE KEY-----\nabc=\n", "token = abc\n", "home = /usr\nnot a pair\n", ""):
+        for text in ("-----BEGIN OPENSSH PRIVATE KEY-----\nabc=\n", "token = abc\n", "home = /usr\nnot a pair\n", "",
+                     "HOME=/root\nGH_TOKEN=abc\n", "home = /usr\nGH_TOKEN = abc\n"):
             with self.subTest(text=text):
                 write(folder, "pyvenv.cfg", text)
                 self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
-        write(folder, "pyvenv.cfg", "# made by venv\nhome = /usr/bin\n\nversion = 3.12.1\n")
-        self.assertEqual(len(venv_configs(self.home, [], folder, [], [])), 1)
+        for text in ("# made by venv\nhome = /usr/bin\n\nversion = 3.12.1\n",
+                     "home = /usr/bin\nimplementation = CPython\nversion_info = 3.12.1.final.0\nvirtualenv = 20.26\n"
+                     "include-system-site-packages = false\nbase-prefix = /usr\nbase-exec-prefix = /usr\n"
+                     "base-executable = /usr/bin/python3.12\n",
+                     "home = /usr/bin\ninclude-system-site-packages = false\nversion = 3.13.0\nexecutable = /usr/bin/p\n"
+                     "command = /usr/bin/python3 -m venv /x\nprompt = x\n"):
+            with self.subTest(correct=text[:30]):
+                write(folder, "pyvenv.cfg", text)
+                self.assertEqual(len(venv_configs(self.home, [], folder, [], [])), 1)
 
     def test_a_listed_secret_is_not_granted_whatever_its_name(self):
         secrets = [os.path.join(self.home, "vault")]

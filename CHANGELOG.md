@@ -17,7 +17,7 @@ Version 0.3.82.
   `/var/folders/xx/<hash>/T`, or one in the home folder) ended `python3 -c pass` in check 6 and in the driver's
   suite. The box now reads those two files alone (`verify_box_cfg.venv_configs`): a plain, small file named
   pyvenv.cfg, no link, one name (no hard link), small, owned by this user or root, reading as `key = value` lines
-  with a `home` key, no listed secret; never the folder around it, so never the home folder. `restrict` opens every
+  with a `home` key and no key a venv, virtualenv or uv does not write (a `.env` is refused), no listed secret; never the folder around it, so never the home folder. `restrict` opens every
   rule path with O_NOFOLLOW and refuses a granted file that is no longer the one looked at (same device and inode). Measured on Linux
   (Landlock ABI 7); macOS runs no box (unmeasured there).
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
