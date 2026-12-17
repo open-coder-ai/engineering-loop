@@ -29,7 +29,7 @@ WHAT = {
                     "as accepted by the name you give and stop on every other fail; it holds for this approval only",
     "clean --failed-too": "remove the dry-run sandbox {target} although its last report failed: a failed dry run is "
                           "evidence, and it is gone once removed",
-    "doctor --fix": "install what this machine lacks, and nothing else, with its own package manager: {target}",
+    "doctor --fix": "change what this machine lacks, and nothing else: {target}",
     "snapshot": "take a snapshot of {target}: hash every file under it into the store and print the head, which you "
                 "keep as the anchor where the agent cannot write; read the head it prints",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
