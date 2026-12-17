@@ -26,6 +26,7 @@ test_guard_packs_choice
 test_headless_rules
 test_intake_fix
 test_loop_migrate
+test_loop_paths_nits_b
 test_names_convention
 test_perf_text_2
 test_person_step

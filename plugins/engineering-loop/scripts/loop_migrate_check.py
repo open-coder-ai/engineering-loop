@@ -2,6 +2,7 @@
 import os
 
 import loop_features
+import loop_paths
 from loop_paths import Failed
 
 SINGLE = "single"  # the split the single runs go to
@@ -32,3 +33,23 @@ def check_apply(paths, plan, project):
     for name, _ in plan["legacy"]:
         if name in held:
             raise Failed(f"the spec folder {name} would move into a split that holds a {name} already (from project/)")
+
+
+def refuse_half_migrated(paths):
+    """Refuse a folder an earlier migration left half done: no marker, but a split (split.md) is already there."""
+    folder = paths["folder"]
+    splits = sorted(loop_paths.child_dirs(folder, loop_paths.SPLIT_FILE))
+    if os.path.exists(os.path.join(folder, loop_paths.LAYOUT)) or not splits:
+        return
+    where = f"git -C {paths['specs']}"
+    raise Failed(
+        f"{folder} is half migrated: it has {', '.join(splits)} (split.md) but no {loop_paths.LAYOUT}; an earlier "
+        "migration stopped part-way. Nothing is guessed. To go back to before it: "
+        f"1. {where} status --short -- {folder}   (what a failed step left: staged moves `R`, new files `??`); "
+        f"2. {where} restore --staged --worktree --source=HEAD -- {folder}   (unstages the moves and puts each tracked "
+        "file back as the last commit has it; it drops every change there not committed, so read step 1 first), then "
+        "remove what is still untracked there by hand, keeping nothing of the migration; "
+        f"3. {where} log --oneline --grep 'specs layout 2' -- {folder}   (the migration's commits, newest first; "
+        f"none when it stopped before its first); 4. {where} revert --no-edit <newest>^..<oldest>   (one new commit "
+        "that undoes them; no reset); then migrate again. Or finish it by hand and write the marker "
+        f"({loop_paths.LAYOUT_LINE!r} in {loop_paths.LAYOUT}).")

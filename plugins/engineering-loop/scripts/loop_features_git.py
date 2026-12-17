@@ -43,12 +43,14 @@ def read_json(path):
 
 
 def read_text(path):
-    """Return a file's text, or '' when it is not there."""
+    """Return a file's text, '' when it is not there; NotSet, naming the file, when it is not UTF-8."""
     try:
         with open(path, encoding="utf-8") as handle:
             return handle.read()
     except FileNotFoundError:
         return ""
+    except UnicodeDecodeError as error:
+        raise NotSet(f"cannot read {path}: it is not UTF-8 text; save it as UTF-8, then run it again") from error
 
 
 def prepare_paths(args):
