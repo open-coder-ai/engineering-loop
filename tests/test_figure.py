@@ -127,6 +127,8 @@ LIBRARIES = (
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
     "dry_run_repeat_report.py",  # the report of dry_run.py repeat, imported by dry_run_repeat.py; not drawn
     "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
+    "dry_run_exec.py",  # dry_run.py's exec and drive commands, imported by dry_run.py; not drawn
+    "dry_run_state.py",  # what a dry run keeps of itself and its report reads back, imported by dry_run.py; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",
