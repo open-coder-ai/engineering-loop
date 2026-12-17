@@ -36,11 +36,19 @@ def drop_between(text, opener, closer):
 
 
 def design_text(raw, name):
-    """Return (the text with its comments dropped, [a finding when a comment is never closed]): the rest is hidden."""
-    text = hidden_text.drop_comments(raw)
-    never = any(not is_code and end == len(raw) and raw[-3:] != "-->" for _, end, is_code, _ in hidden_text.spans(raw))
-    return text, [f"{name}: a comment is never closed, so everything after it is hidden and not checked: close it"] \
-        if never else []
+    """Return (the text with its comments dropped, [a finding when a comment is never closed]).
+
+    A comment opened at the start of a line (up to 3 spaces in) hides the rest of the file on GitHub; opened mid-line,
+    GitHub still shows what follows, but the check does not read it, and the finding says which.
+    """
+    text, found = hidden_text.drop_comments(raw), []
+    for start, end, is_code, even in hidden_text.spans(raw):
+        if not is_code and end == len(raw) and raw[-3:] != "-->":
+            at = start + even
+            lead = raw[raw.rfind("\n", 0, at) + 1:at]
+            hidden = "is hidden and " if len(lead) <= 3 and not lead.strip(" ") else ""
+            found.append(f"{name}: a comment is never closed, so everything after it {hidden}is not checked: close it")
+    return text, found
 
 
 def screen_sections(lines):

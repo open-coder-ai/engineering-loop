@@ -8345,6 +8345,7 @@
   "test_perf_text_2.LinearTime.test_each_shape_takes_under_a_second_at_320_kb_and_about_4_times_as_long_as_80_kb": 0.838,
   "test_perf_text_2.SameReading.test_a_design_comment_is_still_dropped_and_one_never_closed_hides_the_rest": 0.001,
   "test_perf_text_2.SameReading.test_a_closed_comment_or_one_in_a_code_span_makes_no_such_finding": 0.002,
+  "test_perf_text_2.SameReading.test_a_comment_never_closed_mid_line_is_not_called_hidden": 0.002,
   "test_perf_text_2.SameReading.test_a_mock_comment_never_closed_still_leaves_its_opener_to_be_noticed": 0.001,
   "test_perf_text_2.SameReading.test_design_text_with_closed_comments_and_no_ticks_reads_as_before": 0.156,
   "test_perf_text_2.SameReading.test_drop_between_matches_the_regexes_on_random_text": 0.18,
