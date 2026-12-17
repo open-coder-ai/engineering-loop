@@ -9,7 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.51.
+Version 0.3.52.
+
+- DOCS-2: the README and videos say only what the code holds (review L5). The `doctor --fix` prompt no longer says it
+  installs something and that nothing is installed: its lead-in is "change what this machine lacks, and nothing
+  else", and when only gh's credential helper is missing it says no package is installed. `idea-to-pr` says the split
+  is one of setup's questions (setup lists it last) instead of the first. The setup skill tells the session to say
+  why gh's own sign-in report and `doctor` can disagree. The README, quick start, videos page, picture and four
+  videos no longer promise one message of questions, name the stops that wait for a person after approval (a reached
+  budget, failed or parked items in a row, a red branch after a repair, a blocking security finding, the person's own
+  stop) and the one push into the default branch a person may Allow, and the check-and-merge scene is labelled as the
+  separate session-verdict plugin.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real
