@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.101.
+Version 0.3.107.
 
 - LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
   - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
