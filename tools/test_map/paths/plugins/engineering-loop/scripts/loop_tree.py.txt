@@ -1,0 +1,2 @@
+test_loop_paths
+test_skill_commands

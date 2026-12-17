@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.114.
+Version 0.3.119.
 
 - DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
   C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
@@ -55,6 +55,16 @@ Version 0.3.114.
     a sandbox with none is B4's unused one.
 
 
+- VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
+  folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
+  empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
+  interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
+  checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
+  "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
+  reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
+  (a session id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
+  merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
+  head with no review begun; `gate-layers.md` records this as a limit.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the

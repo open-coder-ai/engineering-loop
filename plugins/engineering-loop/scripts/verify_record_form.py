@@ -45,7 +45,8 @@ def names_evidence(cell, repo, rev="HEAD", index=None, locked=()):
         elif "/" not in name and name in bases:
             found = [path for path in paths if os.path.basename(path) == name]
         elif "/" not in name and name.rsplit(".", 1)[-1] in stems:
-            found = [path for path in paths if os.path.splitext(os.path.basename(path))[0] == name.rsplit(".", 1)[-1]]
+            found = [path for path in paths if os.path.splitext(os.path.basename(path))[0] == name.rsplit(".", 1)[-1]
+                     and looks_like_test(path)]  # a dotted test id names a test module, never any file by its stem
         if found and (not locked or any(path in locked or looks_like_test(path) for path in found)):
             return True
     return False

@@ -24,3 +24,4 @@ test_skill_commands
 test_skills_es8
 test_step_ancestry
 test_toolchain
+test_verify_fix2_tree

@@ -7,7 +7,6 @@ import json
 import os
 import hashlib
 import re
-import shutil
 import stat
 import struct
 import subprocess
@@ -20,6 +19,7 @@ import uuid
 import folder_context
 import loop_paths_below as below
 import loop_md
+import loop_tree
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
@@ -83,20 +83,6 @@ def _writable(path):
         os.chmod(path, mode | (0o700 if stat.S_ISDIR(mode) else 0o600))
 
 
-def _open_up(path):
-    """Make every real folder under path enterable and listable, without following symlinks."""
-    try:
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            return
-        _writable(path)
-        with os.scandir(path) as entries:
-            children = [entry.path for entry in entries]
-    except OSError:
-        return
-    for child in children:
-        _open_up(child)
-
-
 REMOVE_PASSES, REMOVE_SECONDS = 5, 2.0  # how hard the loop tries to delete a private folder a writer keeps filling
 
 
@@ -132,11 +118,7 @@ def rmtree(path, ignore_errors=False, until=None):
                 elif not ignore_errors:
                     raise
 
-    _open_up(path)
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=retry)
-    else:
-        shutil.rmtree(path, onerror=retry)
+    loop_tree.remove(path, _writable, retry)
 
 
 def home():

@@ -30,6 +30,15 @@ class OwnSpec(unittest.TestCase):
             self.assertFalse(self.own(status), status)
 
     def test_an_item_that_wrote_its_own_spec_is_one(self):
-        self.assertTrue(self.own({"items": {"001-a": {"own_spec": True}}}))
-        self.assertFalse(self.own({"items": {"001-a": {"own_spec": False}}}))
-        self.assertFalse(self.own({"items": {"002-b": {"own_spec": True}}}))
+        self.assertTrue(self.own({"items": {"001-a": {"own_spec": True, "state": "merged"}}}))
+        self.assertFalse(self.own({"items": {"001-a": {"own_spec": False, "state": "merged"}}}))
+        self.assertFalse(self.own({"items": {"002-b": {"own_spec": True, "state": "merged"}}}))
+
+    def test_the_flag_is_true_before_the_feature_merges_because_the_runs_own_spec_stage_needs_it_then(self):
+        for state in ("running", "approved", None):
+            self.assertTrue(self.own({"items": {"001-a": {"own_spec": True, "state": state}}}), state)
+
+    def test_a_caller_that_needs_a_merged_feature_asks_merged_not_own_spec(self):
+        for state, names in (("running", set()), ("merged", {"001-a"})):
+            status = {"items": {"001-a": {"own_spec": True, "state": state}}}
+            self.assertEqual(approval_chain.merged(status), names, state)
