@@ -17,7 +17,7 @@ Version 0.3.81.
   command with `os.execvp`, which on Windows starts a new process, ends this one at once (no exit status) and does
   not quote, so a word with a space was cut; it now runs the command and returns its status. Tests: the plugin path
   in `own_scripts` has forward slashes (one cause of 36 hook ids), and the drive-root separator, CRLF on stderr, a real
-  folder for a launcher's folder, the user site read from `site`, the git bash path, the shared-index limit, the
+  folder for a launcher's folder, the user site read from `site`, the git bash path, the
   not-read list, the clone destination, a short name, tar's `-C` form, git's connect message and a clock that ticks
   every 15.6 ms are read as Windows has them. The ids that are the gate's, the person step's, the dry run's and the
   judged-section text's are listed in the handoff, not changed.
