@@ -33,6 +33,8 @@ WHAT = {
     "doctor --fix": "change what this machine lacks, and nothing else: {target}",
     "snapshot": "take a snapshot of {target}: hash every file under it into the store and print the head, which you "
                 "keep as the anchor where the agent cannot write; read the head it prints",
+    "add": "add the remote {target}: the specs repo is pushed to that address from then on, so read the address "
+           "first; nothing is contacted now",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -74,6 +76,11 @@ def target(words):
         import person_step_lead  # here, not at the top: only this prompt reads folder_backend's parser
         found = person_step_lead.snapshot_args(words)
         return f"{found[0]} (store {found[1]})" if found else "nothing: the script refuses these words"
+    if words[0] == "add":
+        import specs_remote  # here, not at the top: only this prompt reads the script's own reading of the words
+        found = specs_remote.args_of(words)
+        return (f"origin at {found[1]} to the specs repo {found[0]}" if found
+                else "nothing: the script refuses these words")
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

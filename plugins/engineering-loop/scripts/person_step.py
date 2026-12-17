@@ -1,12 +1,11 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Sixteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py` `reopen`
+Seventeen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py` `reopen`
 and `resume --lift-stop`, `loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`,
 `clear-session`, `resume --lift-stop` and `resume --approval`, `close_review.py accept-finding`,
-`preflight_accept.py accept-check`, `dry_run.py clean
---failed-too`, `onboard.py doctor --fix` and `folder_backend.py snapshot`; `amend --cancel` is `amend` too. In a
-person's own terminal they run as they always have. (The bootstrap push, `git push origin <default>`, is the same
-prompt, no grant.)
+`preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`,
+`folder_backend.py snapshot` and `specs_remote.py add`; `amend --cancel` is `amend` too. In a person's own terminal
+they run as they always have. (The bootstrap push, `git push origin <default>`, is the same prompt, no grant.)
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
@@ -42,7 +41,8 @@ from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config",),
          "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check",), "dry_run.py": ("clean",),
-         "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",)}
+         "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",),
+         "specs_remote.py": ("add",)}
 FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",)}  # + a word
 FLAGGED_FOR = {("project_step.py", "resume"): ("--lift-stop",)}  # one script's own flags, where they differ
 GRANT_NAME = "person-step-grant.json"

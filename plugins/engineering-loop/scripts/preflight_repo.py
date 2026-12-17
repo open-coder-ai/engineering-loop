@@ -84,6 +84,12 @@ def remote_heads(repo, default):
     return head, branches, ""
 
 
+def add_hint(top):
+    """Return the command that gives the specs repo its remote: a person's step, run at the app's permission prompt."""
+    return (f"{interpreter.command()} {os.path.join(HERE, 'specs_remote.py')} add {top} "
+            "<https or ssh address of the new repository>")
+
+
 def check_specs(ctx):
     """Check 3: the specs repo is a git repo outside the production repo, has a remote, and a push to it would work."""
     top = loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
@@ -96,8 +102,8 @@ def check_specs(ctx):
     if not remotes and no_gh(ctx):
         return "skipped", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
     if not remotes:
-        return "fail", ("the specs repo has no remote; no command of the loop adds one (setup makes the specs repo "
-                        "with its remote), so one is added outside this session before the split is approved")
+        return "fail", ("the specs repo has no remote; add one at the app's permission prompt (a person's step, which "
+                        f"names the address): {add_hint(top)}")
     remote = "origin" if "origin" in remotes else remotes[0]
     branch = loop_paths.git(top, "symbolic-ref", "--short", "HEAD")
     if not branch:

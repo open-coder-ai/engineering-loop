@@ -30,7 +30,7 @@ Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10:
 feature has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]/[split]`, the same for each
 approved `[project]/[split]/[feature]`, and
-`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each `fail` and stop on one. Also tell the person every `skipped` line of check 5, with its reason, at
+`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [specs repo]/[project]/[split]`; report each `fail` and stop on one. Also tell the person every `skipped` line of check 5, with its reason, at
 start, resume and finish alike: it says GitHub confirmed no required status check, so whether CI runs on the final
 pull request is theirs to confirm; it blocks nothing. In
 a dry run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in
@@ -114,7 +114,7 @@ output and `status.json`:
   - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
     a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`,
     `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
-    `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix` and `folder_backend.py snapshot`, run the same way.
+    `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause. When the output names a step you take yourself (`project_step.py` `tip`, `resume`, `retry` or `run`, as a failed item, a branch-moved park or a red tip do) or names none ("N features are running", "tip not green"), take that step yourself: no sub-agent, and nothing handed to the person.
 
 Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
