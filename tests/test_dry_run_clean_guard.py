@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from helpers import run_script, write
+from helpers import mark_reported, run_script, write
 from test_dry_run import Sandbox
 
 MARKER = ".engineering-loop-dry-run"
@@ -93,6 +93,7 @@ class CleanGuard(Sandbox):
     def test_a_real_sandbox_is_removed_and_forgotten(self):
         with open(self.record_file, encoding="utf-8") as handle:
             self.assertIn(self.sandbox, json.load(handle))
+        mark_reported(os.path.dirname(self.record_file), self.sandbox)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))
@@ -188,6 +189,7 @@ class CleanGuard(Sandbox):
         target = os.path.join(base, "sandbox")
         code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=base, env=env)
         self.assertEqual(code, 0, out + err)
+        mark_reported(env["ENGINEERING_LOOP_HOME"], target)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", target, cwd=base, env=env)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(target))
@@ -209,6 +211,7 @@ class CleanGuard(Sandbox):
         target = os.path.join(os.path.realpath(holder.name), "a", "sb")
         code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
+        mark_reported(self.person["ENGINEERING_LOOP_HOME"], target)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", target, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(target))

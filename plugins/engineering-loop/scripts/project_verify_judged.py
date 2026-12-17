@@ -9,7 +9,7 @@ import folder_lock
 import folder_specs_verify
 import loop_paths
 import verify_record
-from hidden_text import COMMENT, HTML, strip_code
+from hidden_text import HTML, drop_comments, strip_code
 from loop_md import section
 from project_verify_base import NOT_YET, CannotCheck, git_out, is_split, read, rows_of
 from project_verify_sections import goals_of, humans_of, rules_of
@@ -27,7 +27,7 @@ def human_problems(text, inner):
     """Return how the record's human-check table differs from the approved human-checks.md: IDs, text and items."""
     heading, same = "human checks still to do", lambda value: " ".join(value.split())
     wanted = {check: (same(words), same(items)) for check, words, items in humans_of(inner)}
-    shown = COMMENT.sub(lambda found: found.group("code") or found.group("even"), text)  # a row in a comment is unseen
+    shown = drop_comments(text)  # a row in a comment is unseen
     rows = [cells + [""] * (3 - len(cells)) for cells in rows_of(shown, "Human checks still to do")]
     ids = [cells[0] for cells in rows]
     found = [f"{heading}: {name} is an approved human check but has no row." for name in wanted if name not in ids]

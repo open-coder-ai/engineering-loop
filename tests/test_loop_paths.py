@@ -938,11 +938,13 @@ class SharedIndexAndSparse(RepoCase):
 
     def test_an_oversize_shared_index_is_refused(self):
         name = self.split()
-        sizes = [os.path.getsize(os.path.join(root, each)) for root, _, files in os.walk(self.folder)
-                 for each in files if each != name]
-        limit = max(sizes) + 1  # over every other file the snapshot copies (a log of HEAD is longer on Windows)
+        # The cap sits above every other file of the git folder (the index, the reflog, the refs), so only the shared
+        # index can cross it. A reflog longer than the index is refused first otherwise (CI, WIN-F).
+        biggest = max(os.lstat(os.path.join(root, file)).st_size
+                      for root, _, files in os.walk(self.folder) for file in files if file != name)
+        limit = biggest + 1
         with open(os.path.join(self.folder, name), "ab") as handle:
-            handle.write(b"\0" * (limit + 1))  # a shared index over the cap, an index under it
+            handle.write(b"\0" * (limit + 1))  # a shared index over the cap
         with mock.patch.object(loop_paths, "COPY_LIMIT", limit):
             self.refused(name, f"is larger than {limit} bytes")
 

@@ -11,7 +11,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, seal, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, mark_reported, run_script, seal, write
 from test_dry_run import PLAN, SPEC, TEST, VERIFY, Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -587,6 +587,7 @@ class Clean(Layout2):
             write(person_run, name, "theirs")
         sentinel = write(os.path.dirname(self.sandbox), "sentinel.txt", "keep")
         sentinel_work = write(os.path.join(self.person_home, "work", "other-project"), "keep.txt", "keep")
+        mark_reported(self.person_home, self.sandbox)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))
@@ -599,6 +600,7 @@ class Clean(Layout2):
     def test_clean_of_a_run_that_made_no_checkout_makes_no_work_folder_and_keeps_what_is_there(self):
         self.begin2(TALLY)
         sentinel = write(os.path.join(self.person_home, "work", "other-project"), "keep.txt", "keep")
+        mark_reported(self.person_home, self.sandbox)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(os.path.join(self.person_home, "work", TALLY)))
@@ -610,6 +612,7 @@ class Clean(Layout2):
         os.makedirs(os.path.join(self.person_home, "work"))  # a work folder an earlier run, or a person, made
         theirs = self.make_work(self.person_home, "count-lines", os.path.join(self.sandbox, "origin.git"))
         self.make_work(self.home, "count-lines", os.path.join(self.sandbox, "origin.git"))
+        mark_reported(self.person_home, self.sandbox)  # a run that never reported is kept
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))  # with its own checkout
