@@ -37,7 +37,7 @@ class RebaseTodo(Wired):
         self.passes("git rebase --continue")
         self.passes("git rebase --skip")
         for line in ("exec git branch -f project/alpha HEAD", "x git branch -f project/alpha HEAD",
-                     "update-ref refs/heads/project/alpha"):
+                     "update-ref refs/heads/project/alpha", "u refs/heads/project/alpha"):
             with open(self.todo, "a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
             for command in ("git rebase --continue", "git rebase --skip"):

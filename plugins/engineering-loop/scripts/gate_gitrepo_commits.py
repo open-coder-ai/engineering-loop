@@ -30,9 +30,24 @@ PLAIN_LONG = ("--message", "--file", "--signoff", "--no-signoff", "--quiet", "--
               "--no-post-rewrite", "--gpg-sign", "--no-gpg-sign", "--status", "--no-status", "--trailer",
               "--template", "--dry-run", "--short", "--porcelain", "--long")
 PLAIN_SHORT = "sqvnem" + COMMIT_VALUES.replace("c", "").replace("C", "").replace("t", "")
-STAGES_FIRST = re.compile(
-    r"\bgit\b(?:[^;&|\n]|\\\n)*?\b(?:add|rm|mv|apply|checkout|restore|reset|stash|merge|cherry-pick|revert|pull"
-    r"|rebase|switch|am|update-index|read-tree|clean)\b")
+STAGERS = frozenset({"add", "rm", "mv", "apply", "checkout", "restore", "reset", "stash", "merge", "cherry-pick",
+                     "revert", "pull", "rebase", "switch", "am", "update-index", "read-tree", "clean"})
+GIT_WITH_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source")
+
+
+def stages_first(source):
+    """Say whether a simple command of the line is a git command that may write the index (read from its words, so a
+    commit message that says "add" is no such command)."""
+    from gate_gitrepo import programs_flat  # noqa: PLC0415 - gate_gitrepo imports this module
+    for tokens, _, _ in programs_flat(source or ""):
+        if os.path.basename(tokens[0]).removesuffix(".exe") != "git":
+            continue
+        index = 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            index += 2 if tokens[index] in GIT_WITH_VALUE else 1
+        if index < len(tokens) and tokens[index] in STAGERS:
+            return True
+    return False
 
 
 def index_only(args, source):
@@ -40,7 +55,7 @@ def index_only(args, source):
 
     Anything else (-a, -i, -o, -p, a path, --amend, an option this reader does not know, git add or another index
     writer elsewhere in the command) is read as taking the work tree, as the gate always has."""
-    if STAGES_FIRST.search(source or ""):
+    if stages_first(source):
         return False
     index = 0
     while index < len(args):

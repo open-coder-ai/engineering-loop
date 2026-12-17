@@ -20,7 +20,7 @@ LEAVES = {"merge": ("abort", "quit"), "rebase": ("abort", "quit", "show-current-
           "cherry-pick": ("abort", "quit"), "revert": ("abort", "quit"), "am": ("abort", "quit", "show-current-patch")}
 LISTS = ("list", "show-current", "set-upstream-to", "unset-upstream", "edit-description", "contains", "no-contains",
          "merged", "no-merged", "points-at", "remotes", "all")  # git 2.43: -v, --sort, --format still create one
-TODO_RUNS = ("exec", "x", "update-ref")  # the todo lines that run a command or move a ref when the rebase goes on
+TODO_RUNS = ("exec", "x", "update-ref", "u")  # the todo lines that run a command or move a ref when the rebase goes on
 REVISION = re.compile(r"^:|[\^~]|@\{")  # :/text, :n:path, rev^, rev~n, rev@{n}: read as a revision, in doubt
 
 

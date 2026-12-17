@@ -52,6 +52,17 @@ class CommitReadsTheIndex(RepoCase):
         self.assertEqual(code, 0, out)
         self.assertIsNone(self.hook_says('git commit -m "[001] T01: export rows"'))
 
+    def test_a_message_that_says_add_merge_reset_or_clean_does_not_make_the_commit_read_the_work_tree(self):
+        write(self.repo, "tests/test_export.py", "assert True\n")  # unstaged
+        write(self.repo, "src/reports/export.py", SOURCE)
+        self.git("add", "src/reports/export.py")
+        for message in ("[001] T01: add export rows", "[001] T01: merge the rows", "[001] T01: reset the rows",
+                        "[001] T01: clean the rows", "[001] T01: rm and mv the rows"):
+            with self.subTest(message=message):
+                self.assertIsNone(self.hook_says(f'git commit -m "{message}"'))
+        self.assertIn("tests locked", self.hook_says('git add -A && git commit -m "[001] T01: add rows"') or "")
+        self.assertIn("tests locked", self.hook_says('git -C . add x; git commit -m "[001] T01: rows"') or "")
+
     def test_a_commit_that_takes_the_work_tree_is_still_judged_by_it(self):
         write(self.repo, "tests/test_export.py", "assert True\n")
         write(self.repo, "src/reports/export.py", SOURCE)
