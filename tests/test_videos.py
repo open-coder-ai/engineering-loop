@@ -98,6 +98,21 @@ class VideoTests(unittest.TestCase):
             size = os.path.getsize(os.path.join(VIDEOS, f"{name}.gif"))
             self.assertLessEqual(size, GIF_LIMIT, f"{name}.gif is {size} bytes")
 
+    def test_each_gif_on_the_pages_links_to_its_own_mp4_with_a_caption(self):
+        """A GIF has no controls: it links to its mp4 (raw, so the browser's player opens) with a caption."""
+        caption = "\u25b6 Full video: click to open it."
+        pattern = re.compile(r'<a href="([^"]+)\.mp4"><img src="([^"]+)\.gif"[^>]*></a></p>\n\n(.*)')
+        for page in ("README.md", "docs/videos.md", "docs/quick-start.md"):
+            with open(os.path.join(ROOT, *page.split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            gifs = re.findall(r'<img src="([^"]+\.gif)"', text)
+            self.assertTrue(gifs, page)
+            found = pattern.findall(text)
+            self.assertEqual(len(found), len(gifs), f"{page}: a GIF is not wrapped in a raw mp4 link")
+            for mp4, gif, line in found:
+                self.assertEqual(mp4, gif, f"{page}: {gif} links to another video")
+                self.assertEqual(line, caption, f"{page}: {gif} has no caption under it")
+
     def test_each_source_hash_is_recorded_and_fresh(self):
         with open(os.path.join(VIDEOS, "hashes.json"), encoding="utf-8") as handle:
             recorded = json.load(handle)

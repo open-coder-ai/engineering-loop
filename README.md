@@ -18,6 +18,8 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 <!-- video: how-it-works -->
 <p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.gif" width="100%" alt="How it works, in 40 seconds"></a></p>
 
+▶ Full video: click to open it.
+
 More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
 
 ## What you get
