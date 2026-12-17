@@ -1,0 +1,42 @@
+# tools/
+
+Build and test helpers for this repository. They are not part of the plugin.
+
+## approver.py: for throwaway test containers only
+
+`approver.py` answers Claude Code's permission prompts in a headless test run (`claude -p`), standing in for the
+person, and logs every request. **Use it only in a throwaway test container, started for one scenario.** Never put it
+in a settings file or MCP config a real user loads, and never use it on a machine you care about.
+
+```
+python3 tools/approver.py --test-root DIR --repo OWNER/NAME [--repo OWNER/NAME-specs] [--log FILE]
+claude -p ... --mcp-config approver.json --strict-mcp-config --permission-prompt-tool mcp__approver__approve
+```
+
+**It is a logged stand-in for the person, not a sandbox.** The boundary is the container: a throwaway cloud session
+whose GitHub access covers only the scenario's repositories, with credentials held by the network proxy and not on disk.
+The approver adds a record of every stop, and refuses the obvious mistakes. It cannot stop a determined agent.
+
+What it does:
+- It refuses to start without a test root and a repository list. The root may not be a system folder, a credentials
+  folder, the home folder or a folder that holds it. The log must be outside the root.
+- It answers only for Bash, Read, Write, Edit, MultiEdit, Glob, Grep and NotebookEdit. Every other tool (MCP tools,
+  WebFetch, Task, any new name) is refused and logged. (Measured: Agent and Skill calls did not prompt in a headless
+  default-mode run, so they never reach it.)
+- Paths are normalized (`//`, `/./`, `..`, `~`, braces, symlinks) before any check, for Read, Grep and Glob too. A write
+  must be inside the root and not into `.git/` or a git or gh config file; a search may not cover a credentials folder.
+- Bash: it refuses, with a logged rule and reason, an unlisted repository, deleting a repository or branch,
+  force-pushing (git's abbreviated options too), writing outside the root (redirects, `-o`/`--output` options,
+  `--target-directory`, `git config -f`, env variables that move git's folders), and reading credentials. Where it cannot
+  read a command's shape it refuses: a `$` or backtick in a network command, `eval`, `alias`, a shell fed from stdin
+  (pipe, heredoc, here-string), git, gh, curl or wget behind a command it does not judge, ssh, scp.
+- The log is one JSON line per request (time, tool, input with secret-looking values redacted, decision, rule, reason).
+  Each line is a stop for a person in the scenario record.
+
+Known Bash limits, not judged:
+- a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and any script does once it runs
+  (`bash script.sh` runs a file the approver never reads);
+- a remote name such as `origin` (its URL is not looked up), and git aliases or config made before it started;
+- a link made by a script, an archive or a checked-out repo; a write by a tool it does not list (`sed` `w`, `make -C`,
+  `npm -g`, `pip install`); a glob that expands to a credential only after other expansions;
+- a GitHub address that is not spelled out as github.com in the command (a repository given by id is refused).
