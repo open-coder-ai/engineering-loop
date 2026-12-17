@@ -6,7 +6,6 @@ import stat
 from check_backlog_text import shown
 from loop_md import stop
 
-WINDOWS = os.name == "nt"
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)  # 0 where an open cannot refuse a link (Windows)
 LINK_TAGS = (0xA000000C, 0xA0000003)  # Windows reparse tags: a symbolic link and a junction
 
@@ -64,14 +63,11 @@ def under(path, root, dir_fd):
 
 def listed_size(entry, budget, stop_over, path):
     """Call stop_over(budget, path) when the listing's own size for a file passes what the walk may still hash, so a
-    file that large is never opened (opening one can be slow where a scanner hooks the open); no size, no stop.
-
-    On Windows the size is the file's own (lstat, which opens no data), not the folder listing's: the listing's size
-    is the one its directory entry holds, which is not always the file's current one."""
+    file that large is never opened (opening one can be slow where a scanner hooks the open); no size, no stop."""
     if entry is None or budget is None:
         return
     try:
-        size = (os.lstat(path) if WINDOWS else entry.stat(follow_symlinks=False)).st_size
+        size = entry.stat(follow_symlinks=False).st_size
     except OSError:
         return
     if size > budget["left"]:

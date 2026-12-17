@@ -41,6 +41,7 @@ def record(self, *args, **kwargs):
     spawned.append(self)  # kept, so a Windows process handle stays open to be asked for its peak
 subprocess.Popen.__init__ = record
 script, report = sys.argv[1], sys.argv[2]
+before = peak_mb()  # the peak, in MB, before the script runs: what this launcher itself costs
 sys.argv = [script] + sys.argv[3:]
 sys.path.insert(0, os.path.dirname(script))
 code = 0
@@ -57,9 +58,20 @@ if os.path.exists("/proc/self/status"):
 else:  # Windows: this process's own peak and the largest peak of the processes it started, in KB
     own, kids = peak_mb() * 1024, max([peak_mb(child) for child in spawned], default=0) * 1024
 with open(report, "w", encoding="ascii") as handle:
-    handle.write(f"{max(own, kids)}")
+    handle.write(f"{max(own, kids)} {own} {kids} {before}")
 os._exit(code)
 """
+
+
+class Peak(int):
+    """A peak in KB that says, when a bound on it fails, what the script itself held, what its git child held, and
+    what the launcher held before the script ran."""
+
+    def __new__(cls, peak, own, kids, before):
+        """Return the peak, with the three parts it was taken from."""
+        found = super().__new__(cls, peak)
+        found.detail = f"script {own} KB, git child {kids} KB, launcher before the script {before} MB"
+        return found
 
 
 def run_measured(*args, env=None):
@@ -76,8 +88,8 @@ def run_measured(*args, env=None):
                                 check=False)
         seconds = time.monotonic() - start
         with open(report, encoding="ascii") as handle:
-            peak = int(handle.read())
-    return result.returncode, result.stdout, result.stderr, seconds, peak
+            peak, own, kids, before = (int(word) for word in handle.read().split())
+    return result.returncode, result.stdout, result.stderr, seconds, Peak(peak, own, kids, before)
 
 
 class SelectChecks(RepoCase):
@@ -507,7 +519,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn(path, err)
         self.assertLess(seconds, 2)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
         def make(path):
@@ -579,7 +591,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("/dev/zero: it is over 2 MB", err)
         self.assertLess(seconds, 2)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_manifest_that_is_a_directory_cannot_be_checked(self):
         self.cannot_check(os.mkdir)
@@ -704,7 +716,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("not read: src/billing/huge.txt: beyond 2 MB", err)
         self.assertLess(seconds, 20)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def many_small_changes(self, count, size):
         """Commit `count` small files, then rewrite each to `size` lines; return the base commit."""
@@ -723,7 +735,7 @@ class SelectChecks(RepoCase):
         self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
         self.assertIn("checks (diff): ai, data, security\n", out)
         self.assertLess(seconds, 10)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_two_thousand_small_json_files_over_32_mb_in_all_are_cut_noted_and_the_run_goes_on(self):
         base = self.many_small_changes(1800, 2000)
@@ -731,7 +743,7 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
         self.assertLess(seconds, 10)
-        self.assertLess(rss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_git_command_past_the_deadline_is_killed_and_what_it_wrote_is_kept(self):
         slow = [sys.executable, "-c", "import sys, time\nprint('a\\nb\\npartial', end='')\nsys.stdout.flush()\ntime.sleep(60)"]

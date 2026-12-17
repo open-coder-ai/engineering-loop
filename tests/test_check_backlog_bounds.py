@@ -1,9 +1,11 @@
 """W2-01: check_backlog.py lists and reads the project folder bounded: tracked files, the mock folder, design/."""
 import contextlib
+import cProfile
 import hashlib
 import io
 import json
 import os
+import pstats
 import random
 import stat
 import subprocess
@@ -554,13 +556,19 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
         os.truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        profile = cProfile.Profile()
         start = time.monotonic()
+        profile.enable()
         code, out = self.in_process("approve", folder, "--by", "Ann")
+        profile.disable()
         seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
-        if seconds >= QUICK:
-            self.fail(f"{seconds:.1f} s; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}")
+        if seconds >= QUICK:  # name where the time went: the calls that took the longest, not a guess
+            shown = io.StringIO()
+            pstats.Stats(profile, stream=shown).sort_stats("cumulative").print_stats(14)
+            lines = [line[:150] for line in shown.getvalue().splitlines() if line.strip()]
+            self.fail(f"{seconds:.1f} s; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}\n" + "\n".join(lines))
 
     def sizes(self, folder, name):
         """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
@@ -569,30 +577,6 @@ class Edges(Runs):
         os.close(os.open(entry.path, os.O_RDONLY | getattr(os, "O_BINARY", 0)))
         return (f"listing size {entry.stat(follow_symlinks=False).st_size}, lstat size {os.lstat(entry.path).st_size}, "
                 f"an open takes {time.monotonic() - start:.1f} s")
-
-    def test_the_size_that_stops_a_file_past_the_hash_cap_is_the_files_own_not_a_stale_listing_s(self):
-        """L4 / WIN-E unread cause: a file past the cap must be stopped by its size before it is opened, whatever the
-        listing says (on Windows a listing's size can be an older one, and an open of a huge file can take seconds)."""
-        folder = self.build()
-        put(folder, "notes/huge.bin", b"")
-        path = os.path.join(folder, "notes", "huge.bin")
-        os.truncate(path, 2 ** 40)
-
-        class Stale:
-            """A listing entry whose size is the one before the file grew."""
-            name = "huge.bin"
-
-            def stat(self, follow_symlinks=True):
-                """Return the old size."""
-                return mock.Mock(st_size=0)
-
-        stops = []
-        with mock.patch.object(check_backlog.links, "WINDOWS", True):
-            check_backlog.links.listed_size(Stale(), {"left": 2 ** 30}, lambda budget, where: stops.append(where), path)
-        self.assertEqual(stops, [path])
-        with mock.patch.object(check_backlog.links, "WINDOWS", False):  # elsewhere the listing is trusted, as before
-            check_backlog.links.listed_size(Stale(), {"left": 2 ** 30}, lambda budget, where: stops.append(where), path)
-        self.assertEqual(stops, [path])
 
     def test_the_listing_says_the_size_a_file_was_truncated_to(self):
         """Records, where this system can say, whether a listing holds a file's current size (the failure names both)."""

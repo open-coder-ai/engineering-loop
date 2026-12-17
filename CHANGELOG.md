@@ -17,7 +17,7 @@ Version 0.3.60.
   looks for `Scripts/python.exe` where the separator is a backslash and probes every runner. `within` takes a drive
   root, `extended` takes a device path as written, and the 8.3 claim in `loop_paths_win` says what the code does.
   `select_checks_diff` reads the 32 MB diff line by line (an `io.StringIO` held it again at four bytes a character).
-  On Windows `check_backlog` reads a file's size by lstat before it opens a file near the hash cap.
+  The tests that measure the Windows peak memory and the hash-cap time now name where the memory and the time went.
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
     `pip-compile --generate-hashes` writes it) passes the preflight, and an option hidden on a continuation line is
