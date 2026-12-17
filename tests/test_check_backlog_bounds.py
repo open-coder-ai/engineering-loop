@@ -19,6 +19,7 @@ from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 CAP = 10_000  # check_backlog.WALK_CAP: a walk of the project folder stops past it
 SMALL = 50  # the cap patched in for tests that build a real folder one over it
@@ -197,6 +198,7 @@ class Bounds(Runs):
     """Each place stops or skips quickly: never hangs on a pipe, never follows a link, never lists past the cap."""
 
     # checks/: approve and verify-approval hash it
+    @person_only
     @FIFO
     def test_a_fifo_under_checks_stops_approve_quickly(self):
         folder = self.build()
@@ -207,6 +209,7 @@ class Bounds(Runs):
         self.assertLess(seconds, QUICK)
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
 
+    @person_only
     @FIFO
     def test_a_fifo_under_checks_stops_verify_approval_quickly(self):
         folder = self.approved(self.build())
@@ -216,6 +219,7 @@ class Bounds(Runs):
         self.assertIn("not a regular file", out)
         self.assertLess(seconds, QUICK)
 
+    @person_only
     @LINKS
     def test_a_link_loop_under_checks_is_not_read(self):
         folder = self.build()
@@ -226,6 +230,7 @@ class Bounds(Runs):
         self.assertIn("REFUSED: checks/loop: symbolic links are not allowed in the project folder", out)
         self.assertLess(seconds, QUICK)
 
+    @person_only
     @LINKS
     def test_a_link_out_under_checks_is_not_read(self):
         folder = self.approved(self.build())
@@ -247,6 +252,7 @@ class Bounds(Runs):
                 check_backlog.tracked_files(folder)
         self.assertEqual(stopped.exception.code, 2)
 
+    @person_only
     def test_one_over_the_cap_in_a_subfolder_stops_approve(self):
         folder = self.build()
         for number in range(SMALL + 1):
@@ -428,6 +434,7 @@ MANY_FILES = {  # review-217 H1: over 800 entries across the walk (folders, file
 class Ordinary(Runs):
     """Review-217's 21 shapes that main approved and verified still approve and verify, with main's hashes."""
 
+    @person_only
     def test_single_files_over_two_mb_are_hashed(self):
         for shape, files in BIG_FILES.items():
             with self.subTest(shape):
@@ -436,6 +443,7 @@ class Ordinary(Runs):
                     put(folder, name, binary(size))
                 self.approves_and_verifies(folder)
 
+    @person_only
     def test_text_files_over_two_mb_are_hashed_with_their_line_endings_folded(self):
         for shape, data in (("a 3 MB CSV", b"a,b,c\n" * (MB // 2)),
                             ("2 MB and 2 bytes of CRLF", b"x\r\n" * (2 * MB // 3 + 1))):
@@ -444,12 +452,14 @@ class Ordinary(Runs):
                 put(folder, "notes/data.txt", data)
                 self.approves_and_verifies(folder)
 
+    @person_only
     def test_a_sparse_three_mb_file_is_hashed(self):
         folder = self.build()
         put(folder, "notes/sparse.bin", b"")
         os.truncate(os.path.join(folder, "notes", "sparse.bin"), 3 * MB)
         self.approves_and_verifies(folder)
 
+    @person_only
     def test_nine_hundred_files_and_a_lockfile_over_two_mb_are_hashed(self):
         folder = self.build()
         for number in range(900):
@@ -457,6 +467,7 @@ class Ordinary(Runs):
         put(folder, "notes/package-lock.json", b'{"a": 1}\n' * (22 * MB // 90))
         self.approves_and_verifies(folder)
 
+    @person_only
     def test_many_entries_across_the_walk_are_hashed(self):
         for shape, (folders, each) in MANY_FILES.items():
             with self.subTest(shape):
@@ -490,12 +501,14 @@ class Edges(Runs):
             write(folder, f"notes/n{number}.txt", "x")
         return folder
 
+    @person_only
     def test_a_folder_at_the_cap_approves_and_verifies(self):
         folder = self.at_the_cap()
         self.assertEqual(self.in_process("approve", folder, "--by", "Ann")[0], 0)
         code, out = self.in_process("verify-approval", folder)
         self.assertEqual(code, 0, out)
 
+    @person_only
     def test_the_run_files_do_not_push_an_approved_folder_over_the_cap(self):
         folder = self.at_the_cap()
         self.assertEqual(self.in_process("approve", folder, "--by", "Ann")[0], 0)
@@ -504,6 +517,7 @@ class Edges(Runs):
         code, out = self.in_process("verify-approval", folder)
         self.assertEqual(code, 0, out)
 
+    @person_only
     def test_one_entry_over_the_cap_stops_approve_naming_the_root(self):
         folder = self.at_the_cap()
         write(folder, "notes/one-more.txt", "x")
@@ -512,6 +526,7 @@ class Edges(Runs):
         self.assertIn(f"cannot check {folder}: more than {SMALL} entries in it and its folders", out)
         self.assertNotIn(os.path.join(folder, "notes") + ":", out)
 
+    @person_only
     @FIFO
     def test_a_name_with_control_characters_cannot_forge_a_line(self):
         folder = self.build()
@@ -523,6 +538,7 @@ class Edges(Runs):
         self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
         self.assertIn("\\x1b[2J\\x1b[31mX\\nerror: fake\\r.txt", out)
 
+    @person_only
     @LINKS
     def test_a_link_name_with_control_characters_is_escaped(self):
         if os.name == "nt":
@@ -550,6 +566,7 @@ class Edges(Runs):
             check_backlog.sha256(path, Swapped())
         self.assertEqual(stopped.exception.code, 2)
 
+    @person_only
     def test_files_past_the_hash_cap_stop_the_walk_without_reading(self):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
@@ -560,6 +577,7 @@ class Edges(Runs):
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
         self.assertLess(time.monotonic() - start, QUICK)
 
+    @person_only
     def test_a_file_the_listing_says_is_past_the_hash_cap_is_never_opened(self):
         folder = self.build()
         put(folder, "notes/big.bin", b"x" * 60_000)
@@ -575,6 +593,7 @@ class Edges(Runs):
         self.assertIn("its files pass", out)
         self.assertNotIn("big.bin", opened)
 
+    @person_only
     def test_a_real_folder_at_the_real_cap_approves_and_verifies(self):
         folder = self.build()
         counted = sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder))
@@ -586,6 +605,7 @@ class Edges(Runs):
             write(folder, name, "{}\n")
         self.assertEqual(self.script("verify-approval", folder)[0], 0)
 
+    @person_only
     def test_approve_never_writes_a_record_verify_cannot_read(self):
         folder = self.build()
         for number in range(CAP - 20):
@@ -635,6 +655,7 @@ class FollowUps(Runs):
         self.assertTrue(swapped)
         return code, out
 
+    @person_only
     @LINKS
     def test_a_subfolder_swapped_for_a_link_before_it_is_listed_is_not_walked(self):
         folder = self.build()
@@ -643,6 +664,7 @@ class FollowUps(Runs):
         self.assertIn("it changed while it was read", out)
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
 
+    @person_only
     @LINKS
     def test_a_folder_swapped_for_a_link_while_its_files_are_hashed_records_the_inside_files(self):
         folder = self.build()
@@ -656,6 +678,7 @@ class FollowUps(Runs):
             recorded = json.load(handle)["files"]["notes/a.txt"]
         self.assertEqual(recorded, hashlib.sha256(b"inside").hexdigest())
 
+    @person_only
     @LINKS
     def test_a_walk_by_path_refuses_a_subfolder_swapped_for_a_link_after_its_parent_was_listed(self):
         with mock.patch.object(check_backlog, "FD_WALK", False):
@@ -663,6 +686,7 @@ class FollowUps(Runs):
         self.assertEqual(code, 2, out)
         self.assertIn("it changed while it was read", out)
 
+    @person_only
     @LINKS
     def test_a_walk_by_path_refuses_files_read_through_a_folder_swapped_for_a_link(self):
         folder = self.build()
@@ -683,6 +707,7 @@ class FollowUps(Runs):
             check_backlog.read_bytes(link)
         self.assertEqual(stopped.exception.code, 2)
 
+    @person_only
     def test_a_file_saved_by_rename_between_listing_and_hashing_is_not_refused(self):
         folder = self.build()
         for number in range(3):
@@ -723,6 +748,7 @@ class FollowUps(Runs):
         self.assertEqual(check_backlog.shown("\u202e\x9b\u200b"), "\\u202e\\x9b\\u200b")
         self.assertEqual(check_backlog.shown("plain \u00e9 name.md"), "plain \u00e9 name.md")
 
+    @person_only
     def test_a_name_added_after_approval_with_bidi_and_c1_is_escaped_in_the_finding(self):
         folder = self.approved(self.build())
         put(folder, "notes/\u202eevil\x9bcsi", b"x")
@@ -753,6 +779,7 @@ class FollowUps(Runs):
                 check_backlog.sha256(path, None, {"left": 10, "root": folder})
         self.assertEqual(stopped.exception.code, 2)
 
+    @person_only
     def test_the_walk_cap_message_names_the_folder_the_cap_and_what_to_move(self):
         folder = self.at_the_cap_plus_one()
         code, out = self.in_process("approve", folder, "--by", "Ann")
@@ -760,6 +787,7 @@ class FollowUps(Runs):
         self.assertIn(f"cannot check {folder}: more than {SMALL} entries in it and its folders; "
                       f"{check_backlog.MOVE_OUT}", out)
 
+    @person_only
     def test_the_hash_cap_message_names_the_folder_the_file_and_what_to_move(self):
         folder = self.build()
         with mock.patch.object(check_backlog, "HASH_CAP", 10):
@@ -786,6 +814,7 @@ class FollowUps(Runs):
         self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
         self.assertIn("checks/\\x1b[2Jbad\\nerror: fake.md: is a directory", out)
 
+    @person_only
     def test_a_name_added_after_approval_is_escaped_in_the_finding(self):
         if os.name == "nt":
             self.skipTest("a name with a control character cannot exist on Windows (shown() is tested on its own)")

@@ -17,6 +17,7 @@ import loop_gate  # noqa: E402
 import project_run  # noqa: E402
 import project_unpark  # noqa: E402
 import project_trust  # noqa: E402
+from helpers import person_only  # noqa: E402
 
 PERSON = shell_of("person:alice")
 AGENT = {**PERSON, "CLAUDECODE": "1"}
@@ -89,6 +90,7 @@ class Unpark(test_project_deliver.ProjectLock):
             self.drive()
             project_run.settle(self.status, BACKLOG)
 
+    @person_only
     def test_unparked_by_a_person_the_item_is_delivered_on_resume(self):
         code, out = self.unpark(PERSON)
         self.assertEqual(code, 0, out)
@@ -101,11 +103,13 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertEqual(self.project_head(), self.tip)
         self.assertIn("W002:T01", self.lock_file()["tasks"])
 
+    @person_only
     def test_without_unpark_the_item_stays_parked(self):
         self.resume()
         self.assertEqual(self.states(), {"W001": "merged", "W002": "parked", "W003": "blocked"})
         self.assertEqual(self.project_head(), self.first_tip)
 
+    @person_only
     def test_unpark_in_an_agents_shell_is_refused_and_changes_nothing(self):
         with open(self.ctx["state"], encoding="utf-8") as handle:
             record = handle.read()
@@ -117,6 +121,7 @@ class Unpark(test_project_deliver.ProjectLock):
         self.resume()
         self.assertEqual(self.states()["W002"], "parked")
 
+    @person_only
     def test_an_acceptance_holds_only_for_the_lock_the_person_saw(self):
         self.assertEqual(self.unpark(PERSON)[0], 0)
         path = os.path.join(self.second_spec, "tests-lock.json")
@@ -129,6 +134,7 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertEqual(self.states()["W002"], "parked")
         self.assertEqual(self.project_head(), self.first_tip)
 
+    @person_only
     def test_the_gate_takes_the_acceptance_at_merge_for_the_accepted_commit_only_never_at_commit(self):
         def edits(unparked):
             found = loop_gate.rule_project_lock(self.repo, self.second_spec, int(self.number),
@@ -150,6 +156,7 @@ class Unpark(test_project_deliver.ProjectLock):
         status["items"]["W002"].update(tests_accepted=project_unpark.lock_digest(self.second_spec), state="running")
         write(self.folder, "project/status.json", json.dumps(status, indent=2) + "\n")
 
+    @person_only
     def test_a_hand_edited_acceptance_unparks_nothing_in_the_driver_or_the_gate(self):
         self.hand_accept()
         self.assertFalse(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
@@ -160,6 +167,7 @@ class Unpark(test_project_deliver.ProjectLock):
             self.resume()
         self.assertEqual(self.project_head(), self.first_tip)
 
+    @person_only
     def test_an_acceptance_counts_only_while_the_record_holds_that_status(self):
         self.assertEqual(self.unpark(PERSON)[0], 0)
         self.assertTrue(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
@@ -170,6 +178,7 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertFalse(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
         self.assertFalse(project_unpark.accepted(self.second_spec, self.first_tip, None), "another commit")
 
+    @person_only
     def test_an_acceptance_excuses_only_the_files_the_accepted_lock_approves_a_change_to(self):
         """C9: it used to excuse any earlier item's locked test the item's range changes, whatever the lock said."""
         self.assertEqual(self.unpark(PERSON)[0], 0)
@@ -190,6 +199,7 @@ class Unpark(test_project_deliver.ProjectLock):
                                            ["tests/test_export.py"], None, unparked=True)
         self.assertEqual([line for line in gate if "this change edits it" in line], [])
 
+    @person_only
     def test_only_a_parked_item_with_a_committed_lock_is_unparked(self):
         out = io.StringIO()
         with mock.patch.dict(os.environ, PERSON), contextlib.redirect_stderr(out):

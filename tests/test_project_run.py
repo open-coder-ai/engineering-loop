@@ -26,6 +26,7 @@ sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 import suite_box
 import verify_box
+from helpers import person_only  # noqa: E402
 
 PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
@@ -1355,6 +1356,7 @@ class Projects(ProjectHarness):
     def test_C2_a_session_that_edits_status_md_stops_the_project_and_names_the_session(self):
         self.tamper_case("tamper_md", "status.md")
 
+    @person_only
     def test_C2_resume_and_finish_refuse_status_files_changed_since_the_driver_last_wrote_them(self):
         self.assertEqual(self.driver("start")[0], 0)
         for command in ("resume", "finish"):
@@ -1470,6 +1472,7 @@ class Projects(ProjectHarness):
         self.assertFalse(os.path.exists(self.record_path()))
         self.assertNotIn("gh pr create", out)
 
+    @person_only
     def test_finish_refuses_a_merged_item_whose_commit_git_does_not_have_on_the_branch(self):
         self.assertEqual(self.driver("start")[0], 0)
         status = self.status()
@@ -1526,6 +1529,7 @@ class Projects(ProjectHarness):
         self.assertEqual(self.events_seen().count("branch_pushed W002"), 1)
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
+    @person_only
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
         code, out, err = self.driver("start", "--agent-command", self.unrunnable_agent())
         self.assertEqual(code, 2, out + err)

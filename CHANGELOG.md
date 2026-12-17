@@ -20,6 +20,9 @@ Version 0.3.73.
     cannot be read counts as an agent's, never as a pass. In a person's own terminal nothing changes. Left: a step
     started so that no agent is among its parents (a detached process) is not seen. `gate-layers.md` and `SECURITY.md`
     say so.
+  - Tests: a test whose step is a person's is marked `helpers.person_only`. Run under an agent (the product's own
+    `process_ancestry` reads an agent among the parents) it is skipped with "person step: runs in CI or a person's
+    terminal, not under an agent"; in CI (`CI=true`) an agent among the parents fails the test, so CI never skips one.
   - C-R R9: the gate refuses a command that sets `ENGINEERING_LOOP_ALLOWED` for `run_in_checkout.py`, or
     `ENGINEERING_LOOP_FEATURE` or `CLAUDE_PROJECT_DIR` for `run_in_worktree.py`, as a prefix, through `env`, by an earlier
     assignment or `export`, or by `unset`; the plain command and a value that is the session's own pass.

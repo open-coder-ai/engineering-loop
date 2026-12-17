@@ -405,7 +405,8 @@
   "test_gate_fix2_g1_g4": 31.3,
   "test_check6_write": 10.1,
   "test_step_ancestry": 2.1,
-  "test_gate_step_env_driver_names": 7.5
+  "test_gate_step_env_driver_names": 7.5,
+  "test_person_only": 0.0
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -8362,6 +8363,10 @@
   "test_gate_step_env_driver_names.OtherAgentsText.test_claude_code_keeps_its_text_and_a_mode_that_asks_is_not_refused": 0.029,
   "test_gate_step_env_driver_names.OtherAgentsText.test_every_named_agent_is_told_its_own_way_and_no_claude_code_modes": 0.03,
   "test_gate_step_env_driver_names.OtherAgentsText.test_opencodes_plugin_reads_an_ask_as_the_prompts_text_and_not_as_a_failed_gate": 0.032,
-  "test_gate_step_env_driver_names.OtherAgentsText.test_through_the_hook_a_named_agents_step_is_refused_with_that_text": 0.575
+  "test_gate_step_env_driver_names.OtherAgentsText.test_through_the_hook_a_named_agents_step_is_refused_with_that_text": 0.575,
+  "test_person_only.Verdict.test_a_persons_terminal_and_ci_with_no_agent_run_it": 0.001,
+  "test_person_only.Verdict.test_in_ci_no_person_only_test_was_skipped": 0.0,
+  "test_person_only.Verdict.test_the_decorator_skips_with_the_reason_and_the_guard_fails_loudly": 0.001,
+  "test_person_only.Verdict.test_under_an_agent_it_is_skipped_and_in_ci_it_fails": 0.0
  }
 }
