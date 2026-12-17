@@ -139,6 +139,6 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    task committed since step 1 is the one thing to add by hand); keep the log: run `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder]` (`run-log-ship.md`,
    Kept log), and if it exits 2 commit nothing, keep `.run/` and tell the person; commit the specs repo with the kept
    log; then delete `.run/` with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --remove-run` (it
-   refuses until the kept log is committed; the gate refuses a shell delete of `.run/`, so use only this) and push. If the run stopped for any other reason, keep `.run/` on this machine
+   refuses until the kept log is committed; the gate refuses a shell delete of `.run/` only from the production repo, so use only this, never `rm` in the specs repo) and push. If the run stopped for any other reason, keep `.run/` on this machine
    so the run can resume here; resuming on another machine is not supported.
 9. Report as the `engineering-loop:run` skill says.
