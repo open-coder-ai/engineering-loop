@@ -22,7 +22,7 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
 To try the loop first without touching any repo of yours, run `/engineering-loop:dry-run` instead.
 
-**3. Answer one message of questions.** The first start sets itself up. Before it makes anything it checks the machine
+**3. Answer the setup message.** The first start sets itself up. Before it makes anything it checks the machine
 and asks, in one message: which split this work belongs to (`release-1` is the recommended answer), where the specs go (a private GitHub repo `<project>-specs` made with `gh` is the recommended
 answer), whether to make the project's own private GitHub repo from the folder (recommended when `gh` is signed in; a
 folder that already has an `origin` keeps it), the model of each of the four groups (explore, write, review, lead:
@@ -41,6 +41,8 @@ which. To see what a machine needs before anything is made, run its checks (each
 
     python3 <plugin-folder>/scripts/onboard.py doctor
 
+`gh auth status` and `doctor` can disagree about whether gh is signed in. `gh auth status` reports only the login gh has saved itself, so it can say there is none where the credential comes another way (a token in the environment, a proxy); `doctor` makes a real call, `gh api user`, the same one setup makes. When they disagree, go by `doctor`: if its call works, setup can use gh.
+
 When a line fails because python, git or gh is missing, `doctor --fix` installs just those with your system's package
 manager, after you Allow it at the prompt (it names each package); a sign-in or a network fix stays yours to do.
 
@@ -48,7 +50,7 @@ manager, after you Allow it at the prompt (it names each package); a sign-in or 
 
 **4. What you are asked, and when.** You are asked at the start only: the setup message above, then the intake's
 questions about the requirements, the design (when there are screens) and the stack, and then your approval of the
-folder. After that nothing waits for you except an Allow prompt, a merge, or a hard stop. A question with a recommendation
+folder. After that nothing waits for you except an Allow prompt, a merge, or a stop the run names: a reached budget, several failed or parked items in a row, a red project branch after a repair, a blocking security finding, or your own stop. A question with a recommendation
 is not asked after the spec: the run takes the recommendation and lists it in the pull request body under "Assumed while
 you were away", for you to read at merge. A decision the spec already states is never asked again. When the fix rounds of
 a stage end with blocking findings left, the run does one more round, then goes on and lists each as open in the pull

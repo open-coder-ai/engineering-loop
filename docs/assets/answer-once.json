@@ -2,7 +2,7 @@
  "_": "Every word of the README's one picture (answer-once.png): what happens after the start. engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs answer-once); overview.json and project-loop.json hold the detail.",
  "layout": "board",
  "height": 180,
- "title": "Answer once, it runs, you merge one pull request.",
+ "title": "Answer at the start, it runs, you merge one pull request.",
  "frames": [],
  "zones": [],
  "boxes": [
@@ -13,8 +13,8 @@
    "w": 220,
    "h": 118,
    "fill": "human",
-   "name": "1. You answer once",
-   "line": "one message of questions at the start, then you read the plan and approve it at the prompt",
+   "name": "1. You answer at the start",
+   "line": "one setup message, then the intake's questions, then you read the plan and approve it at the prompt",
    "actor": [
     "HUMAN"
    ]
@@ -41,7 +41,7 @@
    "h": 118,
    "fill": "human",
    "name": "3. You merge one pull request",
-   "line": "the only way into your default branch: the gate refuses a push to it",
+   "line": "the way the work reaches your default branch; the gate refuses an agent's push, except a first commit you Allow",
    "actor": [
     "HUMAN"
    ]
