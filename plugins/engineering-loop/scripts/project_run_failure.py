@@ -29,4 +29,4 @@ def report(sessions_dir, label, said):
     for line in [*shown, *summary][:LINES] or ["(it printed nothing)"]:
         print(f"{label}: {line[:WIDTH]}", file=sys.stderr)
     named = [f"check {match.group(1)}: {match.group(2)}" for match in map(FAIL.match, fails) if match]
-    return f" ({', '.join(named[:LINES]) if named else 'no check named; it may have crashed'}){saved}"
+    return f" ({', '.join(named[:LINES]) if named else 'no check named: it crashed or printed no check line'}){saved}"

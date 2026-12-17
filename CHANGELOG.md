@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.35.
+Version 0.3.36.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
@@ -17,6 +17,12 @@ Version 0.3.35.
   The stop reason, which is saved in status.json and published to the specs repo, carries only the failing checks'
   numbers and names and that file's name: never an output line or a path. A check that cannot run is still refused,
   and a failing one still stops.
+
+- Check 6 runs its commands with the same Python environment in a hand run and under start (RUN4-START part 2, from
+  review C-P1): PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1 always, and the driver's private PYTHONPYCACHEPREFIX
+  never. Before, only start set them, so a test dependency in the user site passed by hand and failed under start with
+  ModuleNotFoundError. A hand run now fails as start would. A new test runs start with the real preflight (its real
+  argv, cwd, time limit and environment, no stub) on a passing fixture.
 
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
