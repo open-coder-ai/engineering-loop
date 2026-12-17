@@ -130,7 +130,7 @@ class ParkStops(test_project_deliver.ProjectLock):
         self.assertEqual(code, 1, out)
         self.assertEqual(self.states(), {"W001": "merged", "W002": "parked", "W003": "ready"}, out)
         self.assertEqual(self.status["stopped"], {"reason": "W002 is parked: project branch moved",
-                                                  "needs": "a person to read the reason"})
+                                                  "needs": "the lead: project_step.py resume, then project_step.py retry --item W002"})
         self.assertEqual(self.sessions, [])
 
 
