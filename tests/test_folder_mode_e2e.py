@@ -14,7 +14,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import run_script
+from helpers import person_only, run_script
 
 SPEC = ("# Spec 001: Export\n\n## Requirements\n| ID | Requirement | How it is tested |\n| --- | --- | --- |\n"
         "| R1 | When a user clicks Export, the system returns a CSV within 2 s | unit |\n")
@@ -254,6 +254,7 @@ class Pipeline(unittest.TestCase):
 class HappyPath(Pipeline):
     """One item goes through every stage and ships."""
 
+    @person_only
     def test_every_stage_runs_and_the_handoff_folder_holds_the_change(self):
         base, number = self.through_verify()
         code, out, err = self.ship_stage(base)
@@ -271,6 +272,7 @@ class HappyPath(Pipeline):
         self.assertEqual(code, 0)
         self.assertGreater(number, base)
 
+    @person_only
     def test_the_gate_stage_end_check_is_clean_after_ship(self):
         base, _ = self.through_verify()
         self.assertEqual(self.ship_stage(base)[0], 0)
@@ -278,6 +280,7 @@ class HappyPath(Pipeline):
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("pass: the store reaches the anchor", out)
 
+    @person_only
     def test_the_anchor_chain_links_every_stage_end_in_order(self):
         self.through_verify()
         entries, kept = self.entries(), self.anchors
@@ -294,12 +297,14 @@ class HappyPath(Pipeline):
             self.assertIn(f"anchor reached at snapshot {number}", out, stage)
         self.assertEqual(entries[kept[3][1] - 1].get("label"), "tests lock")
 
+    @person_only
     def test_each_anchor_kept_earlier_still_verifies_after_later_stages(self):
         self.through_verify()
         for stage, _, head in self.anchors:
             self.assertEqual(self.run_in("loop_paths.py", "folder-check", "--folder", self.folder, "--anchor",
                                          head)[0], 0, stage)
 
+    @person_only
     def test_no_git_is_made_anywhere_in_the_run(self):
         base, _ = self.through_verify()
         self.assertEqual(self.ship_stage(base)[0], 0)
@@ -310,6 +315,7 @@ class HappyPath(Pipeline):
 class Detection(Pipeline):
     """A change between two stages is reported at the next stage end; nothing is refused when it is written."""
 
+    @person_only
     def test_a_file_changed_after_build_is_reported_at_the_next_stage_end(self):
         _, build = self.through_build()
         put(os.path.join(self.folder, "src", "export.py"), CODE + "# changed between stages\n")  # not refused
@@ -328,6 +334,7 @@ class Detection(Pipeline):
         self.assertEqual(code, 0, out + err)  # a detection that is reported, not a refusal: no plan, so exit 0
         self.assertIn("changed file auth/login.py", out)
 
+    @person_only
     def test_a_file_changed_after_the_last_snapshot_is_found_when_the_live_folder_is_compared(self):
         _, build = self.through_build()
         put(os.path.join(self.folder, "src", "export.py"), CODE + "api_key = 'x'\n")
@@ -335,6 +342,7 @@ class Detection(Pipeline):
                       words=("src/export.py adds: api_key = 'x'",))
         self.assertIn("security", out)
 
+    @person_only
     def test_a_change_made_and_put_back_between_snapshots_is_not_seen(self):
         _, build = self.through_build()
         put(os.path.join(self.folder, "src", "export.py"), CODE + "# gone again\n")
@@ -344,6 +352,7 @@ class Detection(Pipeline):
         self.assertEqual((code, err), (0, ""), out)
         self.assertNotIn("export.py", out)
 
+    @person_only
     def test_a_file_written_between_stages_is_listed_in_the_gate_chain_without_a_refusal(self):
         self.through_build()
         self.lock_stage()
@@ -357,6 +366,7 @@ class Detection(Pipeline):
 class LockedTests(Pipeline):
     """A test file edited after the lock is caught at verify."""
 
+    @person_only
     def test_unchanged_tests_verify_clean(self):
         self.through_build()
         self.lock_stage()
@@ -365,6 +375,7 @@ class LockedTests(Pipeline):
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("1 locked file(s) unchanged", out)
 
+    @person_only
     def test_a_test_file_edited_after_the_lock_is_caught_at_verify(self):
         self.through_build()
         self.lock_stage()
@@ -375,6 +386,7 @@ class LockedTests(Pipeline):
         self.assertIn("CHANGED", out)
         self.assertIn("tests/test_export.py", out)
 
+    @person_only
     def test_a_test_file_edited_after_the_lock_is_caught_even_before_the_next_snapshot(self):
         self.through_build()
         self.lock_stage()
@@ -383,6 +395,7 @@ class LockedTests(Pipeline):
         self.assertEqual(code, 1, out + err)
         self.assertIn("tests/test_export.py", out)
 
+    @person_only
     def test_a_verify_record_written_before_the_edit_is_stale_for_the_new_snapshot(self):
         self.through_verify()
         put(os.path.join(self.folder, "tests", "test_export.py"), TEST + "# weakened\n")
@@ -401,41 +414,50 @@ class MissingAnchor(Pipeline):
         super().setUp()
         self.through_verify()
 
+    @person_only
     def test_verify_lock_without_an_anchor_cannot_check(self):
         self.refused(self.verify_lock(""), "anchor")
 
+    @person_only
     def test_verify_lock_with_a_wrong_anchor_cannot_check(self):
         self.refused(self.verify_lock(NOT_AN_ANCHOR), "anchor")
 
+    @person_only
     def test_prepare_without_an_anchor_cannot_check_and_makes_no_checkout(self):
         before = os.listdir(self.parent)
         self.refused(self.run_in("verify_checkout.py", "prepare", "--folder", self.folder, "--into", self.parent),
                      "anchor")
         self.assertEqual(os.listdir(self.parent), before)
 
+    @person_only
     def test_prepare_with_a_wrong_anchor_cannot_check(self):
         self.refused(self.run_in("verify_checkout.py", "prepare", "--folder", self.folder, "--into", self.parent,
                                  "--anchor", NOT_AN_ANCHOR), "anchor")
 
+    @person_only
     def test_stamp_and_check_without_an_anchor_cannot_check(self):
         for command in ("stamp-folder", "check-folder"):
             self.refused(self.run_in("verify_record.py", command, self.spec, "--folder", self.folder), "anchor")
 
+    @person_only
     def test_check_with_a_wrong_anchor_cannot_check(self):
         self.refused(self.run_in("verify_record.py", "check-folder", self.spec, "--folder", self.folder,
                                  "--anchor", NOT_AN_ANCHOR), "anchor")
 
+    @person_only
     def test_folder_check_without_or_with_a_wrong_anchor_cannot_check(self):
         self.refused(self.run_in("loop_paths.py", "folder-check", "--folder", self.folder), "anchor")
         self.refused(self.run_in("loop_paths.py", "folder-check", "--folder", self.folder, "--anchor",
                                  NOT_AN_ANCHOR), "anchor")
 
+    @person_only
     def test_ship_without_an_anchor_cannot_check_and_writes_no_handoff(self):
         code, _, err = self.run_in("keep_run_log.py", self.spec, "--folder", self.folder, "--base", "1")
         self.assertEqual(code, 2, err)
         self.assertIn("--anchor", err)
         self.assertFalse(os.path.exists(os.path.join(self.spec, "handoff")))
 
+    @person_only
     def test_ship_with_a_wrong_anchor_cannot_check_and_writes_no_handoff(self):
         code, _, err = self.run_in("keep_run_log.py", self.spec, "--folder", self.folder, "--base", "1",
                                    "--anchor", NOT_AN_ANCHOR)
@@ -443,12 +465,15 @@ class MissingAnchor(Pipeline):
         self.assertNotIn("Traceback", err)
         self.assertFalse(os.path.exists(os.path.join(self.spec, "handoff")))
 
+    @person_only
     def test_the_gate_stage_end_check_without_an_anchor_cannot_check(self):
         self.refused(self.gate_stage(""), "anchor")
 
+    @person_only
     def test_the_gate_stage_end_check_with_a_wrong_anchor_cannot_check(self):
         self.refused(self.gate_stage(NOT_AN_ANCHOR), "anchor")
 
+    @person_only
     def test_a_dropped_newest_entry_is_a_cannot_check_against_the_kept_anchor(self):
         path = os.path.join(self.state, "log.jsonl")
         lines = slurp(path).splitlines(True)

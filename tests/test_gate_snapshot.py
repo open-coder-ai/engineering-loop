@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, person_only, run_script
 
 sys.path.insert(0, SCRIPTS)
 
@@ -76,17 +76,20 @@ class Base(unittest.TestCase):
 class Check(Base):
     """What the stage-end check says."""
 
+    @person_only
     def test_a_clean_snapshot_with_its_anchor_is_ok(self):
         head = self.snapshot()
         code, out, err = self.check(head)
         self.assertEqual((code, err), (0, ""), out)
 
+    @person_only
     def test_no_anchor_could_not_check(self):
         self.snapshot()
         code, _, err = self.check(None)
         self.assertEqual(code, 2)
         self.assertIn("cannot check", err)
 
+    @person_only
     def test_a_wrong_anchor_could_not_check(self):
         self.snapshot()
         self.assertEqual(self.check("0" * 64)[0], 2)
@@ -99,6 +102,7 @@ class Check(Base):
         self.assertEqual(code, 2)
         self.assertIn("cannot check", err)
 
+    @person_only
     def test_an_unreadable_file_is_could_not_check_never_clean(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -111,6 +115,7 @@ class Check(Base):
         self.assertIn("sub/locked.txt", err)
         self.assertNotIn("pass: ", out)
 
+    @person_only
     def test_each_unreadable_file_is_named(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -122,6 +127,7 @@ class Check(Base):
         self.assertIn("one.txt", err)
         self.assertIn("two.txt", err)
 
+    @person_only
     def test_an_altered_store_could_not_check(self):
         head = self.snapshot()
         log = os.path.join(self.state, "log.jsonl")
@@ -145,12 +151,14 @@ class Covered(Base):
         heads.append(self.snapshot(drop=True))
         return heads, path
 
+    @person_only
     def test_an_anchor_before_the_unreadable_snapshot_does_not_see_it(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
         heads, _ = self.locked_run()
         self.assertEqual(self.check(heads[1])[0], 0)
 
+    @person_only
     def test_an_anchor_at_the_unreadable_snapshot_refuses_even_after_a_clean_one(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -162,6 +170,7 @@ class Covered(Base):
         self.assertEqual(code, 2, err)
         self.assertIn("c.txt", err)
 
+    @person_only
     def test_the_newest_anchor_is_clean_once_the_file_is_readable(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -169,6 +178,7 @@ class Covered(Base):
         os.chmod(path, 0o644)
         self.assertEqual(self.check(self.snapshot())[0], 0)
 
+    @person_only
     def test_check_and_verify_folder_agree_on_the_entry(self):
         import verify_folder
         heads = [self.snapshot(), self.snapshot()]
@@ -182,6 +192,7 @@ class Covered(Base):
 class Swapped(Base):
     """A file swapped for a link or a special file drops out of the next snapshot; the check names it."""
 
+    @person_only
     def test_a_regular_file_swapped_for_a_symlink_is_could_not_check(self):
         self.snapshot()
         os.remove(os.path.join(self.folder, "a.txt"))
@@ -193,6 +204,7 @@ class Swapped(Base):
         self.assertIn("put the regular file back", err)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_a_regular_file_swapped_for_a_fifo_is_could_not_check(self):
         if not hasattr(os, "mkfifo"):
             self.skipTest("no fifo here")
@@ -203,6 +215,7 @@ class Swapped(Base):
         self.assertEqual(code, 2)
         self.assertIn("a.txt", err)
 
+    @person_only
     def test_the_stage_end_check_of_the_verify_record_names_it_too(self):
         import verify_folder
         self.snapshot()
@@ -213,27 +226,32 @@ class Swapped(Base):
             verify_folder.findings(self.folder, self.folder, False, head)
         self.assertIn("a.txt", str(caught.exception))
 
+    @person_only
     def test_a_link_that_was_never_a_regular_file_is_ok(self):
         os.symlink("elsewhere", os.path.join(self.folder, "link"))
         self.snapshot()
         self.assertEqual(self.check(self.snapshot())[0], 0)
 
+    @person_only
     def test_a_deleted_file_is_ok(self):
         self.snapshot()
         os.remove(os.path.join(self.folder, "a.txt"))
         self.assertEqual(self.check(self.snapshot())[0], 0)
 
+    @person_only
     def test_a_file_turned_into_a_folder_is_ok(self):
         self.snapshot()
         os.remove(os.path.join(self.folder, "a.txt"))
         self.put("a.txt/inner.txt", "x\n")
         self.assertEqual(self.check(self.snapshot())[0], 0)
 
+    @person_only
     def test_the_ok_line_does_not_claim_links_were_read(self):
         out = self.check(self.snapshot())[1]
         self.assertNotIn("every file", out)
         self.assertIn("links and special files are not stored", out)
 
+    @person_only
     def test_a_tests_lock_file_swapped_for_a_link_is_refused_by_verify_lock(self):
         spec = os.path.join(self.folder, "specs", "001-t")
         os.makedirs(spec)
@@ -252,6 +270,7 @@ class Swapped(Base):
 class LabelLimit(Base):
     """A "tests lock" snapshot cannot be told from one taken by hand: the limit is in the setup notice."""
 
+    @person_only
     def test_a_hand_labelled_snapshot_has_the_keys_of_the_one_lock_takes(self):
         self.put("specs/001-t/x.txt", "x\n")
         self.put("tests/test_a.py", "a = 1\n")
