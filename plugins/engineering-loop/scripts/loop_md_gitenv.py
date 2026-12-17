@@ -12,6 +12,8 @@ READ = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}
 KEPT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
                  "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+# kept only beside a GIT_DIR that names the folder's own repo: alone they would point git at another folder or store
+NEEDS_GIT_DIR = ("GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 # how git is configured and reads paths (GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n too); git -c and the variables
 # read_env sets override what these configure
 KEPT_SETTINGS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
@@ -33,6 +35,8 @@ def read_env(repo):
     """
     own = {name: value for name, value in os.environ.items()
            if not name.startswith("GIT_") or name in KEPT_LOCATION or kept_setting(name)}
+    if "GIT_DIR" not in own:  # a work tree, common dir or object folder with no GIT_DIR names no repo of this folder
+        own = {name: value for name, value in own.items() if name not in NEEDS_GIT_DIR}
     safe = {**own, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
     if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe

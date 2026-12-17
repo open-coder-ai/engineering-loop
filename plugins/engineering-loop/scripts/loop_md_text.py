@@ -20,10 +20,15 @@ def fence_marker(line, open_marker):
     return marker if marker[0] == open_marker[0] and len(marker) >= len(open_marker) and not rest.strip() else None
 
 
+# a level 1 or 2 heading as markdown reads it: up to three spaces before it, any blank run after the marks, and an
+# optional closing run of marks (`## X ##`); group 1 is the marks, group 2 the heading's text
+TOP_HEADING = re.compile(r"^ {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+
+
 def section(text, heading):
     """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped."""
     lines, inside, fence = [], False, None
-    for line in text.splitlines():
+    for line in text.lstrip("\ufeff").splitlines():  # a BOM before the first heading is no part of it
         marker = fence_marker(line, fence)
         if marker:
             fence = None if fence else marker
@@ -34,8 +39,9 @@ def section(text, heading):
             if inside:
                 lines.append(line)
             continue
-        if re.match(r"^#{1,2} ", line):
-            inside = line.strip().lower() == f"## {heading}".lower()
+        found = TOP_HEADING.match(line)
+        if found:
+            inside = len(found.group(1)) == 2 and (found.group(2) or "").lower() == heading.strip().lower()
             continue
         if inside:
             lines.append(line)

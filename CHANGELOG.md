@@ -9,7 +9,31 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.48.
+Version 0.3.51.
+
+- PATHS-FIX-B (review C-L 3, 6, 7, 9, 10, 11 and 13, and the nits 18, 19, 21, 22, 23, 24 and 30): the loop's git and
+  the programs it starts run no code of a remote it does not trust.
+  - A program run in a specs repo (`gh`, `sh`) gets `GIT_ALLOW_PROTOCOL` for the git it starts, so a local remote's
+    hook no longer runs (6).
+  - `url.<base>.insteadOf` and `pushInsteadOf` count as a remote's address (the `<base>`), as do `push --repo=<path>`
+    (and `--repo <path>`, `--rep=`) and a remote setting given with `-c` or `--config`; `file` stays allowed only
+    when every such path is trusted (10, 11).
+  - A `file://` address keeps its `?query` in the path, as git does, so `file://<trusted>?evil` is no longer the
+    trusted path (9).
+  - `loop_md` reads drop a caller's `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY` unless `GIT_DIR`
+    names the folder's own repository (13).
+  - A specs repo whose path holds `:` (or `;` on Windows), or starts with a double quote, runs git: the alternates
+    entry is quoted as git reads it (3).
+  - A sparse checkout is kept: `info/sparse-checkout` and the two sparse flags of `config.worktree` are given to the
+    private copy, so a checkout the loop runs writes only what the patterns allow (7). `info/attributes` is given to
+    it too (19).
+  - Nits: a HEAD or gitfile that ends in CRLF is read as git reads it (18, 21); a BOM before `.layout` or `split.md`
+    is ignored (22); a file that vanishes between the listing and the check is no refusal (23); `clone_destination`
+    reads `--config-env`, `--namespace` and an abbreviated `--origin` (24); `section()` reads `## X ##`, `##  X`,
+    ` ## X` and a heading after a BOM (30).
+  - New tests: `test_loop_paths_untrusted`, `test_loop_md_location_env`, `test_loop_paths_alternates`,
+    `test_loop_paths_sparse`, `test_loop_paths_nits`, and `test_loop_folder` (the module had none). Not in this change:
+    nits 20, 25-29 and 31-33 (34 is TESTINFRA-FIX's), and the items 4, 5, 8, 14, 15 and 16 of PATHS-FIX-A.
 
 - PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
   state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
