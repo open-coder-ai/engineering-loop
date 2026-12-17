@@ -29,6 +29,7 @@ LIBRARIES = (
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
+    "project_net.py", "project_guard_merge.py",  # LEAD-FIX-2: imported by project_run.py and project_guard_run.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
@@ -170,7 +171,7 @@ LIBRARIES = (
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn

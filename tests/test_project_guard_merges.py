@@ -58,12 +58,29 @@ class Merges(GitCase):
         record = project_guard.scan(self.repo, tip, merge)
         self.assertEqual(record["findings"], [], record)
 
-    def test_without_gits_own_merge_a_merge_is_scanned_against_its_first_parent_and_labelled(self):
+    def test_without_gits_own_merge_the_other_sides_code_is_not_blamed_on_the_merge(self):
+        """Review C-P3, finding 3: against the first parent alone, a project-branch file would be the item's finding."""
         tip, merge = self.merge_with({"upstream.py": f'aws = "{AWS}"\n'}, {})
         with mock.patch.object(project_guard_run, "auto_merge", return_value=None):
             record = project_guard.scan(self.repo, tip, merge)
-        self.assertEqual([item["commit"] for item in record["findings"]],
-                         [f"{merge[:12]} (a merge: may hold the other side's changes)"])
+        self.assertEqual((record["outcome"], record["findings"]), ("pass", []), record)
+
+    def test_without_gits_own_merge_a_secret_the_resolution_adds_is_still_found_on_the_merge(self):
+        tip, merge = self.merge_with({"other.txt": "later\n"}, {"evil.py": f'aws = "{AWS}"\n'})
+        with mock.patch.object(project_guard_run, "auto_merge", return_value=None):
+            record = project_guard.scan(self.repo, tip, merge)
+        self.assertEqual([(item["file"], item["commit"]) for item in record["findings"]], [("evil.py", merge[:12])])
+
+    def test_without_gits_own_merge_a_secret_the_item_added_on_its_side_is_found_on_its_own_commit(self):
+        self.git("checkout", "-q", "-b", "item")
+        added = self.commit({"feature.py": f'aws = "{AWS}"\n'}, "item work")
+        self.git("checkout", "-q", "-")
+        tip = self.commit({"other.txt": "later\n"}, "project branch change")
+        self.git("checkout", "-q", "item")
+        self.git("merge", "-q", "--no-edit", "--no-ff", tip)
+        with mock.patch.object(project_guard_run, "auto_merge", return_value=None):
+            record = project_guard.scan(self.repo, tip, self.git("rev-parse", "HEAD"))
+        self.assertEqual([(item["file"], item["commit"]) for item in record["findings"]], [("feature.py", added[:12])])
 
     def test_a_secret_the_item_adds_beside_a_merge_is_still_found_with_its_commit(self):
         self.git("checkout", "-q", "-b", "item")
@@ -93,6 +110,12 @@ class Merges(GitCase):
                                                                      "b" * 12), (["--base", "M", "--head", "c" * 40],
                                                                                  "c" * 12),
                                 (["--base", "B", "--head", "H"], None)])
+
+    def test_jobs_scan_a_merge_git_cannot_make_against_each_parent(self):
+        jobs = project_guard_run.jobs_of([("c" * 40, ["b" * 40, "d" * 40])], "B", "H")
+        self.assertEqual(jobs, [(["--base", "b" * 40, "--head", "c" * 40], "c" * 12),
+                                (["--base", "d" * 40, "--head", "c" * 40], "c" * 12), (["--base", "B", "--head", "H"], None)])
+        self.assertTrue(all(isinstance(label, project_guard_run.Resolution) for _, label in jobs[:2]))
 
 
 class CommitOption(GitCase):

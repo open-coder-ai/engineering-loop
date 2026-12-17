@@ -48,7 +48,8 @@ class DidNotRun(GitCase):
         head = self.commit({"a.py": "x = 2\n"}, "two")
         for name, source, reason in ROUTES:
             with self.subTest(name), mock.patch.object(project_guard_run, "SCAN_SECONDS", 1), \
-                    mock.patch.object(project_guard_run, "MAX_COMMITS", 1 if name == "too many commits" else 200):
+                    mock.patch.object(project_guard_run, "MAX_COMMITS", 1 if name == "too many commits" else 200), \
+                    mock.patch.object(project_guard_run, "MAX_PARTS", 1 if name == "too many commits" else 5):
                 self.fake(source)
                 record = project_guard.scan(self.repo, base, head)
                 self.assertEqual(record["outcome"], "not_run", record)

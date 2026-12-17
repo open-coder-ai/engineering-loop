@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.45.
+Version 0.3.49.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real

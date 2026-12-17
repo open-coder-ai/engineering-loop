@@ -2,6 +2,7 @@
 import contextlib
 import ctypes
 import errno
+import glob
 import os
 import signal
 import sys
@@ -55,7 +56,7 @@ def release_orphans():
 
 def processes():
     """Return {pid: (parent, group, state)} for every process, read from /proc."""
-    found = {}
+    found, foreign = {}, []
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
@@ -65,8 +66,39 @@ def processes():
         try:
             found[int(name)] = (int(fields[1]), int(fields[2]), fields[0])
         except (IndexError, ValueError):
+            if not fields and not ours(name):
+                foreign.append(int(name))  # unreadable and another user's: judged below, once the tree is known
+                continue
             found[int(name)] = (UNPARSED, UNPARSED, "?")  # counted as alive: the sweep cannot settle past it
+    ADOPTED["skipped"] = [pid for pid in foreign if not in_tree(pid, found)]  # kept for the report of the sweep
+    for pid in set(foreign) - set(ADOPTED["skipped"]):
+        found[pid] = (UNPARSED, UNPARSED, "?")  # in the driver's own tree, whoever it became: counted as alive
     return found
+
+
+def ours(name):
+    """Return False only when /proc/<pid> shows a user other than this one's; an owner that cannot be read is ours."""
+    try:
+        return os.stat(f"/proc/{name}").st_uid == os.getuid()
+    except (OSError, AttributeError):
+        return True  # cannot tell: fail closed
+
+
+def in_tree(pid, table):
+    """Return True when the kernel lists pid as a child of the driver or of a process under it, or cannot say.
+
+    Without the driver's own child lists (a kernel built without CONFIG_PROC_CHILDREN) it cannot say: True."""
+    if not glob.glob(f"/proc/{os.getpid()}/task/*/children"):
+        return True
+    for root in [os.getpid(), *descendants(os.getpid(), table)]:
+        try:
+            for path in glob.glob(f"/proc/{root}/task/*/children"):
+                with open(path, encoding="ascii") as handle:
+                    if str(pid) in handle.read().split():
+                        return True
+        except OSError:
+            return True  # a child list that cannot be read: cannot tell, so fail closed
+    return False
 
 
 def descendants(root, table):
