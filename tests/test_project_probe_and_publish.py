@@ -33,10 +33,13 @@ class ProbeCap(test_preflight.Case):
     def test_the_project_usd_cap_rides_on_the_probe_and_the_driver_can_only_narrow_it(self):
         self.set_preflight(Budget=BUDGET)
         self.assertEqual(self.probe_usd()[0], 0.01)
-        self.assertEqual(self.probe_usd({project_run.PROBE_USD: "0.04"})[0], 0.01)
         self.assertEqual(self.probe_usd({project_run.PROBE_USD: "5"})[0], 0.01)
         self.set_preflight(Budget=BUDGET, **{"Per session": "[none] turns · [0.002] usd"})
         self.assertEqual(self.probe_usd()[0], 0.002)
+        self.set_preflight(Budget=BUDGET.replace("[0.01]", "[1]"), **{"Per session": "[none] turns · [0.5] usd"})
+        self.assertEqual(self.probe_usd()[0], 0.5)
+        self.assertEqual(self.probe_usd({project_run.PROBE_USD: "0.04"})[0], 0.04)  # the driver narrows it
+        self.assertEqual(self.probe_usd({project_run.PROBE_USD: "5"})[0], 0.5)
 
     def test_a_remaining_amount_that_is_not_a_positive_number_fails_the_check(self):
         self.set_preflight(Budget=BUDGET)
@@ -55,8 +58,8 @@ class ProbeCap(test_preflight.Case):
             project_run.run_preflight(ctx, status=status)
         self.assertEqual([env.get(project_run.PROBE_USD) for env in seen], ["1.0", "0.25"])
 
-    def test_four_starts_after_failed_ones_each_get_the_same_probe_allowance(self):
-        """D-1: a probe record a refused start left behind never shrinks the next probe's dollars."""
+    def test_four_failed_starts_use_the_cap_up_and_the_fifth_says_so_plainly(self):
+        """D-1: leftover probe records stay against the cap; at the end the check says the dollars are spent."""
         seen = []
         cfg = {"suite": [], "usd_cap": 1.0, "session_limits": {"turns": None, "usd": 2.0}}
         ctx = {"sessions_dir": self.tools, "preflight": ["x"], "cfg": cfg}
@@ -68,9 +71,14 @@ class ProbeCap(test_preflight.Case):
             write(self.tools, f"preflight-probe-{len(seen)}.out", report)
 
         with mock.patch.object(project_run, "check_run", side_effect=refused):
-            for _ in range(4):
+            for _ in range(5):
                 project_run.run_preflight(ctx)
-        self.assertEqual(seen, ["1.0"] * 4)
+        self.assertEqual(seen, ["1.0", "0.73", "0.46", "0.19", "0.000001"])
+        self.set_preflight(Budget=BUDGET.replace("[0.01]", "[1]"))
+        status, message = self.probe_usd({project_run.PROBE_USD: "0.000001"})[1]
+        self.assertEqual(status, "fail")
+        self.assertIn("the project's dollars are spent (0.999999 of 1 usd used by earlier sessions and probes)", message)
+        self.assertNotIn("hook", message)
 
     def test_a_project_cap_too_small_for_one_probe_says_so_and_never_blames_the_hook(self):
         self.set_preflight(Budget=BUDGET)

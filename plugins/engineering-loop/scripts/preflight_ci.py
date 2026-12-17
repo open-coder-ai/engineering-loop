@@ -17,9 +17,17 @@ def required_names(gh, base, branch):
     return {name for name, _ in by_branch} | {name for rule in by_rules for name, _ in rule}
 
 
+def named_by(run, workflows):
+    """Return the entry of `workflows` that names a run, by its workflow name or file (any case), or None."""
+    path = str(run.get("path") or "").split("@")[0].lower()
+    base = path.rsplit("/", 1)[-1]
+    ways = {str(run.get("name") or "").lower(), path, base, base.rsplit(".", 1)[0]} - {""}
+    return next((one for one in workflows if one.lower() in ways), None)
+
+
 def counts(gh, base, run, workflows, required):
     """Say whether a run is one preflight judges: a workflow preflight.md names, or one with a required job."""
-    if run.get("name") in workflows:
+    if named_by(run, workflows):
         return True
     if not required:
         return False
@@ -31,11 +39,11 @@ def counts(gh, base, run, workflows, required):
 def latest_run(key, branch, workflows=()):
     """Return (state, detail) for the CI that counts on a branch: success, failure, blocked, none or unknown.
 
-    Only the newest run of each workflow that preflight.md names (`workflows`) or that has a job GitHub requires on
-    the branch counts: an unrelated failed nightly, docs or link-check workflow never fails a correct project. With
-    neither named nor required there is nothing to judge, which is unknown, not a pass.
+    Only the newest run of each workflow that preflight.md names (`workflows`, by name or file, any case) or that has
+    a job GitHub requires on the branch counts: an unrelated failed nightly, docs or link-check workflow never fails
+    a correct project. A named workflow or required check that no run matches (external CI) is unknown, never a pass.
     blocked is a failed run none of whose jobs started a step (the usual cause is a billing or spending-limit block).
-    none is a branch with no run that counts; unknown is anything GitHub could not be asked or a run still going.
+    none is a branch with no run at all; unknown is anything GitHub could not be asked or a run still going.
     """
     base, why = github_base(key)
     if base is None:
@@ -53,19 +61,24 @@ def latest_run(key, branch, workflows=()):
     runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
     if not isinstance(runs, list):
         return "unknown", f"GitHub could not be asked about CI runs on {branch}"
+    if not runs:
+        return "none", f"no CI run found on {branch}"
     newest, seen = [], set()
-    for run in runs:  # newest first: keep the first run of each workflow that counts
-        if isinstance(run, dict) and run.get("name") not in seen:
+    for run in (one for one in runs if isinstance(one, dict)):  # newest first: the first run of each workflow
+        if run.get("name") not in seen:
             seen.add(run.get("name"))
             if counts(gh, base, run, workflows, required):
                 newest.append(run)
-    if not newest:
-        return "none", f"no CI run that counts found on {branch}"
     states = [judge(gh, base, run, branch) for run in newest]
     for wanted in ("failure", "blocked", "unknown"):
         found = [one for one in states if one[0] == wanted]
         if found:
             return found[0]
+    missing = [one for one in workflows if not any(named_by(run, [one]) for run in newest)]
+    if missing or not newest:
+        if missing:
+            return "unknown", f"no workflow named {', '.join(missing)} ran on {branch}"
+        return "unknown", f"no run with a required check ({', '.join(sorted(required))}) found on {branch}"
     return states[0]
 
 

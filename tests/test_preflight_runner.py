@@ -190,6 +190,22 @@ class WhichRunsCount(unittest.TestCase):
         runs = [self.run_of(9, "docs", "success"), self.run_of(8, "CI", "failure")]
         self.assertEqual(self.ask(runs, required=("test",), jobs={8: ["test"], 9: ["docs"]})[0], "failure")
 
+    def test_a_name_matches_the_workflow_in_any_case_or_by_its_file(self):
+        for named in ("ci", "CI", "ci.yml", ".github/workflows/ci.yml"):
+            run = dict(self.run_of(8, "CI", "failure"), path=".github/workflows/ci.yml")
+            with self.subTest(named=named):
+                self.assertEqual(self.ask([self.run_of(9, "Nightly", "success", "schedule"), run],
+                                          workflows=(named,))[0], "failure")
+
+    def test_a_named_workflow_no_run_matches_is_unknown_and_says_which(self):
+        state, detail = self.ask([self.run_of(9, "Nightly link check", "failure", "schedule")], workflows=("build",))
+        self.assertEqual(state, "unknown")
+        self.assertIn("no workflow named build ran on main", detail)
+
+    def test_a_required_check_no_run_has_is_unknown(self):
+        runs = [self.run_of(9, "docs", "success")]
+        self.assertEqual(self.ask(runs, required=("external/ci",), jobs={9: ["docs"]})[0], "unknown")
+
     def test_with_nothing_named_and_nothing_required_the_answer_is_unknown_never_a_failure(self):
         runs = [self.run_of(9, "Nightly link check", "failure", "schedule")]
         self.assertEqual(self.ask(runs)[0], "unknown")

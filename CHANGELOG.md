@@ -12,14 +12,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.40.
 
 - PREFLIGHT-FIX (review C-D, D-1 and D-2): two preflight checks no longer fire on a correct project.
-  - Check 11's probe session gets the project's dollars left after the item sessions alone: probe records that
-    earlier failed starts left behind no longer shrink it (it was 1.0, 0.73, 0.46, 0.19, then a millionth of a dollar,
-    which showed as "hook not installed"). The probe still never passes the project cap, and what it spends is still
-    counted (`probe_usd` in the totals). When the project's dollars are really spent, check 11 fails and says so.
-  - Check 5 judges only the CI workflows that preflight.md names and the workflows with a job GitHub requires on the
-    default branch, not the newest run of any workflow. A failed required or named run still fails; with neither named
-    nor required it is unknown, never a pass.
-
+  - When what is left of the project's dollars cannot pay for check 11's probe session (each failed start's probe
+    record counts against the cap, so it went 1.0, 0.73, 0.46, 0.19, then a millionth of a dollar), check 11 fails and
+    says "the project's dollars are spent (N of M usd used ...)" instead of "hook not installed".
+  - Check 5 judges only the CI workflows that preflight.md names (by name or file, any case) and the workflows with a
+    job GitHub requires on the default branch, not the newest run of any workflow. A failed one still fails; a named
+    workflow or required check that no run matches is unknown ("no workflow named X ran on main"), never a pass.
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
   most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.

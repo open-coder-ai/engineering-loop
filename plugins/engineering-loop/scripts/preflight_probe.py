@@ -100,7 +100,9 @@ def probe_limits(ctx, found):
             raise project_run.Refused(f"the driver passed {project_run.PROBE_USD}={named!r}, not a positive amount")
         left = value if left is None else min(left, value)
     if left is not None and left < project_run.MIN_USD:
-        raise CannotAfford(f"the project's dollars are spent: {left:g} usd is left of the project budget, less than "
-                           f"the {project_run.MIN_USD:g} usd the agent check needs to start a session")
+        cap = found.get("usd_cap")
+        used = f" ({cap - left:g} of {cap:g} usd used by earlier sessions and probes)" if cap is not None else ""
+        raise CannotAfford(f"the project's dollars are spent{used}: {left:g} usd is left, less than the "
+                           f"{project_run.MIN_USD:g} usd the agent check needs to start a session")
     limits["usd"] = project_run.capped_usd(limits["usd"], left)
     return limits

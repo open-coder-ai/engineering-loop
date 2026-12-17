@@ -77,7 +77,7 @@ from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left,
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
-from project_run_probe import add_probe, item_totals
+from project_run_probe import add_probe
 from project_run_job import alive_windows, end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
@@ -973,8 +973,7 @@ def check_run(ctx, argv, label, timeout, env=None, cwd=None):
 def run_preflight(ctx, reason=None, status=None):
     """Run the preflight; with a status, count the spend of every probe session it (or an earlier one) started.
 
-    The probe's dollar cap is what the item sessions leave of the project's: earlier probes' records never shrink it
-    (D-1), yet it stays within the cap and count_probes still charges them. The probe records its attempt
+    The probe's dollar cap is what is left of the project's, as for an item session. The probe records its attempt
     before it runs, so one that fails, or is cut off, is still counted (with no report, at an unknown cost). With
     no status yet (at start) the records wait for count_probes. With a reason the preflight skips its agent probe
     (check 11) and says why, so it starts no session.
@@ -984,7 +983,7 @@ def run_preflight(ctx, reason=None, status=None):
     probe = os.path.join(ctx["sessions_dir"], PROBE_GLOB.replace("*", uuid.uuid4().hex))
     env = {k: v for k, v in os.environ.items() if k not in (NO_PROBE, PROBE_USD)}
     capped = (ctx.get("cfg") or {}).get("usd_cap") is not None
-    usd = session_usd(ctx, {"totals": item_totals(status)}) if capped else None
+    usd = session_usd(ctx, {"totals": probe_totals(ctx, status)}) if capped else None
     env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
                 **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
