@@ -201,6 +201,56 @@ class RunSummary(unittest.TestCase):
         os.remove(path)
         self.assertTrue(project_guard.summary_problems(where, status))
 
+    SESSION_LINES = ("- layer-2 guard scan: report mode, 0 findings", "layer-2 guard scan: enforce mode, 3 findings",
+                     "- guard scan skipped: Packs: none", "- layer-2 guard scan not run (exit 2): no such pack")
+    DRIVER_LINES = ("- W001: guard scan: enforce, pass; packs p pass", "guard scan: report, fail; packs p fail",
+                    "- guard scan: off (preflight)", "**Guard scan:** not run (x); mode enforce", "> guard scan: skipped (y)",
+                    "guard scan: pass", "- Guard scan: passed, 0 findings", "guard scan: enforced, pass",
+                    "guard scan: green", "layer-2 guard scan: enforce, pass", "- layer-2 guard scan: report, pass",
+                    "- Guard scan: layer 2 ran, 0 findings", "layer-2 guard scan: pass", "- layer-2 guard scan: report mode, 0 findings, pass",
+                    "layer-2 guard scan: report mode, 0 findings\u200b")
+
+    def test_a_sessions_own_layer_2_scan_line_passes_and_a_line_in_the_drivers_shape_is_caught(self):
+        folder, path = self.write("# Run summary\n- Result: merged\n")
+        project_guard.write_summary(folder, RECORD)
+        where, status = os.path.dirname(folder), status_of(spec=os.path.basename(folder))
+        with open(path, encoding="utf-8") as handle:
+            good = handle.read()
+        for line in self.SESSION_LINES:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write("# Run summary\n" + line + "\n" + good[len("# Run summary\n"):])
+            self.assertEqual(project_guard.summary_problems(where, status), [], line)
+        for line in self.DRIVER_LINES:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(good + line + "\n")
+            self.assertTrue(project_guard.summary_problems(where, status), line)
+
+    def test_a_sessions_line_is_not_a_forgery_in_the_project_record_either(self):
+        status = status_of()
+        good = "# Project verify\n" + "\n".join(project_guard.section_lines(status)) + "\n\n## Scope\n- none\n"
+        self.assertEqual(project_guard.record_problems(good + "- layer-2 guard scan: report mode, 0 findings\n", status), [])
+        self.assertTrue(project_guard.record_problems(good + "- Guard scan: layer 2 ran, 0 findings\n", status))
+        self.assertTrue(project_guard.record_problems(good + "- W001: guard scan: enforce, pass\n", status))
+
+    FORGED = ("layer-2 guard scan: enforce, pass", "- layer-2 guard scan: enforce, pass", "- Layer-2 Guard Scan: Enforce, pass")
+
+    def test_a_forged_layer_2_line_changes_neither_the_final_record_nor_its_verdict(self):
+        """The record's section and each summary's block are the driver's lines from status.json, whatever a session
+        wrote; a forged line is refused by the check (the verdict), never read as the scan's result."""
+        status = status_of()
+        good = "# Project verify\n" + "\n".join(project_guard.section_lines(status)) + "\n\n## Scope\n- none\n"
+        self.assertEqual(project_guard.record_problems(good, status), [])
+        for line in self.FORGED:
+            self.assertNotIn(line, "\n".join(project_guard.section_lines(status)))
+            self.assertTrue(project_guard.record_problems(good + line + "\n", status), line)
+            folder, path = self.write("# Run summary\n- Result: merged\n")
+            project_guard.write_summary(folder, RECORD)
+            where, run_status = os.path.dirname(folder), status_of(spec=os.path.basename(folder))
+            self.assertEqual(project_guard.summary_problems(where, run_status), [])
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+            self.assertTrue(project_guard.summary_problems(where, run_status), line)
+
 
 if __name__ == "__main__":
     unittest.main()

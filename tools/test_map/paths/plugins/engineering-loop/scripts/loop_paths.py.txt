@@ -75,6 +75,7 @@ test_loop_paths_windows
 test_names_convention
 test_no_git
 test_onboard
+test_onboard_all_or_nothing
 test_onboard_es3
 test_preflight
 test_preflight_rules
@@ -90,6 +91,7 @@ test_project_repin_layout2
 test_project_run
 test_project_run_layout2
 test_project_step
+test_project_step_outage
 test_project_suite_reach
 test_project_unpark_layout2
 test_project_verify_folder

@@ -82,8 +82,8 @@ class Deliver(LockedItem):
         self.assertEqual(check_tests_locked.changed_in_history(self.spec), [])  # the specs history shows one hash
         reason = self.parked("not the first one the driver recorded", TEST, "a person must look")
         where = "--repo PATH [--split SPLIT]"
-        self.assertIn(f"a person runs project_run.py unpark --item W001 {where}, then project_run.py resume "
-                      f"{where} (the committed lock's sha256 is {self.lock_digest()})", reason)
+        self.assertIn(f"a person runs project_run.py unpark --item W001 {where}, then project_step.py resume or "
+                      f"project_run.py resume (the committed lock's sha256 {self.lock_digest()})", reason)
         self.assertNotIn("<", reason)
 
     def test_a_rewritten_lock_history_parks_the_item_with_no_driver_record(self):

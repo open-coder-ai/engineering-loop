@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.44.
+Version 0.3.46.
 
 - PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
   state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
@@ -23,6 +23,38 @@ Version 0.3.44.
   - A reservation whose commit fails leaves nothing staged: `loop_features_reserve.reserve` resets the claim and
     feature.md it staged, so a later plain commit cannot publish it.
 
+- LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
+  A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
+  refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
+  wrote the split's stop, and `resume` is refused while features run. Authentication, not-found and transport
+  refusals stay refusals that a person fixes. The third brief failure of the same step running is a stop whose needs
+  line names the cause and the time the first one failed. Every `guard scan:` line outside the driver's block
+  still fails the final record, except a session's own line in the one shape the build and verify skills give,
+  "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
+  `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
+  seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
+  mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
+  make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
+  longer blamed on the item. From review C-S: `check_size.py` no longer crashes with a ValueError on a Size line it
+  cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
+  one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
+  lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
+  without `--split`. A 429, a proxy `response 5xx`, `gnutls_handshake() failed`, `SSL_ERROR_SYSCALL` and `errno 104`
+  are brief outages too; the sweep treats a kernel with no child lists as unable to tell, and counts the process.
+
+- ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
+  failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
+  the message names both repositories and the command that finishes each (the specs one named a placeholder, not the
+  folder). A project folder already in the specs repo no longer keeps the settings file after a later step fails
+  ("all of it was removed" was false, and the next run was refused). An identity failure no longer sends the person to
+  set it "in that clone" when the run has just removed the clone: it names the account's own setting. A folder name
+  GitHub would not take (`?`, a space, `#`, `%`) is refused before any call, since gh reads `?` as a query and
+  escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
+  to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
+  folder can be taken. The setup skill says what exit 1 means after a failed push: the commit is kept, finish the push,
+  do not run setup again. A rerun after the person removed only the settings file writes an identical file: the
+  commit is skipped when the staged files equal HEAD (it failed with an empty reason, since git prints "nothing to
+  commit" on stdout), and a commit failure shows git's stdout. A name ending in `.git` is refused.
 - CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
   line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
   four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.
@@ -31,7 +63,6 @@ Version 0.3.44.
   a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
   `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to ninety-nine (`twenty-one` is one number) and
   an em-dash range (`5—6 tasks`).
-
 - TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
   (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
   the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
