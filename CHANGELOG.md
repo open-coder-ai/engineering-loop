@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.55.
+Version 0.3.60.
+
+- WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
+  with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
+  no longer lstats the root, so a spec folder that is a link or junction is read on the by-path walk. The runner probe
+  looks for `Scripts/python.exe` where the separator is a backslash and probes every runner. `within` takes a drive
+  root, `extended` takes a device path as written, and the 8.3 claim in `loop_paths_win` says what the code does.
+  `select_checks_diff` reads the 32 MB diff line by line (an `io.StringIO` held it again at four bytes a character).
+  On Windows `check_backlog` reads a file's size by lstat before it opens a file near the hash cap.
 
 - WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
   Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer

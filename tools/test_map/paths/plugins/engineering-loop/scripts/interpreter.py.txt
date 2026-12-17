@@ -6,12 +6,14 @@ test_gate_confread
 test_gate_plugin_script_run
 test_gate_positional_writes
 test_gate_trust
+test_git_hook_py_launcher
 test_git_routing
 test_interpreter
 test_loop_gate
 test_onboard_es3
 test_onboard_fix
 test_preflight
+test_preflight_runner
 test_project_trust_more
 test_python_version
 test_run_in_checkout
