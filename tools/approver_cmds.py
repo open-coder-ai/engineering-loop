@@ -104,7 +104,7 @@ def git_rules(words, cfg):
     flags = short_flags(rest)
     if sub == "push":
         if any(w.startswith(FORCE_LONG) for w in rest) or "f" in flags or any(
-                w.startswith("+") for w in positionals(rest)):
+                w.startswith("+") or ":+" in w for w in positionals(rest)):
             return "force-push", "a force push is refused"
         if "--delete" in rest or "d" in flags or "--mirror" in rest or "--prune" in rest or any(
                 w.startswith(":") for w in positionals(rest)):
@@ -156,6 +156,11 @@ def gh_repo_word(word, cfg, create=False):
 def gh_rules(words, cfg):
     """Return a Problem for a gh command line, or None."""
     rest = words[1:]
+    if rest[:1] == ["api"]:
+        if "--input" in rest or any(w.startswith("--input=") for w in rest):
+            return "unanalyzable", "gh api --input reads a request body from a file, which is not judged"
+        if "graphql" in rest and any(w.startswith("@") or "=@" in w for w in rest):
+            return "unanalyzable", "a GraphQL query read from a file is not judged"
     if delete_method(rest) and "api" in rest[:1]:
         return "delete", "a gh api DELETE is refused"
     pos = positionals(rest, {"-R", "--repo", "-X", "--method", "-f", "-F", "-H", "--header", "-q", "--jq", "-t",
@@ -177,6 +182,8 @@ def gh_rules(words, cfg):
         return gh_repo_word(pos[2], cfg)
     if pos[:1] == ["api"] and len(pos) > 1:
         endpoint = pos[1].strip("/")
+        if ".." in endpoint.split("/"):
+            return "repo-not-listed", "an API path with a .. segment cannot be read"
         if re.match(r"^(?:user|orgs/[^/]+)/repos$", endpoint):
             names = [w.split("=", 1)[1] for w in rest if w.startswith("name=")]
             names += [rest[i + 1].split("=", 1)[1] for i, w in enumerate(rest[:-1])
@@ -190,6 +197,8 @@ def http_rules(words, cfg):
     """Return a Problem for a curl or wget line, or None."""
     if delete_method(words[1:]):
         return "delete", "an HTTP DELETE is refused"
+    if any("graphql" in w for w in words) and any(w.startswith("@") or "=@" in w for w in words[1:]):
+        return "unanalyzable", "a GraphQL body read from a file is not judged"
     for index, word in enumerate(words[1:], 1):
         value = None
         if word in ("-o", "--output", "--output-dir", "-O", "-P", "--directory-prefix") and index + 1 < len(words):

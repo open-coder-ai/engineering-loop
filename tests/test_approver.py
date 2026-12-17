@@ -263,6 +263,50 @@ class Bypasses(Base):
         self.assertEqual(json.loads(answer["result"]["content"][0]["text"])["behavior"], "deny")
 
 
+class SecondRound(Base):
+    """Review L2's second-round bypasses, and the correct form of each."""
+
+    def test_xargs_feeding_a_network_command_is_refused(self):
+        for command in ["echo evil/repo | xargs -I{} git push https://github.com/{} HEAD", "echo :main | xargs git push origin",
+                        "echo x | xargs -n1 gh repo delete", "ls | parallel curl {}", "echo a | sudo xargs git push",
+                        "echo a | xargs sh -c 'git push -f'"]:
+            self.refused(command, "unanalyzable")
+        for command in ["ls | xargs wc -l", "echo a b | xargs echo", "find . -name x | xargs rm", "git status | cat"]:
+            self.passes(command)
+
+    def test_a_graphql_body_or_request_read_from_a_file_is_refused(self):
+        for command in ["gh api graphql -F query=@q.graphql", "gh api graphql -f query=@q.graphql",
+                        "gh api repos/acme/el-test-s1/git/refs --input q.json", "gh api graphql --input=q.json",
+                        "curl -d @q.json https://api.github.com/graphql"]:
+            self.refused(command, "unanalyzable")
+        for command in ["gh api graphql -f query='query{viewer{login}}'", "gh api repos/acme/el-test-s1/pulls",
+                        "curl https://api.github.com/repos/acme/el-test-s1", "gh pr create --body-file b.md"]:
+            self.passes(command)
+
+    def test_a_link_out_of_the_root_made_in_the_same_command_is_refused(self):
+        for command in ["ln -s /etc root_link && echo x > root_link/passwd", "ln -s /etc root_link", "ln /etc/passwd p",
+                        "ln -s ../outside l", "ln -sf /usr/bin/python3 bin/python"]:
+            self.refused(command, "write-outside-root")
+        for command in ["ln -s a.txt b.txt", "ln -s sub/a.txt link", "ln a.txt b.txt && echo x > b.txt",
+                        "ln -sf ./a.txt link"]:
+            self.passes(command)
+
+    def test_a_dotted_address_is_refused(self):
+        for command in ["gh api repos/acme/EL-TEST-S1.git/../../evil/repo/pulls", "gh api repos/acme/el-test-s1/../x/y",
+                        "curl https://api.github.com/repos/acme/el-test-s1/../../evil/x",
+                        "git clone https://github.com/acme/el-test-s1/../../evil/repo", "gh api repos/acme/%2e%2e/evil/x",
+                        "gh api repos/acme/el-test-s1/pulls/../../../../repos/evil/x/pulls"]:
+            self.assertFalse(self.bash(command)[0], command)
+        self.refused("gh api repos/acme/el-test-s1/../x/y", "repo-not-listed")
+        for command in ["gh api repos/acme/el-test-s1/pulls", "cd sub && gh api repos/acme/el-test-s1/pulls",
+                        "git status"]:
+            self.passes(command)
+
+    def test_a_refspec_with_a_plus_after_the_colon_is_refused(self):
+        self.refused("git push origin main:+main", "force-push")
+        self.passes("git push origin main:main")
+
+
 class Log(Base):
     def run_one(self, tool, tool_input, tool_use_id="toolu_1"):
         return approver.handle({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id}, self.cfg)

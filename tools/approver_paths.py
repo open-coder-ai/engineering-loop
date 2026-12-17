@@ -14,6 +14,7 @@ SECRET_VARIABLE = re.compile(r"\$\{?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|
 UNREADABLE_REPO = re.compile(r"(?:github\.com[:/]+|(?:^|[\s'\"/])repos/|://)[^\s'\"/]*[$`%]|(?:github\.com[:/]+|"
                              r"(?:^|[\s'\"/])repos/)[^\s'\"]*[$`%]")
 GITHUB_SLUG = re.compile(r"(?<!api\.)github\.com[:/]+([\w.-]+)/([\w.-]+)")
+DOT_PATH = re.compile(r"(?:github\.com[:/]+|(?:^|[\s'\"/])repos/)[^\s'\"]*/\.\.(?:/|$|[\s'\"])", re.I)
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL|PRIVATE_?KEY", re.I)
 CREDENTIAL_NAMES = (".ssh", ".aws", ".gnupg", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker",
                     ".kube", ".claude", ".claude.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "hosts.yml",
@@ -84,6 +85,8 @@ class Config:
 
     def repo_problem(self, text):
         """Return why the text names a repository that is not listed, or None."""
+        if DOT_PATH.search(text):
+            return "a repository address holds a .. segment, so which repository it names cannot be read"
         if UNREADABLE_REPO.search(text):
             return "a repository address holds $, a backtick or %, so which repository it names cannot be read"
         for pattern in (GITHUB_SLUG, API_SLUG):

@@ -27,4 +27,7 @@ the test root. Known limits, not judged:
 - a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and a script's own code do;
 - a remote name such as `origin` (its URL is not looked up), and git aliases made before the approver started;
 - a write by a tool not listed in `tools/approver_cmds.py` (`sed` `w` commands, `make -C`, `npm -g`, `pip install`);
+- a link made by a script, an archive or a checked-out repo (`ln` to a target outside the root is refused, and a link
+  already on disk is followed before a write is judged);
+- `xargs` or `parallel` feeding git, gh, curl or wget is refused, and so is a request body or GraphQL query read from a file;
 - a glob that expands to a credential only after other expansions.

@@ -151,6 +151,9 @@ def assignment_problem(words, cfg):
 
 def judge_words(words, cfg, depth):
     """Return a Problem for one command's words, or None."""
+    names = [os.path.basename(w) for w in words]
+    if ("xargs" in names[:5] or "parallel" in names[:5]) and re.search(r"\b(?:git|gh|curl|wget)\b", " ".join(words)):
+        return "unanalyzable", "xargs or parallel feeds git, gh, curl or wget words from input that cannot be read"
     words = unwrap(words)
     if not words:
         return None
@@ -168,6 +171,11 @@ def judge_words(words, cfg, depth):
     if cmd in SHELLS and "-c" in words[1:]:
         index = words.index("-c")
         return judge_text(words[index + 1], cfg, depth + 1) if index + 1 < len(words) else None
+    if cmd == "ln":
+        for target in cmds.positionals(words[1:], {"-t", "--target-directory", "-S", "--suffix"})[:-1]:
+            why = cfg.writable(target)
+            if why:
+                return "write-outside-root", f"ln: a link to {target!r} would let later writes go outside ({why})"
     if cmd in ("cd", "pushd"):
         target = (cmds.positionals(words[1:]) or ["~"])[0]
         why = None if target == "-" else cfg.writable(target)
