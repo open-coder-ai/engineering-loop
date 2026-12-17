@@ -669,6 +669,7 @@ class Findings(unittest.TestCase):
         code, out = self.check("blocking: a.py:1 x\nnone: all fine\nfindings: 1 blocking, 0 non-blocking\n")
         self.assertEqual(code, 1, out)
         self.assertIn("'none:' is for no findings", out)
+        self.assertIn("save-findings", out)
 
     def test_a_missing_file_is_an_input_error(self):
         code, _, _ = run_script("collect_run_summary.py", "findings", "/nonexistent/findings.md")

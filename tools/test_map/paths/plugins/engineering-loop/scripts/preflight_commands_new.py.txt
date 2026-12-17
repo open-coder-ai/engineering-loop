@@ -1,0 +1,3 @@
+test_check6_new_tests
+test_figure
+test_skill_commands
