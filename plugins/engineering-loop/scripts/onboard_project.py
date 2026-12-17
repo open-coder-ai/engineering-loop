@@ -68,7 +68,7 @@ def push(plan):
     code, _, error = loop_paths.run_git(root, "push", "-q", "-u", "origin", "HEAD")
     if code != 0:
         raise remote.RemoteKept(f"the project is committed in {root} but the push to {plan['project_created']} "
-                                f"failed ({error[:200]}): " + remote.FIX.format(specs=root)
+                                f"failed ({error[:200]}): " + remote.FIX_PUSH.format(specs=root)
                                 + f"; then `git -C {root} push -u origin HEAD`")
     return f"project repo: {plan['project_created']} (private, pushed over {plan['project_form'] or 'https'})"
 
