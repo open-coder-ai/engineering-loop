@@ -45,7 +45,8 @@ def one_line(name, lines):
     packs = " ".join(line.split("pack:", 1)[1].strip() for line in lines if line.strip().startswith("pack:"))
     areas = lines[0].split(":", 1)[1].strip() if lines else "none"
     security = next((line for line in lines if line.startswith("security reviewer agent:")), "")
-    return f"areas {areas}; packs: {packs or 'none'}; {security}".rstrip("; ")
+    added = "; ".join(line.strip() for line in lines if line.strip().startswith("added dependency"))
+    return f"areas {areas}; packs: {packs or 'none'}; {security}".rstrip("; ") + (f"; {added}" if added else "")
 
 
 def main(argv=None):

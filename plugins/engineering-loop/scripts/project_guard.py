@@ -7,7 +7,7 @@ import check_backlog
 import hidden_text
 import loop_paths
 from loop_md import write_atomic
-from project_guard_blocks import (ANY_HEADING, BLOCK, RECORD_BLOCK, SPEAKS, forged,  # noqa: F401
+from project_guard_blocks import (ANY_HEADING, BLOCK, RECORD_BLOCK, SPEAKS, forged, speaks,  # noqa: F401
                                   read_text, split_blocks)
 from project_guard_run import INDEX, clean, scan
 from project_guard_text import (HEADING, INTRO, NO_PACKS, code, expected, finding_text,  # noqa: F401
@@ -194,7 +194,7 @@ def restore_summaries(folder, specs, status):
         write_summary(spec, item["guard_scan"])
         outside, _ = split_blocks(read_text(path))
         speaking = [number for number, line in enumerate(read_text(path).splitlines(), 1)
-                    if SPEAKS.search(line) and line in outside]
+                    if speaks(line) and line in outside]
         if speaking:
             notes.append(f"resume: {path}:{speaking[0]}: a line speaks for the guard scan outside the driver's block; "
                          "the block was rewritten, the line is left for a person to remove, nothing was committed")

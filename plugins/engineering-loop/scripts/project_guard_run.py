@@ -9,14 +9,16 @@ import time
 import loop_git
 import loop_paths
 from guard_checks import report
+from project_guard_merge import Resolution, both, jobs_of, key_of  # noqa: F401  (tests and callers use them here)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 SCAN = os.path.join(HERE, "guard_scan.py")
 INDEX = os.path.join(PLUGIN, "guardrails", "packs.json")
 MANIFEST = os.path.join(PLUGIN, ".claude-plugin", "plugin.json")
-SCAN_SECONDS = 300  # the whole pass over an item: every commit and the range
-MAX_COMMITS = 200  # an item with more commits is not scanned one by one: the result is "not run"
+SCAN_SECONDS = 300  # the pass over one part of an item: up to MAX_COMMITS commits, and the range after the last
+MAX_COMMITS = 200  # the commits of one part: each part of an item is scanned within its own SCAN_SECONDS
+MAX_PARTS = 5  # an item of more than MAX_PARTS parts (MAX_COMMITS * MAX_PARTS commits) is not scanned: "not run"
 NET_ONLY = ("supply-chain/lockfile-without-manifest",)  # judged on the whole change: one commit alone may be half of it
 MARKER_RULE = "secrets/fixture-marker-used"
 SUBMODULE_RULE = "scan/submodule-not-scanned"  # content the scan did not read, like a file over the size cap
@@ -102,26 +104,6 @@ def auto_merge(tree, parents):
     return (made.stdout.strip() or None) if made.returncode == 0 else None
 
 
-def jobs_of(commits, base, head, merged=lambda parents: None):
-    """Return the scans to run as (arguments, label): each commit, then the range as a whole.
-
-    A merge commit is scanned against git's own merge of its parents (merged), so only what its resolution adds is
-    its own, not what the other side brought in; when git cannot make that merge, against its first parent, labelled
-    as possibly holding the other side. A root commit has no parent to diff from: it is scanned whole with --commit.
-    """
-    each = []
-    for sha, parents in commits:
-        if not parents:
-            each.append((["--commit", sha], sha[:12]))
-        elif len(parents) == 1:
-            each.append((["--base", f"{sha}^", "--head", sha], sha[:12]))
-        else:
-            auto = merged(parents)
-            each.append((["--base", auto or f"{sha}^", "--head", sha],
-                         sha[:12] if auto else f"{sha[:12]} (a merge: may hold the other side's changes)"))
-    return each + [(["--base", base, "--head", head], None)]
-
-
 def call(prefix, tree, span, deadline, salt):
     """Run the scan on the span (--base and --head, or --commit); return (its JSON, None), or (None, why not)."""
     left = deadline - time.monotonic()
@@ -154,8 +136,7 @@ def union(calls):
             ran[pack["id"]] = max(ran.get(pack["id"], "skipped"), pack["outcome"], key=RANK.__getitem__)
         for item in found["results"]:
             spot = item["locations"][0]["physicalLocation"]
-            key = (item["ruleId"], item["level"], spot["artifactLocation"]["uri"], spot["region"]["startLine"],
-                   item["message"]["text"], item["partialFingerprints"]["primaryLocationLineHash"])
+            key = key_of(item)
             if key not in seen and not (commit and item["ruleId"] in NET_ONLY):
                 seen.add(key)
                 results.append({**item, "commit": commit})
@@ -225,8 +206,8 @@ def scan(tree, base, head, mode="report", packs=None):
         return not_run(commits)
     if not commits:
         return {"outcome": "skipped", "reason": "no commits in range", "commits": 0}
-    if len(commits) > MAX_COMMITS:
-        return not_run(f"the item has {len(commits)} commits, more than the {MAX_COMMITS} the driver scans")
+    if len(commits) > MAX_COMMITS * MAX_PARTS:
+        return not_run(f"the item has {len(commits)} commits, more than the {MAX_COMMITS * MAX_PARTS} the driver scans")
     digest = hashlib.sha256(raw).hexdigest()
     try:
         before = data_digest()
@@ -235,9 +216,10 @@ def scan(tree, base, head, mode="report", packs=None):
     prefix = [sys.executable, *PYTHON_FLAGS, SCAN, "scan", "--packs", ",".join(names), "--format", "json",
               "--no-header", "--expect-index-sha256", digest]
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
-    deadline = time.monotonic() + SCAN_SECONDS
     calls = []
-    for span, label in jobs_of(commits, base, head, lambda parents: auto_merge(tree, parents)):
+    for number, (span, label) in enumerate(jobs_of(commits, base, head, lambda parents: auto_merge(tree, parents))):
+        if number % MAX_COMMITS == 0:  # a part of the item: its own SCAN_SECONDS
+            deadline = time.monotonic() + SCAN_SECONDS
         found, why = call(prefix, tree, span, deadline, salt)
         if why:
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
@@ -245,6 +227,6 @@ def scan(tree, base, head, mode="report", packs=None):
     try:
         if data_digest() != before:
             return not_run("the scan's data files changed during the run")
-        return fields(union(calls), index, digest, len(commits), before, mode)
+        return fields(union(both(calls)), index, digest, len(commits), before, mode)
     except (KeyError, TypeError, IndexError, ValueError, OSError):
         return not_run("the scan printed results the driver cannot read")
