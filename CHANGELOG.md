@@ -9,7 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.46.
+Version 0.3.48.
+
+- PATHS-FIX-A (review C-L 1, 2, 12 and 17): a command the loop cannot apply, and a reservation that fails, keep every
+  state they had. The rest of the plan item (4, 5, 8, 14, 15, 16) is not in this change.
+  - A commit refused at sync-back no longer deletes the newly staged file from disk (`AD b.txt`): the rollback
+    resets the work tree only for the commands that move it, and puts back each staged file `reset --keep` rewrote.
+  - A deadline that runs out during sync-back (or a write that fails half way) rolls back: the real files already
+    written are written back, the work tree is reset, and the error names the time the call had, not "0 seconds".
+    What could not be put back is named in the refusal.
+  - The reservation lock holds its holder's token and is refreshed while held (`loop_paths.locked` and `unlock`), so
+    it is taken over only when it is stale and the process that wrote its pid is gone (a holder stopped with Ctrl-Z keeps it), and the first holder no longer deletes the new holder's lock.
+  - A reservation whose commit fails leaves nothing staged: `loop_features_reserve.reserve` resets the claim and
+    feature.md it staged, so a later plain commit cannot publish it.
 
 - GATE-FIX-3 part 1: the plugin guard and the record deletes read what bash reads (review C-G3 rows 1-6, 9 and 15).
   - tar: `-C<dir>`, `--direc=`, `--dir <dir>`, `--extr`, `-xvC <dir>` and an extract into the cwd are read as the

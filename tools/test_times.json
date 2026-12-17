@@ -7755,6 +7755,19 @@
   "test_el_size.Classes.test_a_hyphenated_number_word_is_one_number_not_a_range": 0.0,
   "test_el_size.Script.test_a_size_line_it_cannot_read_exits_1_with_what_to_write_and_no_traceback": 0.202,
   "test_project_trust_grok.OddName.test_an_unreadable_stat_of_the_drivers_own_user_still_keeps_the_sweep_unsettled": 0.003,
-  "test_project_trust_grok.OddName.test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted": 0.002
+  "test_project_trust_grok.OddName.test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted": 0.002,
+  "test_loop_features.Add.test_a_commit_that_fails_after_the_files_were_staged_leaves_nothing_staged": 0.846,
+  "test_loop_paths_lock.ReservationLock.test_a_free_lock_is_taken_held_and_released": 0.002,
+  "test_loop_paths_lock.ReservationLock.test_a_held_lock_older_than_the_stale_time_is_not_taken_over_while_its_holder_is_alive": 0.604,
+  "test_loop_paths_lock.ReservationLock.test_a_lock_whose_holder_is_gone_is_taken_over_once_stale": 0.072,
+  "test_loop_paths_lock.ReservationLock.test_a_stale_lock_whose_holder_is_stopped_but_alive_is_kept": 0.203,
+  "test_loop_paths_lock.ReservationLock.test_the_first_holder_does_not_delete_the_lock_of_the_one_who_took_over": 0.271,
+  "test_loop_paths_syncback.SyncBack.test_a_checkout_that_goes_through_still_switches_the_branch_and_the_file": 0.25,
+  "test_loop_paths_syncback.SyncBack.test_a_commit_refused_at_sync_back_keeps_the_newly_staged_file_on_disk": 0.21,
+  "test_loop_paths_syncback.SyncBack.test_a_commit_that_goes_through_still_commits_the_staged_file": 0.213,
+  "test_loop_paths_syncback.SyncBack.test_a_deadline_that_runs_out_after_some_files_were_applied_puts_them_back": 0.257,
+  "test_loop_paths_syncback.SyncBack.test_a_deadline_that_runs_out_in_sync_back_rolls_back_and_names_the_real_limit": 0.265,
+  "test_loop_paths_syncback.SyncBack.test_a_refused_commit_keeps_a_staged_change_to_a_tracked_file_and_a_staged_removal": 0.264,
+  "test_loop_paths_syncback.SyncBack.test_a_refused_commit_leaves_an_unstaged_edit_of_the_staged_file_alone": 0.242
  }
 }
