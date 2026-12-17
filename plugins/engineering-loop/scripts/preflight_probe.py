@@ -79,6 +79,10 @@ def missing_commands(allowed):
     return lacking
 
 
+class CannotAfford(Exception):
+    """The project's dollars cannot pay for the probe session; the check says so, and no hook is blamed."""
+
+
 def probe_limits(ctx, found):
     """Return the probe's per-session limits: an item session's, its dollars capped by what is left of the project's.
 
@@ -95,5 +99,10 @@ def probe_limits(ctx, found):
         if not math.isfinite(value) or value <= 0:
             raise project_run.Refused(f"the driver passed {project_run.PROBE_USD}={named!r}, not a positive amount")
         left = value if left is None else min(left, value)
+    if left is not None and left < project_run.MIN_USD:
+        cap = found.get("usd_cap")
+        used = f" ({cap - left:g} of {cap:g} usd used by earlier sessions and probes)" if cap is not None else ""
+        raise CannotAfford(f"the project's dollars are spent{used}: {left:g} usd is left, less than the "
+                           f"{project_run.MIN_USD:g} usd the agent check needs to start a session")
     limits["usd"] = project_run.capped_usd(limits["usd"], left)
     return limits
