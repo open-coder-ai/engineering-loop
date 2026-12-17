@@ -378,7 +378,8 @@
   "test_on_demand_rules": 0.0,
   "test_skills_followable": 0.0,
   "test_gate_parse": 6.2,
-  "test_loop_paths_windows": 1.1
+  "test_loop_paths_windows": 1.1,
+  "test_intake_fix": 0.8
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -7755,6 +7756,20 @@
   "test_el_size.Classes.test_a_hyphenated_number_word_is_one_number_not_a_range": 0.0,
   "test_el_size.Script.test_a_size_line_it_cannot_read_exits_1_with_what_to_write_and_no_traceback": 0.202,
   "test_project_trust_grok.OddName.test_an_unreadable_stat_of_the_drivers_own_user_still_keeps_the_sweep_unsettled": 0.003,
-  "test_project_trust_grok.OddName.test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted": 0.002
+  "test_project_trust_grok.OddName.test_without_the_kernels_child_lists_a_foreign_process_cannot_be_judged_and_is_counted": 0.002,
+  "test_intake_fix.AcceptCheckIsAPrompt.test_no_skill_names_a_persons_step_with_a_live_dollar_word": 0.022,
+  "test_intake_fix.AcceptCheckIsAPrompt.test_the_accept_check_line_of_the_intake_skill_is_the_plain_form": 0.001,
+  "test_intake_fix.AcceptCheckIsAPrompt.test_the_scan_finds_the_form_the_hook_refuses_and_passes_the_one_it_asks_about": 0.0,
+  "test_intake_fix.FinishText.test_the_skill_says_what_finish_writes_and_when_it_writes_none": 0.001,
+  "test_intake_fix.ImportSpecDraftText.test_publish_writes_a_draft_full_of_to_fill_in_marks_and_check_passes_it": 0.17,
+  "test_intake_fix.ImportSpecDraftText.test_the_draft_does_not_promise_that_check_backlog_refuses_it": 0.005,
+  "test_intake_fix.ImportSpecDraftText.test_the_skill_does_not_say_publish_or_check_refuses_an_unfilled_draft": 0.004,
+  "test_intake_fix.SpecsRemote.test_check_3_does_not_send_a_person_to_type_a_command": 0.0,
+  "test_intake_fix.SpecsRemote.test_the_skill_does_not_promise_a_way_to_add_the_remote": 0.001,
+  "test_intake_fix.TheFolderIsWrittenInFull.test_a_relative_project_and_split_from_the_production_repo_is_a_folder_that_is_not_there": 0.021,
+  "test_intake_fix.TheFolderIsWrittenInFull.test_sync_settings_in_full_from_the_production_repo_writes_the_line": 0.151,
+  "test_intake_fix.TheFolderIsWrittenInFull.test_sync_settings_names_a_missing_folder_not_a_missing_setup": 0.147,
+  "test_intake_fix.TheFolderIsWrittenInFull.test_the_intake_skill_writes_each_folder_in_full": 0.018,
+  "test_intake_fix.TheHook.test_accept_check_asks_written_out_and_is_refused_with_a_live_word": 0.241
  }
 }
