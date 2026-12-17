@@ -8,6 +8,7 @@ test_easy_start_intake
 test_figure
 test_gate_layout2
 test_gate_trial_refusals
+test_onboard_fix
 test_person_step
 test_project_amend_cancel_layout2
 test_project_amend_layout2

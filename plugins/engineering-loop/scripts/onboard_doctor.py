@@ -8,6 +8,7 @@ import sys
 import urllib.request
 
 import interpreter
+import loop_md
 import loop_paths
 import onboard_remote as remote
 
@@ -86,6 +87,14 @@ def github():
 
 def remotes(repo):
     """The check that the loop's own git can read the remotes that already exist (project origin, specs origin)."""
+    try:
+        return remotes_read(repo)
+    except loop_md.GitMissing:  # no git at all: the git line carries the fix, and this one cannot be checked
+        return line("fetch", "skip", "not checked: git is not installed (the git line says what to do)")
+
+
+def remotes_read(repo):
+    """Return the remotes check, which raises GitMissing when there is no git to ask."""
     folders = {}
     root = loop_paths.production_root(repo)
     if root:

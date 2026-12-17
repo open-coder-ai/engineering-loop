@@ -83,6 +83,7 @@ test_merge_check_upstream
 test_names_convention
 test_never_rules
 test_no_git
+test_onboard_fix
 test_person_step
 test_preflight
 test_project_deliver
