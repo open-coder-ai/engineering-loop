@@ -37,7 +37,7 @@ class RepeatModels(Repeat):
         result = os.path.join(self.holder, "result.json")
         fake = os.path.join(self.holder, "bin")  # the step needs the agent tool on the path; it starts no session here
         for name in ("claude", "claude.bat"):
-            os.chmod(write(fake, name, "#!/bin/sh\nexit 0\n"), 0o755)
+            os.chmod(write(fake, name, "#!/bin/sh\nexit 0\n"), 0o700)
         self.env.update(STEP=os.path.join(SCRIPTS, "project_step.py"), RESULT=result, FAKEBIN=fake)
         agent = write(self.holder, "lead.py", LEAD)
         code, out, err, _ = self.repeat("--variants", "as-written", "--total-usd", "100", *more,
