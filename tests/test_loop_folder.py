@@ -192,7 +192,7 @@ class Snapshots(Folder):
 
     @unittest.skipIf(os.name == "nt", "file modes")
     def test_a_mode_change_alone_is_no_text_change(self):
-        os.chmod(os.path.join(self.folder, "src", "rows.py"), 0o755)
+        os.chmod(os.path.join(self.folder, "src", "rows.py"), 0o700)
         self.snapshot()
         self.assertEqual(list(loop_folder.diff_pairs(self.folder, "1", "2")), [])
 

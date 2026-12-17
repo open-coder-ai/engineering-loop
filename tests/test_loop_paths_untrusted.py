@@ -32,7 +32,7 @@ class Untrusted(RepoCase):
         for hook in ("pre-receive", "update", "post-receive", "pre-push"):
             path = os.path.join(self.evil, "hooks", hook)
             write(os.path.dirname(path), hook, "#!/bin/sh\necho ran >> " + self.marker + "\n")
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         self.good = self.bare("good.git")
         self.specs, _ = self.specs_repo()
         self.home = os.path.join(self.root, "home")
