@@ -13,7 +13,7 @@ from gate_base import (
 from gate_gitrepo import (
     folder_record_error, name_in_use, nearest_folder, plain_name, specs_projects, state_file,
 )
-from gate_judge_specs_names import state_parent
+from gate_judge_specs_names import spec_run_log, state_parent
 
 
 class JudgeSpecsFiles:
@@ -85,7 +85,7 @@ class JudgeSpecsFiles:
                     if gate_records.home_record(path, loop_paths.home()):
                         refusal = STATE_REFUSAL.format(name=name, how=how)
                         found.append(refusal.replace("specs repo: ", "driver record: ", 1))
-                elif name == "run-log.jsonl" and os.path.basename(os.path.dirname(path)).casefold() == ".run":
+                elif name == "run-log.jsonl" and spec_run_log(path):
                     found.append(STATE_REFUSAL.format(name=name, how=how))  # any spec folder: only the hook writes it
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):

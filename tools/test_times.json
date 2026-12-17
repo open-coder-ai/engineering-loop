@@ -1070,7 +1070,7 @@
   "test_gate_round7.AnySession.test_the_remote_hook_commands_are_refused_in_a_specs_repo_for_every_session": 7.409,
   "test_gate_round7.LocalRemoteRecord.test_a_write_to_the_record_is_refused_to_every_kind_of_session": 4.734,
   "test_gate_run3.ForgedRunLogAppend.test_a_forged_append_is_refused_inside_and_outside_a_specs_project": 2.8,
-  "test_gate_run3.ForgedRunLogAppend.test_a_read_and_a_sibling_file_pass": 0.8,
+  "test_gate_run3.ForgedRunLogAppend.test_a_read_a_sibling_file_and_a_run_log_outside_a_spec_folder_pass": 0.8,
   "test_gate_snapshot.Check.test_a_clean_snapshot_with_its_anchor_is_ok": 0.63,
   "test_gate_snapshot.LabelLimit.test_the_setup_notice_states_the_limit": 0.239,
   "test_gate_snapshot.Swapped.test_a_regular_file_swapped_for_a_fifo_is_could_not_check": 0.967,
