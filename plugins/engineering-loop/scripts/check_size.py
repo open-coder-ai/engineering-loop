@@ -12,12 +12,12 @@ LIMITS = {"small": (3, 1), "normal": (20, 8)}  # the most requirements and tasks
 LEGACY = {"quick": "small"}  # the word the Size line used before the classes
 FIX_ROUNDS = {"small": 1, "normal": 2, "large": 2}  # fix rounds after the critic or the challenger; Limits in rules
 NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
-                "twelve")
-COUNT = re.compile(r"(\w+)(?:\s*(?:-|–|to|or)\s*(\w+))?\s+tasks?", re.IGNORECASE)
+                "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
+COUNT = re.compile(r"(\w+)(?:\s*(?:-|–|—|to|or)\s*(\w+))?\s+tasks?", re.IGNORECASE)
 
 
 def number(word):
-    """Return the integer a digit string or a number word up to twelve names, or None."""
+    """Return the integer a digit string or a number word up to twenty names, or None."""
     word = word.lower()
     if word.isascii() and word.isdigit():
         return int(word)

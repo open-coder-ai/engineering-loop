@@ -9,7 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.35.
+Version 0.3.39.
+
+- CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
+  line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
+  four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.
+  `check_sizing.is_test` is now the one test classifier (`verify_record_form.looks_like_test` calls it): folder names
+  compare without case, `t/`, `__mocks__/` and `*_tests/` folders and `.cy.` and `.e2e.` names are tests, so a change to
+  a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
+  `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to twenty and
+  an em-dash range (`5—6 tasks`).
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

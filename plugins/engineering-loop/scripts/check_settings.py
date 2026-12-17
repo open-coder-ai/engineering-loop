@@ -49,6 +49,11 @@ def template_line(label):
     return f"- {label}: ..."
 
 
+def unnamed_groups(value):
+    """Return the groups a Models line does not name: the group, an optional colon or equals sign, then a model."""
+    return [g for g in GROUPS if not re.search(rf"\b{g}\b\s*[:=]?\s*\[?[A-Za-z0-9]", value or "", re.IGNORECASE)]
+
+
 def problems(text, path):
     """Return a list of (label, what is wrong) for the required lines of a settings file's text."""
     found = []
@@ -63,7 +68,7 @@ def problems(text, path):
             found.append((label, "write pr-only (or auto)"))
         elif label == "Commit subjects" and word not in ("conventional", "own"):
             found.append((label, "write conventional (or own)"))
-        elif label == "Models" and [g for g in GROUPS if not re.search(rf"\b{g}\s*\[?[A-Za-z0-9]", value or "")]:
+        elif label == "Models" and unnamed_groups(value):
             found.append((label, "name all four groups: " + ", ".join(GROUPS)))
         elif label == "Budget per run":
             err = io.StringIO()
