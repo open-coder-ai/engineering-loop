@@ -44,7 +44,7 @@ DEADLINE_SECONDS = 600
 CHUNK = 1 << 20
 READ = os.O_RDONLY  # plus these where the platform has them
 for _flag in ("O_NONBLOCK", "O_NOFOLLOW", "O_CLOEXEC"):
-    READ |= getattr(os, _flag, 0)
+    READ |= vars(os).get(_flag, 0)
 
 
 class Stop(Exception):
