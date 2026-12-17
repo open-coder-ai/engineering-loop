@@ -1,9 +1,11 @@
 """Tests for project_guard.py: the preflight lines, how the scan is called, each way it fails to run, and the records."""
 import hashlib
+import itertools
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -249,8 +251,10 @@ class Called(GitCase):
             """Record the deadline; answer with a scan that found nothing."""
             deadlines.append(deadline)
             return empty, None
+        ticks = itertools.count()  # a part's deadline is the clock plus a span; Windows' clock ticks every 15.6 ms,
+        clock = types.SimpleNamespace(monotonic=lambda: float(next(ticks)))  # so the parts of a fast run would tie
         with mock.patch.object(project_guard_run, "commits_of", return_value=fake), \
-                mock.patch.object(project_guard_run, "call", call):
+                mock.patch.object(project_guard_run, "call", call), mock.patch.object(project_guard_run, "time", clock):
             return project_guard.scan(self.repo, "a", "b"), deadlines
 
     def test_an_item_of_many_commits_is_scanned_in_parts_each_with_its_own_time(self):

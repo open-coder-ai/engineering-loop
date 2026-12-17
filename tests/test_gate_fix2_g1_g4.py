@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script
+from helpers import SCRIPTS, RepoCase, bashed, run_script
 from test_gate_bootstrap import Case
 from test_gate_gh_writes import Hooked
 from test_gate_layout2 import Layout2Base
@@ -112,7 +112,7 @@ class Launchers(Case):
     def test_launchers_the_gate_missed_run_the_push_they_wrap(self):
         for command in (f"direnv exec . {PUSH}", f"nix-shell --run '{PUSH}'", f"npx -c '{PUSH}'",
                         f"nix-shell --command '{PUSH}'", f"npm exec -c '{PUSH}'", f"npx --call '{PUSH}'",
-                        f"npm exec --call='{PUSH}'", f"direnv exec /tmp {PUSH}", f"nix-shell -p git --run '{PUSH}'",
+                        f"npm exec --call='{PUSH}'", f"direnv exec {bashed(tempfile.gettempdir())} {PUSH}", f"nix-shell -p git --run '{PUSH}'",
                         f"nix-shell --run \"{PUSH}\" shell.nix"):
             self.refused(command)
 

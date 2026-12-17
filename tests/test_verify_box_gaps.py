@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS
 
@@ -90,6 +91,18 @@ class Environment(unittest.TestCase):
                               ("my-secret-thing", True), ("Github_Credentials", True)):
             with self.subTest(name=name):
                 self.assertEqual(verify_box_env.credential_names({name: "x"}, policy), [name] if removed else [])
+
+    def test_on_windows_the_command_runs_with_its_words_whole_and_its_exit_status_comes_back(self):
+        """os.execvp there starts a new process, ends this one at once and does not quote: a word with a space was cut."""
+        words = [sys.executable, "-c", "import os; print(1)"]
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(verify_box, "enter", return_value=[]), \
+                mock.patch.object(verify_box.os, "name", "nt"), \
+                mock.patch.object(verify_box.subprocess, "run", return_value=mock.Mock(returncode=7)) as ran, \
+                mock.patch.object(verify_box.os, "execvp") as replaced:
+            code = verify_box.main(["--checkout", folder, "--", *words])
+        self.assertEqual((code, ran.call_args.args[0]), (7, words))
+        replaced.assert_not_called()
 
     def test_without_the_box_nothing_is_removed(self):
         with tempfile.TemporaryDirectory() as folder:

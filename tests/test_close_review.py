@@ -6,7 +6,7 @@ from unittest import mock
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, bashed, run_script
 
 sys.path.insert(0, SCRIPTS)
 import collect_run_summary
@@ -311,7 +311,7 @@ class Accept(CloseCase):
     def test_the_hook_sends_it_to_the_prompt_and_names_the_row_and_reason(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.spec, "session_id": "s-1",
                    "tool_use_id": "toolu_1", "permission_mode": "default", "tool_input": {
-                       "command": f"python3 {SCRIPTS}/close_review.py accept-finding {self.spec} --head {HEAD} "
+                       "command": f"python3 {bashed(SCRIPTS)}/close_review.py accept-finding {self.spec} --head {HEAD} "
                                   f"--row {'c' * 40} --reason because"}}
         code, out, err = run_script("loop_gate.py", "hook", env={**self.env, "ENGINEERING_LOOP_SPECS": ""},
                                     stdin=json.dumps(payload))

@@ -164,10 +164,12 @@ def in_home(sandbox, function, *args):
         return function(*args)
 
 
-def refuse_failed(sandbox, failed_too):
-    """Stop when the sandbox's last report failed or never came, unless --failed-too: such a run is evidence."""
+def refuse_failed(sandbox, failed_too, untouched=False):
+    """Stop when the sandbox's last report failed or never came, unless --failed-too: such a run is evidence. A run that
+    never reported in a sandbox nothing was done in (untouched: it differs in nothing from what start built, which the
+    person's own record holds) has none. A failed report always keeps its sandbox."""
     last = person_record().get(sandbox, {}).get("last_report")
-    if last in ("fail", RUNNING) and not failed_too:
+    if last in ("fail", RUNNING) and not failed_too and not (last == RUNNING and untouched):
         what = "a failed dry run" if last == "fail" else "a dry run that never reported (cut off, or not finished)"
         raise Stop(f"{sandbox} has {what}, which is evidence: left alone; a person removes it with "
                    "clean --failed-too")

@@ -2,9 +2,11 @@
 one that the correct case still passes)."""
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -115,19 +117,46 @@ class Locks(Case):
         self.assertEqual(self.log_text().count('"kind": "stage"'), 2)
         self.assertIn('"kind": "repair"', self.log_text())
 
-    def test_parallel_appends_and_amends_lose_no_event(self):
-        run_log.add_event(self.spec, "agent", {"stage": "verify", "agent": "reviewer-agent"})
-        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport collect_run_summary_agent as a\n"
-                "import collect_run_summary_log as l\nspec = sys.argv[2]\n"
-                "args = type('A', (), {'spec_dir': spec, 'stage': 'verify', 'agent': 'reviewer-agent', 'task': None})\n"
-                "for _ in range(400):\n    (a.amend(args) if sys.argv[3] == 'amend' else\n"
-                "     l.add_event(spec, 'stage', {'stage': 'build'}))\n")
-        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, self.spec, which], stdout=subprocess.PIPE)
-                 for which in ("append", "append", "append", "amend")]
+    # A child that waits LOG_LOCK_WAIT seconds for the log lock and fails gets exit code LOCK_BUSY and records nothing
+    # (a refusal, not a lost event), so a busy runner can starve one of four children that take the lock 400 times
+    # each. The child asks again after a refusal, up to argv[5] times, so what is checked is that no event is lost.
+    WORKER = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport collect_run_summary_agent as a\n"
+              "import collect_run_summary_log as l\nspec = sys.argv[2]\nl.LOG_LOCK_WAIT = float(sys.argv[4])\n"
+              "args = type('A', (), {'spec_dir': spec, 'stage': 'verify', 'agent': 'reviewer-agent', 'task': None})\n"
+              "def once(work):\n    for _ in range(int(sys.argv[5])):\n        try:\n            return work()\n"
+              "        except SystemExit as stop:\n            if stop.code != 3:\n                raise\n"
+              "    sys.exit(3)\n"
+              "for _ in range(int(sys.argv[6])):\n    (once(lambda: a.amend(args)) if sys.argv[3] == 'amend' else\n"
+              "     once(lambda: l.add_event(spec, 'stage', {'stage': 'build'})))\n")
+
+    def workers(self, kinds, wait, tries, rounds):
+        """Run one child per kind to the end (all of them, before anything is asserted) and return their exit codes."""
+        procs = [subprocess.Popen([sys.executable, "-c", self.WORKER, SCRIPTS, self.spec, which, str(wait),
+                                   str(tries), str(rounds)], stdout=subprocess.PIPE) for which in kinds]
         for proc in procs:
             proc.communicate()
-            self.assertEqual(proc.returncode, 0)
+        return [proc.returncode for proc in procs]
+
+    def test_parallel_appends_and_amends_lose_no_event(self):
+        run_log.add_event(self.spec, "agent", {"stage": "verify", "agent": "reviewer-agent"})
+        codes = self.workers(("append", "append", "append", "amend"), 3, 100, 400)
+        self.assertEqual(codes, [0, 0, 0, 0])
         self.assertEqual(self.log_text().count('"kind": "stage"'), 1200)
+
+    def test_a_refused_write_is_asked_again_and_lands_once_the_lock_is_free(self):
+        """Correct case: a lock held for a moment refuses the child, which asks again; the event is recorded once."""
+        write(self.spec, ".run/log.lock", f"{os.getpid()} {socket.gethostname()}")
+        holder = threading.Timer(1.0, os.remove, [os.path.join(self.spec, ".run", "log.lock")])
+        holder.start()
+        self.addCleanup(holder.join)
+        self.assertEqual(self.workers(("append",), 0.1, 100, 1), [0])
+        self.assertEqual(self.log_text().count('"kind": "stage"'), 1)
+
+    def test_a_lock_that_stays_held_leaves_the_child_refused_and_the_log_untouched(self):
+        """Wrong case: a lock held throughout is not worked around; the child gives up and writes nothing."""
+        write(self.spec, ".run/log.lock", f"{os.getpid()} {socket.gethostname()}")
+        self.assertEqual(self.workers(("append", "amend"), 0.1, 3, 1), [budget.LOCK_BUSY, budget.LOCK_BUSY])
+        self.assertFalse(os.path.exists(run_log.log_path(self.spec)))
 
     def test_a_lock_whose_holder_has_gone_is_cleared_at_once_and_a_live_holders_is_waited_for(self):
         if os.name == "nt":

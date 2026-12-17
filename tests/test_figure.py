@@ -129,6 +129,8 @@ LIBRARIES = (
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
     "dry_run_repeat_report.py",  # the report of dry_run.py repeat, imported by dry_run_repeat.py; not drawn
     "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
+    "dry_run_exec.py",  # dry_run.py's exec and drive commands, imported by dry_run.py; not drawn
+    "dry_run_state.py",  # what a dry run keeps of itself and its report reads back, imported by dry_run.py; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",
@@ -165,7 +167,7 @@ LIBRARIES = (
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
-    "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
+    "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "ignore_build_output.py",  # EL-G1: setup runs it once for a new repo; it checks nothing, so it is not drawn

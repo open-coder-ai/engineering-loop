@@ -9,7 +9,6 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, allow_remote, run_script, write
-import test_onboard
 from test_check6_cause import PRE, Project
 from test_easy_start_intake import Folder
 from test_onboard_all_or_nothing import Base
@@ -123,7 +122,7 @@ class FailedCommitUnstages(Base):
         self.assertIn("settings", self.git(specs, "log", "--format=%s", "-1"))
 
 
-class StatusIsTrue(test_onboard.Onboard):
+class StatusIsTrue(Base):
     """C-S-n1 and C-S-n2: status in folder mode, and a ready settings file that still has commands to find."""
 
     def status(self):

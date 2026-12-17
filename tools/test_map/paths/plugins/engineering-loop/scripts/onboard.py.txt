@@ -1,4 +1,5 @@
 test_docs2
+test_dry_run_fix2
 test_figure
 test_git_routing
 test_onboard

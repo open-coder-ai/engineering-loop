@@ -1,4 +1,5 @@
 """Carbon 1: what GitHub hides from the person who merges (a comment, a tag, a fence, indented code) is refused."""
+import gc
 import os
 import random
 import re
@@ -6,7 +7,7 @@ import sys
 import time
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, growth, write
 import test_review3_records
 
 sys.path.insert(0, SCRIPTS)
@@ -151,17 +152,21 @@ class Reading(unittest.TestCase):
                 count += 1
             return "".join(runs)
 
-        def best(size):
-            text, times = line(size), []
-            for _ in range(3):
-                started = time.process_time()
-                hidden_text.hiding(text)
-                hidden_text.mask(text)
-                times.append(time.process_time() - started)
-            return min(times)
-        small, large = best(80_000), best(320_000)
+        texts = {1: line(80_000), 4: line(320_000)}
+
+        def read(size):
+            hidden_text.hiding(texts[size])
+            hidden_text.mask(texts[size])
+        gc.disable()
+        try:
+            ratio = growth(read, 1, runs=5)  # the two sizes timed in turn, so a slow patch lands on both
+            started = time.process_time()
+            read(4)
+            large = time.process_time() - started
+        finally:
+            gc.enable()
         self.assertLess(large, 1.0)
-        self.assertLess(large / max(small, 1e-3), 6)  # 4 times the input: about 4 times the time, not 8
+        self.assertLess(ratio, 6)  # 4 times the input: about 4 times the time, not 8
 
     def test_the_scanner_reads_code_spans_and_comments_as_the_regexes_do(self):
         """C-O-14: the linear reader agrees with COMMENT and CODE_SPAN on many short strings."""

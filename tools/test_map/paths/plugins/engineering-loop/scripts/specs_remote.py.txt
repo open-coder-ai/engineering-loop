@@ -1,3 +1,4 @@
+test_dry_run_fix2
 test_figure
 test_intake_fix
 test_onboard_fix_2

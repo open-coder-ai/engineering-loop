@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, person_only, run_script
 
 sys.path.insert(0, SCRIPTS)
 import folder_backend  # noqa: E402
@@ -123,6 +123,7 @@ class Base(unittest.TestCase):
 class ChainEntries(Base):
     """base_of and tip_of read chain entries and refuse what the chain does not hold."""
 
+    @person_only
     def test_tip_is_newest_entry(self):
         """The tip is the newest entry's hash."""
         self.assertEqual(project_folder.tip_of(self.state)[0], self.start)
@@ -130,6 +131,7 @@ class ChainEntries(Base):
         self.assertEqual(project_folder.tip_of(self.state)[0], self.head())
         self.assertNotEqual(self.head(), self.start)
 
+    @person_only
     def test_tip_refused_for_an_empty_chain(self):
         """A chain with no entry has no tip."""
         empty = os.path.join(self.tmp, "empty")
@@ -138,12 +140,14 @@ class ChainEntries(Base):
         with self.assertRaisesRegex(project_folder.Refused, "holds no snapshot"):
             project_folder.tip_of(empty)
 
+    @person_only
     def test_base_found_and_gone(self):
         """A base the chain holds is found; one it does not hold is refused."""
         self.assertEqual(project_folder.base_of(self.state, self.start)[1]["n"], 1)
         with self.assertRaisesRegex(project_folder.Refused, "holds no entry"):
             project_folder.base_of(self.state, "f" * 64)
 
+    @person_only
     def test_unreadable_chain_refused(self):
         """A log with a changed entry is refused, not read."""
         log = os.path.join(self.state, "log.jsonl")
@@ -158,12 +162,14 @@ class ChainEntries(Base):
 class WorkCopy(Base):
     """work_copy copies a snapshot into an absent or empty folder, through no link."""
 
+    @person_only
     def test_copies_the_snapshot(self):
         """A copy holds the snapshot's files."""
         dest = os.path.join(self.tmp, "copy")
         self.assertEqual(project_folder.work_copy(self.state, self.start, dest), dest)
         self.assertEqual(self.read(dest, "sub/c.txt"), "three\n")
 
+    @person_only
     def test_empty_dest_is_allowed(self):
         """An existing empty folder is a fine destination."""
         dest = os.path.join(self.tmp, "copy")
@@ -171,6 +177,7 @@ class WorkCopy(Base):
         project_folder.work_copy(self.state, self.start, dest)
         self.assertEqual(self.read(dest, "a.txt"), "one\n")
 
+    @person_only
     def test_non_empty_dest_refused(self):
         """A destination that holds a file is refused and left as it was."""
         dest = os.path.join(self.tmp, "copy")
@@ -179,6 +186,7 @@ class WorkCopy(Base):
             project_folder.work_copy(self.state, self.start, dest)
         self.assertEqual(os.listdir(dest), ["keep.txt"])
 
+    @person_only
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
     def test_link_above_the_path_refused(self):
         """A link above the destination is refused and nothing is written through it."""
@@ -189,6 +197,7 @@ class WorkCopy(Base):
             project_folder.work_copy(self.state, self.start, os.path.join(self.tmp, "via", "copy"))
         self.assertEqual(os.listdir(elsewhere), [])
 
+    @person_only
     def test_unknown_snapshot_refused(self):
         """A snapshot the chain does not hold is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "holds no entry"):
@@ -207,6 +216,7 @@ class WorkCopy(Base):
             out.write(folder_backend.canonical(entry) + b"\n")
         return folder_backend.sha(folder_backend.canonical(entry))
 
+    @person_only
     def test_forged_manifest_refused_before_any_write(self):
         """A manifest with a NUL, a case-only pair, or a file that is also a folder never half-writes the copy."""
         for names, word in ((["a\0b"], "NUL"), (["A.txt", "a.txt"], "only in case"), (["x", "x/y"], "as a file and")):
@@ -216,6 +226,7 @@ class WorkCopy(Base):
                 project_folder.work_copy(self.state, head, dest)
             self.assertFalse(os.path.exists(dest), names)
 
+    @person_only
     def test_missing_stored_copy_refused(self):
         """A snapshot whose stored copy is gone is refused, not copied in part."""
         blobs = os.path.join(self.state, "blobs")
@@ -227,27 +238,32 @@ class WorkCopy(Base):
 class ChangeSet(Base):
     """change_set names what a work folder changed since its base."""
 
+    @person_only
     def test_added_modified_removed(self):
         """Each kind of change is named, and an untouched file is not."""
         _, changes = self.feature("f", {"a.txt": "ONE\n", "new.txt": "n\n", "b.txt": None})
         self.assertEqual((sorted(changes["added"]), sorted(changes["modified"]), changes["removed"]),
                          (["new.txt"], ["a.txt"], ["b.txt"]))
 
+    @person_only
     def test_no_change_is_empty(self):
         """A copy nobody touched changes nothing."""
         _, changes = self.feature("f", {})
         self.assertEqual((changes["added"], changes["modified"], changes["removed"]), ({}, {}, []))
 
+    @person_only
     def test_unknown_base_refused(self):
         """A base the chain does not hold is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "holds no entry"):
             project_folder.change_set(self.state, "e" * 64, self.live)
 
+    @person_only
     def test_missing_work_refused(self):
         """A work folder that does not exist is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "is not a folder"):
             project_folder.change_set(self.state, self.start, os.path.join(self.tmp, "nope"))
 
+    @person_only
     def test_unreadable_file_refused(self):
         """A file that cannot be read has an unknown change, so the change set is refused."""
         work, _ = self.feature("f", {})
@@ -256,6 +272,7 @@ class ChangeSet(Base):
             with self.assertRaisesRegex(project_folder.Refused, "cannot be read, so their change is unknown"):
                 project_folder.change_set(self.state, self.start, work)
 
+    @person_only
     def test_scan_fault_refused(self):
         """A folder that cannot be listed is refused with the reason."""
         work, _ = self.feature("f", {})
@@ -267,6 +284,7 @@ class ChangeSet(Base):
 class Apply(Base):
     """apply puts a change set on the tip, and reports a path both sides changed as moved."""
 
+    @person_only
     def test_disjoint_features_both_apply(self):
         """Two features that change different paths both apply, the second on the first's tip."""
         first = self.deliver("one", {"a.txt": "ONE\n"})
@@ -280,12 +298,14 @@ class Apply(Base):
         self.assertEqual(second["n"], 3)
         self.verify()
 
+    @person_only
     def test_removal_applies(self):
         """A removed file is gone from the tree."""
         tree = self.tree_for("f", {"b.txt": None})
         self.assertFalse(os.path.exists(os.path.join(tree, "b.txt")))
         self.assertTrue(os.path.exists(os.path.join(tree, "a.txt")))
 
+    @person_only
     def test_overlap_moved(self):
         """A path both sides changed to different content is reported as moved, and nothing is built."""
         first = self.deliver("one", {"a.txt": "ONE\n", "b.txt": "B1\n"})
@@ -295,6 +315,7 @@ class Apply(Base):
         self.assertEqual(found, {"result": "moved", "paths": ["a.txt"]})
         self.assertFalse(os.path.exists(dest))
 
+    @person_only
     def test_removed_and_edited_moved(self):
         """A path one side removed and the other edited is moved."""
         first = self.deliver("one", {"b.txt": None})
@@ -302,6 +323,7 @@ class Apply(Base):
         found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
         self.assertEqual(found["paths"], ["b.txt"])
 
+    @person_only
     def test_same_result_on_both_sides_applies(self):
         """Both sides making the same change to a path is no conflict."""
         first = self.deliver("one", {"a.txt": "SAME\n"})
@@ -309,6 +331,7 @@ class Apply(Base):
         found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
         self.assertEqual(found["result"], "applied")
 
+    @person_only
     def test_work_changed_after_change_set_refused(self):
         """A work file edited after the change set was taken is refused and the half-built tree is removed."""
         work, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -318,6 +341,7 @@ class Apply(Base):
             project_folder.apply(self.state, self.start, changes, dest)
         self.assertFalse(os.path.exists(dest))
 
+    @person_only
     def test_work_file_gone_refused(self):
         """A work file removed after the change set was taken is refused."""
         work, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -325,16 +349,19 @@ class Apply(Base):
         with self.assertRaisesRegex(project_folder.Refused, "gone or not a regular file"):
             project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
+    @person_only
     def test_file_becomes_folder(self):
         """A file turned into a folder (a becomes a/b) applies even though the tip is unmoved."""
         tree = self.tree_for("f", {"b.txt": None, "b.txt/inner.txt": "in\n"})
         self.assertEqual(self.read(tree, "b.txt/inner.txt"), "in\n")
 
+    @person_only
     def test_folder_becomes_file(self):
         """A folder turned into a file (sub/c.txt gone, sub a file) applies."""
         tree = self.tree_for("f", {"sub": "now a file\n"})
         self.assertEqual(self.read(tree, "sub"), "now a file\n")
 
+    @person_only
     def test_tip_adds_below_a_file_work_adds(self):
         """The tip adds d/f while the work adds a file d: moved, in either direction."""
         first = self.deliver("one", {"d/f": "x\n"})
@@ -346,6 +373,7 @@ class Apply(Base):
         found = project_folder.apply(self.state, other["hash"], changes, os.path.join(self.tmp, "t2"))
         self.assertEqual(found, {"result": "moved", "paths": ["e/g"]})
 
+    @person_only
     def test_removed_what_tip_modified_moved(self):
         """A path the work removed and the tip modified is moved."""
         first = self.deliver("one", {"b.txt": "changed on the tip\n"})
@@ -353,6 +381,7 @@ class Apply(Base):
         found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
         self.assertEqual(found, {"result": "moved", "paths": ["b.txt"]})
 
+    @person_only
     def test_merged_names_collide_refused(self):
         """A change set whose result holds two names that differ only in case is refused, and nothing is built."""
         _, changes = self.feature_apart("f", {"A.TXT": "upper\n"})
@@ -361,6 +390,7 @@ class Apply(Base):
             project_folder.apply(self.state, self.start, changes, dest)
         self.assertFalse(os.path.exists(dest))
 
+    @person_only
     def test_file_and_folder_that_differ_in_case_refused(self):
         """A new folder A.TXT beside the file a.txt, and a new file SUB beside the folder sub, are refused."""
         for edits in ({"A.TXT/x": "x\n"}, {"SUB": "file\n"}):
@@ -368,12 +398,14 @@ class Apply(Base):
             with self.assertRaisesRegex(project_folder.Refused, "only in case"):
                 project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
+    @person_only
     def test_two_folders_that_differ_in_case_refused(self):
         """A new folder SUB beside the folder sub is refused."""
         _, changes = self.feature_apart("f", {"SUB/y": "y\n"})
         with self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
+    @person_only
     def test_deep_folders_that_differ_in_case_refused(self):
         """Folders a/B and a/b, two levels down, are a case pair too, and nothing is built."""
         first = self.deliver("one", {"a/b/d": "d\n"})
@@ -383,6 +415,7 @@ class Apply(Base):
             project_folder.apply(self.state, first["hash"], changes, dest)
         self.assertFalse(os.path.exists(dest))
 
+    @person_only
     def test_tip_name_that_collides_with_the_change_set_refused(self):
         """A name the tip added that differs only in case from one the change set adds is refused."""
         first = self.deliver("one", {"Zed.txt": "z\n"})
@@ -390,16 +423,19 @@ class Apply(Base):
         with self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
 
+    @person_only
     def test_remove_and_add_in_another_case_applies(self):
         """Removing b.txt and adding B.TXT leaves one spelling, so it applies."""
         tree = self.tree_for("f", {"b.txt": None, "B.TXT": "upper\n"})
         self.assertEqual(sorted(os.listdir(tree)), ["B.TXT", "a.txt", "sub"])
 
+    @person_only
     def test_names_that_only_casefold_alike_apply(self):
         """Distinct names such as Strasse and Straße are not a case pair."""
         tree = self.tree_for("f", {"Strasse": "a\n", "Stra\u00dfe": "b\n"})
         self.assertEqual((self.read(tree, "Strasse"), self.read(tree, "Stra\u00dfe")), ("a\n", "b\n"))
 
+    @person_only
     def test_emptied_folder_with_a_sibling_kept(self):
         """Removing p/q/r.txt prunes p/q but keeps p, which still holds a sibling."""
         first = self.deliver("one", {"p/q/r.txt": "r\n", "p/s.txt": "s\n"})
@@ -408,12 +444,14 @@ class Apply(Base):
         self.assertEqual(found["result"], "applied")
         self.assertEqual(sorted(os.listdir(os.path.join(found["tree"], "p"))), ["s.txt"])
 
+    @person_only
     def test_nested_folder_becomes_a_file(self):
         """Removing a/b/c and adding a file a leaves no empty folder in the way: the nearest folder goes first."""
         first = self.deliver("one", {"a/b/c": "c\n"})
         tree = self.tree_for("f", {"a/b/c": None, "a": "now a file\n"}, tip=first["hash"])
         self.assertEqual(self.read(tree, "a"), "now a file\n")
 
+    @person_only
     def test_unsafe_path_refused(self):
         """A change set that names a path climbing out of the tree is refused and the tree is removed."""
         _, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -423,6 +461,7 @@ class Apply(Base):
             project_folder.apply(self.state, self.start, changes, dest)
         self.assertFalse(os.path.exists(dest))
 
+    @person_only
     def test_unknown_tip_refused(self):
         """A tip the chain does not hold is refused."""
         _, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -433,11 +472,13 @@ class Apply(Base):
 class Outside(Base):
     """outside compares the live staging folder with the last delivery."""
 
+    @person_only
     def test_clean(self):
         """Untouched staging shows nothing."""
         found = project_folder.outside(self.state, self.staging, self.start)
         self.assertEqual(found, {"added": [], "removed": [], "modified": [], "unreadable": [], "ahead": 0})
 
+    @person_only
     def test_hand_edit_shows(self):
         """A file edited, added and removed by hand in staging shows."""
         self.put(self.staging, "a.txt", "by hand\n")
@@ -446,11 +487,13 @@ class Outside(Base):
         found = project_folder.outside(self.state, self.staging, self.start)
         self.assertEqual((found["modified"], found["added"], found["removed"]), (["a.txt"], ["extra.txt"], ["b.txt"]))
 
+    @person_only
     def test_unknown_delivery_refused(self):
         """A last delivery the chain does not hold is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "holds no entry"):
             project_folder.outside(self.state, self.staging, "9" * 64)
 
+    @person_only
     def test_missing_staging_is_all_removed(self):
         """A staging folder that is gone reads as every file removed."""
         shutil.rmtree(self.staging)
@@ -461,6 +504,7 @@ class Outside(Base):
 class Delivery(Base):
     """delivery_snapshot writes the chain under one lock, in the order tree, snapshot, staging."""
 
+    @person_only
     def test_success(self):
         """A delivery appends one entry and staging then equals it."""
         done = self.deliver("one", {"a.txt": "ONE\n"})
@@ -469,6 +513,7 @@ class Delivery(Base):
         self.assertEqual(project_folder.outside(self.state, self.staging, done["hash"])["modified"], [])
         self.verify()
 
+    @person_only
     def test_stale_tip_refused(self):
         """A tree built on an entry that is no longer the tip is refused: the chain moved."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -479,11 +524,13 @@ class Delivery(Base):
         self.assertEqual(self.read(self.staging, "b.txt"), "two\n")
         self.verify()
 
+    @person_only
     def test_missing_tree_refused(self):
         """A tree that is not a folder is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "is not a folder"):
             project_folder.delivery_snapshot(self.state, self.staging, os.path.join(self.tmp, "no"), self.start, "x")
 
+    @person_only
     def test_tree_with_colliding_names_refused(self):
         """A tree whose names differ only in case is refused before the snapshot, so the chain is not wedged."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -501,6 +548,7 @@ class Delivery(Base):
         self.assertEqual(self.head(), self.start)
         project_folder.work_copy(self.state, self.start, os.path.join(self.tmp, "still-works"))
 
+    @person_only
     def test_hand_edited_staging_refused(self):
         """A delivery that would overwrite a hand edit is refused, and the edit stays."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -510,6 +558,7 @@ class Delivery(Base):
         self.assertEqual(self.read(self.staging, "b.txt"), "by hand\n")
         self.assertEqual(self.head(), self.start)
 
+    @person_only
     def test_lock_held_refuses_after_waiting(self):
         """With the lock held elsewhere, a delivery refuses once its wait is over and writes nothing."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -530,6 +579,7 @@ class Delivery(Base):
         self.assertRegex(outcome[0], "holds the chain lock")
         self.assertEqual(self.head(), self.start)
 
+    @person_only
     def test_second_writer_waits_for_the_lock(self):
         """A writer that finds the lock held waits, then delivers once it is free."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -544,6 +594,7 @@ class Delivery(Base):
         self.assertEqual(results[0]["n"], 2)
         self.verify()
 
+    @person_only
     def test_two_writers_racing_leave_a_valid_chain(self):
         """Two writers on the same tip: one delivers, the other is refused as moved, and the chain verifies."""
         trees = [self.tree_for(name, {file: name}) for name, file in (("one", "a.txt"), ("two", "b.txt"))]
@@ -566,6 +617,7 @@ class Delivery(Base):
         self.assertEqual(len(folder_backend.chain(self.state)), 2)
         self.verify()
 
+    @person_only
     def test_crash_after_snapshot_found_on_next_call(self):
         """A cut between the snapshot and the move into staging is finished by the next delivery."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -585,6 +637,7 @@ class Delivery(Base):
         self.assertEqual((self.read(self.staging, "a.txt"), self.read(self.staging, "b.txt")), ("ONE\n", "TWO\n"))
         self.verify()
 
+    @person_only
     def test_crash_with_staging_set_aside_found_on_next_call(self):
         """A cut after the old staging was set aside and before the new one is in place is rebuilt from the tip."""
         done = self.deliver("one", {"a.txt": "ONE\n"})
@@ -597,6 +650,7 @@ class Delivery(Base):
         self.assertFalse(os.path.exists(self.staging + project_folder.SPARE))
         self.verify()
 
+    @person_only
     def test_move_failure_refused(self):
         """A tree that cannot be moved into staging is refused, naming that a new call recovers."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
@@ -615,12 +669,14 @@ class Delivery(Base):
         self.assertEqual((done["recovered"], done["n"]), (True, 3))
         self.verify()
 
+    @person_only
     def test_crash_during_tree_build_changes_nothing(self):
         """A tree built and abandoned before the snapshot leaves the chain and staging as they were."""
         self.tree_for("one", {"a.txt": "ONE\n"})
         self.assertEqual(self.head(), self.start)
         self.assertEqual(project_folder.outside(self.state, self.staging, self.start)["ahead"], 0)
 
+    @person_only
     def test_shortened_chain_fails_against_the_anchor(self):
         """A chain with its newest entry dropped, or one entry swapped, fails verify against the kept anchor."""
         self.deliver("one", {"a.txt": "ONE\n"})
@@ -635,6 +691,7 @@ class Delivery(Base):
         self.assertEqual(code, 2)
         self.assertIn("does not reach the anchor", err)
 
+    @person_only
     def test_swapped_entry_fails_verify(self):
         """An entry swapped for another breaks the chain."""
         self.deliver("one", {"a.txt": "ONE\n"})

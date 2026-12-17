@@ -336,6 +336,24 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 1, line)
         self.assertIn(f"item session {item} made 1 call(s) without the mark", line)
 
+    def test_a_session_that_writes_its_own_id_into_the_lead_record_is_still_a_stranger(self):
+        self.assertEqual(self.lead()[0], 0)
+        stranger = "11111111-2222-3333-4444-555555555555"
+        record = dry_run_agent.load_record(self.sandbox)
+        record["sessions"].append({"session_id": stranger})  # lead/lead.json is in the sandbox: a session can write it
+        dry_run_agent.save_record(self.sandbox, record)
+        self.hook_call(stranger)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)  # before: its call passed as the lead's, which the record in the sandbox said
+        self.assertIn(f"session {stranger}, neither an item's nor the lead's, made 1 call(s) without the mark", line)
+
+    def test_the_lead_ids_the_report_trusts_are_the_ones_in_the_persons_own_record(self):
+        self.assertEqual(self.lead()[0], 0)
+        lead = dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"]
+        with open(os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"),
+                  encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)[self.sandbox]["lead_sessions"], [lead])
+
     def test_no_counted_call_of_an_item_session_fails(self):
         self.assertEqual(self.lead()[0], 0)
         os.remove(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"))

@@ -54,9 +54,19 @@ class Allow(Base):
                                  ("Write", {"file_path": os.path.join(self.root, "a.txt")}),
                                  ("Edit", {"file_path": "sub/b.txt"}), ("MultiEdit", {"file_path": "c.txt"})]:
             self.assertEqual(approver.decide(tool, tool_input, self.cfg)[0], True, tool)
-        for tool in ["Agent", "Skill", "Task", "WebFetch", "WebSearch", "Monitor", "PowerShell", "NewTool",
+        for tool in ["Agent", "Skill", "Task", "WebFetch", "WebSearch", "PowerShell", "NewTool",
                      "mcp__github__delete_repository", "mcp__github__push_files", "TodoWrite"]:
             self.assertEqual(approver.decide(tool, {"a": 1}, self.cfg)[:2], (False, "tool-not-allowed"), tool)
+
+    def test_monitor_is_judged_like_bash(self):
+        watch = {"description": "wait", "timeout_ms": 60000, "persistent": False}
+        for command in ["until grep -q done status.md; do sleep 5; done", "tail -f .run/run-log.jsonl | grep --line-buffered x"]:
+            self.assertEqual(approver.decide("Monitor", {"command": command, **watch}, self.cfg)[:2],
+                             (True, "default-allow"), command)
+        for command, rule in [("git push --force origin main", "force-push"), ("echo x > /etc/passwd", "write-outside-root")]:
+            self.assertEqual(approver.decide("Monitor", {"command": command, **watch}, self.cfg)[:2], (False, rule), command)
+        self.assertEqual(approver.decide("Monitor", {"description": "x"}, self.cfg)[:2], (False, "bad-request"))
+        self.assertEqual(approver.decide("Monitor", {"command": 5}, self.cfg)[:2], (False, "bad-request"))
 
     def test_a_request_the_approver_cannot_read_is_refused(self):
         self.assertEqual(approver.decide("Bash", {"command": 5}, self.cfg)[:2], (False, "bad-request"))
@@ -695,6 +705,14 @@ class Log(Base):
         self.assertEqual((second["decision"], second["rule"], second["tool_use_id"]), ("deny", "force-push", "toolu_2"))
         with open(self.cfg.log_path, encoding="utf-8") as handle:
             self.assertEqual(len(handle.read().splitlines()), 2)
+
+    def test_a_monitor_request_is_logged_with_its_tool_and_decision(self):
+        self.run_one("Monitor", {"command": "until grep -q done s.md; do sleep 5; done", "timeout_ms": 1000}, "toolu_m")
+        self.run_one("Monitor", {"command": "git push -f"}, "toolu_n")
+        allowed, refused = self.read_log()
+        self.assertEqual((allowed["tool"], allowed["decision"], allowed["rule"], allowed["tool_use_id"]),
+                         ("Monitor", "allow", "default-allow", "toolu_m"))
+        self.assertEqual((refused["tool"], refused["decision"], refused["rule"]), ("Monitor", "deny", "force-push"))
 
     def test_secrets_are_redacted_in_the_log_and_not_in_the_decision(self):
         values = secrets()

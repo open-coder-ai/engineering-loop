@@ -194,7 +194,7 @@ def own_scripts(command):
     `python3 project_run.py x` and `../scripts/project_run.py x` become `python3 <plugin>/scripts/project_run.py x`."""
     names = "|".join(re.escape(name) for name in STEP_SCRIPTS)
     return re.sub(rf"""(^|[;&|]\s*|\bpython[\d.]*\s+|\bpy\s+-3\s+)(?:[^\s'";&|]*/)?({names})(?![\w-])""",
-                  lambda found: f"{found.group(1)}{SCRIPTS}/{found.group(2)}", command)
+                  lambda found: f"{found.group(1)}{bashed(SCRIPTS)}/{found.group(2)}", command)
 
 
 STEP_SCRIPTS = ("check_backlog.py", "project_run.py", "loop_features.py", "project_step.py", "loop_gate.py",

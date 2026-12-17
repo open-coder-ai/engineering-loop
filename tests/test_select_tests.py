@@ -697,9 +697,13 @@ class MapRefreshesBeyondItsRoots(unittest.TestCase):
         return select_tests.updated(mapping, select_tests.derive(extra=mapping["paths"]))
 
     def test_every_module_that_names_the_hooks_file_is_in_its_entry(self):
+        def reads(name):
+            """Return the text of a test module, closing the file."""
+            with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as handle:
+                return handle.read()
+
         named = sorted(name[:-3] for name in os.listdir(os.path.join(ROOT, "tests"))
-                       if re.fullmatch(r"test_\w+\.py", name) and "claude-hooks.json" in open(
-                           os.path.join(ROOT, "tests", name), encoding="utf-8").read())
+                       if re.fullmatch(r"test_\w+\.py", name) and "claude-hooks.json" in reads(name))
         entry = select_tests.load_map()["paths"][self.HOOKS]
         self.assertEqual(sorted(set(named) - set(entry)), [])
         self.assertGreater(len(named), 4)
