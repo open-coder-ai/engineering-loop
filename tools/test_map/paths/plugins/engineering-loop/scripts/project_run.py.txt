@@ -30,6 +30,7 @@ test_guard_packs_choice
 test_headless_agents
 test_headless_rules
 test_lazy_fetch_direct
+test_lead_fix_3_skills
 test_model_choice
 test_person_step
 test_preflight
@@ -71,6 +72,7 @@ test_project_run_progress
 test_project_stall
 test_project_state2
 test_project_step
+test_project_step_clone_restore
 test_project_step_parallel
 test_project_step_record
 test_project_step_repair_split

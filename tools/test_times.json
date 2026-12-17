@@ -380,7 +380,10 @@
   "test_gate_parse": 6.2,
   "test_loop_paths_windows": 1.1,
   "test_intake_fix": 0.8,
-  "test_runlog_fix": 16.3
+  "test_runlog_fix": 16.3,
+  "test_lead_fix_3_skills": 0.0,
+  "test_project_judged_time": 0.1,
+  "test_project_step_clone_restore": 6.6
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -7947,6 +7950,28 @@
   "test_folder_backend.Snapshot.test_a_state_folder_that_is_the_root_does_not_snapshot_its_own_store": 0.388,
   "test_import_spec_publish.Cleaning.test_an_arrow_in_a_cell_is_text_when_no_comment_is_open_and_a_comment_still_is_not": 0.337,
   "test_record_hidden.Reading.test_a_link_definition_comment_is_hidden_text": 0.0,
-  "test_scrub_content.Markup.test_an_opener_that_is_not_a_declaration_leaves_the_text_alone": 0.166
+  "test_scrub_content.Markup.test_an_opener_that_is_not_a_declaration_leaves_the_text_alone": 0.166,
+  "test_lead_fix_3_skills.BranchReviewSave.test_a_task_review_is_still_saved_whole": 0.0,
+  "test_lead_fix_3_skills.NextCommand.test_a_persons_step_still_goes_through_the_sub_agent_unchanged": 0.0,
+  "test_lead_fix_3_skills.ParkedRetry.test_the_skill_puts_a_parked_feature_back_with_resume_and_then_retry": 0.0,
+  "test_lead_fix_3_skills.RetroKeptLog.test_retro_reads_a_log_directly_in_a_spec_folder_as_a_kept_log_not_as_a_set_aside_one": 0.0,
+  "test_lead_fix_3_skills.ReviewReply.test_ship_does_not_offer_a_reply_the_gate_refuses": 0.001,
+  "test_project_step_clone_restore.CloneOnly.test_a_clone_that_fails_for_good_restores_the_entry_and_records_the_stop_for_a_person": 1.74,
+  "test_lead_fix_3_skills.BranchReviewSave.test_the_build_skill_saves_the_part_before_the_verdicts_for_the_branch_review": 0.002,
+  "test_lead_fix_3_skills.NextCommand.test_a_step_the_lead_runs_is_taken_with_no_sub_agent": 0.0,
+  "test_lead_fix_3_skills.ParkedRetry.test_the_stop_after_run_and_a_persons_stop_are_still_the_persons": 0.0,
+  "test_lead_fix_3_skills.RetroKeptLog.test_the_kept_log_drops_what_the_retro_forms_three_of_its_keys_from": 0.0,
+  "test_lead_fix_3_skills.ReviewReply.test_the_gate_refuses_a_comment_from_the_loop_and_says_a_person_posts_it": 0.0,
+  "test_project_step_clone_restore.CloneOnly.test_a_clone_that_fails_for_now_restores_the_entry_and_the_next_run_goes_through": 4.857,
+  "test_lead_fix_3_skills.BranchReviewSave.test_the_in_full_rule_names_the_branch_review_as_the_one_cut": 0.001,
+  "test_lead_fix_3_skills.NextCommand.test_the_sub_agent_is_dispatched_only_for_a_persons_command": 0.0,
+  "test_lead_fix_3_skills.RetroKeptLog.test_a_kept_log_forms_only_the_keys_its_fields_allow": 0.0,
+  "test_lead_fix_3_skills.RetroKeptLog.test_the_older_format_case_that_cannot_happen_is_gone": 0.0,
+  "test_project_judged_time.HumanSectionTime.test_a_line_of_backtick_runs_of_growing_length_takes_linear_time": 0.092,
+  "test_lead_fix_3_skills.BranchReviewSave.test_the_whole_reply_is_refused_and_the_part_before_the_verdicts_is_not": 0.0,
+  "test_lead_fix_3_skills.ParkedRetry.test_the_park_stop_is_the_leads_to_resume_not_the_persons": 0.0,
+  "test_lead_fix_3_skills.RetroKeptLog.test_a_working_log_in_run_is_still_counted_as_before": 0.0,
+  "test_lead_fix_3_skills.ReviewReply.test_a_fix_round_for_a_comment_is_still_written_down": 0.001,
+  "test_project_judged_time.HumanSectionTime.test_a_tag_in_a_code_span_still_passes_and_a_bare_tag_still_hides": 0.001
  }
 }

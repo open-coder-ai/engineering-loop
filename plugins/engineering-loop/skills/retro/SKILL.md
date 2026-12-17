@@ -14,8 +14,11 @@ Count what repeats, by hand, from the run logs under the project folder. Every l
 above: those set the table below, not this count. `run-log.md` (rules) describes the log.
 
 a) List every file named `run-log.jsonl` under the project folder, at any depth. One log is one run; its run id is its
-   spec folder (the folder that holds `.run`), relative to the project folder.
-b) Set a log aside and print `not a run: <run id>` when it is not directly inside a folder named `.run`; a folder
+   spec folder (the folder that holds `.run`, or for a kept log the folder it is in), relative to the project folder.
+b) A log is a working log when it is directly inside a folder named `.run`, and a kept log when it is directly inside a
+   spec folder (beside `verify.md`, with no `.run`: ship step 8 deletes `.run` and `keep_run_log.py` leaves this one).
+   When a spec folder holds both, count the working log. Set a log aside and print `not a run: <run id>` when it is
+   neither; a folder
    between the project folder and its spec folder is named, whole, backup, backups, bak, bkp, copies, snapshot,
    snapshots, copy, "copy N" or backup-[date]; its spec folder's name is a sibling run folder's name plus a copy ending
    (`.bak`, `.old`, `.orig`, `~`, " copy", " copy N", " - Copy", " - Copy (N)", " (N)") and that sibling has a log;
@@ -23,16 +26,18 @@ b) Set a log aside and print `not a run: <run id>` when it is not directly insid
    Two runs with identical events are still two runs.
 c) Read each remaining log line by line, one JSON object per line. A line is unread when it is not JSON, is not an
    object, has no `kind`, lacks a field its kind requires (`collect_run_summary.py`'s `REQUIRED` lists them), has a
-   field of the wrong type, or has a `time` not written as `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339 UTC). A `time` written `YYYY-MM-DD HH:MM UTC` is
-   the form from before run-log times became RFC 3339, in a committed log that cannot be rewritten: it is not unread,
-   the line is read as any other, and `older format: <run id>` is printed once for that log (it is no fault and is not
-   counted as unread). Print `unread: <run id> line <n>:
+   field of the wrong type, or has a `time` not written as `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339 UTC). A kept log holds only
+   the fields `keep_run_log.py` keeps (`KEPT` there), so for it a line is unread when it is not JSON, is not an object,
+   has no `kind` or a `kind` outside `REQUIRED`, or has a `time` not in that form; it is never unread for a field the
+   kept log leaves out. Print `kept log: <run id>` once for each kept log. Print `unread: <run id> line <n>:
    <reason>` for each, never the line's content, and report their number.
 d) From each read line form a key: `fingerprint` gives "failure fingerprint [fingerprint]"; `plan-gap` or `spec-gap`
    gives "PLAN GAP from [agent]" or "SPEC GAP from [agent]" ("an agent not recorded" when it has none); `refusal`
    gives "gate rule [policy] refusing"; `recheck` with `withdrawn` above 0 gives "withdrawn finding of [agent]", the
    agent of the `start` event whose `findings_file` equals the recheck's `reply` ("a reviewer not recorded" when none).
-   Other lines make no key. The same check-pack item is not counted: the log records none.
+   Other lines make no key. A kept log
+   has no `fingerprint`, `policy`, `findings_file` or `reply`, so it forms only the `plan-gap` and `spec-gap` keys, never
+   a `fingerprint`, `refusal` or `recheck` key, and never from a field it does not hold. The same check-pack item is not counted: the log records none.
 e) A run counts once for a key however often the key appears in it. Print each key found in at least 3 runs (or the
    number the user gave) as `row: [key] | [n] runs: [run ids, sorted]`, most runs first, ties by key text. With none,
    print `no row: nothing repeated in 3 runs` and propose nothing; the table below is a report, not a reason. A log

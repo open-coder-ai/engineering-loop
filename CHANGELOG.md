@@ -9,7 +9,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.56.
+Version 0.3.63.
+
+- LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
+  - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
+    resume` and then `retry` (a park records a stop, so `retry` alone exits 2), and a park stop is the lead's to resume
+    unless the "Stop after" stop stands (S-L2); the next-command sub-agent runs only when the refusal names a person's
+    command, and a step the lead takes (`tip`, `resume`, `retry`, `run`) is taken with no sub-agent (S-L4). build: the
+    branch reviewer's reply is saved as the lines before `## Verdicts`, ending with the count line, which the save
+    accepts (S-T3). ship: a review comment that needs an answer becomes a line in the report for the person, not a
+    reply the gate refuses (S-T4). retro: a kept log (`[spec]/run-log.jsonl`, what ship leaves after it deletes `.run`)
+    is counted, forms only the `plan-gap` and `spec-gap` keys, and the "older format" case that cannot happen is gone
+    (S-T5).
+  - `project_verify_judged.py` reads a line of the human-check section with `hidden_text.strip_code`, not
+    `re.sub(CODE_SPAN, ...)`: a line of growing backtick runs took 2.97 s at 320 KB and now takes linear time.
+  - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
+    leaves the feature's entry restored.
 
 - TOOLS-FIX (review C-O): the toolchain venv, scrub and hidden-text faults.
   - The python venv (`toolchain_venv.py`): a hashed requirements file (`--hash` on a backslash-continued line, as
