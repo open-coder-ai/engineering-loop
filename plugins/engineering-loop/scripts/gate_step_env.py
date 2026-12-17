@@ -116,19 +116,41 @@ CLEARING = re.compile(
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )
 CLEARING_REFUSAL = ("person step: this command clears or changes the marker that tells a person's step it runs in an "
-                    "agent's shell ({marker}); a person's step ({step}) is a person's, at a terminal, and no agent "
-                    "command needs it. Run it without setting, blanking or unsetting {marker} (env -u, env -i, NAME=, "
+                    "agent's shell ({marker}) and names a person's step ({step}); the step is a person's, at a "
+                    "terminal. Run it without setting, blanking or unsetting {marker} (env -u, env -i, NAME=, "
                     "unset).")
+
+
+def linked_step(command):
+    """Return the name of a person's step script that a word of the command is a link to or a copy of (the same real
+    path, or the same bytes, as the plugin's own file), else None: a step under another name is still the step."""
+    folder = os.path.dirname(os.path.abspath(person_step.__file__))
+    ours = {name: os.path.realpath(os.path.join(folder, name)) for name in person_step.STEPS}
+    for word in dict.fromkeys(re.findall(r"""[^\s'"<>|;&()=]+""", command)):
+        path = os.path.realpath(os.path.expanduser(word))
+        if not os.path.isfile(path) or os.path.getsize(path) > 2_000_000:
+            continue
+        for name, real in ours.items():
+            if path == real:
+                return name
+            try:
+                with open(path, "rb") as mine, open(real, "rb") as theirs:
+                    if mine.read() == theirs.read():
+                        return name
+            except OSError:
+                continue
+    return None
 
 
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
-    CHOCK_AGENT_COMMIT), whatever the command names: a step under another name (a link, a copy) or through xargs is
-    no way round it, and no correct agent command needs it. A text reading, in a shell -c string too."""
+    CHOCK_AGENT_COMMIT) and whose text names a person's step script (person_step.STEPS), or a file that is a link to
+    one or a copy of one, wherever it sits: in a shell -c or `script -c` string and through xargs too. A text reading:
+    a step run by a path the line builds is not seen."""
     found = CLEARING.search(command or "")
-    if not found:
+    step = next((name for name in person_step.STEPS if name in (command or "")), None) or linked_step(command or "")
+    if not found or not step:
         return []
-    step = next((name for name in person_step.STEPS if name in command), "a person's step")
     marker = next((name for name in MARKERS if name in found.group(0)), None) or next(
         (name for name in MARKERS if name in command), MARKERS[0])
     return [CLEARING_REFUSAL.format(marker=marker, step=step)]
