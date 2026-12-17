@@ -27,6 +27,8 @@ WHAT = {
                       "no longer refused for it at that head (a new head voids it); read the row and the reason first",
     "accept-check": "accept one failed preflight check of the approved split {target}, so start and resume pass it "
                     "as accepted by the name you give and stop on every other fail; it holds for this approval only",
+    "clean --failed-too": "remove the dry-run sandbox {target} although its last report failed: a failed dry run is "
+                          "evidence, and it is gone once removed",
     "doctor --fix": "install what this machine lacks, and nothing else, with its own package manager: {target}",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
@@ -60,6 +62,8 @@ def target(words):
     if words[0] == "accept-check":
         return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
                 f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")
+    if words[0] == "clean":
+        return next((word for word in words[1:] if not word.startswith("-")), "the last sandbox started")
     if words[0] == "doctor":
         import onboard_fix  # here, not at the top: only this prompt needs the doctor's checks
         return onboard_fix.preview()
@@ -70,7 +74,7 @@ def target(words):
 
 def ask_reason(script, words):
     """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
-    flag = {"resume": "--approval", "amend": "--cancel", "doctor": "--fix"}.get(words[0])
+    flag = {"resume": "--approval", "amend": "--cancel", "clean": "--failed-too", "doctor": "--fix"}.get(words[0])
     what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
                 ].format(target=target(words))
     return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "

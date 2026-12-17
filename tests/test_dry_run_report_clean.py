@@ -5,6 +5,8 @@ import unittest
 from helpers import run_script
 from test_dry_run import Sandbox
 
+PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+
 
 class WitnessAndFailedRun(Sandbox):
     """A fresh sandbox (no agent stage ran) and a completed one."""
@@ -35,7 +37,8 @@ class WitnessAndFailedRun(Sandbox):
 
     def test_clean_with_failed_too_removes_a_failed_sandbox(self):
         self.assertEqual(self.report()[0], 1)
-        code, out, err = run_script("dry_run.py", "clean", self.sandbox, "--failed-too", env=self.person)
+        own_terminal = {**self.person, **PERSON}  # --failed-too is a person's step: no agent marker in a person's shell
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, "--failed-too", env=own_terminal)
         self.assertEqual(code, 0, err)
         self.assertFalse(os.path.exists(self.sandbox))
 

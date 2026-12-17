@@ -246,8 +246,9 @@ class Remote(Onboard):
         self.git(self.project, "init", "-q")
         code, _, err = self.onboard("run", "--specs", specs)
         self.assertEqual(code, 1)
-        self.assertIn("gh auth setup-git", err)
+        self.assertIn("--remote local", err)  # ES-8 F-2: a path remote's fix is the offline choice, or ssh
         self.assertIn("ssh", err)
+        self.assertNotIn("gh auth setup-git", err)
         self.assertEqual(sorted(os.listdir(specs)), [".git"])
 
 

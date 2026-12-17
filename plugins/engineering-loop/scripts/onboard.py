@@ -15,7 +15,8 @@ the saved link, the identity check, the complete settings file and the git hooks
 step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
-choice (no remote: a project run later needs one). The four models are mandatory and never assumed.
+choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
+mandatory and never assumed.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -104,7 +105,8 @@ def status(args):
           (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
            "recommended)") if login else "none: gh is not signed in"))
     print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
-          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes)")
+          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes); when idea-to-pr "
+          "started setup, the split name too (recommended: release-1)")
     return 1
 
 
@@ -197,7 +199,7 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print("onboard: next: fill the commands marked [to detect] in the settings file, then go on")
+    print(make.next_line(paths["settings"]))
     return 0
 
 
@@ -215,7 +217,8 @@ def main(argv=None):
         mk.add_argument(f"--model-{group}", help=f"the model of the {group} group (mandatory)")
     mk.add_argument("--specs", help="the folder of a clone to use as the specs repo (with a remote)")
     mk.add_argument("--remote", choices=("github", "local"), help="github: a private <owner>/<project>-specs made "
-                    "with gh and cloned as the sibling folder <project>-specs; local: no remote (a last choice)")
+                    "with gh and cloned as the sibling folder <project>-specs; local: no remote (the labelled "
+                    "offline choice)")
     mk.add_argument("--project-remote", choices=("github", "none"), default="none", help="github: also make the "
                     "private GitHub repository <owner>/<project> for the project folder (first commit, push)")
     mk.add_argument("--git-init", action="store_true", help="git init the project folder when it is not a repository")

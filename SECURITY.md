@@ -82,10 +82,10 @@ can read their credential files. See `gate-layers.md`.
 Whether the loop's own files are writable by the identity preflight runs as is reported, not enforced, by the
 `state` and `separation:` lines of `preflight.py check`; they say nothing about an item session's identity. The `state probe from session launch` lines measure from a small probe child started as a session is, not from the session.
 
-**A person's step from inside the agent app.** Thirteen commands are a person's steps: `check_backlog.py approve`,
+**A person's step from inside the agent app.** Fourteen commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `project_step.py reopen`, `loop_gate.py accept-config`,
 `close_review.py accept-finding`, `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
-`resume --lift-stop` and `resume --approval`. A fourteenth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
+`resume --lift-stop` and `resume --approval`, and `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed). A fifteenth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
 In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,

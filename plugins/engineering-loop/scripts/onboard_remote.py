@@ -1,13 +1,34 @@
 """Where the specs go, for onboarding: a private GitHub repository `<owner>/<project>-specs` made with gh, an existing
 clone's remote, or (a labelled last choice) a local repository with no remote."""
+import re
 import shutil
 import subprocess
 
 import loop_paths
 
 FIX = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh key "
-       "added to GitHub) or run `gh auth setup-git` in your own terminal, then run this again")
+       "added to GitHub), or let a person sign git in to GitHub: `gh auth setup-git` is that person's own step, "
+       "which the loop never takes for them (docs/quick-start.md, \"What you type\"); then run this again")
+FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `file` transport is off): "
+            "`--remote local` is the offline choice ({local}), or use an ssh remote")
 LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+SCP = re.compile(r"^[\w.-]+@[\w.-]+:")
+
+
+def is_path(address):
+    """Say whether a git remote address is a path or a `file://` address (the loop's own git never reads one)."""
+    address = (address or "").strip()
+    if address.lower().startswith("file://"):
+        return True
+    return bool(address) and not SCHEME.match(address) and not SCP.match(address)
+
+
+def fix(specs, address=""):
+    """Return the one fix for a remote the loop's git cannot read: for a path `--remote local`, else ssh or a person."""
+    if is_path(address):
+        return FILE_FIX.format(local=LOCAL_NOTE)
+    return FIX.format(specs=specs)
 
 
 class RemoteKept(Exception):
@@ -82,7 +103,7 @@ def reachable(plan):
     code, _, err = loop_paths.run_git(plan["specs"], "ls-remote", "origin")
     if code != 0:
         raise ValueError(f"the specs repo's remote {remote} cannot be read through the loop's own git ({err[:200]}): "
-                         + FIX.format(specs=plan["specs"]))
+                         + fix(plan["specs"], remote))
 
 
 def push(plan):
@@ -93,6 +114,6 @@ def push(plan):
     code, _, err = loop_paths.run_git(plan["specs"], "push", "-q", "-u", "origin", "HEAD")
     if code != 0:
         raise RemoteKept(f"the settings are committed in {plan['specs']} but the push to {remote} failed "
-                         f"({err[:200]}): " + FIX.format(specs=plan["specs"])
+                         f"({err[:200]}): " + fix(plan["specs"], remote)
                          + "; then `git -C <specs> push -u origin HEAD`")
     return True
