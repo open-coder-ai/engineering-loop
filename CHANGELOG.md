@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.60.
+Version 0.3.64.
 
 - WIN-F: what WIN-E left. The installed git hook (version 5) tries `py -3` after `python3` and `python`, so on Windows
   with only the py launcher a commit on a loop or project branch is no longer refused. `check_backlog_links.under`
