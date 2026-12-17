@@ -26,6 +26,8 @@ HELPERS = {
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
+    "project_net.py",  # LEAD-FIX-2: brief network failures and their count; imported by project_run.py, no CLI
+    "project_guard_merge.py",  # LEAD-FIX-2: a merge's scans and what they keep; imported by project_guard_run.py, no CLI
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # EL-TOOLCHAIN: the venv table and its provisioning; imported by preflight_commands.py and project_run.py, no CLI

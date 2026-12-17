@@ -52,6 +52,7 @@ import project_run_folder
 import project_run_failure
 import project_run_floor
 import project_run_merge
+import project_net
 import project_run_transcripts
 import project_run_outside
 import project_status_rebuild
@@ -1179,8 +1180,7 @@ def project_tip(ctx, status):
         return project_run_folder.project_tip(ctx, status)
     repo, branch = ctx["production"], status["branch"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
-    if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
-        raise Refused(f"cannot fetch origin, so the project branch tip may be stale: {output}")
+    project_net.fetched(ctx, code, output, lambda: run_git(repo, "remote", "get-url", "origin")[0] == 0)
     remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")
     code, tip = remote if remote[0] == 0 else run_git(repo, "rev-parse", "--verify", "--quiet", branch)
     if code != 0:
@@ -1608,7 +1608,7 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
         ctx["test_changes"] = (item, listed or [])  # deliver records them once the branch has moved
         return None
     accept_it = (f"once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                 f"{WHERE}, then project_run.py resume {WHERE} (the committed lock's sha256 is {digest})"
+                 f"{WHERE}, then project_step.py resume or project_run.py resume (the committed lock's sha256 {digest})"
                  ) if digest else \
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
@@ -2126,6 +2126,8 @@ def loop(ctx, status, backlog, preflight=False):
             publish(ctx, f"stopped, {stop.reason}")
             print(f"stopped: {stop.reason}; needed: {stop.needs}")
             return 1
+        except NotNow:  # a brief fetch failure: tried again, not a stop
+            raise
         except Refused as error:
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
@@ -2484,8 +2486,8 @@ def unpark(args):
     finally:
         drop_lock(ctx)
     print(f"accepted {item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
-    print(f"next: project_run.py resume {WHERE}; the item's checks all run again "
-          "before it is delivered")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver); the "
+          "item's checks all run again before it is delivered")
     return 0
 
 

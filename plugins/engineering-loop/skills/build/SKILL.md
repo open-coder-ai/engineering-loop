@@ -122,8 +122,12 @@ builder and reviewer agents included).
    starts `non-blocking:` (the default `report` mode, also when the line is absent, lists what would block in enforce
    mode and exits 0) is information only: list it in the task's report and the PR body, and it never starts a fix
    round. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack id such as
-   `prevent`, or output you cannot read) is reported in the run summary with its text and is never counted as a clean
-   result. The driver's scan at merge stays the enforcement; this step is advisory and only finds it earlier.
+   `prevent`, or output you cannot read) is reported in the run summary with its text, and is never counted as a clean
+   result. Report the scan in the run summary on one line, exactly "layer-2 guard scan: [report|enforce] mode, [N]
+   findings", or, for an error, "layer-2 guard scan not run ([exit code]): [its text]", never a line starting "Guard
+   scan:": the driver's own block is the only `Guard scan:` text the run summary may hold, and the driver refuses any
+   other line with those words and a colon. The driver's scan at merge stays the enforcement; this step is advisory
+   and only finds it earlier.
 6. **Review.** Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
    (below), with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,

@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.47.
+Version 0.3.48.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
@@ -19,8 +19,26 @@ Version 0.3.47.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option; a commit or pull-request
-  message that mentions the variable in prose is no longer refused. `test_gate_confread` now asserts the block itself.
+  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+- LEAD-FIX (review C-P2 and C-P3, and the review of part 1): faults that held a correct run on a person.
+  A brief network failure of a fetch or clone at `run` (`project_tip`, `plain_clone`: could not resolve, timed out,
+  refused, reset, 5xx) is a `NotNow` retry: the split is not stopped and no "a person to fix" is recorded; before, it
+  wrote the split's stop, and `resume` is refused while features run. Authentication, not-found and transport
+  refusals stay refusals that a person fixes. The third brief failure of the same step running is a stop whose needs
+  line names the cause and the time the first one failed. Every `guard scan:` line outside the driver's block
+  still fails the final record, except a session's own line in the one shape the build and verify skills give,
+  "layer-2 guard scan: [report|enforce] mode, [N] findings". The process sweep skips a process of another user whose
+  `/proc` stat it cannot read only when it is in no child list of the driver's own tree, so it no longer waits 10
+  seconds and stops the driver. An item of more than 200 commits is no longer "not run" (and so parked in enforce
+  mode): it is scanned in parts of 200 commits, each with its own 300 seconds, up to 1000 commits. A merge git cannot
+  make itself is scanned against each parent and keeps only what every scan shows, so the other side's code is no
+  longer blamed on the item. From review C-S: `check_size.py` no longer crashes with a ValueError on a Size line it
+  cannot read (it says what to write); `check_task.py` shows the `added dependency` lines of the diff selection on its
+  one line, so the reviewer is told of a new package; `unpark` and the park texts name `project_step.py resume` for a
+  lead session beside the driver's `project_run.py resume`; and `run --feature repair-1` finds a repair item's split
+  without `--split`. A 429, a proxy `response 5xx`, `gnutls_handshake() failed`, `SSL_ERROR_SYSCALL` and `errno 104`
+  are brief outages too; the sweep treats a kernel with no child lists as unable to tell, and counts the process.
+
 - ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
   failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
   the message names both repositories and the command that finishes each (the specs one named a placeholder, not the

@@ -11,7 +11,8 @@ READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "dif
            "base64", "md5sum", "sha1sum", "sha256sum")
 _AFTER = r"\b[^;|&()`$<]*<<-?\s*(['\"]?)(\w+)\1[^;|&()`$<]*$"
 DATA_HEREDOC = re.compile(r"^\s*(?:" + "|".join(READERS) + r")" + _AFTER)
-PYTHON_HEREDOC = re.compile(r"^\s*(?:python[\d.]*|git\s+commit|gh\s+\w+\s+\w+)" + _AFTER)  # python, a message
+# a program that reads its script from stdin (python) or a message (git commit, gh pr create)
+PYTHON_HEREDOC = re.compile(r"^\s*(?:python[\d.]*|git\s+commit|gh\s+\w+\s+\w+)" + _AFTER)
 OPERATOR = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([\w.-]+))""")
 EXPANDS = re.compile(r"[$`]")
 
