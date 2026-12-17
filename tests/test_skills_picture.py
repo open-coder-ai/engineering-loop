@@ -74,6 +74,31 @@ class Picture(unittest.TestCase):
             self.assertNotIn(word, text)
 
 
+class Words(unittest.TestCase):
+    """A skill's few words end on a whole phrase, never on a joining word or a cut."""
+
+    def test_no_skill_text_ends_on_a_joining_word_or_an_ellipsis(self):
+        joining = {"a", "an", "the", "of", "to", "and", "or", "in", "on", "for", "with", "by", "into", "from", "short"}
+        for box in picture()["skills"]:
+            text = " ".join(box["lines"])
+            self.assertNotIn("...", text, box["name"])
+            self.assertNotIn(text.split()[-1].lower(), joining, text)
+            self.assertNotIn(text[-1], ",;:", text)
+
+    def test_the_cut_keeps_the_object_the_first_sentence_gives(self):
+        said = {box["name"]: " ".join(box["lines"]) for box in picture()["skills"]}
+        self.assertEqual(said["spec"], "Turn an idea or issue into a short, testable spec.md")
+        self.assertEqual(said["project-lead"], "Lead an approved split from this session")
+        self.assertEqual(said["run"], "Run the whole engineering loop end to end")
+        self.assertEqual(said["retro"], "Review how the engineering loop itself is performing")
+
+    def test_the_rule_cuts_before_a_comma_then_before_a_joining_word_and_never_mid_phrase(self):
+        text = "Do a very long thing with the first part, then a second part that is far too long to ever fit here"
+        self.assertEqual(" ".join(gen.few_words(text)), "Do a very long thing with the first part")
+        self.assertEqual(" ".join(gen.few_words("Do one thing for people who like many other things very much")),
+                         "Do one thing")
+
+
 class Png(unittest.TestCase):
     """The png is drawn from that json."""
 

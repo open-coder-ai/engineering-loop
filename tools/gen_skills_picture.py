@@ -27,9 +27,7 @@ ROWS = (("start here", ("setup", "idea-to-pr", "run", "project-lead")),
         ("around the loop", ("dry-run", "retro", "import-spec", "rules")))
 LEADS = ("idea-to-pr", "run", "project-lead")  # the skills that start a whole loop, in the lead's colour
 FILLS = {"spec": "spec", "plan": "plan", "build": "build", "verify": "verify", "ship": "ship"}
-CUTS = (" in ", " on ", " of ", " for ", " from ", " into a ", " end to end", " with ", " across ", " against ", " by ",
-        " (")
-STOP = {"a", "an", "the", "of", "to", "and", "or", "in", "on", "for", "with", "by", "into", "from"}
+CUTS = (" in ", " for ", " from ", " with ", " across ", " against ", " by ")  # where a cut may fall besides a comma
 
 
 def read(path):
@@ -46,24 +44,39 @@ def front(path):
     return found
 
 
-def few_words(description):
-    """Return a skill's first few words: its first sentence cut at a small joining word, in short lines."""
-    text = re.sub(r"^EXPERIMENTAL\. ", "", description)
-    text = re.sub(r"^Stage \d of the engineering loop\. ", "", text)
-    text = re.split(r"\. |[,;:]", text)[0]
-    for cut in CUTS:
-        text = text.split(cut)[0]
-    words = text.split()
+def wrap(text):
+    """Return text broken into lines of at most LINE_CHARS characters (a longer word stays whole)."""
     lines, now = [], ""
-    for word in words:
-        if len(now) + len(word) + bool(now) > LINE_CHARS and now:
+    for word in text.split():
+        if now and len(now) + 1 + len(word) > LINE_CHARS:
             lines, now = lines + [now], ""
         now = f"{now} {word}".strip()
-    lines.append(now)
-    lines = lines[:MAX_LINES]
-    while len(lines[-1].split()) > 1 and lines[-1].split()[-1].lower() in STOP:
-        lines[-1] = " ".join(lines[-1].split()[:-1])
-    return lines
+    return lines + [now]
+
+
+def few_words(description):
+    """Return a skill's few words: its first sentence, ended on a whole phrase, in at most MAX_LINES short lines.
+
+    The sentence, less any parentheses, is used whole when it fits. Otherwise it is cut before the last comma, semicolon
+    or colon that leaves it fitting; failing that before the last small joining word that does; failing that at a word
+    boundary with an ellipsis.
+    """
+    text = re.sub(r"^EXPERIMENTAL\. ", "", description)
+    text = re.sub(r"^Stage \d of the engineering loop\. ", "", text)
+    text = re.sub(r"\s*\([^)]*\)", "", text)
+    text = re.split(r"\. ", text)[0].rstrip(".")
+    fits = lambda part: len(wrap(part)) <= MAX_LINES  # noqa: E731
+    if fits(text):
+        return wrap(text)
+    for marks in (re.compile(r"[,;:]"), re.compile("|".join(re.escape(cut) for cut in CUTS))):
+        ends = [found.start() for found in marks.finditer(text)]
+        good = [text[:end].rstrip(",;: ") for end in ends if fits(text[:end].rstrip(",;: "))]
+        if good:
+            return wrap(good[-1])
+    words = text.split()
+    while len(words) > 1 and not fits(" ".join(words) + "..."):
+        words.pop()
+    return wrap(" ".join(words) + "...")
 
 
 def groups_of_agents():
