@@ -21,7 +21,9 @@ Version 0.3.41.
   escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
   to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
   folder can be taken. The setup skill says what exit 1 means after a failed push: the commit is kept, finish the push,
-  do not run setup again.
+  do not run setup again. A rerun after the person removed only the settings file writes an identical file: the
+  commit is skipped when the staged files equal HEAD (it failed with an empty reason, since git prints "nothing to
+  commit" on stdout), and a commit failure shows git's stdout. A name ending in `.git` is refused.
 
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at

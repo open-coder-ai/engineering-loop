@@ -97,6 +97,34 @@ class ExistingProjectFolder(Base):
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.exists(settings))
 
+    def test_a_settings_file_identical_to_the_committed_one_needs_no_commit(self):
+        code, out, err = self.onboard("run", "--remote", "local", "--git-init")
+        self.assertEqual(code, 0, out + err)
+        specs = os.path.join(self.top, "proj-specs")
+        settings = os.path.join(specs, "proj", "engineering-loop.md")
+        before = self.git(specs, "rev-parse", "HEAD")
+        os.remove(settings)  # removed and not committed: the rerun writes the same file
+        code, out, err = self.onboard("run", "--remote", "local")
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(os.path.exists(settings))
+        self.assertEqual(self.git(specs, "rev-parse", "HEAD"), before)
+        self.assertEqual(self.git(specs, "status", "--porcelain").strip(), "")
+
+    def test_a_commit_that_fails_shows_what_git_printed_on_stdout(self):
+        plan = {"specs": self.project, "name": "proj"}
+        self.git(self.project, "init", "-q")
+        with open(os.path.join(self.project, "a.md"), "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        real = onboard_make.loop_paths.run_git
+
+        def run_git(folder, *args):
+            """Fail the commit with git's habit: the reason on stdout, nothing on stderr."""
+            return (1, "nothing to commit, working tree clean", "") if args[:1] == ("commit",) else real(folder, *args)
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(onboard_make.loop_paths, "run_git", run_git):
+            with self.assertRaises(onboard_make.StepFailed) as raised:
+                onboard_make.commit(plan, {"specs": self.project}, ["a.md"])
+        self.assertIn("nothing to commit", str(raised.exception))
+
     def test_the_folder_the_run_did_not_make_and_its_claim_stay(self):
         self.onboard("run", "--remote", "local", "--git-init")
         folder = os.path.join(self.top, "proj-specs", "proj")
@@ -136,12 +164,12 @@ class GitHubName(Base):
                 self.assertFalse(os.path.exists(os.path.join(self.top, name + "-specs")))
 
     def test_the_names_github_takes_are_accepted(self):
-        for name in ("proj", "my-proj_1.x", "A.b-c", "x" * 90):
+        for name in ("proj", "my-proj_1.x", "A.b-c", "x" * 90, "proj.github", "git", "a.git.b"):
             with self.subTest(name=name):
                 self.assertIsNone(onboard_remote.name_problem(name))
 
     def test_the_names_it_does_not_take_are_named(self):
-        for name in ("", ".", "..", "x?", "my proj", "a#b", "x%y", "a/b", "é", "x" * 101, "a\nb"):
+        for name in ("", ".", "..", "x?", "my proj", "a#b", "x%y", "a/b", "é", "x" * 101, "a\nb", "proj.git", "X.GIT", ".git"):
             with self.subTest(name=name):
                 self.assertTrue(onboard_remote.name_problem(name))
 

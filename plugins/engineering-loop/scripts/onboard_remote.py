@@ -60,9 +60,9 @@ def owner():
 def name_problem(name):
     """Return why GitHub would not take this as a repository name (it reads `?` as a query, escapes a space and keeps
     only letters, digits, `.`, `_` and `-`, at most 100, never `.` or `..`), or None when it takes it."""
-    if not NAME.match(name) or name in (".", "..") or len(name) > 100:
+    if not NAME.match(name) or name in (".", "..") or len(name) > 100 or name.lower().endswith(".git"):
         return (f"{name!r} is not a name GitHub takes for a repository (letters, digits, `.`, `_` and `-`, at most "
-                "100 characters)")
+                "100 characters, not ending in `.git`)")
     return None
 
 

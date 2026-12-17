@@ -161,10 +161,22 @@ def git_hooks(plan, undo):
 
 
 def commit(plan, paths, files):
-    """Commit the settings file (and the claim) on the specs repo's own branch; the last step, so it needs no undo."""
+    """Commit the settings file (and the claim) on the specs repo's own branch; the last step, so it needs no undo.
+    Files that equal HEAD (a rerun after the person removed only the settings file writes the same one) need none."""
     loop_paths.must(paths, "stage the settings file", "add", "--", *files)
-    loop_paths.must(paths, "commit the settings file", "commit", "-q", "-m",
-                    loop_paths.subject("onboard_settings", name=plan["name"]), "--", *files)
+    if loop_paths.run_git(paths["specs"], "diff", "--cached", "--quiet", "--", *files)[0] == 0:
+        return
+    result = []
+
+    def attempt():
+        """Commit once; keep git's whole answer (it prints "nothing to commit" and the like on stdout)."""
+        code, out, error = loop_paths.run_git(paths["specs"], "commit", "-q", "-m",
+                                              loop_paths.subject("onboard_settings", name=plan["name"]), "--", *files)
+        result[:] = [out, error]
+        return code, error
+    if loop_paths.waiting_out_index_lock(attempt)[0] != 0:
+        said = " ".join(text for text in result if text) or "git gave no reason"
+        raise StepFailed(f"could not commit the settings file in {plan['specs']}: {said}")
 
 
 def github_remote(plan):
