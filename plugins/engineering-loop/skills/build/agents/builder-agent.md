@@ -28,7 +28,7 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 - Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
   wrapper or code for later that nothing asks for
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
-  and run it in the same command (the gate refuses each)
+  and run it in the same command (the gate may refuse these)
 
 ## Red flags
 "The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"
@@ -36,7 +36,7 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 
 ## Do
 **Part 1, tests only:** as the test author agent does. Return the tests and
-`[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output. Wait.
+`[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output (read it first when it exists: a Write to an unread file fails). Wait.
 **Part 2, code:** as the implementer agent does. Return the changes and
-`[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output. Name any lint, test-runner, type-check or formatter config file you changed.
+`[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output (read it first when it exists: a Write to an unread file fails). Name any lint, test-runner, type-check or formatter config file you changed.
 **On a fix round,** before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.

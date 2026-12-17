@@ -26,8 +26,9 @@ ALLOWED = {
                                 "the snapshot's own environment, hooks off and fsmonitor off: it undoes a stopped command",
     ("loop_paths.py", "undo_unmerged"): "git reset --merge in a snapshot's private git folder, with the snapshot's own "
                                         "environment, hooks off and fsmonitor off: it undoes a conflict that left no state file",
-    ("loop_paths.py", "rollback"): "git reset --keep in a snapshot's private git folder, with the snapshot's own environment, "
-                                   "hooks off and fsmonitor off: it puts the work tree back where HEAD was after a refusal",
+    ("loop_paths_restore.py", "git_out"): "git reset --keep, ls-files, ls-tree and checkout-index in a snapshot's private git "
+                                           "folder, with the snapshot's own environment, hooks off and fsmonitor off: they "
+                                           "put the work tree and the staged files back where they were after a refusal",
     ("loop_paths.py", "merged_config"): "git config --file <private copy> applies the settings a command wrote, already "
                                         "checked against the allow-list, to a copy of the real config: it runs nothing",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
@@ -98,6 +99,7 @@ ALLOWED = {
     ("check_backlog_links.py", "descended"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("loop_md.py", "read_text"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("run_trace_read.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("command_log.py", "open_log"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("select_checks_read.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
