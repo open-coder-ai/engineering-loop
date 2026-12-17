@@ -63,6 +63,8 @@ DENIED_ON_PURPOSE = {
     'python "<scripts>/run_models.py" record value --model-explore value --model-write value --model-review value '
     '--model-lead value': "a standalone run records the person's models once at intake; an item session is launched "
                         "with them on flags",
+    'python "<scripts>/folder_backend.py" --state value snapshot <specs>/proj':
+        "folder mode: a snapshot is a person's step (an Allow prompt); an item session is never given it",
     "gh pr checks value": "ship step 4 is skipped in project mode: no pull request, no CI watch",
     "gh run rerun --failed": "ship step 5 is skipped in project mode: no pull request, no CI run",
     "gh issue list --json number,title": "spec step 1 by issue: a project item comes from the backlog",

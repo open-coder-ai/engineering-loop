@@ -19,8 +19,8 @@ change nothing else. As its last act, in every outcome, an item run writes `[spe
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
 A split is started from the production repo by the project lead (its skill, through `project_step.py`), or with the
-driver's own loop, `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` with `--split [split]`, which a
-person runs in their own terminal; when a background command ends before the driver, `status` then `resume` carries
+driver's own loop, `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` with `--split [split]`, which you
+run as a background command once the person says to start; when a background command ends before the driver, `status` then `resume` carries
 on. The driver starts one fresh session per feature and judges each from its `result.json`; the other commands are
 `resume`, `status`, `stop`, `finish`, `accept`, `unpark`, `clear-session`, `amend` (and `amend --cancel`), `reopen` and `ship`, and `resume` also takes `--lift-stop` and `--approval HASH`; each takes `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
 runs the same way without `--split` until P8 migrates it. The driver
