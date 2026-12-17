@@ -38,7 +38,7 @@ class ProjectLead(unittest.TestCase):
         self.assertIn("name: project-lead", read(SKILL).split("---\n", 2)[1].splitlines())
 
     def test_it_checks_then_starts_then_runs_each_item_then_finishes(self):
-        order = ['check_backlog.py" verify-approval [project]', 'preflight.py" check [project]', STEP + "start",
+        order = ['check_backlog.py" verify-approval [project]', 'preflight.py" check [specs repo]/[project]', STEP + "start",
                  STEP + "tip", STEP + "run --item [W00N]", STEP + "resume", STEP + "finish",
                  'project_verify.py" check [project folder]']
         places = [self.text.index(step) for step in order]
@@ -49,7 +49,7 @@ class ProjectLead(unittest.TestCase):
         self.assertIn("In a dry run, which says it is a sandbox and names its preflight "
                       "(`dry_run.py preflight [project]`), run that preflight in place of `preflight.py check`",
                       self.text)
-        self.assertLess(self.text.index('preflight.py" check [project]'), self.text.index("In a dry run"))
+        self.assertLess(self.text.index('preflight.py" check [specs repo]/[project]'), self.text.index("In a dry run"))
         self.assertLess(self.text.index("In a dry run"), self.text.index(STEP + "start"))
         named = dry_run_agent.lead_prompt("/specs/p", "/prod")
         self.assertIn("the preflight here is `python", named)

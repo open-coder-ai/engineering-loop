@@ -21,6 +21,17 @@ Version 0.3.67.
   - The fail line names a plain cause when the output shows one: a module only the user site holds (and the venv
     fix), a module nobody has, a command that needs the network, a python that cannot start in the box.
 
+
+Version 0.3.66.
+
+- SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
+  (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
+  Allow prompt names the address and the specs repo (read with the script's own parser), and the step runs in an agent's
+  shell only on that grant, once. It never changes or removes a remote, takes no path, `file:`, `ext::`, password,
+  non-ASCII-host or `..` address, and contacts nothing. The gate still refuses `git remote add` in a specs repo, so the
+  step is the only way. idea-to-pr names it when preflight check 3 fails for want of a remote (check 3's message names
+  it too), and the short folder form at project-lead step 1 and run is `[specs repo]/[project]/[split]`.
+
 Version 0.3.65.
 
 - DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.

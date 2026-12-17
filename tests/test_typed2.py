@@ -114,12 +114,12 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
         self.assertNotRegex(text, r"a person runs `[^`]*preflight\.py")
         self.assertRegex(text, r"Project mode: run `[^`]*preflight\.py\" check \[project folder\]` yourself")
         self.assertRegex(text_of("project-lead/SKILL.md"),
-                         r"`python \"[^`]*preflight\.py\" check \[project\]/\[split\]`; report each `fail`")
+                         r"`python \"[^`]*preflight\.py\" check \[specs repo\]/\[project\]/\[split\]`; report each `fail`")
 
     def test_every_stop_and_reopen_a_lead_meets_is_run_at_the_prompt(self):
         lead = text_of("project-lead/SKILL.md")
         self.assertIn("until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop", lead)
-        self.assertIn("`onboard.py doctor --fix` and `folder_backend.py snapshot`, run the same way.", lead)
+        self.assertIn("`onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.", lead)
         self.assertIn("`project_step.py reopen`, run at the permission prompt", lead)
         self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/SKILL.md"))
 
