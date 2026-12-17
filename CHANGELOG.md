@@ -32,6 +32,10 @@ Version 0.3.90.
     `PYTHONPYCACHEPREFIX`, a path that cannot exist, and `compileall` exits 1 with it (measured: exit 1 with it, 0
     without); check 6 already dropped that variable, which is why preflight passed and the tip did not. The suite
     drops it too.
+  - B3 (cloud S6): `retry` cleared a feature's `own_spec` mark, so the next `run` counted the `spec.md` the feature's
+    own spec stage had written as a file added after approval and stopped for a person, though the park said the
+    lead could retry. The mark belongs to the approval (it was approved without a `spec.md`), so `retry` keeps it.
+    An approved file that was edited, or another file added, still stops the run.
   - Tests: a foreign process under a foreign parent is told apart from one under the driver (H-LF2 4.4); a layout-2
     split with the real preflight under `start` passes, and fails when its command fails (H-RUN4S2 10). The line
     baseline of `project_run.py` is its line count (H-PREFLIGHT-6).

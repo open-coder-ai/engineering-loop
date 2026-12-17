@@ -411,7 +411,8 @@
   "test_preflight_missing_lines": 0.0,
   "test_project_step_exits": 7.1,
   "test_tip_cause": 3.5,
-  "test_project_step_repair_red": 5.1
+  "test_project_step_repair_red": 5.1,
+  "test_project_retry_own_spec": 14.1
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -8760,6 +8761,9 @@
   "test_tip_cause.Suite.test_a_passing_suite_leaves_no_cause": 0.018,
   "test_tip_cause.Suite.test_compileall_passes_under_the_steps_private_bytecode_folder": 0.052,
   "test_tip_cause.Suite.test_the_cause_keeps_the_last_lines_only": 0.02,
-  "test_tip_cause.Suite.test_the_suite_still_gets_the_other_variables_the_step_sets": 0.026
+  "test_tip_cause.Suite.test_the_suite_still_gets_the_other_variables_the_step_sets": 0.026,
+  "test_project_retry_own_spec.RetryKeepsOwnSpec.test_a_retry_and_the_next_run_need_no_person_though_the_session_wrote_spec_md": 6.814,
+  "test_project_retry_own_spec.RetryKeepsOwnSpec.test_an_approved_file_edited_after_the_retry_still_stops_the_run": 3.729,
+  "test_project_retry_own_spec.RetryKeepsOwnSpec.test_another_file_added_beside_the_spec_still_stops_the_run": 3.558
  }
 }
