@@ -10,7 +10,7 @@ import gate_sed
 import loop_paths
 from gate_trust_scripts import without_plugin_scripts
 from gate_trust_pathspec import landings
-from gate_trust_tar import HERE, tar_places
+from gate_trust_tar import HERE, UNKNOWN, tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -476,7 +476,9 @@ def plugin_words(program, args, folder):
     if program == "tar":
         places = tar_places(words)
         here = HERE in places and in_plugin(os.path.realpath(folder))
-        words = [word for word in places if word != HERE] + (["."] if here else [])
+        words = [word for word in places if word not in (HERE, UNKNOWN)] + (["."] if here else [])
+        if UNKNOWN in places:  # the archive or a list decides where it extracts: it could be the plugin
+            return plugin_refusal([PLUGIN_ROOT], folder, "tar, which extracts to names the archive or a list picks")
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]

@@ -9,7 +9,29 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.86.
+
+- GATE-FIX-4 (the tar hole, and three nits from the leftovers audit):
+  - H-GATE-FIX-3-10.2 (security): `gate_trust_tar` listed `--anchored`, `--wildcards`, `--no-anchored`, `--ignore-case`
+    and `--totals` as options that take a value, so `tar -x --anchored -C <plugin>/scripts -f a.tar` passed the plugin
+    guard and GNU tar 1.35 extracted into the plugin. The table is now GNU tar's own (`tar --usage`, each entry tried
+    against the real binary): 51 options that ask for a value, 6 that take one only as `--opt=value`, 113 that take
+    none; a short option that takes a value is one of `bCfFgHIKLNTVX` (it listed `M`, `B`, `s`, `R`, `Z` too, which
+    take none). A long option is read by its exact name or its one unique prefix (`--pax` is `--pax-option`, which takes
+    the next word). Also closed in the same module: a bundle whose value holds `=` (`-xfa=b.tar -C <plugin>`) was not
+    read at all; a `-C` after a `-C` is read from the first, as tar does (`-C /out -C ../plugin`); `--one-top-level=DIR`
+    is read from the last `-C`; and an extract whose target the archive or a list decides is refused (`-P`, and `-T` or
+    `--files-from` unless `--verbatim-files-from` is the last word on it, as a list can hold `-C` lines), as is an
+    extract with an option that is not in the table (tar may read the next word, or fail). `gate_trust.plugin_words`
+    turns that into a refusal. Measured against GNU tar 1.35 on 950 made-up command lines: 36 wrote into the plugin
+    folder and passed on main, none passes now.
+  - C-G3-22: `git fetch -P` (prune tags) is refused in a specs repo, as `-p` and `--prune-tags` were.
+  - C-G3-19: a plugin script word with backslashes is a plugin script on Windows, where they are the separator (it
+    stays not one elsewhere, where bash reads a backslash as an escape). Tested with an ntpath stand-in; a real Windows
+    run is unmeasured.
+  - C-S-n11: ship said the gate refuses a shell delete of `.run/`; it does only from the production repo. The text says
+    so, and `gate-layers.md` lists a delete started in the specs repo among what the gate does not see. The gate is
+    unchanged.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept
