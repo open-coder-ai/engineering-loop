@@ -18,6 +18,7 @@ SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 ASSETS = os.path.join(ROOT, "docs", "assets")
 GUARDRAILS = os.path.join(ROOT, "plugins", "engineering-loop", "guardrails")
 GUARDS_H = 34
+PACK = "loop-basics"  # the guard-scan pack whose checks are counted (the tests name it through this, not by id)
 NAME = "skills-and-agents"
 WIDTH, MARGIN, GAP, COLUMNS = 880, 24, 12, 5
 SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 15, 26, 6, 40
@@ -128,7 +129,7 @@ def guard_counts():
         guards = len(json.load(handle)["refuses"])
     with open(os.path.join(GUARDRAILS, "packs.json"), encoding="utf-8") as handle:
         packs = {pack["id"]: pack for pack in json.load(handle)["packs"]}
-    return guards, len(packs["loop-basics"]["checks"])
+    return guards, len(packs[PACK]["checks"])
 
 
 def build():

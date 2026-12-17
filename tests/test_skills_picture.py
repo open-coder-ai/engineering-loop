@@ -103,11 +103,11 @@ class Words(unittest.TestCase):
 class Guards(unittest.TestCase):
     """The row of guard counts says what the guardrail files say, so it cannot go stale."""
 
-    def test_the_row_counts_the_refuses_rows_and_the_loop_basics_checks_read_from_the_json_files(self):
+    def test_the_row_counts_the_refuses_rows_and_the_scan_pack_checks_read_from_the_json_files(self):
         guardrails = os.path.join(PLUGIN, "guardrails")
         refuses = json.loads(read(guardrails, "prevent.json"))["refuses"]
         packs = {pack["id"]: pack for pack in json.loads(read(guardrails, "packs.json"))["packs"]}
-        checks = packs["loop-basics"]["checks"]
+        checks = packs[gen.PACK]["checks"]
         row = picture()["guards"]
         self.assertEqual(row["text"], f"{len(refuses)} always-on guards \u00b7 {len(checks)} scan checks")
         self.assertEqual(row["counts"], {"guards": len(refuses), "checks": len(checks)})
