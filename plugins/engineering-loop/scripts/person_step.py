@@ -27,6 +27,15 @@ import loop_paths
 import person_step_lock
 from person_step_lead import LEADING, lead_words  # noqa: F401
 from person_step_lock import LOCK_NAME, LOCK_STALE, LOCK_TRIES, LOCK_WAIT, GrantError, stale, take_over  # noqa: F401
+from person_step_script import (  # noqa: F401
+    LIVE,
+    PYTHON,
+    PYTHON_VALUE_FLAGS,
+    locate_script,
+    own_script,
+    script_call,
+    script_word,
+)
 from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
@@ -41,9 +50,6 @@ GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line
 LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
-PYTHON = re.compile(r"python[\d.]*w?|py|pypy[\d.]*")
-PYTHON_VALUE_FLAGS = ("-W", "-X", "--check-hash-based-pycs")
-LIVE = re.compile(r"[$`]")  # a word the shell would still change: the prompt would not show what runs
 
 
 def home():
@@ -75,40 +81,6 @@ def step_of(tokens):
         return None
     flags = FLAGGED.get(words[0])
     return (called[0], words) if flags is None or any(word.split("=")[0] in flags for word in words[1:]) else None
-
-
-def script_call(tokens, names):
-    """Return (script, its words after the script) when a simple command runs one of the named scripts, else None.
-
-    A python interpreter with its options, then the script's path; or the script itself as the program; or -m and
-    the module's name.
-    """
-    def named(word):
-        """Return the script a word names among the names, else None."""
-        base = re.split(r"[/\\]", word)[-1]
-        return next((script for script in names if base.casefold() == script.casefold()), None)
-
-    program = re.split(r"[/\\]", tokens[0])[-1].lower()
-    program = re.sub(r"\.exe$", "", program)
-    script, rest = named(tokens[0]), tokens[1:]
-    if not script and PYTHON.fullmatch(program):
-        index, module = 1, False
-        while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
-            flag = tokens[index]
-            if flag == "--":
-                index += 1
-                break
-            if flag == "-m" or flag.startswith("-") and not flag.startswith("--") and flag.endswith("m"):
-                module = True
-                index += 1
-                break
-            if re.fullmatch(r"-[A-Za-z]*c.*", flag):
-                return None  # code given inline is not a script call
-            index += 2 if flag in PYTHON_VALUE_FLAGS else 1
-        if index < len(tokens):
-            script = named(tokens[index] + ".py" if module else tokens[index])
-            rest = tokens[index + 1:]
-    return (script, list(rest)) if script else None
 
 
 def line_digest(script, words, folder):
