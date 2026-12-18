@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.118.
+Version 0.3.120.
+
+- CHECKS-FIX-2: a test added to a class from outside it (`Checks.test_works = ...`) is no longer taken for a helper, so
+  its file needs a red record (an attribute inside a function stays data). The spec-stage size report no longer says
+  the plan challenger is skipped for a small class: the plan stage decides. A failed Install that is denied a folder
+  outside the clone (`npm install` into `/usr/lib/node_modules`) gets a plain cause. `check_backlog.py` exits 2 and
+  names the file for a backlog file that is not UTF-8, instead of a traceback. The widened test names (`*-test.*`,
+  `tests.py`) stay, with a test for each form. H-PERF-9.2 (quadratic `<!--` removal) was not reproduced on main:
+  80 KB of `<!--` takes 0.037 s.
 
 - GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
   `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,

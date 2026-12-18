@@ -105,10 +105,13 @@ def lone_task_is_small(plan_text):
 def report(name, plan_text=None):
     """Return the lines that say what the class decides: the critic and challenger rounds and the quick path."""
     rounds = FIX_ROUNDS[name]
-    quick = name == "small" and (plan_text is None or lone_task_is_small(plan_text))
+    quick = name == "small" and plan_text is not None and lone_task_is_small(plan_text)
+    undecided = name == "small" and plan_text is None  # at the spec stage no plan says how many tasks there are
+    challenger = ("skipped (small class, one small task)" if quick else
+                  f"up to {rounds} fix round(s), or skipped when the plan has one small task (the plan stage decides)"
+                  if undecided else f"up to {rounds} fix round(s); a round with no blocking finding ends it")
     return [f"spec critic: up to {rounds} fix round(s), then stop; a round with no blocking finding ends the review",
-            "plan challenger: " + ("skipped (small class, one small task)" if quick else
-                                   f"up to {rounds} fix round(s); a round with no blocking finding ends it"),
+            "plan challenger: " + challenger,
             "never skipped by size: tests first, red records, the security review, the plan reviewer, the verifier"]
 
 

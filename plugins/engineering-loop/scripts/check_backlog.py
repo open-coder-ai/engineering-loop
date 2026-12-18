@@ -12,7 +12,7 @@ import sys
 import approval_chain
 import loop_paths
 import person_step
-from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
+from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
 from check_backlog_text import (
     EMPTY, FIELDS, HIDDEN, ID_FORMS, after_of, budget_bad, budget_minus, folder_of, goals_of, is_empty, item_hours,
     link_findings, parse_feature, parse_items, preflight_field, preflight_value, read_features,

@@ -153,6 +153,14 @@ def read_text(path):
         raise NotUtf8(path, error) from None
 
 
+def read_text_or_stop(path):
+    """Return read_text(path); a file that is not UTF-8 stops the command (exit 2) naming it, with no traceback."""
+    try:
+        return read_text(path)
+    except NotUtf8 as error:
+        stop(str(error))
+
+
 def write_atomic(path, text):
     """Write a text file whole or not at all: a temporary file beside it, then a rename over it."""
     folder = os.path.dirname(os.path.abspath(path))
