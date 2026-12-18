@@ -7,6 +7,7 @@ test_gate_plugin_script_run
 test_gate_plugin_subcommand
 test_gate_positional_writes
 test_gate_split
+test_hook_failure_modes
 test_hook_no_python
 test_hook_no_python_project
 test_hook_seen_count

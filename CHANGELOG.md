@@ -9,8 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.120.
+Version 0.3.121.
 
+- HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
+  it through before; checked against code.claude.com/docs/en/hooks). Codex, OpenCode and Devin are recorded as the
+  vendors' docs describe them (Codex fail-open, the OpenCode V1 gate may not load on V2, Devin has blocking
+  PreToolUse hooks); those three are "unverified against docs" here (the doc hosts were unreachable), and no V2
+  OpenCode or Devin hook file is shipped.
 - CHECKS-FIX-2: a test added to a class from outside it (`Checks.test_works = ...`) is no longer taken for a helper, so
   its file needs a red record (an attribute inside a function stays data). The spec-stage size report no longer says
   the plan challenger is skipped for a small class: the plan stage decides. A failed Install that is denied a folder

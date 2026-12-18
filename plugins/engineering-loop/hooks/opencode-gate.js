@@ -1,6 +1,8 @@
 // The engineering loop's gate as an OpenCode plugin: before a tool runs, the gate judges it, and a refusal is thrown.
 // OpenCode reads a refusal from this hook as a thrown Error (V1 plugin API, `tool.execute.before`); there is no JSON
-// form. Keep this file beside the plugin's scripts/ folder (symlink it into .opencode/plugins/); it runs only the gate.
+// form. V1 only: OpenCode's docs say V1 plugins do not run in V2, so on a V2 OpenCode this gate may not load
+// (unverified against docs here; no V2 file is shipped).
+// Keep this file beside the plugin's scripts/ folder (symlink it into .opencode/plugins/); it runs only the gate.
 import { spawnSync } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
