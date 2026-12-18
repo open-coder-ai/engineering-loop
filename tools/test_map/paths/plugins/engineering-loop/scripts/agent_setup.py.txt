@@ -1,1 +1,2 @@
 test_agent_setup
+test_figure

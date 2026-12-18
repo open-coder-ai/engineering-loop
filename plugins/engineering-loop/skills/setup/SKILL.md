@@ -74,8 +74,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    print it word for word (the agent and OS it detected, the native settings it would write, the Chock offer with
    its commands, the loop gates that stay on, what the loop relies on). Ask **once**, one question with two yes/no
    answers: write the native settings (only Claude Code has any in this release; skip when it says none) and keep
-   the Chock offer's commands for the person to run (never run them). Then run `agent_setup.py apply --native
-   yes|no --chock yes|no`; it merges, never replaces, and refuses an unreadable settings file with its fix. It never
+   the Chock offer's commands for the person to run (never run them). Then run `agent_setup.py apply --native [answer]
+   --chock [answer]` (yes or no each); it merges, never replaces, and refuses an unreadable settings file with its fix. It never
    installs anything, and the loop's gates stay on for every agent and every OS.
 The steps below are the reference for a case the script does not take: `--new`, a template, folder mode, a specs repo
 the person clones from a remote, an existing settings file, a specs folder they name.

@@ -17,6 +17,7 @@ import sys
 
 import loop_md
 import process_ancestry
+from loop_md import console_replace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TABLE = os.path.join(HERE, "guardrails_agents.json")
@@ -197,6 +198,7 @@ def apply(repo, native, chock, agent, osk, data=None):
 
 def main(argv=None):
     """Run `show` or `apply`; return the exit code."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("show", "apply"):
