@@ -146,6 +146,9 @@ def write(args):
         return 1
     if os.path.exists(path) and not started:
         print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
+    if not kind and not any(event["kind"] == "stage" and event.get("stage") == "ship" for event in events):
+        add_event(args.spec_dir, "stage", {"stage": "ship"})  # write runs in ship: the stage row needs no lead record
+        events = load(args.spec_dir)
     # the file is the summary sub-agent's text; the template stands in when none was written
     text = read_text(path if os.path.exists(path) else TEMPLATE)
     result = getattr(args, "result", None)
