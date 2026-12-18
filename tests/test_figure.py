@@ -320,11 +320,12 @@ class ProjectFigure(unittest.TestCase):
         self.assertIn({"from": "delivery", "to": "lead"},
                       [{"from": arrow["from"], "to": arrow["to"]} for arrow in self.figure["arrows"]])
 
-    def test_the_persons_three_steps_are_drawn(self):
+    def test_the_persons_steps_are_drawn(self):
         text = {card["id"]: card["line"] for card in self.cards}
         self.assertIn("Your first step", text["folder"])
         self.assertIn("Your second step", text["parked"])
-        self.assertIn("Your third step", text["merge"])
+        self.assertIn("Your last step", text["merge"])
+        self.assertIn("steps are four", text["merge"])
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
@@ -427,9 +428,9 @@ class GuardrailsFigure(unittest.TestCase):
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
 
-    def test_the_run_step_and_the_persons_three_steps_are_drawn(self):
+    def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
         names = {box["id"]: box["name"] for box in self.figure["boxes"]}
-        self.assertEqual([names[one][0] for one in ("approve", "unpark", "merge")], ["1", "2", "3"])
+        self.assertEqual([names[one][0] for one in ("approve", "unpark", "allow", "merge")], ["1", "2", "3", "4"])
         self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
         gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
         self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])
@@ -471,7 +472,8 @@ class HeroFigure(unittest.TestCase):
         self.assertEqual((steps[0]["t"], steps[-1]["t"]), ("idea", "you merge"))
         for step in steps:
             self.assertEqual(bool(step.get("you")), step["t"].startswith("you "), step["t"])
-        self.assertIn("three", self.figure["aside"])
+        self.assertIn("four", self.figure["aside"])
+        self.assertIn("first push", self.figure["aside"])
 
     def test_the_ring_is_what_one_run_step_does_in_the_order_of_the_project_figure(self):
         ring = self.figure["ring"]
