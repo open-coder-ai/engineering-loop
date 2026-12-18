@@ -1,3 +1,4 @@
 test_agent_packaging
 test_headless_agents
+test_hook_failure_modes
 test_runs_and_witness
