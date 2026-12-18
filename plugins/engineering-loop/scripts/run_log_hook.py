@@ -11,7 +11,9 @@ import sys
 import traceback
 from types import SimpleNamespace
 
+import run_log_ask as ask
 import run_log_background as back
+import run_log_reply as saver
 
 MARK = re.compile(r"^[ \t>*-]*RUN-LOG:[ \t]*(.*)$", re.MULTILINE)
 KEYS = ("spec", "stage", "agent", "task", "findings", "head", "model")
@@ -165,11 +167,12 @@ def pre(args):
     return f"start not recorded ({reason})", 0
 
 
-def returned(args, ran, events):
+def returned(args, ran, events, reply=None):
     """Record an agent's return, only when its start was recorded and, with a findings file, when it is saved and its
     count holds. Return (the words to print after the label, whether the start is now closed)."""
     import collect_run_summary_agent as agent
     import collect_run_summary_findings as findings
+    import collect_run_summary_log as log
     import collect_run_summary_record as record
     from collect_run_summary_close import keep_tokens
     took = f" {taken(ran)}" if ran is not None else ""
@@ -178,6 +181,12 @@ def returned(args, ran, events):
         return f"done{took}; no start was recorded for it, so its return is not recorded", False
     if args.findings_file and not os.path.isfile(findings.findings_target(args.spec_dir, args.findings_file)):
         quiet(keep_tokens, args)  # the save that records the return comes later: keep what the tool said
+        if reply:
+            saved, lines = saver.save(args, reply, quiet)
+            if saved and not record.open_runs(log.load_or_empty(args.spec_dir)).get((args.stage, args.agent)):
+                return f"done{took}; reply saved and recorded", True
+            if not saved:
+                return f"done{took}; reply not saved ({'; '.join(lines[-2:])}); send it back to the agent", False
         return f"done{took}; reply not saved yet: save it, then run end --findings-file {args.findings_file}", False
     if not args.findings_file and any(file for task, file in open_starts if task == args.task):
         return f"done{took}; its start named a findings file: add findings= to the RUN-LOG line", False
@@ -199,7 +208,7 @@ def post(call, args):
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
     args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
-    return returned(args, duration(call, args, events), events)[0], 0
+    return returned(args, duration(call, args, events), events, saver.reply_text(call))[0], 0
 
 
 def notice(text, code=0):
@@ -236,6 +245,8 @@ def main(argv=None, stdin=None):
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:
             back.note_lead(call, args.spec_dir, quiet)
+        if code == 0:
+            ask.note_questions(call, args.spec_dir)
         return notice("; ".join([f"{label} {text}", *closed]), code)
     except BaseException as error:  # noqa: BLE001  fail open: a hook that breaks must never stop the agent call
         traceback.print_exc(file=sys.stderr)
