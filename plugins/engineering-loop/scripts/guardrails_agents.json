@@ -1,0 +1,1727 @@
+{
+ "about": "Per-agent guarantee table: for each of 9 agents and 17 guarantees, the call (native setting, Chock policy ids, loop gate, relies-on, gap), with cells whose source is unverified marked. Read by agent_setup.py; the messages stay in the code. Written 2026-12-18 from the vendors' docs as recorded then; (u) means unverified.",
+ "kinds": {
+  "native": "the agent's own setting",
+  "chock": "opt-in Chock policy, never installed by setup",
+  "loop": "a loop gate that stays on",
+  "relies": "the developer's repo protection; the loop builds none",
+  "gap": "no cover on this agent"
+ },
+ "guarantees": {
+  "1": "No push to the default branch, no force push",
+  "2": "No agent pull-request merge or approve",
+  "3": "Secret files (.env, keys)",
+  "4": "Secret content",
+  "5": "Write-protect agent config and hooks",
+  "6": "Write-protect .git (hooks, config, hooksPath)",
+  "7": "Write-protect loop state files",
+  "8": "Locked acceptance tests and test weakening",
+  "9": "Dependency changes",
+  "10": "Network egress",
+  "11": "Destructive commands",
+  "12": "Turn, budget and time caps",
+  "13": "Fresh context per item",
+  "14": "Diff ceiling",
+  "15": "No permission-bypass mode, no unguarded agent spawn",
+  "16": "Hidden or injected text in issue text",
+  "17": "Verify exact commit, tests, receipt, grants, branch moves, spec-first"
+ },
+ "relies_on": [
+  "a ruleset or branch protection on the default branch and on loop/** and project/** (no force push, no deletion)",
+  "a required status check, so CI cannot be skipped",
+  "push protection or gitleaks for secrets in commits",
+  "a dependency review action",
+  "approval rules, and whether a solo owner may bypass them",
+  "the scope of the token the agent holds"
+ ],
+ "claude_native": {
+  "deny": [
+   "Bash(git push --force*)",
+   "Bash(git push*main*)",
+   "Bash(gh pr merge *)",
+   "Bash(gh pr review*)",
+   "Bash(gh api*)",
+   "Read(./.env*)",
+   "Read(**/*.pem)",
+   "Bash(rm -rf*)",
+   "Bash(git reset --hard*)"
+  ],
+  "permissions": {
+   "disableBypassPermissionsMode": "disable",
+   "disableAutoMode": "disable"
+  },
+  "sandbox": {
+   "enabled": true
+  },
+  "sandbox_not_on": [
+   "windows"
+  ]
+ },
+ "agents": {
+  "claude": {
+   "display": "Claude Code",
+   "fail_mode": "fails OPEN on timeout or other exit unless the hook sets onFailure block (v2.1.295+); the shipped hook gets it in HOOK-FIX",
+   "native_windows": "Hooks and deny rules work; the sandbox does NOT (WSL2 only), so guarantees 5, 6 and 10 fall to Chock or the loop gate; hook shell on Windows (u)",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "permissions.deny Bash(git push --force*), Bash(git push*main*) (prefix patterns are fragile)"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-main-branch",
+       "block-destructive-commands"
+      ]
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "permissions.deny Bash(gh pr merge *), Bash(gh pr review*), Bash(gh api*) (misses some gh api spellings)"
+     },
+     {
+      "kind": "loop",
+      "text": "gate_ghwrites stays for spellings"
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "permissions.deny Read(./.env*), Read(**/*.pem); sandbox"
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "native",
+      "text": "sandbox denyWrite and protected paths .claude, .mcp.json (prompt, not absolute); managed allowManagedHooksOnly"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ],
+      "text": "native Windows has no sandbox"
+     }
+    ],
+    "6": [
+     {
+      "kind": "native",
+      "text": "sandbox protects .git/hooks and .git/config (Bash only, not file tools; auto mode may rerun outside the sandbox)"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ]
+     },
+     {
+      "kind": "loop",
+      "text": "gate_gitconfig and gate_commands on native Windows"
+     }
+    ],
+    "7": [
+     {
+      "kind": "native",
+      "text": "permissions.deny Edit(<state>) and Write(<state>), sandbox denyWrite (loop script writes must be carved out (u))",
+      "unverified": true
+     },
+     {
+      "kind": "loop",
+      "text": "gate_records for Bash writes where no sandbox"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked (no Chock policy is spec-bound)"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional, weakening only"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     },
+     {
+      "kind": "relies",
+      "text": "dependency review action (private-repo availability (u))",
+      "unverified": true
+     },
+     {
+      "kind": "loop",
+      "text": "check_dependencies stays only if a reviewer needs the list"
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox network.allowedDomains (macOS, Linux, WSL2)"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unapproved-egress"
+      ],
+      "text": "native Windows"
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "permissions.deny Bash(rm -rf*), Bash(git reset --hard*)"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-destructive-commands"
+      ]
+     }
+    ],
+    "12": [
+     {
+      "kind": "native",
+      "text": "--max-turns, --max-budget-usd (print mode only), subagent maxTurns; wall clock (u)",
+      "unverified": true
+     },
+     {
+      "kind": "loop",
+      "text": "run budget (80 agent runs)"
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "one headless call per item (claude -p); subagent own window, isolation: worktree"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "commit gate, size not file count (u)",
+      "unverified": true
+     }
+    ],
+    "15": [
+     {
+      "kind": "native",
+      "text": "permissions.disableBypassPermissionsMode, disableAutoMode"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unguarded-agent-spawn"
+      ]
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop",
+      "text": "scrub_content (Chock block-invisible-unicode and scan-hidden-content check files, not issue text)"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop",
+      "text": "all agents"
+     },
+     {
+      "kind": "relies",
+      "text": "required status check and ruleset on loop/** and project/**"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "plugin",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "protect-agent-config",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "extra_native_windows": [
+     "block-unapproved-egress"
+    ],
+    "commands": [
+     "/plugin marketplace add open-coder-ai/chock-claude-plugins",
+     "/plugin install <id>@chock"
+    ],
+    "remove": "claude plugin uninstall <id>@chock"
+   }
+  },
+  "codex": {
+   "display": "Codex CLI",
+   "fail_mode": "fails OPEN (no onFailure in the schema); hosted tools cannot be hooked; the hook needs /hooks trust",
+   "native_windows": "Native Windows sandbox: guarantees 5, 6 and 10 are native",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-main-branch",
+       "block-destructive-commands"
+      ],
+      "text": "no per-command deny found (u)",
+      "unverified": true
+     }
+    ],
+    "2": [
+     {
+      "kind": "loop",
+      "text": "no deny rules (u)",
+      "unverified": true
+     },
+     {
+      "kind": "relies",
+      "text": "token scope"
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "permission profile deny-read **/.env*"
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "native",
+      "text": "workspace-write keeps .codex and .agents read-only"
+     }
+    ],
+    "6": [
+     {
+      "kind": "native",
+      "text": ".git read-only in workspace-write"
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop",
+      "text": "no path deny (u)",
+      "unverified": true
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox network policy (native Windows sandbox exists)"
+     }
+    ],
+    "11": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-destructive-commands"
+      ]
+     }
+    ],
+    "12": [
+     {
+      "kind": "loop",
+      "text": "no flag found (u)",
+      "unverified": true
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "codex exec per item"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "commit gate, size not file count (u)",
+      "unverified": true
+     }
+    ],
+    "15": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unguarded-agent-spawn"
+      ]
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "plugin",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "protect-agent-config",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "add to ~/.codex/config.toml: [marketplaces.chock-codex] with source_type = \"git\" and source = \"https://github.com/open-coder-ai/chock-codex-plugins.git\"",
+     "install <id> in the Plugins UI",
+     "approve the hooks in /hooks (hash-bound; an update voids trust)"
+    ],
+    "note": "Codex gates run at Stop only",
+    "remove": "remove in the Plugins UI and delete the table"
+   }
+  },
+  "cursor": {
+   "display": "Cursor",
+   "fail_mode": "BLOCKS only with failClosed:true; default open",
+   "native_windows": "Hooks: C:\\ProgramData\\Cursor\\hooks.json; sandbox on Windows (u)",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-main-branch",
+       "block-destructive-commands"
+      ],
+      "text": "hook failClosed:true"
+     },
+     {
+      "kind": "native",
+      "text": "native deny for the Agents Window (u)",
+      "unverified": true
+     }
+    ],
+    "2": [
+     {
+      "kind": "loop",
+      "text": "deny rules (u)",
+      "unverified": true
+     }
+    ],
+    "3": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-secret-store-reads",
+       "scan-secret-files"
+      ],
+      "text": "native deny (u)",
+      "unverified": true
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "native",
+      "text": "sandbox protects .cursorignore and agent config; team policy cannot be weakened locally"
+     }
+    ],
+    "6": [
+     {
+      "kind": "native",
+      "text": "sandbox protects .git/config and .git/hooks"
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox blocks network by default (Windows (u)); cloud agents run in VMs",
+      "unverified": true
+     }
+    ],
+    "11": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-destructive-commands"
+      ]
+     }
+    ],
+    "12": [
+     {
+      "kind": "loop",
+      "text": "(u)",
+      "unverified": true
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "cursor-agent legacy CLI (flags (u)); cloud agent per task",
+      "unverified": true
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "commit gate, size not file count (u)",
+      "unverified": true
+     }
+    ],
+    "15": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unguarded-agent-spawn"
+      ]
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "plugin",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "protect-agent-config",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "Dashboard > Plugins > Add Marketplace > Import from Repo https://github.com/open-coder-ai/chock-cursor-plugins (admin on Enterprise), or copy cursor/<id>/ to ~/.cursor/plugins/local/<id>/ and Reload Window"
+    ],
+    "note": "set failClosed:true for fail-closed",
+    "remove": "remove in Customize or delete the folder"
+   }
+  },
+  "copilot": {
+   "display": "GitHub Copilot",
+   "fail_mode": "BLOCKS on non-zero exit; a timeout fails OPEN",
+   "native_windows": "CLI sandbox supports Windows; guarantee 10 native",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "CLI --deny-tool on git push (pattern syntax (u)); cloud agent pushes only to a copilot/ branch",
+      "unverified": true
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "cloud agent cannot approve, merge or mark ready; CLI --deny-tool 'shell(gh pr merge)' (syntax (u))",
+      "unverified": true
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "sandbox filesystem policy deny paths (read-deny syntax (u))",
+      "unverified": true
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secret-files"
+      ]
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ],
+      "text": "built-in protection (u); CLI policy hooks root-owned in /etc/github-copilot/policy.d (CLI only)",
+      "unverified": true
+     }
+    ],
+    "6": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ],
+      "text": ".git protection (u)",
+      "unverified": true
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox network policy, --allow-url (CLI: macOS, Linux, Windows); cloud agent firewall"
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "--deny-tool"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-destructive-commands"
+      ]
+     }
+    ],
+    "12": [
+     {
+      "kind": "native",
+      "text": "--max-autopilot-continues, --max-ai-credits (soft); cloud job timeout"
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "copilot -p per item"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "commit gate, size not file count (u)",
+      "unverified": true
+     }
+    ],
+    "15": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unguarded-agent-spawn"
+      ]
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "plugin",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "protect-agent-config",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "copilot plugin marketplace add open-coder-ai/chock-claude-plugins",
+     "copilot plugin install <id>@chock (install spelling (u): the record gives only uninstall forms)"
+    ],
+    "note": "cloud agent: only the git-hook and CI route applies",
+    "remove": "copilot plugin uninstall <id>@chock"
+   }
+  },
+  "gemini": {
+   "display": "Gemini CLI",
+   "fail_mode": "fails OPEN (only exit 2 blocks)",
+   "native_windows": "Native low-integrity Windows sandbox",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "policy TOML deny with commandPrefix git push (user or admin tier; workspace tier broken, issue 18186)"
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "policy deny commandPrefix gh pr merge"
+     },
+     {
+      "kind": "loop",
+      "text": "gh api"
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "policy deny read_file argsPattern (read-tool coverage (u))",
+      "unverified": true
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secret-files"
+      ]
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ],
+      "text": "self-protection (u)",
+      "unverified": true
+     },
+     {
+      "kind": "native",
+      "text": "admin settings tier"
+     }
+    ],
+    "6": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ]
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox proxy (Seatbelt or containers); Windows native sandbox exists, its network control (u)",
+      "unverified": true
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "policy deny commandPrefix"
+     }
+    ],
+    "12": [
+     {
+      "kind": "native",
+      "text": "model.maxSessionTurns, sub-agent max_turns, timeout_mins; no cost cap"
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "gemini -p per item"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "commit gate, size not file count (u)",
+      "unverified": true
+     }
+    ],
+    "15": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "repo",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "pip install \"chock @ git+https://github.com/open-coder-ai/chock@<sha>\"",
+     "chock init .",
+     "chock add <id> --ref <catalog-commit> --verify-sha <sha256>",
+     "chock sync --repo . --ci",
+     "commit; each clone then runs: chock sync --repo ."
+    ],
+    "note": "git-hook and CI gates only, no pre-tool layer; whether chock emits a pre-tool deny here is (u)",
+    "remove": "chock remove <id>"
+   }
+  },
+  "droid": {
+   "display": "Factory Droid",
+   "fail_mode": "fails OPEN",
+   "native_windows": "MXC sandbox or WSL2 (Beta)",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "commandBlocklist (never runs, even with skip-permissions)"
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "commandBlocklist gh pr merge"
+     },
+     {
+      "kind": "loop",
+      "text": "gh api"
+     }
+    ],
+    "3": [
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secret-files",
+       "block-secret-store-reads"
+      ],
+      "text": "no file-path rules found"
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "native",
+      "text": "sandbox denyWrite (Beta, opt-in); managed allowManagedHooksOnly"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ]
+     }
+    ],
+    "6": [
+     {
+      "kind": "native",
+      "text": "sandbox denyWrite .git"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ]
+     }
+    ],
+    "7": [
+     {
+      "kind": "native",
+      "text": "denyWrite (sandbox only)"
+     },
+     {
+      "kind": "loop",
+      "text": "elsewhere"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "sandbox allowedDomains (Beta, opt-in; Windows MXC or WSL2)"
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "commandBlocklist"
+     }
+    ],
+    "12": [
+     {
+      "kind": "loop",
+      "text": "(u); only the --auto level",
+      "unverified": true
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "droid exec per item; custom droids fresh"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "route C"
+     }
+    ],
+    "15": [
+     {
+      "kind": "native",
+      "text": "commandBlocklist for --skip-permissions-unsafe; managed"
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "repo",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "pip install \"chock @ git+https://github.com/open-coder-ai/chock@<sha>\"",
+     "chock init .",
+     "chock add <id> --ref <catalog-commit> --verify-sha <sha256>",
+     "chock sync --repo . --ci",
+     "commit; each clone then runs: chock sync --repo ."
+    ],
+    "note": "git-hook and CI gates only, no pre-tool layer; whether chock emits a pre-tool deny here is (u)",
+    "remove": "chock remove <id>"
+   }
+  },
+  "kimi": {
+   "display": "Kimi Code",
+   "fail_mode": "fails OPEN (30 s default timeout allows)",
+   "native_windows": "No sandbox; hooks only; Windows (u)",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-main-branch",
+       "block-destructive-commands"
+      ],
+      "text": "git-hook route only; no native rules; hook config lives in agent-editable ~/.kimi/config.toml"
+     }
+    ],
+    "2": [
+     {
+      "kind": "loop",
+      "text": "no rules"
+     }
+    ],
+    "3": [
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secret-files"
+      ],
+      "text": "route C, commit only"
+     },
+     {
+      "kind": "gap",
+      "text": "read side"
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "loop",
+      "text": "hooks live in ~/.kimi/config.toml, outside the repo; managed settings (u); Chock cannot guard it",
+      "unverified": true
+     }
+    ],
+    "6": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ],
+      "text": "git hook"
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "gap",
+      "text": "no sandbox; no Chock plugin"
+     }
+    ],
+    "11": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-destructive-commands"
+      ],
+      "text": "commit and push only"
+     },
+     {
+      "kind": "gap",
+      "text": "shell"
+     }
+    ],
+    "12": [
+     {
+      "kind": "native",
+      "text": "loop_control.max_steps_per_turn"
+     },
+     {
+      "kind": "loop",
+      "text": "cost and wall clock"
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "kimi --print -p, but print mode implies --afk (auto-approves everything, hooks only)"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "route C"
+     }
+    ],
+    "15": [
+     {
+      "kind": "loop",
+      "text": "--yolo and --afk"
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "repo",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "pip install \"chock @ git+https://github.com/open-coder-ai/chock@<sha>\"",
+     "chock init .",
+     "chock add <id> --ref <catalog-commit> --verify-sha <sha256>",
+     "chock sync --repo . --ci",
+     "commit; each clone then runs: chock sync --repo ."
+    ],
+    "note": "git-hook and CI gates only, no pre-tool layer; whether chock emits a pre-tool deny here is (u)",
+    "remove": "chock remove <id>"
+   }
+  },
+  "opencode": {
+   "display": "OpenCode",
+   "fail_mode": "not documented (u); the V1 plugin does not load in V2 (HOOK-FIX)",
+   "native_windows": "No sandbox; MDM through the Windows registry",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "permission shell rule deny on git push*"
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "shell deny gh pr *"
+     },
+     {
+      "kind": "loop",
+      "text": "gh api"
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "read permission deny on *.env*"
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ],
+      "text": "no write-protect found (u)",
+      "unverified": true
+     },
+     {
+      "kind": "native",
+      "text": "managed config or MDM outranks project"
+     }
+    ],
+    "6": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ]
+     }
+    ],
+    "7": [
+     {
+      "kind": "native",
+      "text": "edit deny glob"
+     },
+     {
+      "kind": "loop",
+      "text": "shell"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "gap",
+      "text": "no sandbox; no Chock plugin"
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "shell deny rules"
+     }
+    ],
+    "12": [
+     {
+      "kind": "loop",
+      "text": "(u); Console budgets are a cloud product",
+      "unverified": true
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "opencode run per item"
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "route C"
+     }
+    ],
+    "15": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "repo",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "pip install \"chock @ git+https://github.com/open-coder-ai/chock@<sha>\"",
+     "chock init .",
+     "chock add <id> --ref <catalog-commit> --verify-sha <sha256>",
+     "chock sync --repo . --ci",
+     "commit; each clone then runs: chock sync --repo ."
+    ],
+    "note": "git-hook and CI gates only, no pre-tool layer; whether chock emits a pre-tool deny here is (u)",
+    "remove": "chock remove <id>"
+   }
+  },
+  "devin": {
+   "display": "Devin",
+   "fail_mode": "fails OPEN; the shipped record said CI only, which is wrong (HOOK-FIX)",
+   "native_windows": "Sandbox WSL2 only; guarantees 5, 6 and 10 are Chock or loop gate on native Windows",
+   "guarantees": {
+    "1": [
+     {
+      "kind": "native",
+      "text": "permission deny rules (team-enforced deny has top priority)"
+     }
+    ],
+    "2": [
+     {
+      "kind": "native",
+      "text": "deny rules"
+     },
+     {
+      "kind": "loop",
+      "text": "gh api"
+     }
+    ],
+    "3": [
+     {
+      "kind": "native",
+      "text": "permission rules (read scopes (u))",
+      "unverified": true
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secret-files"
+      ]
+     }
+    ],
+    "4": [
+     {
+      "kind": "relies",
+      "text": "push protection or gitleaks"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "scan-secrets",
+       "scan-secrets-entropy"
+      ],
+      "text": "commit gate"
+     },
+     {
+      "kind": "loop",
+      "text": "PR-text scrub (pr_text_check; nothing native scans a PR body)"
+     }
+    ],
+    "5": [
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-agent-config"
+      ],
+      "text": "self-protection (u)",
+      "unverified": true
+     },
+     {
+      "kind": "native",
+      "text": "team-settings requiredPlugins"
+     }
+    ],
+    "6": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-no-verify"
+      ],
+      "text": "sandbox write scopes only"
+     }
+    ],
+    "7": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "8": [
+     {
+      "kind": "loop",
+      "text": "check_tests_locked"
+     },
+     {
+      "kind": "chock",
+      "ids": [
+       "protect-test-integrity",
+       "block-test-skips"
+      ],
+      "text": "optional"
+     }
+    ],
+    "9": [
+     {
+      "kind": "chock",
+      "ids": [
+       "verify-dependency-exists",
+       "lockfile-integrity",
+       "package-lifecycle-scripts"
+      ]
+     }
+    ],
+    "10": [
+     {
+      "kind": "native",
+      "text": "--sandbox domain filter (unstable; WSL2 only); team-settings domain allow and deny"
+     }
+    ],
+    "11": [
+     {
+      "kind": "native",
+      "text": "deny rules"
+     }
+    ],
+    "12": [
+     {
+      "kind": "loop",
+      "text": "(u)",
+      "unverified": true
+     }
+    ],
+    "13": [
+     {
+      "kind": "native",
+      "text": "devin --cloud -p; local -p flags (u)",
+      "unverified": true
+     }
+    ],
+    "14": [
+     {
+      "kind": "chock",
+      "ids": [
+       "limit-diff-size"
+      ],
+      "text": "route C"
+     }
+    ],
+    "15": [
+     {
+      "kind": "chock",
+      "ids": [
+       "block-unguarded-agent-spawn"
+      ]
+     }
+    ],
+    "16": [
+     {
+      "kind": "loop"
+     }
+    ],
+    "17": [
+     {
+      "kind": "loop"
+     }
+    ]
+   },
+   "chock_offer": {
+    "route": "plugin",
+    "ids": [
+     "protect-main-branch",
+     "block-destructive-commands",
+     "scan-secrets",
+     "scan-secret-files",
+     "protect-agent-config",
+     "block-no-verify",
+     "protect-test-integrity",
+     "block-test-skips",
+     "verify-dependency-exists",
+     "lockfile-integrity",
+     "limit-diff-size"
+    ],
+    "commands": [
+     "devin plugins install open-coder-ai/chock-devin-plugins",
+     "or one policy: devin plugins install open-coder-ai/chock-devin-plugins#devin/<id>"
+    ],
+    "note": "plugin install not witnessed (docs only); hooks fail open; local sessions only",
+    "remove": "devin plugins remove chock-devin"
+   }
+  }
+ }
+}

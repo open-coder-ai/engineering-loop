@@ -9,6 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.122.
+
+- SETUP-DETECT: `scripts/guardrails_agents.json` holds the per-agent guarantee table for all 9 agents (the call per
+  guarantee: native setting, Chock policy ids, loop gate, relies-on or gap; the fail mode; the native-Windows path;
+  unverified cells marked). `scripts/agent_setup.py show` detects the agent (the agent marker, else the parent
+  processes; never a guess, so an unknown agent gets every loop gate and the relies-on list) and the OS, shows each
+  native setting, the opt-in Chock offer with its exact commands, the gates that stay on and what the loop relies on
+  (the developer's repo protection; the loop builds none). `apply` asks once: it merges the Claude Code settings
+  (deny rules, bypass and auto mode off, the sandbox except on native Windows) into `.claude/settings.json`, never
+  replacing a value the person set, and records the answers; it installs nothing. The setup skill runs both.
+  Gates are unchanged on every OS. Not done here: the gate hook's block-on-failure is the shipped hook's (HOOK-FIX).
+
 Version 0.3.121.
 
 - HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
