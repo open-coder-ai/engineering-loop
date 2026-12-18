@@ -24,6 +24,12 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
                         "config.md")
 REQUIRED = ("Production repo", "Default branch", "Merge policy", "Models", "Commit subjects", "Budget per run")
 GROUPS = ("explore", "write", "review", "lead")
+TO_DETECT = "[to detect]"  # a command the session finds by reading the repo; setup writes it so
+
+
+def undetected(text):
+    """Return how many lines of a settings text still read [to detect] (a command not yet found)."""
+    return sum(TO_DETECT in row for row in text.splitlines())
 
 
 def read(path):
@@ -93,6 +99,10 @@ def check(args):
     wrong = problems(text, path)
     if not wrong:
         print(f"settings: pass ({path} has every line a run needs)")
+        left = undetected(text)
+        if left:
+            print(f"note: {left} command line{'s' if left != 1 else ''} still {TO_DETECT}: the session "
+                  "fills them in, so a run cannot use them yet")
         return 0
     print(f"settings: refused ({path})")
     for label, why in wrong:

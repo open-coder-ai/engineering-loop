@@ -17,6 +17,7 @@ test_guard_packs_choice
 test_headless_rules
 test_lazy_fetch_paths
 test_loop_migrate
+test_onboard_fix_2
 test_preflight
 test_preflight_layout2
 test_project_children
