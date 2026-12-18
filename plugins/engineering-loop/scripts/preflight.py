@@ -10,6 +10,7 @@ import folder_context
 import gate_unread
 import loop_paths
 import preflight_accept
+import preflight_remotes
 import project_run
 import suite_clone
 from loop_md import console_replace
@@ -84,11 +85,12 @@ def main(argv=None):
     """Run the checks; exit 0 when every one passes or skips, 1 when any fails, 2 when they could not run."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("words", nargs="*", help="[check | repo | draft] [project folder]; found from the repo if "
-                                                 "omitted. repo runs only the repository checks (2, 3, 5, 6), which "
-                                                 "need no approval or backlog: intake runs it before it writes the "
-                                                 "backlog. draft runs every check but the approval, the agent probe "
-                                                 "and the settings lines (1, 11, 13) on a folder not yet approved")
+    words_help = ("[check | repo | draft | remotes] [project folder]; found from the repo if omitted. repo runs only "
+                  "the repository checks (2, 3, 5, 6), which need no approval or backlog: intake runs it before it "
+                  "writes the backlog. draft runs every check but the approval, the agent probe and the settings "
+                  "lines (1, 11, 13) on a folder not yet approved. remotes prints one line and checks only that the "
+                  "specs repo and the production repo each have a remote")
+    parser.add_argument("words", nargs="*", help=words_help)
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--specs", help="use this specs repo instead of the saved one")
     parser.add_argument("--gh", default="gh", help="the gh command line")
@@ -98,11 +100,13 @@ def main(argv=None):
     parser.add_argument("--timeout", type=int, default=project_run.COMMAND_SECONDS,
                         help="seconds a command or the probe session may take")
     args = parser.parse_args(argv)
-    named = args.words[:1] in (["check"], ["repo"], ["draft"])
+    named = args.words[:1] in (["check"], ["repo"], ["draft"], ["remotes"])
     mode = args.words[0] if named else "check"
     words = args.words[1:] if named else args.words
     if len(words) > 1:
         parser.error("at most one project folder")
+    if mode == "remotes":
+        return preflight_remotes.remotes_mode(args.repo, args.specs)
     if mode != "check" and (gate_unread.item_session() or os.environ.get("ENGINEERING_LOOP_ALLOWED")):
         print(f"error: preflight.py {mode} runs the commands preflight.md names with no approval, so it runs only at "
               "intake, in the person's own session, never in an item session", file=sys.stderr)
@@ -113,6 +117,10 @@ def main(argv=None):
         found = run_checks(ctx)
         for line in folder_context.report(ctx, report_rules, token_rights, separation_lines):
             print(line)
+        # repo mode follows `remotes`, which intake runs first; check and draft say it again before their summary
+        needs = None if mode == "repo" else preflight_remotes.for_context(ctx)
+        if needs:
+            print(needs)
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

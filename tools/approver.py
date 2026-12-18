@@ -14,7 +14,7 @@ import approver_log
 from approver_paths import Config, StartError, credential_problem
 from approver_shell import judge_command
 
-ALLOWED_TOOLS = ("Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit")
+ALLOWED_TOOLS = ("Bash", "Monitor", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit")
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
 
@@ -40,10 +40,10 @@ def text_of(tool_input, key):
 
 def judge(tool, tool_input, cfg):
     """Return a (rule, why) refusal for the request, or None."""
-    if tool == "Bash":
+    if tool in ("Bash", "Monitor"):  # Monitor runs a shell command in the background: judged exactly like Bash
         command = tool_input.get("command")
         if not isinstance(command, str):
-            return "bad-request", "Bash has no command text"
+            return "bad-request", f"{tool} has no command text"
         return judge_command(command, cfg)
     if tool in WRITE_TOOLS:
         path = text_of(tool_input, WRITE_TOOLS[tool])

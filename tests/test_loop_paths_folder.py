@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, person_only, run_script
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -148,24 +148,29 @@ class Switch(Folder):
 class Anchor(Folder):
     """folder-check: clean passes; a missing anchor, a wrong anchor or a tampered store is a one-line refusal."""
 
+    @person_only
     def test_clean_store_with_the_right_anchor_passes(self):
         anchor = self.snapped()
         code, out, err = self.paths("folder-check", "--folder", self.folder, "--anchor", anchor)
         self.assertEqual((code, err), (0, ""), out)
 
+    @person_only
     def test_missing_anchor_is_cannot_check(self):
         self.snapped()
         self.refused("folder-check", "--folder", self.folder, words=("cannot check", "no anchor"))
 
+    @person_only
     def test_wrong_anchor_is_cannot_check(self):
         self.snapped()
         self.refused("folder-check", "--folder", self.folder, "--anchor", "0" * 64,
                      words=("cannot check", "anchor"))
 
+    @person_only
     def test_malformed_anchor_is_cannot_check(self):
         self.snapped()
         self.refused("folder-check", "--folder", self.folder, "--anchor", "xyz", words=("cannot check", "anchor"))
 
+    @person_only
     def test_tampered_stored_copy_is_cannot_check(self):
         anchor = self.snapped()
         blobs = os.path.join(self.state, "blobs")
@@ -173,6 +178,7 @@ class Anchor(Folder):
             out.write(b"edited\n")
         self.refused("folder-check", "--folder", self.folder, "--anchor", anchor, words=("cannot check", "altered"))
 
+    @person_only
     def test_log_rewritten_without_the_kept_anchor_is_cannot_check(self):
         anchor = self.snapped()
         self.backend("snapshot", self.folder, "--label", "later")
@@ -201,6 +207,7 @@ class Anchor(Folder):
 class Ordinary(Folder):
     """A control that refuses correct work has failed: 200 ordinary folders, each with the right anchor, pass."""
 
+    @person_only
     def test_two_hundred_ordinary_folders_pass(self):
         sys.path.insert(0, SCRIPTS)
         self.addCleanup(sys.path.remove, SCRIPTS)

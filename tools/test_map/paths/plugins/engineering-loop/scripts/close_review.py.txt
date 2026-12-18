@@ -2,6 +2,7 @@ test_amend_text
 test_close_record_lock
 test_close_review
 test_collect_run_summary_fix
+test_dry_run_fix2
 test_figure
 test_gate_close_review
 test_headless_rules

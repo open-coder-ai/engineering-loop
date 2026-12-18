@@ -61,8 +61,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    prints the one fix: an ssh remote, `--remote local` for a path remote, or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
    that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
-   at their word. Exit 1 after "committed, not pushed": the settings are committed and kept, so do not run it again; tell the
-   person which push is left, and run the command the message names for each.
+   at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
+   person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
    Never work round a failure by hand and never leave a half-made folder.
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
    unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
@@ -96,10 +96,10 @@ the person clones from a remote, an existing settings file, a specs folder they 
     nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
     written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder
     holding them. Setup always asks for the specs folder: `set --folder <folder>` refuses without one. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
-    git repository in the production folder. In a plain folder `loop_paths.py show`,
-    `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git
-    repository", and `loop_gate.py git-hooks status` and `loop_gate.py git-hooks install` each stop with exit 2, "git
-    rev-parse --git-path hooks: fatal: not a git repository".
+    git repository in the production folder. In a plain folder that has folder mode recorded,
+    `loop_paths.py set --specs <folder>`, `loop_paths.py identity`, `loop_gate.py git-hooks status` and
+    `loop_gate.py git-hooks install` each exit 0, "not applicable in folder mode", and make nothing, and
+    `onboard.py status` says folder mode is recorded (exit 0) instead of asking about git again.
     Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
     a plain folder yet. Run none of them and do not work round the refusal.
   A git repository is not asked this: git mode stays the default and nothing here changes for it.

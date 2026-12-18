@@ -112,8 +112,9 @@ def budget_state(spec_dir, runs, tokens, settings):
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
     if max_tokens is not None and unmeasured:
-        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: "
-                    "this host reported no usage: set the token budget to none in the settings file "
+        who = ", ".join(f"{run.get('agent')} ({run.get('stage')})" for run in done if "tokens" not in run)
+        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: {who}; this host "
+                    "reported no usage: set the token budget to none in the settings file "
                     "(a person's change), or record each agent's tokens")
     token_limit = "no limit" if max_tokens is None else f"{max_tokens:,}"
     run_limit = "no limit" if max_runs is None else max_runs
