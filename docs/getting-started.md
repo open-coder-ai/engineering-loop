@@ -202,8 +202,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    opens and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate
    refuses that pull request without a current record.
 
-Your steps are three: approve the folder at the prompt, lift a park on a tests lock at the prompt, and open and merge
-the final pull request.
+Your steps are four: approve the folder at the prompt, lift a park on a tests lock at the prompt, Allow a new
+project's first push at the prompt, and open and merge the final pull request.
 More exist only for a fault or an amendment (`accept`, `amend`, `amend --cancel`, `resume --lift-stop`, `resume --approval`,
 `clear-session`, `reopen`, `ship`); `docs/reference.md` lists each.
 

@@ -19,6 +19,20 @@ Version 0.3.120.
   `tests.py`) stay, with a test for each form. H-PERF-9.2 (quadratic `<!--` removal) was not reproduced on main:
   80 KB of `<!--` takes 0.037 s.
 
+- GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
+  `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
+  on a commit, a push, check pr and check merge; a person's own terminal, or a session that is not an item session on
+  another branch, is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass
+  row is written); `refuses` is unchanged and still equals the gate rows of `never_rules.json`.
+  `guardrails/data/SOURCES.md` names `home_folder.json`, `limits.json` and `checks.json` among the files written for
+  the loop, and a test holds that every data file is in its table or that list. The reference's person-step list names
+  `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` and `project_step.py resume
+  --lift-stop`, and a test holds the (script, command) pairs it names equal to `person_step.STEPS`. A person's steps
+  are four, with the Allow of a new project's first push, in the README banner, the answer-once, overview, guardrails
+  and project pictures (regenerated) and in every page and alt text that counted three or called a merge the way in; a
+  test reads every tracked .md and .json file for the old phrases. The GitHub render of the README and 18 docs pages
+  was read through the API: no stray markdown, and every relative link and anchor resolves.
+
 - ONBOARD-FIX-2 and LOCAL-EARLY (setup finishes its pushes and tells the truth; a local-remote choice is caught early):
   - A rerun of `onboard.py run` after "committed, not pushed" now pushes what is left (the specs repo, and the project
     with `--project-remote github`) and makes nothing twice; a finished or local-only setup is still refused (H-ONB-9.1).

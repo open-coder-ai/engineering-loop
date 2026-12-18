@@ -18,7 +18,7 @@
   {"t": "idea"}, {"t": "intake"}, {"t": "you approve", "you": true}, {"t": "run each item"}, {"t": "verify"},
   {"t": "final pull request"}, {"t": "you merge", "you": true}
  ],
- "aside": "your steps are three: approve the folder, lift a park, open and merge the pull request",
+ "aside": "your steps are four: approve the folder, lift a park, Allow a first push, open and merge the pull request",
  "ring": {
   "word": "RUN",
   "caption": ["each item of the plan in its own", "fresh session, until it is done"],
