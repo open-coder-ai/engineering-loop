@@ -4,7 +4,7 @@ import json
 import os
 import re
 import sys
-from loop_paths_files import NotSet
+from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
 
 
@@ -202,3 +202,36 @@ def is_mine(paths, name, token):
     except OSError:
         return False
     return bool(found) and found.group(1) == token
+
+
+REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
+          "it afresh")
+
+
+def read_links(home):
+    """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
+    path = os.path.join(home, "repos.json")
+    if not os.path.exists(path):
+        return {"projects": {}}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
+    if not isinstance(saved, dict):
+        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
+    saved.setdefault("projects", {})
+    entries = saved["projects"]
+    if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
+            or not isinstance(saved.get("default", ""), str):
+        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
+    return saved
+
+
+def linked(home):
+    """Return the saved links, then each dry-run sandbox's (dry_run_links) where none is saved for its repo."""
+    saved = read_links(home)
+    for root, link in dry_run_links(home).items():
+        if not saved_by_folder(saved, root):
+            saved["projects"].setdefault(root, link)
+    return saved

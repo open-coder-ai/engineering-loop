@@ -22,7 +22,7 @@ import loop_paths_below as below
 import loop_md
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
-    NotSet, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
+    NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
     plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types,
 )
 from loop_paths_notice import (
@@ -52,7 +52,7 @@ from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
     inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
-    DRY_RUN_RECORD, dry_run_links,
+    DRY_RUN_RECORD, REPAIR, linked, read_links,
 )
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -69,8 +69,6 @@ FEATURE_NAME = re.compile(r"^(?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
 FEATURE_BRANCH = re.compile(r"^loop/([a-z0-9]+(-[a-z0-9]+)*)\Z")  # no length cap: legacy branches stay valid
 
 
-REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
-          "it afresh")
 
 
 def _writable(path):
@@ -1472,33 +1470,8 @@ def project_key(root):
 
 
 def load():
-    """Return the links from production repos to specs repos: the person's saved ones, then each dry-run sandbox's
-    (dry_run_links) where none is saved for its production repo."""
-    saved = load_saved()
-    for root, link in dry_run_links(home()).items():
-        if not saved_by_folder(saved, root):
-            saved["projects"].setdefault(root, link)
-    return saved
-
-
-def load_saved():
-    """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
-    path = os.path.join(home(), "repos.json")
-    if not os.path.exists(path):
-        return {"projects": {}}
-    try:
-        with open(path, encoding="utf-8") as handle:
-            saved = json.load(handle)
-    except (OSError, ValueError) as error:
-        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
-    if not isinstance(saved, dict):
-        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
-    saved.setdefault("projects", {})
-    entries = saved["projects"]
-    if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
-            or not isinstance(saved.get("default", ""), str):
-        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
-    return saved
+    """Return the links from production repos to specs repos, saved ones and dry-run sandboxes' (linked)."""
+    return linked(home())
 
 
 def configured(repo):
@@ -1587,10 +1560,6 @@ def write_item(folder, item):
     path = os.path.join(folder, ITEM)
     write_atomic(path, json.dumps(item, indent=2, sort_keys=True) + "\n")
     return path
-
-
-class NoSpecs(NotSet):
-    """No specs repo is named for this production repo."""
 
 
 class Ambiguous(NotSet):
@@ -1755,7 +1724,7 @@ def save(args):
               file=sys.stderr)
         return 2
     try:
-        saved = load_saved()
+        saved = read_links(home())
     except Unreadable:
         links = os.path.join(home(), "repos.json")
         kept = f"{links}.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
