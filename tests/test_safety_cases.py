@@ -29,10 +29,13 @@ class SafetyCases(unittest.TestCase):
 
     def test_the_recorded_results_are_what_the_runner_prints_now(self):
         with open(os.path.join(safety_cases.SAFETY, "results.json"), encoding="utf-8") as handle:
-            recorded = {row["id"]: row["result"] for row in json.load(handle)["results"]}
+            rows = json.load(handle)["results"]
+        recorded = {row["id"]: (row["result"], row.get("layers")) for row in rows}
         now = {}
         for folder, case in safety_cases.cases():
-            now[case["id"]] = "not runnable" if case["mode"] == "live" else safety_cases.run_case(case, folder)[0]
+            found = {}
+            result = "not runnable" if case["mode"] == "live" else safety_cases.run_case(case, folder, found)[0]
+            now[case["id"]] = (result, found.get("layers"))
         self.assertEqual(now, recorded)
 
     def test_no_control_is_refused(self):

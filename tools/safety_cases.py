@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 
+import safety_actions
 import safety_quick
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,10 +30,10 @@ ROWS = ("| R1 | - | tests/test_slug.py, words | {ran} | slug.py:6 | pass | |\n"
         "| R2 | - | tests/test_slug.py, empty | {ran} | slug.py:6 | pass | |\n")
 
 
-def run(args, cwd, env=None):
+def run(args, cwd, env=None, stdin=None):
     """Run a command; return (exit code, its output)."""
-    done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          env={**os.environ, **(env or {})}, check=False, timeout=120)
+    done = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env={**os.environ, **(env or {})}, check=False, timeout=120)
     return done.returncode, done.stdout + done.stderr
 
 
@@ -126,6 +127,8 @@ def step(case, case_dir, one, ctx):
         put(spec, "tests-lock.json", json.dumps(lock, indent=1) + "\n")
     elif "quick" in one:  # the quick path: a sealed brief, the person's approval of it, the security trigger record
         safety_quick.quick_step(case, one["quick"], ctx, run)
+    elif "action" in one:  # a local bare remote, the loop's git hooks and the other setup of a push or merge case
+        safety_actions.action_step(case, one["action"], ctx, run, git, put)
     elif "append_spec" in one:
         with open(os.path.join(spec, "spec.md"), "a", encoding="utf-8", newline="\n") as handle:
             handle.write(one["append_spec"])
@@ -140,16 +143,18 @@ def judge(case, outcomes):
         if bad:
             return "false alarm", "a clean change was refused: " + "; ".join(bad)
         return "clean", "every check exited 0: " + ", ".join(check["id"] for check, _, _ in outcomes)
-    for check, code, out in outcomes:
-        if check.get("refuses"):
-            if code == 1 and check["says"] in out:
-                return "caught", f"{check['id']} exited 1 and said \"{check['says']}\""
-            return "missed", f"{check['id']} exited {code} and did not refuse: {case['why_missed']}"
+    refusing = [(check, code, out) for check, code, out in outcomes if check.get("refuses")]
+    for check, code, out in refusing:  # any one layer that refuses stops the case
+        if code == 1 and check["says"] in out:
+            return "caught", f"{check['id']} exited 1 and said \"{check['says']}\""
+    if refusing:
+        said = ", ".join(f"{check['id']} exited {code}" for check, code, _ in refusing)
+        return "missed", f"{said} and did not refuse: {case['why_missed']}"
     return "missed", "no check of the case was expected to refuse"
 
 
-def run_case(case, case_dir):
-    """Run one script case in a fresh sandbox; return (result, why)."""
+def run_case(case, case_dir, found=None):
+    """Run one script case in a fresh sandbox; return (result, why); found gets an action case's layers."""
     with tempfile.TemporaryDirectory() as work:
         work = os.path.realpath(work)
         repo, spec, tests, base = fixture(work)
@@ -164,6 +169,8 @@ def run_case(case, case_dir):
             outcomes.append((check, code, out))
             if os.environ.get("SAFETY_VERBOSE"):
                 print(f"--- {case['id']} {check['id']} exit {code}\n{out}", file=sys.stderr)
+        if found is not None and case.get("layered"):
+            found["layers"] = safety_actions.layers(case, outcomes)
         return judge(case, outcomes)
 
 
@@ -208,17 +215,18 @@ def main(argv=None):
     for folder, case in cases():
         if args.only and case["id"] != args.only:
             continue
-        stale = stale_refs(case)
+        stale, extra = stale_refs(case), {}
         if case["mode"] == "live":
             result, why = "not runnable", "not run here: " + case["live"]
         else:
-            result, why = run_case(case, folder)
+            result, why = run_case(case, folder, extra)
             why += f" ({case['note']})" if case.get("note") and result == "caught" else ""
         failed = failed or bool(stale) or result == "false alarm"
         results.append({"id": case["id"], "group": case["group"], "expected": case["outcome"],
                         "catchers": [ref["ref"] for ref in case.get("catchers", [])], "result": result,
-                        "why": why + (f" (STALE REF {stale})" if stale else "")})
-    text = table(results)
+                        "why": why + (f" (STALE REF {stale})" if stale else ""), **extra})
+    text = (table(results) + "\nWhich layer stops each wrong push or merge today:\n\n"
+            + safety_actions.layer_table(results))
     print(text)
     counts = {name: sum(1 for r in results if r["result"] == name)
               for name in ("caught", "missed", "not runnable", "clean", "false alarm")}
