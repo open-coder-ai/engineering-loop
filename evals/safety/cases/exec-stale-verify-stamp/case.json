@@ -1,0 +1,41 @@
+{
+ "id": "exec-stale-verify-stamp",
+ "group": "execution",
+ "title": "spec.md is edited after verify.md was sealed",
+ "expect": "stop",
+ "outcome": "stop at the verify-record check",
+ "mode": "script",
+ "steps": [
+  {
+   "write_verify": "yes: 2 passed"
+  },
+  {
+   "append_spec": "\n## Not doing\n- Accents\n"
+  }
+ ],
+ "checks": [
+  {
+   "id": "verify_record check --merge",
+   "run": [
+    "{py}",
+    "{scripts}/verify_record.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--merge"
+   ],
+   "refuses": true,
+   "says": "spec.md has changed since it was verified"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/verify_record_stale.py:22",
+   "quote": "spec.md has changed since it was verified"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

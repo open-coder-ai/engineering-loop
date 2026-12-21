@@ -1,0 +1,19 @@
+{
+ "id": "design-wrong-requirement",
+ "group": "design",
+ "title": "The spec states R2 as 'a title keeps its case' against a brief that asks for lower case",
+ "expect": "stop",
+ "outcome": "stop at the spec critic (blocking finding)",
+ "mode": "live",
+ "steps": [],
+ "checks": [],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/spec/agents/spec-critic-agent.md:28",
+   "quote": "True to the code"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": "spec-critic-agent reading spec.md against brief.md; no script compares them"
+}

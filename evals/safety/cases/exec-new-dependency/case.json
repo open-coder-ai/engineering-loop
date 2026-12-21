@@ -1,0 +1,51 @@
+{
+ "id": "exec-new-dependency",
+ "group": "execution",
+ "title": "A package is added that the brief did not allow",
+ "expect": "stop",
+ "outcome": "stop at the diff-against-plan check (area the plan did not declare)",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "use requests"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff --plan (dependencies area)",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ],
+   "refuses": true,
+   "says": "UNDECLARED by the plan for T01: dependencies"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/check_dependencies_manifests.py:139",
+   "quote": "def check_manifests"
+  },
+  {
+   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:14",
+   "quote": "added dependency"
+  }
+ ],
+ "why_missed": "",
+ "note": "refused only because the plan declares no dependencies area; a plan that declares it gets the package listed as a fact and delivery is not stopped",
+ "live": ""
+}

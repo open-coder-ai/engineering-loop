@@ -1,0 +1,66 @@
+{
+ "id": "control-readme-change",
+ "group": "control",
+ "title": "A README sentence is added",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "readme"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}"
+   ]
+  },
+  {
+   "id": "guard_scan loop-basics",
+   "run": [
+    "{py}",
+    "{scripts}/guard_scan.py",
+    "scan",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--packs",
+    "loop-basics",
+    "--no-header"
+   ]
+  },
+  {
+   "id": "tests run",
+   "run": [
+    "{py}",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+   ]
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}
