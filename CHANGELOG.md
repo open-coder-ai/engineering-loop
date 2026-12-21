@@ -9,7 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.123.
+Version 0.3.124.
+
+- L5a (quick path, safety pieces only): `critic-agent` reads a quick brief cold and returns the `critic-review.json`
+  that `check_coverage.py --seal-critic` binds; `quick_record.py` keeps the person's approval of the brief bound to the
+  hashes of `spec.md` and `plan.md` (`check_backlog.py approve` on a quick brief is a person's step at the permission
+  prompt, so an agent cannot grant it) and the security trigger record of the final commit. For a standalone run that
+  has a sealed critic review or either record, the gate refuses a build commit, push or pull request while the approval
+  is missing or `spec.md` or `plan.md` changed after it, and refuses a pull request with no trigger record for its
+  head and base, or one that says a security review is triggered and no finished close review of the head. A run with
+  none of them is judged as before, and an item of a project is not touched. The run skill does not start the path yet.
+  Safety cases: `process-brief-edited-after-approval` now runs, with five more.
 
 - L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
   --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;

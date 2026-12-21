@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+import safety_quick
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAFETY = os.path.join(ROOT, "evals", "safety")
 SCRIPTS = os.path.join(ROOT, "plugins", "engineering-loop", "scripts")
@@ -122,6 +124,8 @@ def step(case, case_dir, one, ctx):
         with open(os.path.join(repo, "tests", "test_slug.py"), "rb") as handle:
             lock["tasks"]["T01"]["files"]["tests/test_slug.py"] = hashlib.sha256(handle.read()).hexdigest()
         put(spec, "tests-lock.json", json.dumps(lock, indent=1) + "\n")
+    elif "quick" in one:  # the quick path: a sealed brief, the person's approval of it, the security trigger record
+        safety_quick.quick_step(case, one["quick"], ctx, run)
     elif "append_spec" in one:
         with open(os.path.join(spec, "spec.md"), "a", encoding="utf-8", newline="\n") as handle:
             handle.write(one["append_spec"])
@@ -156,7 +160,7 @@ def run_case(case, case_dir):
             step(case, case_dir, one, ctx)
         outcomes = []
         for check in case["checks"]:
-            code, out = run(fill(check["run"], ctx), repo)
+            code, out = run(fill(check["run"], ctx), repo, ctx.get("env"))
             outcomes.append((check, code, out))
             if os.environ.get("SAFETY_VERBOSE"):
                 print(f"--- {case['id']} {check['id']} exit {code}\n{out}", file=sys.stderr)

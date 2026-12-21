@@ -109,6 +109,7 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_quick_record
 test_readme_contracts
 test_repin_gate_layout2
 test_run_log_hook
