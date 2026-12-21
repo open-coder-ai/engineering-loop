@@ -34,7 +34,7 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    `modelUsage` or `total_cost_usd`; give it whenever an Agent result carried no usage. Give it `--ci-state` (`passed`
    only when a CI run passed; `not-run` with the reason when CI did not run, as preflight check 5 reports it; else
    `unknown`) and `--ci-detail`: the summary's CI line is never "passing" otherwise.
-   (b) `write` also renders, from the run log, Git (`--repo`, for `git show --numstat` over each task's commits),
+   (b) `write` also renders, from the run log, Git (`--repo`, the line counts over each task's commits),
    the findings files a `start` event names and `verify.md`: the Task rows, the refusal table, the Duplicate findings
    rows, a Tests line and a Verify line. Anything its records do not hold prints `unknown`; no summary agent runs.
    Then read the file against progress.md and what you saw in the run; correct by hand only a fact the log cannot
