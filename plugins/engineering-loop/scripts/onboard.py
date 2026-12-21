@@ -1,6 +1,7 @@
 """First-run setup in one step: check the platform, then make the specs repo and settings file, all or nothing.
 
 Usage: onboard.py status [--repo REPO]
+       onboard.py detect [--models-given] [--repo REPO]
        onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
@@ -26,6 +27,10 @@ or the one fix; exit 0 when none needs a fix, else 1. `run` makes the same check
 on a fix that its answers need (the machine's always; GitHub's when `--remote` or `--project-remote` is github).
 `doctor --fix` installs what the failing lines lack, with the system's own package manager, in one fix shown with each
 package named and run only at the person's Allow (a person's step: onboard_fix.py), then checks again.
+`detect` makes nothing: it says what setup works out from the repo's own files (the test and lint commands, each run
+once, the default branch, the remote, CI), the permissions the loop will ask for, and the one short message of what is
+left to ask. `run --first-run` writes that into the settings file, marks each default as one the person may change,
+and defaults the specs to a local repo; without it nothing changes.
 `run` never overwrites a settings file that exists.
 """
 import argparse
@@ -35,6 +40,7 @@ import sys
 import check_settings
 import loop_paths
 import loop_paths_notice
+import onboard_detect
 import onboard_doctor as doctor
 import onboard_fix as fixer
 import onboard_make as make
@@ -121,6 +127,8 @@ def checked(args):
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               "for each of explore, write, review and lead (never assumed, `inherit` is no answer)")
+    if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
+        args.remote = "local"  # the first-run default: a local specs repo, changeable later (remote: onboard_remote)
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
         raise make.StepFailed("say where the specs go (never defaulted: a project run needs a specs repo with a "
                               "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
@@ -148,6 +156,22 @@ def checked(args):
     return plan
 
 
+def detection(args):
+    """Say what first-run setup works out by itself (each test and lint command run once), what the loop will ask
+    permission for, and the one short message of what is left to ask. Makes nothing."""
+    try:
+        plan = project(args.repo, git_init=True)
+    except make.StepFailed as error:
+        print(f"onboard: stopped: {error}", file=sys.stderr)
+        return 2
+    root = plan["root"]
+    found = onboard_detect.detect(root, make.default_branch(root) if plan["is_repo"] else "main")
+    print("\n".join(onboard_detect.report(found)))
+    print(onboard_detect.PERMISSIONS)
+    print(onboard_detect.question(found, models_given=args.models_given) or "Setup needs nothing more from you.")
+    return 0
+
+
 def run(args):
     """Make every step or none: on a failure, undo what was made and say what to do."""
     if (stop := platform_stop()):
@@ -170,6 +194,9 @@ def run(args):
             make.build_output(plan, undo)
         project_repo.make(plan, undo)
         plan["branch"] = make.default_branch(plan["root"])
+        if args.first_run:
+            plan["detected"] = onboard_detect.detect(plan["root"], plan["branch"])
+            print("\n".join("onboard: " + line for line in onboard_detect.report(plan["detected"])))
         paths = make.specs_repo(plan, undo)
         make.identity(plan)
         remote.reachable(plan)
@@ -214,6 +241,9 @@ def main(argv=None):
                               allow_abbrev=False)  # an abbreviated --fix would skip the permission prompt
     doc.add_argument("--fix", action="store_true", help="install what the failing lines lack, at one Allow")
     doc.set_defaults(run=lambda args: diagnose(args))
+    det = commands.add_parser("detect", help="say what setup can work out itself and what it must still ask")
+    det.add_argument("--models-given", action="store_true", help="the person already named the four models")
+    det.set_defaults(run=detection)
     mk = commands.add_parser("run", help="make the specs repo and the settings file, all or nothing")
     for group in check_settings.GROUPS:
         mk.add_argument(f"--model-{group}", help=f"the model of the {group} group (mandatory)")
@@ -229,8 +259,10 @@ def main(argv=None):
     mk.add_argument("--chock", default="not asked", choices=("repo", "agent", "both", "none", "not asked"),
                     help="the person's answer on Chock guardrails")
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")
+    mk.add_argument("--first-run", action="store_true", help="detect the repo's commands (each test and lint command "
+                    "is run once), write documented defaults marked as such, and default the specs to a local repo")
     mk.set_defaults(run=run)
-    for sub in (shw, doc, mk):
+    for sub in (shw, doc, mk, det):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names
