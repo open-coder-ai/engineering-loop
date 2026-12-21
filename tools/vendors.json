@@ -76,6 +76,7 @@
         "loop_gate",
         "loop_git",
         "loop_paths",
+        "render_task_extract",
         "run_in_checkout",
         "run_in_worktree",
         "scrub_content",

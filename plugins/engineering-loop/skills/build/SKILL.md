@@ -31,10 +31,12 @@ progress.md that the baseline was red; verify still needs the suite green.
 ## For each task whose "After" tasks are done
 Every agent here carries a RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log; the small path's
 builder and reviewer agents included).
-1. **Check the task against the plan.** Write `[spec-folder]/.run/task-T[nn].md`: the task's entry from plan.md word for
-   word (from its `### T[nn]` heading to the next one), each Approach section it cites with its sub-sections, the coverage
-   rows of the requirements it names, and the check pack paths of its `Checks:` line. List under a last heading `Missing`
-   each cited section or row plan.md does not have ("none" when none); any entry there is a PLAN GAP. Hand each agent
+1. **Check the task against the plan.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/render_task_extract.py"
+   [spec-folder] --task T[nn]`: it copies the task's entry from the sealed plan.md word for word into
+   `[spec-folder]/.run/task-T[nn].md`, with each Approach section it cites (and sub-sections), the coverage rows of the
+   requirements it names, and a last heading `Missing` listing each cited section or row plan.md does not have ("none"
+   when none); any entry there is a PLAN GAP. It refuses (exit 1) a plan changed since the review sealed it. The pack
+   paths of its `Checks:` line are the ones step 2's command prints. Hand each agent
    the plan path, the task ID and this file, never the plan's text; it reads only the files the task names, the tests and
    the pack files. Where they differ, the plan's approach and coverage rows win; correct the hand-off and note it.
 2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs that command printed. You derive

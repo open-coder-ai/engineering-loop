@@ -431,7 +431,8 @@
   "test_project_retry_own_spec": 14.1,
   "test_dry_run_fix2": 128.8,
   "test_dry_run_every_case": 63.3,
-  "test_onboard_fix_2": 16.0
+  "test_onboard_fix_2": 16.0,
+  "test_run_render": 1.2
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -9217,6 +9218,16 @@
   "test_hook_failure_modes.RecordedFailureModes.test_codex_basis_says_fail_open": 0.0,
   "test_hook_failure_modes.RecordedFailureModes.test_codex_is_not_called_fail_closed": 0.0,
   "test_hook_failure_modes.RecordedFailureModes.test_devin_is_recorded_as_having_blocking_hooks": 0.0,
-  "test_hook_failure_modes.RecordedFailureModes.test_opencode_records_that_the_v1_file_may_not_load": 0.0
+  "test_hook_failure_modes.RecordedFailureModes.test_opencode_records_that_the_v1_file_may_not_load": 0.0,
+  "test_run_render.Extract.test_a_task_the_plan_lacks_is_refused": 0.068,
+  "test_run_render.Extract.test_an_unsealed_or_changed_plan_is_refused": 0.124,
+  "test_run_render.Extract.test_the_entry_is_copied_word_for_word": 0.068,
+  "test_run_render.Rendered.test_missing_records_print_unknown": 0.115,
+  "test_run_render.Rendered.test_no_red_run_and_no_task_event": 0.116,
+  "test_run_render.Rendered.test_progress_is_rendered_from_the_log_and_plan": 0.168,
+  "test_run_render.Rendered.test_progress_keeps_ruled_out_and_older_status": 0.229,
+  "test_run_render.Rendered.test_progress_with_no_plan_or_log_says_unknown": 0.085,
+  "test_run_render.Rendered.test_summary_renders_tasks_refusals_duplicates_tests_and_verdict": 0.095,
+  "test_run_render.Rendered.test_writing_twice_gives_the_same_text": 0.185
  }
 }

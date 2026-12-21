@@ -28,6 +28,7 @@ LIBRARIES = (
     "check_new_dependencies.py",  # L4: the quick path's new-dependency check; no stage runs it until L5 wires the path
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by write, no CLI
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI

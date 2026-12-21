@@ -153,6 +153,11 @@ def main(argv=None):
     prg.add_argument("--task", help="task ID of --ruled-out")
     prg.add_argument("--ruled-out", help="an approach tried and ruled out, with its reason; needs --task")
     prg.add_argument("--fingerprint", help="the failing output's fingerprint for --ruled-out")
+    prg.add_argument("--render", action="store_true", help="render the whole file from the log and plan.md; no agent")
+    for flag, what in (("state", "State"), ("cycle", "cycle, n of 2"), ("verification", "Verification"),
+                       ("pull-request", "pull request"), ("merge-policy", "merge policy"),
+                       ("in-progress", "the operation in progress")):
+        prg.add_argument("--set-" + flag, help="--render: the " + what + " (else the file's, else unknown)")
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
     prg.set_defaults(run=progress)
     args = parser.parse_args(argv)
