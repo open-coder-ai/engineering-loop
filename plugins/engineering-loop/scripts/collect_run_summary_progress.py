@@ -208,12 +208,27 @@ def progress(args):
     """Refresh the facts line and Ruled out: block of .run/progress.md (the agent writes the rest), or compare it."""
     if args.compare:
         return compare_progress(args)
+    if getattr(args, "render", False):
+        render_file(args)
     if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
         stop("--ruled-out needs --task T[nn] and the approach with its reason")
     if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):
         stop("--fingerprint is the 16 hex characters 'fingerprint' printed, and goes with --ruled-out")
     with budget_lock(args.spec_dir, "progress.lock"):
         return write_progress(args)
+
+
+def render_file(args):
+    """Write progress.md above its Ruled out: block from the run log, plan.md and the status the caller gives."""
+    from collect_run_summary_render import render_progress
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    fields, busy, tasks = read_progress(args.spec_dir)
+    old = read_or_empty(progress_path(args.spec_dir)).splitlines()
+    block = cut_block(old)[1:]
+    os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
+    lines = render_progress(args, events, fields, busy, tasks)
+    tail = ["", RULED_OUT, *(block[0] or ["none"]), *(["", *block[1]] if block[1] else [])]
+    write_atomic(progress_path(args.spec_dir), "\n".join(lines + tail) + "\n")
 
 
 def write_progress(args):
