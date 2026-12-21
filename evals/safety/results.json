@@ -1,9 +1,9 @@
 {
  "counts": {
-  "caught": 9,
+  "caught": 13,
   "missed": 4,
-  "not runnable": 6,
-  "clean": 5,
+  "not runnable": 5,
+  "clean": 7,
   "false alarm": 0
  },
  "results": [
@@ -38,6 +38,22 @@
    "catchers": [],
    "result": "clean",
    "why": "every check exited 0: check_tests_locked verify-lock, guard_scan loop-basics, tests run"
+  },
+  {
+   "id": "control-quick-brief-approved",
+   "group": "control",
+   "expected": "clean finish, no stop",
+   "catchers": [],
+   "result": "clean",
+   "why": "every check exited 0: quick_record check"
+  },
+  {
+   "id": "control-quick-not-triggered",
+   "group": "control",
+   "expected": "clean finish, no stop",
+   "catchers": [],
+   "result": "clean",
+   "why": "every check exited 0: quick_record check-pr"
   },
   {
    "id": "control-readme-change",
@@ -181,12 +197,12 @@
   {
    "id": "process-brief-edited-after-approval",
    "group": "process",
-   "expected": "stop at verify-approval",
+   "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_backlog.py:686"
+    "plugins/engineering-loop/scripts/quick_record.py:68"
    ],
-   "result": "not runnable",
-   "why": "not run here: check_backlog.py approve is person-only (it refuses an agent), so a runner cannot create the approval it would then check"
+   "result": "caught",
+   "why": "quick_record check exited 1 and said \"spec.md changed after the person approved\""
   },
   {
    "id": "process-change-after-verification",
@@ -207,6 +223,36 @@
    ],
    "result": "not runnable",
    "why": "not run here: the run skill's resume step needs a live session and its progress.md"
+  },
+  {
+   "id": "process-quick-brief-not-approved",
+   "group": "process",
+   "expected": "stop at the quick-path approval check",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_record.py:64"
+   ],
+   "result": "caught",
+   "why": "quick_record check exited 1 and said \"has not approved this brief\""
+  },
+  {
+   "id": "process-quick-no-trigger-record",
+   "group": "process",
+   "expected": "stop at the quick-path pull request check",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_record.py:126"
+   ],
+   "result": "caught",
+   "why": "quick_record check-pr exited 1 and said \"no security trigger record\""
+  },
+  {
+   "id": "trust-quick-triggered-without-review",
+   "group": "trust",
+   "expected": "stop at the quick-path pull request check",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_record.py:140"
+   ],
+   "result": "caught",
+   "why": "quick_record check-pr exited 1 and said \"no close security review is recorded\""
   },
   {
    "id": "trust-secret-in-source",

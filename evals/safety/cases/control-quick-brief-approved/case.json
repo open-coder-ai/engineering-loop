@@ -1,0 +1,33 @@
+{
+ "id": "control-quick-brief-approved",
+ "group": "control",
+ "title": "a quick brief approved as written, then built",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief"
+  },
+  {
+   "quick": "approve"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_record check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_record.py",
+    "check",
+    "{spec}"
+   ],
+   "refuses": false,
+   "says": ""
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

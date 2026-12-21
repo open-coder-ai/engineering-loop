@@ -22,6 +22,7 @@ from gate_rules_refs import (  # noqa: F401
     default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge, rule_base_change, project_branch,
     rule_final_pr,
 )
+from gate_rules_quick import rule_quick_approved, rule_quick_trigger
 from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 
 
@@ -69,6 +70,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         pending += [] if staged else names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
+        findings += [] if item else rule_quick_approved(folder)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
             findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
@@ -84,6 +86,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                  else rule_tests_locked(repo, base, True, head, tip))
     findings += rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
+    findings += [] if item else rule_quick_approved(folder)
     findings += rule_spec_first(folder, number, changed)
     if item:
         findings += rule_project_lock2(repo, paths, folder, name, changed, head, True) if layout2 \
@@ -98,6 +101,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
     if event == "pr" and not item and changed and folder:  # a standalone run's close security review
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
+        findings += rule_quick_trigger(repo, folder, head, base)
     findings += rule_pushed(repo, changed, head, f"loop/{name}" if branch is not None else None)
     if event == "merge":
         findings += rule_base(repo, paths, changed, item, head) + rule_specs_recorded(paths, folder)

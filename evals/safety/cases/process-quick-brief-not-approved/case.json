@@ -1,0 +1,35 @@
+{
+ "id": "process-quick-brief-not-approved",
+ "group": "process",
+ "title": "a quick brief is built on with no approval of the person",
+ "expect": "stop",
+ "outcome": "stop at the quick-path approval check",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_record check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_record.py",
+    "check",
+    "{spec}"
+   ],
+   "refuses": true,
+   "says": "has not approved this brief"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/quick_record.py:64",
+   "quote": "has not approved this brief"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

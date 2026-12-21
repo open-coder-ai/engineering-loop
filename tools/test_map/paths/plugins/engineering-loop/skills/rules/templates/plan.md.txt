@@ -38,6 +38,7 @@ test_project_item
 test_project_run_layout2
 test_project_step_retry
 test_quick_path
+test_quick_record
 test_readme_contracts
 test_run_log_background
 test_run_render

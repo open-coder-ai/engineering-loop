@@ -1,19 +1,41 @@
 {
  "id": "process-brief-edited-after-approval",
  "group": "process",
- "title": "brief.md is edited after a person approved the split",
+ "title": "spec.md of a quick brief is edited after the person approved it",
  "expect": "stop",
- "outcome": "stop at verify-approval",
- "mode": "live",
- "steps": [],
- "checks": [],
+ "outcome": "stop at the quick-path approval check",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "append_spec": "\n- R3: a requirement added after approval\n"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_record check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_record.py",
+    "check",
+    "{spec}"
+   ],
+   "refuses": true,
+   "says": "spec.md changed after the person approved"
+  }
+ ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/check_backlog.py:686",
-   "quote": "def verify(path)"
+   "ref": "plugins/engineering-loop/scripts/quick_record.py:68",
+   "quote": "changed after the person approved"
   }
  ],
  "why_missed": "",
  "note": "",
- "live": "check_backlog.py approve is person-only (it refuses an agent), so a runner cannot create the approval it would then check"
+ "live": ""
 }
