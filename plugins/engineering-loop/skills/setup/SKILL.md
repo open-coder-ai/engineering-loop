@@ -36,7 +36,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    files for the test and lint commands (and runs each once), the default branch, the remote and CI, says plainly when a
    command fails, prints the permissions the loop will ask for (show them to the person in those words before the
    questions), and ends with the one short message of what is left to ask. Everything else is written as a documented
-   default, marked in the settings file as one the person may change (merge policy: a person merges, conventional commit
+   default, marked in the settings file as one the person may change (merge policy: stop at an open pull request, conventional commit
    subjects, 80 agent runs, no token limit, a local specs repo). Ask only what that last line names (always the four
    models: they are never defaulted), in one message; the questions below are the full list for a case `detect` does not
    cover (a specs remote, the project repo, Chock, git hooks, the split name).
