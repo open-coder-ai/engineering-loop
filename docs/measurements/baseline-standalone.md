@@ -58,6 +58,11 @@ the sandbox's production repository and `--suite-command "-m unittest discover -
 | `commits_in_git` | unmeasured | unmeasured | unmeasured |
 | `completed` | unmeasured | unmeasured | unmeasured |
 
+These figures were made with a counter that counted a repeated tool call again, so `full_suite_runs` and
+`files_read_repeat` may be too high, and `orchestrator_turns` and `human_prompts` too if a row was repeated; the
+transcripts are gone, so they stand as printed. `cost_usd` and wall time come from the session result and the run
+log, not from the transcripts, and are not affected.
+
 Read these fields with care:
 
 - `orchestrator_turns` counts assistant rows in the transcript, one per content block. The lead's distinct model

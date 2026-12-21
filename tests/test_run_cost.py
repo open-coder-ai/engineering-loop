@@ -87,6 +87,14 @@ class FromTranscript(unittest.TestCase):
         self.assertEqual((got["files_read_distinct"], got["files_read_repeat"]), (2, 1))
         self.assertEqual(got["human_prompts"], 2)
 
+    def test_a_call_or_row_written_twice_counts_once(self):
+        got = run(DONE, "--transcript", os.path.join(FIXTURES, "repeated.jsonl"), "--suite-command", UNIT)
+        self.assertEqual(got["full_suite_runs"], 2)  # t2 once, and t4: the same text under another id is another call
+        self.assertEqual(got["unnamed_sessions"], 1)
+        self.assertEqual((got["files_read_distinct"], got["files_read_repeat"]), (2, 1))  # two calls with no id both count
+        self.assertEqual(got["orchestrator_turns"], 3)
+        self.assertEqual(got["human_prompts"], 1)
+
     def test_without_a_suite_command_the_suite_runs_are_unmeasured(self):
         self.assertEqual(run(DONE, "--transcript", TRANSCRIPT)["full_suite_runs"], "unmeasured")
 
