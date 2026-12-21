@@ -1,2 +1,3 @@
 test_dry_run_repeat
+test_git_routing
 test_run_cost
