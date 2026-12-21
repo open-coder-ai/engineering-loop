@@ -4,6 +4,8 @@ Measured 2026-12-21. **None of the three runs completed.** Each stopped at the e
 own gate refused the commit. The figures below are therefore the cost of a run up to that point, not the cost of a
 completed change. Verify and ship cost is unmeasured.
 
+A later run, after the build commit was fixed, is in [standalone-after-693.md](standalone-after-693.md).
+
 ## What was run
 
 | Setting | Value |
