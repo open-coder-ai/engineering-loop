@@ -24,7 +24,8 @@
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
       "groups": [
         {"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]},
-        {"agents": [{"label": "writer agent", "file": "skills/spec/agents/writer-agent.md"}]}
+        {"agents": [{"label": "writer agent", "file": "skills/spec/agents/writer-agent.md"}]},
+        {"agents": [{"label": "critic agent", "file": "skills/spec/agents/critic-agent.md"}]}
       ],
       "checks": [
         {"label": "author write-access check", "script": "check_author.py"},

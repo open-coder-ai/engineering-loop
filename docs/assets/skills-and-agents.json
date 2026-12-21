@@ -6,7 +6,7 @@
  "title": "Skills and agents",
  "counts": {
   "skills": 13,
-  "agents": 16
+  "agents": 17
  },
  "groups": {
   "explore": "ok",
@@ -273,6 +273,18 @@
    "h": 26
   },
   {
+   "name": "critic-agent",
+   "skill": "spec",
+   "group": "review",
+   "lines": [
+    "critic"
+   ],
+   "x": 34,
+   "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
    "name": "spec-critic-agent",
    "skill": "spec",
    "group": "review",
@@ -280,7 +292,7 @@
     "spec-critic"
    ],
    "x": 34,
-   "y": 454,
+   "y": 486,
    "w": 146,
    "h": 26
   },
@@ -292,7 +304,7 @@
     "writer"
    ],
    "x": 34,
-   "y": 486,
+   "y": 518,
    "w": 146,
    "h": 26
   },

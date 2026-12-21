@@ -25,6 +25,7 @@ LIBRARIES = (
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
+    "quick_record.py",  # L5a: the quick path's approval and trigger records, read by the gate; no stage runs it until L5b
     "check_new_dependencies.py",  # L4: the quick path's new-dependency check; no stage runs it until L5 wires the path
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
@@ -97,7 +98,7 @@ LIBRARIES = (
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
-    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py", "gate_rules_quick.py",
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI

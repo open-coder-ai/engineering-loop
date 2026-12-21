@@ -44,5 +44,12 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 ## Quick path (opt-in; the run skill does not start it yet)
 For one small, low-risk task a person has opted in, start `engineering-loop:writer-agent` with the request and the repo
 in place of steps 2 to 6: it writes `spec.md` and `plan.md` in one session, or replies `not quick: [reason]` and the
-full path is taken. `check_coverage.py [spec-folder] --quick` judges its files, and refuses a task that is not small or
-is high risk; `--seal-critic` binds the critic's review.
+full path is taken. Then start `engineering-loop:critic-agent` on the two files alone: it replies with the review as one
+JSON object, which you save as `[spec-folder]/.run/critic-review.json` and bind with `check_coverage.py [spec-folder]
+--seal-critic`. `check_coverage.py [spec-folder] --quick` judges the files, and refuses a task that is not small or is
+high risk. The person approves the brief at the permission prompt (`check_backlog.py approve [spec-folder] --by
+[name]`, run on its own); `quick_record.py` keeps that approval bound to the hashes of `spec.md` and `plan.md`, and the
+gate refuses a build commit while it is missing or either file changed after it. On the final commit run
+`quick_record.py trigger [spec-folder] --repo [repo] --base [base commit]`: a pull request is refused with no trigger
+record for its head, and, when the record says a security review is triggered, until the close security review of that
+head is finished.

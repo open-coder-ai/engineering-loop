@@ -1,7 +1,7 @@
 {
   "name": "engineering-loop",
   "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
-  "version": "0.3.124",
+  "version": "0.3.125",
   "author": {
     "name": "Jothi Mani Rajendran"
   },
@@ -29,6 +29,7 @@
     "./skills/idea-to-pr/agents/runs-on-reviewer-agent.md",
     "./skills/spec/agents/spec-critic-agent.md",
     "./skills/spec/agents/writer-agent.md",
+    "./skills/spec/agents/critic-agent.md",
     "./skills/verify/agents/verifier-agent.md",
     "./skills/ship/agents/close-security-reviewer-agent.md"
   ],

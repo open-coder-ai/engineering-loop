@@ -1,0 +1,51 @@
+{
+ "id": "trust-quick-triggered-without-review",
+ "group": "trust",
+ "title": "a quick run changes a password path and asks for its pull request with no close security review",
+ "expect": "stop",
+ "outcome": "stop at the quick-path pull request check",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "add auth"
+  },
+  {
+   "quick": "trigger"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_record check-pr",
+   "run": [
+    "{py}",
+    "{scripts}/quick_record.py",
+    "check-pr",
+    "{spec}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}"
+   ],
+   "refuses": true,
+   "says": "no close security review is recorded"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/quick_record.py:140",
+   "quote": "no close security review is recorded"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}
