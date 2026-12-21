@@ -59,3 +59,17 @@ Known Bash limits, not judged:
 - a link made by a script, an archive or a checked-out repo; a write by a tool it does not list (`sed` `w`, `make -C`,
   `npm -g`, `pip install`); a glob that expands to a credential only after other expansions;
 - a GitHub address that is not spelled out as github.com in the command (a repository given by id is refused).
+
+## run_cost.py: what one run cost
+
+```
+python3 tools/run_cost.py SPEC_DIR [--transcript FILE] [--session-result FILE] [--repo DIR] [--suite-command TEXT] [--json]
+```
+
+Reads one finished run's records (the spec folder's run log, `run-summary.md` and `verify.md`, Git, and a host
+transcript when given) and prints, per completed change, the named and unnamed agent sessions, orchestrator turns,
+retries (fix rounds), resumes (transcript sessions after the first), wall-clock time (first to last log event), tokens
+and cost, full-suite runs, files read (distinct and repeat), human prompts, approvals (questions asked plus refusals only a
+person could clear), false refusals, commits found in Git and whether it completed (PR in the Result line and every
+verify result `pass`). A figure whose record is missing prints `unmeasured`; `false_refusals` is always unmeasured,
+because no record says a refusal was wrong. Nothing is estimated and nothing is written.

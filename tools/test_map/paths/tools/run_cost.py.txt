@@ -1,0 +1,2 @@
+test_dry_run_repeat
+test_run_cost
