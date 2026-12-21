@@ -67,8 +67,9 @@ def first_run_lines(text, plan):
     for label in ("Merge policy", "Commit subjects", "Small-task line"):
         text = set_line(text, label, re.search(rf"^- {label}: (.*?)(?: +<!--|$)", text, re.MULTILINE).group(1),
                         onboard_detect.MARK_DEFAULT)
-    if plan["runs"] == 80 and plan["tokens"] == "none":
-        text = set_line(text, "Budget per run", "80 agent runs · none tokens", onboard_detect.MARK_DEFAULT)
+    if (plan["runs"], plan["tokens"]) == (80, str(facts["first_run_tokens"])):
+        text = set_line(text, "Budget per run", f"80 agent runs · {plan['tokens']} tokens",
+                        onboard_detect.MARK_DEFAULT + ": a cap, so a first run cannot spend without limit")
     for key, label in (("install", "Install"), ("unit", "Unit tests"), ("lint", "Lint / format / type check")):
         one = found["commands"].get(key)
         if one and one["state"] != "failed":

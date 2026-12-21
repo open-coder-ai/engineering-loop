@@ -5,6 +5,16 @@ import onboard_detect
 import onboard_make as make
 
 
+def tokens(args):
+    """Return the token limit of a run: the person's own word, else a cap with --first-run, else none (as before)."""
+    return args.tokens or (str(onboard_detect.table()["first_run_tokens"]) if args.first_run else "none")
+
+
+def detected(plan, args):
+    """Return what --first-run found (the commands run only with --try-commands), printed; None without --first-run."""
+    return onboard_detect.detect_and_say(plan["root"], plan["branch"], args.try_commands) if args.first_run else None
+
+
 def add(commands, run_parser, project):
     """Add `detect` to the parser's commands and `--first-run` to `run`; `project` is onboard.py's own folder reader."""
     def detection(args):
@@ -15,11 +25,15 @@ def add(commands, run_parser, project):
             print(f"onboard: stopped: {error}", file=sys.stderr)
             return 2
         branch = make.default_branch(plan["root"]) if plan["is_repo"] else "main"
-        print(onboard_detect.explain(onboard_detect.detect(plan["root"], branch), args.models_given))
+        print(onboard_detect.explain(onboard_detect.detect(plan["root"], branch, args.try_commands), args.models_given))
         return 0
     det = commands.add_parser("detect", help="say what setup can work out itself and what it must still ask")
     det.add_argument("--models-given", action="store_true", help="the person already named the four models")
+    det.add_argument("--try-commands", action="store_true", help="run the detected test and lint commands once (only "
+                     "after the person said yes: they come from the repo's own files)")
     det.set_defaults(run=detection)
     run_parser.add_argument("--first-run", action="store_true", help="detect the repo's commands (each test and lint "
                             "command is run once), mark each default as changeable, default the specs to a local repo")
+    run_parser.add_argument("--try-commands", action="store_true", help="with --first-run, run each detected test and "
+                            "lint command once (only after the person said yes)")
     return det

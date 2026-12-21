@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import helpers
 from helpers import SCRIPTS, run_script
@@ -58,7 +59,7 @@ class Detect(unittest.TestCase):
     def test_a_failing_command_is_said_and_asked_not_hidden(self):
         with tempfile.TemporaryDirectory() as root:
             write(root, {"Makefile": "test:\n\tfalse\n"})
-            found = onboard_detect.detect(root, "main")
+            found = onboard_detect.detect(root, "main", try_commands=True)
             self.assertEqual(found["commands"]["unit"]["state"], "failed")
             self.assertIn("failed (exit", "\n".join(onboard_detect.report(found)))
             asked = onboard_detect.question(found, models_given=True)
@@ -68,7 +69,7 @@ class Detect(unittest.TestCase):
     def test_nothing_is_asked_when_everything_works_and_the_models_are_given(self):
         with tempfile.TemporaryDirectory() as root:
             write(root, FIXTURES["make"][0])
-            found = onboard_detect.detect(root, "main")
+            found = onboard_detect.detect(root, "main", try_commands=True)
             self.assertEqual(onboard_detect.question(found, models_given=True), "")
             self.assertIn("model", onboard_detect.question(found, models_given=False))
 
@@ -93,10 +94,12 @@ class FirstRun(unittest.TestCase):
         subprocess.run(["git", "-C", self.project, "init", "-q"], check=True, env={**os.environ, **self.env})
         self.settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
 
-    def first_run(self, makefile):
-        """Write the Makefile and run first-run setup with only the four models; return (code, out, err)."""
+    def first_run(self, makefile, *more):
+        """Write the Makefile and run first-run setup (the commands tried: the person said yes) with only the four
+        models; return (code, out, err)."""
         write(self.project, {"Makefile": makefile})
-        return run_script("onboard.py", "run", "--first-run", *MODELS, cwd=self.project, env=self.env)
+        return run_script("onboard.py", "run", "--first-run", "--try-commands", *more, *MODELS, cwd=self.project,
+                          env=self.env)
 
     def text(self):
         """Return the written settings file."""
@@ -116,7 +119,7 @@ class FirstRun(unittest.TestCase):
         self.assertIn("- Commit subjects: conventional", text)
         self.assertEqual(text.count(onboard_detect.MARK_DEFAULT), 8)  # three fixed, the budget, four "none"
         self.assertNotIn("[to detect]", text)
-        code, out, _ = run_script("onboard.py", "detect", "--models-given", cwd=self.project, env=self.env)
+        code, out, _ = run_script("onboard.py", "detect", "--models-given", "--try-commands", cwd=self.project, env=self.env)
         self.assertEqual(code, 0)
         self.assertIn("hook that reads each shell command", out)
         self.assertIn("Setup needs nothing more from you.", out)
@@ -129,7 +132,7 @@ class FirstRun(unittest.TestCase):
         self.assertIn("- Unit tests: [to detect]", text)
         self.assertIn("not recorded as working", text)
         self.assertNotIn("- Unit tests: `make test`", text)
-        code, out, _ = run_script("onboard.py", "detect", "--models-given", cwd=self.project, env=self.env)
+        code, out, _ = run_script("onboard.py", "detect", "--models-given", "--try-commands", cwd=self.project, env=self.env)
         self.assertIn("Setup needs only: a working command for Unit tests", out)
         code, out, err = run_script("check_settings.py", "check", "--file", self.settings, env=self.env)
         self.assertEqual(code, 0, out + err)
@@ -143,6 +146,34 @@ class FirstRun(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("already exists", err)
         self.assertEqual(self.text(), before)
+
+    def test_detect_alone_starts_no_process_and_asks_for_the_yes(self):
+        write(self.project, {"Makefile": "test:\n\ttrue\nlint:\n\ttrue\n"})
+        with mock.patch.object(subprocess, "run", side_effect=AssertionError("a process was started")), \
+                mock.patch.object(onboard_detect.loop_paths, "git", return_value=""):
+            found = onboard_detect.detect(self.project, "main")
+        self.assertEqual({one["state"] for key, one in found["commands"].items() if key != "install"}, {"unrun"})
+        self.assertIn("your yes to run `make test` and `make lint` once", onboard_detect.question(found, True))
+        code, out, _ = run_script("onboard.py", "detect", "--models-given", cwd=self.project, env=self.env)
+        self.assertIn("not run yet", out)
+        self.assertNotIn(": passed", out)
+
+    def test_a_first_run_without_the_yes_writes_the_commands_unrun_and_runs_nothing(self):
+        write(self.project, {"Makefile": "test:\n\tfalse\nlint:\n\ttrue\n"})
+        code, out, err = run_script("onboard.py", "run", "--first-run", *MODELS, cwd=self.project, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("- Unit tests: `make test`   <!-- detected from Makefile; not run yet", self.text())
+
+    def test_the_default_budget_is_a_cap_that_the_check_accepts_and_a_stated_none_is_kept(self):
+        self.assertEqual(self.first_run("test:\n\ttrue\n")[0], 0)
+        cap = onboard_detect.table()["first_run_tokens"]
+        self.assertIn(f"- Budget per run: 80 agent runs · {cap} tokens   <!-- {onboard_detect.MARK_DEFAULT}", self.text())
+        self.assertNotIn("none tokens", self.text())
+        self.assertEqual(run_script("check_settings.py", "check", "--file", self.settings, env=self.env)[0], 0)
+        shutil.rmtree(os.path.join(self.top, "proj-specs"))
+        shutil.rmtree(os.path.join(self.top, "loop-home"))
+        self.assertEqual(self.first_run("test:\n\ttrue\n", "--tokens", "none")[0], 0)
+        self.assertIn("80 agent runs · none tokens", self.text())
 
     def test_without_the_flag_nothing_is_detected_or_marked(self):
         write(self.project, {"Makefile": "test:\n\ttrue\n"})

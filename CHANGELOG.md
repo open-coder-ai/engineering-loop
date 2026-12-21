@@ -14,7 +14,7 @@ Version 0.3.124.
 - L6 (easier first run): `onboard.py detect` reads the repo's own files for the test and lint commands (each run once,
   a failure said plainly), the default branch, the remote and CI, prints the permissions the loop will ask for and the one
   short message of what is left to ask; `onboard.py run --first-run` writes that into the settings file, marks each
-  default as changeable and defaults the specs to a local repo. The four models stay asked. Without the flag nothing changes.
+  default as changeable and defaults the specs to a local repo. The four models stay asked. The commands run only with `--try-commands`, after the person's yes. The first-run budget is a cap of 5000000 tokens (unmeasured). Without `--first-run` nothing changes.
 - L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
   --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;
   `check_size.py --quick` and `check_sizing.py --quick` exit 1 for a task that is not small or is high risk;

@@ -57,8 +57,9 @@ def run_once(command, root, seconds):
     return False, f"failed (exit {done.returncode})" + (f": {last}" if last else "")
 
 
-def commands(root, runner=run_once):
-    """Return {label: {command, source, state, said}} for install, unit and lint; test and lint run once."""
+def commands(root, runner=run_once, try_commands=False):
+    """Return {label: {command, source, state, said}} for install, unit and lint. Nothing is run unless try_commands
+    (the person said yes: the commands come from the repo's own files); then unit and lint run once."""
     facts, found = table(), {}
     for rule in facts["rules"]:
         label = rule["label"]
@@ -68,6 +69,8 @@ def commands(root, runner=run_once):
     for label, one in found.items():
         if label in NOT_RUN:
             one.update(state="unrun", said="not run here: it changes this machine")
+        elif not try_commands:
+            one.update(state="unrun", said="not run yet: it runs once after your yes")
         else:
             passed, said = runner(one["command"], root, facts["run_timeout_seconds"])
             one.update(state="passed" if passed else "failed", said=said)
@@ -90,15 +93,15 @@ def git_facts(root, default_branch):
     return default_branch, bool(loop_paths.git(root, "remote", "get-url", "origin"))
 
 
-def detect(root, default_branch, runner=run_once):
+def detect(root, default_branch, try_commands=False, runner=run_once):
     """Return everything first-run setup could work out about a repo, with the commands run once."""
     branch, origin = git_facts(root, default_branch)
-    return {"commands": commands(root, runner), "branch": branch, "origin": origin, "ci": ci_names(root)}
+    return {"commands": commands(root, runner, try_commands), "branch": branch, "origin": origin, "ci": ci_names(root)}
 
 
-def detect_and_say(root, default_branch):
+def detect_and_say(root, default_branch, try_commands=False):
     """Return detect()'s result after printing what it found, one line each, for the run's own output."""
-    found = detect(root, default_branch)
+    found = detect(root, default_branch, try_commands)
     print("\n".join("onboard: " + one for one in report(found)))
     return found
 
@@ -143,6 +146,10 @@ def question(found, models_given):
     asked = [] if models_given else ["the model for each of explore, write, review and lead (never assumed; "
                                      "a small, a mid and the strongest model is the usual choice)"]
     asked += [f"a working command for {label} ({why})" for label, why in unsettled(found)]
+    waiting = [f"`{one['command']}`" for key in ("unit", "lint") if (one := found["commands"].get(key))
+               and one["state"] == "unrun"]
+    if waiting:
+        asked.append(f"your yes to run {' and '.join(waiting)} once (they come from this repo's own files)")
     return ("Setup needs only: " + "; ".join(asked) + ".") if asked else ""
 
 

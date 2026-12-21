@@ -143,7 +143,7 @@ def checked(args):
             raise make.StepFailed("gh is not signed in (a real call to the GitHub API failed): run `gh auth login` in "
                                   "your own terminal, or pass --specs <a clone with an ssh remote> and leave out "
                                   "--project-remote github")
-    plan.update(models=models, runs=args.runs, tokens=args.tokens, chock=args.chock,
+    plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
                 hooks=args.git_hooks == "yes", branch="main")
     try:
         paths = loop_paths.resolve(plan["root"])
@@ -177,7 +177,7 @@ def run(args):
             make.build_output(plan, undo)
         project_repo.make(plan, undo)
         plan["branch"] = make.default_branch(plan["root"])
-        plan["detected"] = onboard_detect.detect_and_say(plan["root"], plan["branch"]) if args.first_run else None
+        plan["detected"] = onboard_first.detected(plan, args)
         paths = make.specs_repo(plan, undo)
         make.identity(plan)
         remote.reachable(plan)
@@ -233,7 +233,7 @@ def main(argv=None):
                     "private GitHub repository <owner>/<project> for the project folder (first commit, push)")
     mk.add_argument("--git-init", action="store_true", help="git init the project folder when it is not a repository")
     mk.add_argument("--runs", type=int, default=80, help="agent runs allowed per run (default 80)")
-    mk.add_argument("--tokens", default="none", help="tokens allowed per run, or none (default)")
+    mk.add_argument("--tokens", help="tokens allowed per run, or none (default none; with --first-run a modest cap)")
     mk.add_argument("--chock", default="not asked", choices=("repo", "agent", "both", "none", "not asked"),
                     help="the person's answer on Chock guardrails")
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")

@@ -38,10 +38,10 @@
     "Merge policy": "pr-only",
     "Commit subjects": "conventional",
     "Small-task line": "5 files",
-    "Budget per run": "80 agent runs · none tokens",
-    "Integration tests": "none",
+        "Integration tests": "none",
     "End-to-end tests": "none",
     "Run locally (for smoke checks)": "none"
   },
+  "first_run_tokens": 5000000,
   "run_timeout_seconds": 300
 }
