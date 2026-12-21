@@ -4,6 +4,7 @@ test_command_census
 test_e2e_run
 test_folder_mode_e2e
 test_folder_scripts
+test_headless_rules
 test_loop_md_bounded
 test_project_review_at_merge
 test_quick_path
