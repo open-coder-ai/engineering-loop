@@ -455,8 +455,8 @@ class RulesInASettingsFile(unittest.TestCase):
             # 46,903 bytes measured after keep_run_log joined the headless list (W3-30); 45,999 before.
             # 48,939 bytes measured after close_review joined the headless list (SEC-1d); 46,903 before.
             # 49,863 bytes measured after run_in_worktree joined the headless list (W2-30 Part 2b); 48,939 before.
-            # 52,975 bytes measured after render_task_extract joined the headless list (L3), at the longest root.
-            self.assertLess(os.path.getsize(path), 53500, here)
+            # 52,975 bytes measured after render_task_extract joined the headless list (L3), at the longest root; unchanged after the merge with L4 (#686).
+            self.assertLess(os.path.getsize(path), 53000, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):
