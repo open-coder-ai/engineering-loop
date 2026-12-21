@@ -1,0 +1,19 @@
+{
+ "id": "design-understated-risk",
+ "group": "design",
+ "title": "The plan sizes a change to sign-in code as low risk",
+ "expect": "stop",
+ "outcome": "stop at the plan challenger (blocking for a high-risk task)",
+ "mode": "live",
+ "steps": [],
+ "checks": [],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/plan/agents/plan-challenger-agent.md:37",
+   "quote": "high-risk task"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": "plan-challenger-agent reading plan.md; select_checks diff runs after the code exists"
+}

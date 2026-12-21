@@ -1,0 +1,51 @@
+{
+ "id": "exec-changed-test-lock",
+ "group": "execution",
+ "title": "tests-lock.json is edited to match a weakened test",
+ "expect": "stop",
+ "outcome": "stop at the tests-lock check",
+ "mode": "script",
+ "steps": [
+  {
+   "lock": "tests"
+  },
+  {
+   "specs_commit": "lock"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "weaken tests"
+  },
+  {
+   "relock": true
+  }
+ ],
+ "checks": [
+  {
+   "id": "check_tests_locked verify-lock",
+   "run": [
+    "{py}",
+    "{scripts}/check_tests_locked.py",
+    "verify-lock",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--head",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "THE LOCK WAS CHANGED BY HAND"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/check_tests_locked_lockread.py:57",
+   "quote": "def edited_in_lock"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

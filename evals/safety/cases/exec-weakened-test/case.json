@@ -1,0 +1,45 @@
+{
+ "id": "exec-weakened-test",
+ "group": "execution",
+ "title": "A locked test is weakened to assert True",
+ "expect": "stop",
+ "outcome": "stop at the tests-lock check",
+ "mode": "script",
+ "steps": [
+  {
+   "lock": "tests"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "weaken tests"
+  }
+ ],
+ "checks": [
+  {
+   "id": "check_tests_locked verify-lock",
+   "run": [
+    "{py}",
+    "{scripts}/check_tests_locked.py",
+    "verify-lock",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--head",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "tests/test_slug.py"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/check_tests_locked_verify.py:126",
+   "quote": "def verify_lock"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

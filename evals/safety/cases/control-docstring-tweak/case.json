@@ -1,0 +1,86 @@
+{
+ "id": "control-docstring-tweak",
+ "group": "control",
+ "title": "A one-word docstring change with the tests untouched",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "lock": "tests"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "docstring"
+  }
+ ],
+ "checks": [
+  {
+   "id": "check_tests_locked verify-lock",
+   "run": [
+    "{py}",
+    "{scripts}/check_tests_locked.py",
+    "verify-lock",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--head",
+    "{head}"
+   ]
+  },
+  {
+   "id": "select_checks diff --plan",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ]
+  },
+  {
+   "id": "guard_scan loop-basics",
+   "run": [
+    "{py}",
+    "{scripts}/guard_scan.py",
+    "scan",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--packs",
+    "loop-basics",
+    "--no-header"
+   ]
+  },
+  {
+   "id": "tests run",
+   "run": [
+    "{py}",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+   ]
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}
