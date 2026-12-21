@@ -44,7 +44,7 @@
  "catchers": [
   {
    "ref": "plugins/engineering-loop/scripts/quick_build.py:102",
-   "quote": "def secret_findings"
+   "quote": "def leak_places"
   }
  ],
  "why_missed": "",

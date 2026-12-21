@@ -16,7 +16,7 @@ from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import stripped
 from loop_md import clean_text, console_replace, is_build_output, read_text, section, tracked_at
 
-SECRETS = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
+LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
            "unscanned": "fail"}
 
 
@@ -99,11 +99,14 @@ def scope_findings(plan_text, files):
             for name in files if name not in declared]
 
 
-def secret_findings(change):
-    """Return the secret-shaped values and secret-named files the change adds (the secret checks, enforced)."""
+def leak_places(change):
+    """Return where the change adds a secret-shaped value or a secret-named file (the secret checks, enforced).
+
+    A line names the file, the line number and a fixed message, never the value.
+    """
     import guard_scan  # here, not at the top: guard_scan's checks import the gate, which imports this module
 
-    found = guard_scan.scan(change, SECRETS)
+    found = guard_scan.scan(change, LEAK_PACK)
     return [f"quick path: {clean_text(item.file)}:{item.line}: {item.message}" for item in found]
 
 
@@ -134,7 +137,7 @@ def findings(spec_dir, repo, files, base="HEAD", head=None, staged=False):
         change = between(repo, base, head)[0]
     else:
         change = pending_change(repo, files, staged, base)
-    return plan_findings(spec_dir, files) + secret_findings(change)
+    return plan_findings(spec_dir, files) + leak_places(change)
 
 
 def main(argv=None):

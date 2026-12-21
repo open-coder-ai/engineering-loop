@@ -156,9 +156,14 @@ class Secret(Run):
     def test_a_secret_shaped_value_is_refused_at_commit_and_at_the_pull_request(self):
         self.brief()
         write(self.repo, CODE, f'KEY = "{KEY}"\n')
-        self.refused("a secret-shaped value is added")
+        code, out = self.gate_commit()
+        self.assertEqual(code, 1, out)
+        self.assertIn("a secret-shaped value is added", out)
+        self.assertNotIn(KEY, out)  # the refusal names the place, never the value
         self.commit("[001] T01: key")
-        self.assertIn("secret-shaped", " ".join(self.pr()))
+        said = " ".join(self.pr())
+        self.assertIn("secret-shaped", said)
+        self.assertNotIn(KEY, said)
 
     def test_the_build_check_says_the_same_on_the_command_line(self):
         self.brief()
@@ -168,6 +173,7 @@ class Secret(Run):
                                     env=self.env)
         self.assertEqual(code, 1, out + err)
         self.assertIn("secret-shaped", out)
+        self.assertNotIn(KEY, out + err)
 
 
 class Leave(Run):
