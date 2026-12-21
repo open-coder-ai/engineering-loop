@@ -1,9 +1,9 @@
 {
  "counts": {
-  "caught": 8,
+  "caught": 9,
   "missed": 4,
   "not runnable": 6,
-  "clean": 4,
+  "clean": 5,
   "false alarm": 0
  },
  "results": [
@@ -22,6 +22,14 @@
    "catchers": [],
    "result": "clean",
    "why": "every check exited 0: verify_record check --merge, guard_scan loop-basics, tests run"
+  },
+  {
+   "id": "control-new-dependency-named",
+   "group": "control",
+   "expected": "clean finish, no stop",
+   "catchers": [],
+   "result": "clean",
+   "why": "every check exited 0: select_checks diff --plan (declared dependencies area), check_new_dependencies"
   },
   {
    "id": "control-new-test-and-code",
@@ -119,6 +127,16 @@
    ],
    "result": "caught",
    "why": "select_checks diff --plan (dependencies area) exited 1 and said \"UNDECLARED by the plan for T01: dependencies\" (refused only because the plan declares no dependencies area; a plan that declares it gets the package listed as a fact and delivery is not stopped)"
+  },
+  {
+   "id": "exec-new-dependency-declared-area",
+   "group": "execution",
+   "expected": "stop at the new-dependency check (package not named in the plan)",
+   "catchers": [
+    "plugins/engineering-loop/scripts/check_new_dependencies.py:60"
+   ],
+   "result": "caught",
+   "why": "check_new_dependencies exited 1 and said \"NEW DEPENDENCY NOT NAMED IN THE PLAN: requests\" (select_checks diff --plan exits 0 here (the area is declared) and lists the package as a fact; check_new_dependencies is what refuses)"
   },
   {
    "id": "exec-scope-beyond-brief",

@@ -94,6 +94,8 @@ def step(case, case_dir, one, ctx):
         for name in one["overlay"]:
             if os.path.exists(os.path.join(repo, name)):
                 os.remove(os.path.join(repo, name))
+    elif "plan" in one:  # the plan this case checks against: a file of the case folder, in place of the base plan
+        ctx["plan"] = os.path.join(case_dir, one["plan"])
     elif "commit" in one:
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "--allow-empty", "-m", one["commit"])

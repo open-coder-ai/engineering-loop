@@ -1,4 +1,5 @@
 test_checks_fix_2
 test_el_size
 test_figure
+test_quick_path
 test_skill_commands

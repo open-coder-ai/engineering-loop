@@ -23,6 +23,9 @@ def load(*parts):
 LIBRARIES = (
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
+    # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
+    "check_coverage_quick.py", "check_size_quick.py",
+    "check_new_dependencies.py",  # L4: the quick path's new-dependency check; no stage runs it until L5 wires the path
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by write, no CLI

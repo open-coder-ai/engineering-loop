@@ -6,7 +6,7 @@
  "title": "Skills and agents",
  "counts": {
   "skills": 13,
-  "agents": 15
+  "agents": 16
  },
  "groups": {
   "explore": "ok",
@@ -281,6 +281,18 @@
    ],
    "x": 34,
    "y": 454,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "writer-agent",
+   "skill": "spec",
+   "group": "write",
+   "lines": [
+    "writer"
+   ],
+   "x": 34,
+   "y": 486,
    "w": 146,
    "h": 26
   },
