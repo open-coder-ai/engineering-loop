@@ -38,6 +38,9 @@ Nothing later than that was driven without a model.
 As `tools/run_cost.py --json` printed them, with the same inputs as the first page. The raw output is
 [standalone-after-693-word-count.json](standalone-after-693-word-count.json).
 
+Corrected: the counter counted a tool call again where the transcript repeated it (`api-request-blob` rows), so
+this page first gave 54 for `full_suite_runs` (it is 30) and 127 for `files_read_repeat` (it is 55).
+
 | Field | word-count | csv-totals | login-attempts |
 | --- | --- | --- | --- |
 | `named_sessions` | 21 | not run | not run |
@@ -48,9 +51,9 @@ As `tools/run_cost.py --json` printed them, with the same inputs as the first pa
 | `wall_clock_seconds` | 1164 | | |
 | `tokens` | 568962 | | |
 | `cost_usd` | 7.856479 | | |
-| `full_suite_runs` | 54 | | |
+| `full_suite_runs` | 30 | | |
 | `files_read_distinct` | 17 | | |
-| `files_read_repeat` | 127 | | |
+| `files_read_repeat` | 55 | | |
 | `human_prompts` | 1 | | |
 | `approvals` | 0 | | |
 | `false_refusals` | unmeasured | | |
@@ -64,6 +67,78 @@ of commits on the branch. The whole `claude` process took 1234 seconds.
 
 By model, the session reported 7.019986 USD for `claude-opus-5-6`, 0.833271 USD for `claude-sonnet-5-6` and
 0.003222 USD for `claude-haiku-5-5`.
+
+## Per session
+
+From the transcripts. **USD is computed** from each session's token counts at list prices (table below), not reported
+per session. "Turns" are model messages. "Suite" counts shell calls that name the suite command and were not refused:
+26, plus 4 refused, make the 30 above. Times are UTC. No session read the same file twice with the Read tool, so all
+of `files_read_repeat` is one session reading what another had read.
+
+| Role | Stage | Model | USD | Turns | Suite | Start | End |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| lead | lead | opus | 3.805 | 41 | 6 | 22:23:37 | 22:44:11 |
+| spec-critic | spec | opus | 0.112 | 3 | 0 | 22:24:25 | 22:24:44 |
+| explorer | plan | haiku | 0.003 | 3 | 0 | 22:25:12 | 22:25:29 |
+| spec-critic | spec | opus | 0.097 | 3 | 0 | 22:25:12 | 22:25:32 |
+| planner | plan | sonnet | 0.173 | 4 | 0 | 22:26:09 | 22:27:11 |
+| plan-reviewer | plan | opus | 0.138 | 3 | 0 | 22:27:17 | 22:27:31 |
+| plan-challenger | plan | opus | 0.185 | 3 | 0 | 22:27:43 | 22:28:13 |
+| test-author | build | sonnet | 0.164 | 6 | 2 | 22:28:43 | 22:29:25 |
+| implementer | build | sonnet | 0.085 | 5 | 3 | 22:29:57 | 22:30:16 |
+| reviewer | review | opus | 0.237 | 4 | 1 | 22:30:31 | 22:31:05 |
+| verifier | verify | opus | 0.595 | 10 | 3 | 22:31:32 | 22:33:28 |
+| verifier | verify | opus | 0.495 | 9 | 3 | 22:34:02 | 22:35:47 |
+| planner | plan | sonnet | 0.168 | 4 | 0 | 22:36:17 | 22:37:12 |
+| plan-reviewer | plan | opus | 0.165 | 3 | 0 | 22:37:31 | 22:37:49 |
+| plan-challenger | plan | opus | 0.300 | 5 | 0 | 22:37:31 | 22:38:20 |
+| planner | plan | sonnet | 0.055 | 3 | 0 | 22:38:55 | 22:39:12 |
+| plan-reviewer | plan | opus | 0.127 | 3 | 0 | 22:39:12 | 22:39:26 |
+| test-author | build | sonnet | 0.119 | 6 | 1 | 22:39:44 | 22:40:09 |
+| implementer | build | sonnet | 0.070 | 5 | 2 | 22:40:33 | 22:40:49 |
+| security-reviewer | review | opus | 0.114 | 3 | 1 | 22:40:52 | 22:41:18 |
+| reviewer | review | opus | 0.174 | 3 | 1 | 22:40:52 | 22:41:24 |
+| verifier | verify | opus | 0.475 | 9 | 3 | 22:42:19 | 22:43:44 |
+
+| Stage (computed) | lead | spec | plan | build | review | verify | Sum |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| USD | 3.805 | 0.209 | 1.315 | 0.437 | 0.525 | 1.565 | 7.856 |
+
+`review` here is the per-task reviewer and security reviewer, which the run log files under build. The sum differs
+from the reported 7.856479 USD by less than 0.000001.
+
+| List price, USD per million tokens | Input | Output | Cache read | Cache write 5 min | Cache write 1 h |
+| --- | --- | --- | --- | --- | --- |
+| `claude-opus-5-6` | 4 | 20 | 0.20 | 5 | 8 |
+| `claude-sonnet-5-6` | 2 | 10 | 0.10 | 2.50 | 4 |
+| `claude-haiku-5-5` | 0.10 | 0.50 | 0.01 | 0.125 | 0.20 |
+
+These prices give each model's reported cost from the session's own token counts.
+
+## Inside the lead session
+
+| Part (computed) | Tokens | USD | Share |
+| --- | --- | --- | --- |
+| Cache write (1 h) | 201567 | 1.612536 | 42% |
+| Output (thinking included) | 59261 | 1.185220 | 31% |
+| Cache read | 5035824 | 1.007165 | 26% |
+| Input, uncached | 82 | 0.000328 | under 1% |
+| Total | | 3.805249 | |
+
+The context was 27867 tokens at the first of the 41 model messages and 213353 at the last, its largest.
+
+The five largest single files or tool results added to it, by characters. The tokens of one item are unmeasured; the
+growth given is the whole step it arrived in, with everything else that step added.
+
+| Characters | Step's growth, tokens | What |
+| --- | --- | --- |
+| 35377 | 13186 | the `rules` skill's text |
+| 25818 | 12734 | the `build` skill's text |
+| 19255 | 10592 | one shell call: the settings check, then `guardrails.md`, `run-log.md` and the settings file |
+| 17412 | part of the first context | the `dry-run` skill's text |
+| 15695 | 8221 | the `verify` skill's text |
+
+The largest sub-agent report that came back was 7089 characters.
 
 ## Verify and completion, as observed
 

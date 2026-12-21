@@ -77,6 +77,15 @@ def blocks(row):
     return [block for block in content or [] if isinstance(block, dict)]
 
 
+def first_of(ident, seen):
+    """Say whether this is the first time an id is met, and note it; anything without a text id is always new."""
+    if not isinstance(ident, str):
+        return True
+    new = ident not in seen
+    seen.add(ident)
+    return new
+
+
 def from_transcripts(paths, suite):
     """Return the figures a host transcript holds; all unmeasured when none was given or none could be read."""
     out = dict.fromkeys(("unnamed_sessions", "orchestrator_turns", "resumes", "full_suite_runs", "files_read_distinct",
@@ -84,12 +93,13 @@ def from_transcripts(paths, suite):
     loaded = [rows for rows in map(rows_of, paths) if rows is not None]
     if not loaded:
         return out
-    rows = [row for each in loaded for row in each]
+    written, calls = set(), set()  # a transcript can hold a row (uuid) or a tool call (id) more than once
+    rows = [row for each in loaded for row in each if first_of(row.get("uuid"), written)]
     reads, turns, humans, unnamed, suites = [], 0, 0, 0, 0
     for row in rows:
         side = bool(row.get("isSidechain"))
         for block in blocks(row):
-            use = block.get("type") == "tool_use"
+            use = block.get("type") == "tool_use" and first_of(block.get("id"), calls)
             name, call = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
             if use and name == "Read" and isinstance(call.get("file_path"), str):
                 reads.append(call["file_path"])
