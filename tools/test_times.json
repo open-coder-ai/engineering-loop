@@ -67,6 +67,7 @@
   "test_dry_run_layout2": 538.2,
   "test_dry_run_project": 460.5,
   "test_dry_run_repeat": 53.1,
+  "test_dry_run_standalone": 6.7,
   "test_dry_run_strict": 63.6,
   "test_dry_run_timeouts": 1.1,
   "test_e2e_run": 47.6,

@@ -22,7 +22,7 @@ import loop_paths_below as below
 import loop_md
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
-    NotSet, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
+    NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
     plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types,
 )
 from loop_paths_notice import (
@@ -52,6 +52,7 @@ from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
     inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
+    DRY_RUN_RECORD, REPAIR, linked, read_links,
 )
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -68,8 +69,6 @@ FEATURE_NAME = re.compile(r"^(?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
 FEATURE_BRANCH = re.compile(r"^loop/([a-z0-9]+(-[a-z0-9]+)*)\Z")  # no length cap: legacy branches stay valid
 
 
-REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
-          "it afresh")
 
 
 def _writable(path):
@@ -1470,24 +1469,12 @@ def project_key(root):
     return (origin_key(url) if url else None) or root
 
 
+SANDBOX_LINKS = False  # True in the gate's own process: a dry run's sandbox is linked there by its record
+
+
 def load():
-    """Return the person's saved links from production repos to specs repos."""
-    path = os.path.join(home(), "repos.json")
-    if not os.path.exists(path):
-        return {"projects": {}}
-    try:
-        with open(path, encoding="utf-8") as handle:
-            saved = json.load(handle)
-    except (OSError, ValueError) as error:
-        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
-    if not isinstance(saved, dict):
-        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
-    saved.setdefault("projects", {})
-    entries = saved["projects"]
-    if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
-            or not isinstance(saved.get("default", ""), str):
-        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
-    return saved
+    """Return the links from production repos to specs repos: the saved ones; in the gate, sandboxes' too (linked)."""
+    return linked(home()) if SANDBOX_LINKS else read_links(home())
 
 
 def configured(repo):
@@ -1542,13 +1529,14 @@ def locate(repo, specs=None, owners=True):
     entry = saved["projects"].get(key) or saved_by_folder(saved, root)
     choices = (
         (specs, "--specs"),
+        (entry.get("specs") if entry.get("dry_run") else None, "this dry run's sandbox"),
         (os.environ.get(ENV_SPECS), ENV_SPECS),
         (entry.get("specs"), "saved for this repo"),
         (saved.get("default"), "saved default"),
     )
     path, source = next(((value, where) for value, where in choices if value), (None, None))
     if path is None:
-        raise NotSet(f"no specs repo is set for {key}; run: loop_paths.py set --specs <folder of the specs repo>")
+        raise NoSpecs(f"no specs repo is set for {key}; run: loop_paths.py set --specs <folder of the specs repo>")
     path = os.path.realpath(os.path.expanduser(path))
     if path == root or path.startswith(root + os.sep):
         raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
@@ -1739,7 +1727,7 @@ def save(args):
               file=sys.stderr)
         return 2
     try:
-        saved = load()
+        saved = read_links(home())
     except Unreadable:
         links = os.path.join(home(), "repos.json")
         kept = f"{links}.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"

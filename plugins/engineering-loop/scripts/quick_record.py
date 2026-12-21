@@ -29,6 +29,7 @@ import select_checks
 from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck, git
 from loop_md import console_replace, read_text, stop
+from loop_paths_records import sandbox_held
 
 STARTED, APPROVED, TRIGGER = "quick_started", "quick_approved", "quick_trigger"  # keys of close_witness.path()
 LEFT = "critic-review.left.json"  # where `full` sets the critic's review aside
@@ -43,7 +44,10 @@ def is_brief(path):
 def entry(spec_dir, key):
     """Return what the record holds for a spec folder under a key, or None; stop when the record is unreadable."""
     try:
-        return close_witness.held().get(key, {}).get(os.path.realpath(spec_dir))
+        found = close_witness.held().get(key, {}).get(os.path.realpath(spec_dir))
+        if found or key != STARTED or not loop_paths.SANDBOX_LINKS:  # only STARTED: it can only add rules
+            return found
+        return sandbox_held(loop_paths.home(), gate_records.ACCEPT_RECORD, key, spec_dir)
     except (ValueError, TypeError, AttributeError) as error:
         stop(f"cannot read the quick path's record in the loop's home ({error}); a person fixes or removes it")
 

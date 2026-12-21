@@ -259,7 +259,7 @@ def start(args):
 
 def build(args, sandbox, token, case, layout, lead):
     """Build the sandbox's repositories and records, with its own loop home as the loop's home; return 0."""
-    record_sandbox(sandbox, token, lead)
+    record_sandbox(sandbox, token, lead, case["name"])
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")

@@ -214,4 +214,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    loop_paths.SANDBOX_LINKS = True  # a session driven by hand reads the person's loop home (dry_run_links)
     sys.exit(main())

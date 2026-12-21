@@ -11,7 +11,7 @@ import person_step
 from dry_run_agent import MARKER
 
 RUNNING = "running"  # last_report of a run that started and has not reported
-SANDBOXES = "dry-run-sandboxes.json"
+SANDBOXES = loop_paths.DRY_RUN_RECORD
 LAST = "dry-run.json"  # the pointer to the last sandbox started, in the person's own loop home
 HOME_FOLDER = "loop-home"  # in the sandbox: its own loop home (checkouts, grants, records, hook logs)
 
@@ -143,7 +143,7 @@ def write_record(folder, sandbox, entry):
         loop_paths.replace_record(os.path.join(folder, SANDBOXES), json.dumps(found, indent=1) + "\n")
 
 
-def record_sandbox(sandbox, token, lead="driver"):
+def record_sandbox(sandbox, token, lead="driver", project=None):
     """Add (token) or remove (None) a sandbox in the person's own record, outside the sandbox; start also puts a copy
     in the sandbox's own home, which the gate reads for its sessions and which clean does not trust.
 
@@ -151,7 +151,7 @@ def record_sandbox(sandbox, token, lead="driver"):
     sandbox's marker file, so the report reads the lead from here. A started run is "running" until a report
     overwrites it, so a run cut off or never reported is kept like a failed one."""
     entry = None if token is None else {"token": token, "parent": os.path.dirname(sandbox), "lead": lead,
-                                        "last_report": RUNNING}
+                                        "project": project, "last_report": RUNNING}
     write_record(person_home(), sandbox, entry)
     if token is not None:
         write_record(loop_paths.home(), sandbox, entry)

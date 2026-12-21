@@ -4,7 +4,7 @@ import json
 import os
 import re
 import sys
-from loop_paths_files import NotSet
+from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
 
 
@@ -100,6 +100,27 @@ def saved_by_folder(saved, root):
     """Return the entry saved for this folder under an earlier key (an origin remote added since), or nothing."""
     return next((entry for entry in saved["projects"].values() if entry.get("root") == root), {})
 
+
+DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.py start's record of its sandboxes, in the loop's home
+
+
+def dry_run_links(home):
+    """Return {production repo: link} for the dry-run sandboxes the record in a loop home names: a session started by
+    hand reads the person's loop home, where `start` keeps this record and no session can write, and the sandbox's
+    specs repo is always its `specs` folder. {} when the record is absent or cannot be read (nothing is then set)."""
+    try:
+        with open(os.path.join(home, DRY_RUN_RECORD), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    links = {}
+    for sandbox, entry in found.items() if isinstance(found, dict) else ():
+        name = entry.get("project") if isinstance(entry, dict) else None
+        if isinstance(name, str) and name and os.path.isdir(os.path.join(sandbox, "specs", ".git")):
+            root = os.path.realpath(os.path.join(sandbox, "production"))
+            links[root] = {"specs": os.path.join(sandbox, "specs"), "name": name, "root": root, "dry_run": True}
+    return links
+
 FOLDER_MODE = "folder-mode.json"
 
 FOLDER_NOTICE = (
@@ -181,3 +202,47 @@ def is_mine(paths, name, token):
     except OSError:
         return False
     return bool(found) and found.group(1) == token
+
+
+REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
+          "it afresh")
+
+
+def read_links(home):
+    """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
+    path = os.path.join(home, "repos.json")
+    if not os.path.exists(path):
+        return {"projects": {}}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
+    if not isinstance(saved, dict):
+        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
+    saved.setdefault("projects", {})
+    entries = saved["projects"]
+    if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
+            or not isinstance(saved.get("default", ""), str):
+        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
+    return saved
+
+
+def linked(home):
+    """Return the saved links, then each dry-run sandbox's (dry_run_links) where none is saved for its repo."""
+    saved = read_links(home)
+    for root, link in dry_run_links(home).items():
+        if not saved_by_folder(saved, root):
+            saved["projects"].setdefault(root, link)
+    return saved
+
+
+def sandbox_held(home, record, key, spec_dir):
+    """Return what a dry run's own loop home records under a key for a spec folder of its specs repo, else None."""
+    real = os.path.realpath(spec_dir)
+    for link in dry_run_links(home).values():
+        path = os.path.join(os.path.dirname(link["specs"]), "loop-home", record)
+        if real.startswith(os.path.realpath(link["specs"]) + os.sep) and os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                return json.load(handle).get(key, {}).get(real)
+    return None
