@@ -57,13 +57,12 @@ class Standalone(unittest.TestCase):
         self.assertEqual(reason, self.hook('git commit -s -m "feat: top"', lead))
         self.assertIn("spec first", reason)  # the gate's ordinary rule still applies
 
-    def test_loop_paths_names_the_sandboxs_specs_repo_over_the_persons_own(self):
+    def test_the_persons_specs_variable_does_not_replace_the_sandboxs_specs_repo(self):
+        self.build()
         other = os.path.join(os.path.dirname(self.sandbox), "other-specs")
-        env = {**self.env, "ENGINEERING_LOOP_SPECS": other}
-        code, out, err = run_script("loop_paths.py", "show", env=env, cwd=self.production)
-        self.assertEqual(code, 0, out + err)
-        self.assertIn(self.specs, out)
-        self.assertNotIn(other, out)
+        reason = self.hook('git commit -s -m "feat: top"', {**self.env, "ENGINEERING_LOOP_SPECS": other})
+        self.assertIn("spec first", reason)
+        self.assertNotIn(other, reason)
 
     def test_start_still_saves_no_link_in_the_persons_home(self):
         self.assertFalse(os.path.exists(os.path.join(self.person, "repos.json")))

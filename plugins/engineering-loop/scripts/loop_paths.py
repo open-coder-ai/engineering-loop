@@ -1469,9 +1469,12 @@ def project_key(root):
     return (origin_key(url) if url else None) or root
 
 
+SANDBOX_LINKS = False  # True in the gate's own process: a dry run's sandbox is linked there by its record
+
+
 def load():
-    """Return the links from production repos to specs repos, saved ones and dry-run sandboxes' (linked)."""
-    return linked(home())
+    """Return the links from production repos to specs repos: the saved ones; in the gate, sandboxes' too (linked)."""
+    return linked(home()) if SANDBOX_LINKS else read_links(home())
 
 
 def configured(repo):
