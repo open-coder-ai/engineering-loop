@@ -9,8 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.125.
+Version 0.3.126.
 
+- A standalone dry run no longer stops at the build commit with "no specs repo is set": a session driven by hand reads
+  the person's loop home, so it now takes the sandbox's specs repo from the record `start` keeps there. Where the gate
+  still finds no specs repo, its refusal says what the person runs to set one.
 - L5a (quick path, safety pieces only): `critic-agent` reads a quick brief cold and returns the `critic-review.json`
   that `check_coverage.py --seal-critic` binds; `quick_record.py` keeps the person's approval of the brief bound to the
   hashes of `spec.md` and `plan.md` (`check_backlog.py approve` on a quick brief is a person's step at the permission

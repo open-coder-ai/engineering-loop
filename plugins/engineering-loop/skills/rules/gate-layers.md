@@ -789,7 +789,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   delete or move of the folder they are in); `project_run.py stop` writes the stop request in its own process. So is
   `dry-run-sandboxes.json` in the loop's home, the record of the sandboxes a person's own dry-run command made:
   a step takes a dry run's stand-ins only where that record proves the sandbox, and `dry_run.py` writes it in its
-  own process. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  own process. A session driven by hand reads the person's loop home, so for a sandbox the record names, and that
+  has no saved link, the specs repo is that sandbox's own `specs` folder. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
   never made (`loop_gate.py check` is the way to judge a command). These files, and the files git keeps refs in,
   are also refused when a glob in a redirect target or in a written path names them on disk, through `unlink` and

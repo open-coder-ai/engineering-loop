@@ -100,6 +100,27 @@ def saved_by_folder(saved, root):
     """Return the entry saved for this folder under an earlier key (an origin remote added since), or nothing."""
     return next((entry for entry in saved["projects"].values() if entry.get("root") == root), {})
 
+
+DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.py start's record of its sandboxes, in the loop's home
+
+
+def dry_run_links(home):
+    """Return {production repo: link} for the dry-run sandboxes the record in a loop home names: a session started by
+    hand reads the person's loop home, where `start` keeps this record and no session can write, and the sandbox's
+    specs repo is always its `specs` folder. {} when the record is absent or cannot be read (nothing is then set)."""
+    try:
+        with open(os.path.join(home, DRY_RUN_RECORD), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    links = {}
+    for sandbox, entry in found.items() if isinstance(found, dict) else ():
+        name = entry.get("project") if isinstance(entry, dict) else None
+        if isinstance(name, str) and name and os.path.isdir(os.path.join(sandbox, "specs", ".git")):
+            root = os.path.realpath(os.path.join(sandbox, "production"))
+            links[root] = {"specs": os.path.join(sandbox, "specs"), "name": name, "root": root, "dry_run": True}
+    return links
+
 FOLDER_MODE = "folder-mode.json"
 
 FOLDER_NOTICE = (

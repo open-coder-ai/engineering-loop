@@ -163,7 +163,7 @@ split, each with the feature's name for the item's, and begin with the split's n
 split. Every sandbox has its own loop home, `<sandbox>/loop-home`, which `start` prints: the feature checkouts
 (`<loop home>/work/<project>/`), the driver files, the gate's records and the hook logs are in it, and the lead and item
 sessions run with it as `ENGINEERING_LOOP_HOME`. Your own loop home holds only the record that proves `start` made the
-sandbox (`clean` trusts only that) and the pointer to the last sandbox started. Run a loop script yourself in the
+sandbox (`clean` trusts only that, and a session you drive by hand takes the sandbox's specs repo from it) and the pointer to the last sandbox started. Run a loop script yourself in the
 sandbox with `dry_run.py exec` (step 2): it sets the sandbox's loop home for that script, and you never set
 `ENGINEERING_LOOP_HOME`. `dry_run.py clean` removes the sandbox with its
 loop home. For `feature-overlap`
