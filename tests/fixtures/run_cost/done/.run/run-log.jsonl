@@ -1,0 +1,10 @@
+{"kind": "start", "stage": "build", "agent": "builder-agent", "time": "2026-12-01T10:00:00Z"}
+{"kind": "agent", "stage": "build", "agent": "builder-agent", "tokens": 1200, "time": "2026-12-01T10:03:00Z"}
+{"kind": "start", "stage": "build", "agent": "reviewer-agent", "time": "2026-12-01T10:03:30Z"}
+{"kind": "agent", "stage": "build", "agent": "reviewer-agent", "tokens": 300, "time": "2026-12-01T10:05:00Z"}
+{"kind": "agent", "stage": "verify", "agent": "verifier-agent", "time": "2026-12-01T10:08:00Z"}
+{"kind": "fix-round", "stage": "build", "time": "2026-12-01T10:06:00Z"}
+{"kind": "question", "count": 2, "time": "2026-12-01T10:01:00Z"}
+{"kind": "refusal", "policy": "p", "agent": "a", "where": "pre-tool", "needed_person": true, "time": "2026-12-01T10:02:00Z"}
+{"kind": "task", "task": "T01", "path": "small", "declared": 1, "actual": 1, "commit": ["aaaa", "bbbb"], "time": "2026-12-01T10:07:00Z"}
+not json
