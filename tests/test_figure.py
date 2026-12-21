@@ -25,8 +25,8 @@ LIBRARIES = (
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
-    "quick_record.py",  # L5a: the quick path's approval and trigger records, read by the gate; no stage runs it until L5b
-    "check_new_dependencies.py",  # L4: the quick path's new-dependency check; no stage runs it until L5 wires the path
+    # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
+    "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI

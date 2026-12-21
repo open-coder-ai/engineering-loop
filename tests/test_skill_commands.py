@@ -20,12 +20,8 @@ HELPERS = {
     "onboard_detect.py", "onboard_first.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
-    # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
-    "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
-    # L4: the quick path's new-dependency check has a CLI no skill runs until L5 wires the quick path; remove then
-    "check_new_dependencies.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI

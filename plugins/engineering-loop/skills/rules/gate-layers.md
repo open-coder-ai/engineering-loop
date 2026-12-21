@@ -173,15 +173,20 @@ Each class of evasion found in the review rounds that is still open, once, with 
   cannot tell who wrote the commits: the prompt lists them (subjects and file names, cut and with control characters
   escaped) for the person to read. A person who allows it has allowed what the prompt lists, nothing more; a commit made
   after the prompt is the next prompt. Still holds: the person.
-- **The quick path's records.** `quick_record.py` keeps the person's approval of a quick brief and the security
-  trigger record of the final commit under `quick_approved` and `quick_trigger` in `close-review-accepted.json` of the
-  loop home, which the gate refuses every command and file tool. The approval is `check_backlog.py approve` on the
-  brief's folder, a person's step at the permission prompt like the others. A run is on the quick path for the gate
-  only when its `.run/critic-review.json` exists or a record names it, so an agent that deletes the critic's review
-  before any record is made leaves the gate judging a full-path run, with no approval asked. The trigger record is a
-  fact the script computes from `select_checks`' diff, and the gate checks that its base is the run's base and its head
-  the pull request's head; it does not recompute the areas.
-- **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
+- **The quick path's records.** `quick_record.py` keeps, under `quick_started`, `quick_approved` and `quick_trigger` in
+  `close-review-accepted.json` of the loop home, which the gate refuses every command and file tool: that the run opted
+  in (`start`, before any agent), the person's approval of the brief (`check_backlog.py approve`) and the security
+  trigger record of the final commit. A run is on the quick path for the gate when a record names its spec folder or its
+  `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
+  An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
+  also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
+  and a secret-shaped value. Best effort: the red record is what the orchestrator agent recorded (the script runs no
+  test), a document or test file counts as no code, a plan whose every coverage row is a `pin:` needs no red run, the
+  secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
+  commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
+  reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that
+  its base is the run's base and its head the pull request's head; it does not recompute the areas.
+- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),

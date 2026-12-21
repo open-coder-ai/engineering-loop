@@ -10,11 +10,19 @@ import test_gate_close_review as closing
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+import test_loop_gate as base  # noqa: E402
 
 AGENT = {"CLAUDE" + "CODE": "1"}
 PERSON = {"CLAUDE" + "CODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 AUTH = "src/auth_user.py"
 SESSION = "s-1"
+BRIEF = """# Plan 001: Export
+
+## Tasks
+### T01: export
+- Sizing: files [3: src/export.py, tests/test_export.py, src/auth_user.py] · module [src] · public interface [no] \
+· data or migration [no] · config or CI [no] → [small]
+"""
 
 
 class QuickCase(closing.CloseReviewGate):
@@ -24,10 +32,20 @@ class QuickCase(closing.CloseReviewGate):
         locals()[_name] = None
     del _name
 
+    def spec_and_plan(self):
+        """The base spec, and a plan with one task that declares the files these tests change; the red run recorded."""
+        write(self.spec, "spec.md", base.SPEC)
+        write(self.spec, "plan.md", BRIEF)
+        write(self.spec, ".run/progress.md", "progress\n")
+        self.record("001 spec and plan")
+        code, out, err = run_script("collect_run_summary.py", "record", self.spec, "red", "--task", "T01",
+                                    "--test", "tests/test_export.py::test_export", "--output", "FAIL: test_export AssertionError")
+        self.assertEqual(code, 0, out + err)
+
     def seal(self):
         """Write the critic's review the way the agent returns it, and seal it to the current spec and plan."""
         write(self.spec, ".run/critic-review.json",
-              json.dumps({"stage": "quick", "tasks": [], "findings": [], "verdict": "ok"}))
+              json.dumps({"stage": "quick", "tasks": [{"id": "T01"}], "findings": [], "verdict": "ok"}))
         code, out, err = run_script("check_coverage.py", self.spec, "--seal-critic")
         self.assertEqual(code, 0, out + err)
 

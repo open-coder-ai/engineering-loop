@@ -22,7 +22,7 @@ from gate_rules_refs import (  # noqa: F401
     default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge, rule_base_change, project_branch,
     rule_final_pr,
 )
-from gate_rules_quick import rule_quick_approved, rule_quick_trigger
+from gate_rules_quick import rule_quick_approved, rule_quick_build, rule_quick_trigger
 from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 
 
@@ -71,6 +71,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += [] if item else rule_quick_approved(folder)
+        if not item and not merging(repo, tip):  # a merge's own files are judged by the push check, base..head
+            findings += rule_quick_build(repo, folder, pending, staged=staged)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
             findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
@@ -87,6 +89,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
     findings += [] if item else rule_quick_approved(folder)
+    findings += [] if item else rule_quick_build(repo, folder, changed, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
         findings += rule_project_lock2(repo, paths, folder, name, changed, head, True) if layout2 \

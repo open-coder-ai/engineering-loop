@@ -55,7 +55,8 @@ When a fact is unclear, the answer is "yes", and the answer is "not quick".
    - `## Decisions`, `## Risks and failure cases` and `## Guardrail forecast` filled; a forecast row for each guardrail the
      task will meet, or one line saying none.
 4. Check your own files against the formats: the IDs in both files agree, the Size line says 1 task and the plan has one,
-   the sizing list is the files the task touches and its count is right, and a dependency the task adds is named in
+   the sizing list is every file the task touches, tests and documents included (a changed file it does not list is
+   refused at commit), and its count is right, and a dependency the task adds is named in
    backticks.
 
 ## Return

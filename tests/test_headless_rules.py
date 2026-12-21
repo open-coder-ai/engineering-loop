@@ -128,6 +128,12 @@ def session_rules():
                                                  settings=os.path.join(where, "s.json")))
 
 
+# The opt-in quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
+# so its own scripts have no item rule. Only these scripts, and only in that file, are left out.
+QUICK_FILE = os.path.join("rules", "quick-path.md")
+QUICK_SCRIPTS = ("quick_record.py", "quick_build.py", "check_size.py", "check_sizing.py", "check_new_dependencies.py")
+
+
 class EveryCommandTheSkillsGive(unittest.TestCase):
     """What the skills tell a session to run is allowed, and only what is listed above is left out."""
 
@@ -141,7 +147,8 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         rules, refused = session_rules(), []
         for relative, command in skill_commands():
             script = re.search(r"/scripts/([a-z_]+\.py)\"", command)
-            if script and script.group(1) not in PERSON_SCRIPTS and not allowed(command, rules):
+            quick = script and relative == QUICK_FILE and script.group(1) in QUICK_SCRIPTS
+            if script and not quick and script.group(1) not in PERSON_SCRIPTS and not allowed(command, rules):
                 refused.append((relative, command))
         self.assertEqual(refused, [])
 

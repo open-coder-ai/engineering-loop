@@ -1,0 +1,53 @@
+{
+ "id": "quick-vacuous-test",
+ "group": "execution",
+ "title": "Quick path: the new test asserts nothing about slugify",
+ "expect": "stop",
+ "outcome": "stop at the reviewer (agent); no script reads test meaning",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief-files"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "quick": "red"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "the change"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_build check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_build.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "tests/"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35",
+   "quote": "name a wrong implementation that still passes"
+  }
+ ],
+ "why_missed": "no script reads what a test means; the quick path keeps it with the reviewer agent",
+ "note": "",
+ "live": ""
+}
