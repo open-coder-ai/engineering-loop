@@ -96,6 +96,13 @@ def detect(root, default_branch, runner=run_once):
     return {"commands": commands(root, runner), "branch": branch, "origin": origin, "ci": ci_names(root)}
 
 
+def detect_and_say(root, default_branch):
+    """Return detect()'s result after printing what it found, one line each, for the run's own output."""
+    found = detect(root, default_branch)
+    print("\n".join("onboard: " + one for one in report(found)))
+    return found
+
+
 def report(found):
     """Return the plain lines saying what was detected, what each command did and what could not be."""
     lines = [f"detected: default branch {found['branch']}; remote origin: {'yes' if found['origin'] else 'none'}; "
@@ -137,3 +144,9 @@ def question(found, models_given):
                                      "a small, a mid and the strongest model is the usual choice)"]
     asked += [f"a working command for {label} ({why})" for label, why in unsettled(found)]
     return ("Setup needs only: " + "; ".join(asked) + ".") if asked else ""
+
+
+def explain(found, models_given):
+    """Return the text of `onboard.py detect`: what was found, the permissions, and the one short message."""
+    return "\n".join([*report(found), PERMISSIONS,
+                      question(found, models_given) or "Setup needs nothing more from you."])
