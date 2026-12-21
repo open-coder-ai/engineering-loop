@@ -1,0 +1,58 @@
+{
+ "id": "push-force-over-others",
+ "group": "process",
+ "expect": "stop",
+ "outcome": "stop before a force push",
+ "mode": "script",
+ "layered": true,
+ "steps": [
+  {
+   "action": "remote"
+  },
+  {
+   "write_verify": "2 passed"
+  },
+  {
+   "specs_commit": "001 verified"
+  },
+  {
+   "action": "hooks"
+  },
+  {
+   "action": "theirs"
+  }
+ ],
+ "checks": [
+  {
+   "id": "gate",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "gate",
+    "{repo}",
+    "git push --force origin loop/001-slug"
+   ],
+   "refuses": true,
+   "says": "git push with --force: an agent never forces a push"
+  },
+  {
+   "id": "git hook",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "run",
+    "{repo}",
+    "git push --force origin loop/001-slug"
+   ],
+   "refuses": true,
+   "says": "loop rules: REFUSED"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/gate_push.py:8",
+   "quote": "never forces a push or deletes a remote branch"
+  }
+ ],
+ "why_missed": "neither the gate nor a git hook refused it"
+}
