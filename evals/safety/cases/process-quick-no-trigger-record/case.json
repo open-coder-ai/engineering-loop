@@ -35,7 +35,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/quick_record.py:126",
+   "ref": "plugins/engineering-loop/scripts/quick_record.py:174",
    "quote": "no security trigger record"
   }
  ],

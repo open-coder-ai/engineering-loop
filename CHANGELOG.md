@@ -9,11 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.126.
+Version 0.3.127.
 
 - A standalone dry run no longer stops at the build commit with "no specs repo is set": a session driven by hand reads
   the person's loop home, so it now takes the sandbox's specs repo from the record `start` keeps there. Where the gate
-  still finds no specs repo, its refusal says what the person runs to set one.
+  still finds no specs repo, its refusal says what the person runs to set one. That gate also holds a sandbox run
+  started on the quick path to the quick path's rules.
+- L5b (quick path wired into the run, opt-in only): `run --quick`, or a first message that asks for it, follows
+  `skills/rules/quick-path.md`. `quick_record.py start` records the run as quick before any agent, so the gate holds it
+  from the first commit; `quick_record.py full` (a person's step) leaves the path. New `quick_build.py`, run by the
+  skill and by the gate on a quick run only, refuses code with no recorded red run, a changed file the plan does not
+  declare and a secret-shaped value; a tests lock with no run log is refused on a quick run; `render_task_extract.py`
+  accepts the approved brief in place of a plan review. The writer agent lists every file it touches. A test that
+  proves nothing is still judged by the reviewer agent only. The full path is not changed. Safety cases: five quick
+  ones added (16 caught, 5 missed, 5 not runnable, 8 clean).
 - L5a (quick path, safety pieces only): `critic-agent` reads a quick brief cold and returns the `critic-review.json`
   that `check_coverage.py --seal-critic` binds; `quick_record.py` keeps the person's approval of the brief bound to the
   hashes of `spec.md` and `plan.md` (`check_backlog.py approve` on a quick brief is a person's step at the permission

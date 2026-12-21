@@ -42,6 +42,7 @@ test_project_lock
 test_project_review_at_merge
 test_project_step
 test_project_unpark
+test_quick_run
 test_record_placeholders
 test_repin_gate_layout2
 test_skill_commands

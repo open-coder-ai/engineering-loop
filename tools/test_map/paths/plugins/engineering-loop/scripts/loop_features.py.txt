@@ -1,6 +1,7 @@
 test_check_backlog_layout2
 test_dry_run_fix2
 test_dry_run_layout2
+test_dry_run_standalone
 test_e2e_run
 test_figure
 test_gate_layout2

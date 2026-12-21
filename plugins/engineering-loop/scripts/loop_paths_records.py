@@ -235,3 +235,14 @@ def linked(home):
         if not saved_by_folder(saved, root):
             saved["projects"].setdefault(root, link)
     return saved
+
+
+def sandbox_held(home, record, key, spec_dir):
+    """Return what a dry run's own loop home records under a key for a spec folder of its specs repo, else None."""
+    real = os.path.realpath(spec_dir)
+    for link in dry_run_links(home).values():
+        path = os.path.join(os.path.dirname(link["specs"]), "loop-home", record)
+        if real.startswith(os.path.realpath(link["specs"]) + os.sep) and os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                return json.load(handle).get(key, {}).get(real)
+    return None
