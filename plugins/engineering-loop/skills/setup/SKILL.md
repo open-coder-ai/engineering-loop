@@ -32,7 +32,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
    When the person finds that gh's own sign-in report and `doctor` disagree, tell them what the quick start says under
    `doctor`: `doctor` makes a real call, the one setup makes, and that call decides.
-2. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect` first. It makes nothing: it reads the repo's own
+   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect` first. It makes nothing: it reads the repo's own
    files for the test and lint commands (and runs each once), the default branch, the remote and CI, says plainly when a
    command fails, prints the permissions the loop will ask for (show them to the person in those words before the
    questions), and ends with the one short message of what is left to ask. Everything else is written as a documented
@@ -40,7 +40,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    subjects, 80 agent runs, no token limit, a local specs repo). Ask only what that last line names (always the four
    models: they are never defaulted), in one message; the questions below are the full list for a case `detect` does not
    cover (a specs remote, the project repo, Chock, git hooks, the split name).
-   Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
+2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
    repository with no remote, only as the labelled offline choice (no GitHub at all), good for one direct run, because
