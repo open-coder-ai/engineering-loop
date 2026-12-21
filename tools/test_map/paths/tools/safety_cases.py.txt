@@ -1,1 +1,2 @@
+test_git_routing
 test_safety_cases
