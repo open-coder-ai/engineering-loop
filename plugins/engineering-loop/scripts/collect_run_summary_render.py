@@ -1,10 +1,9 @@
 """Render the run summary's task rows, refusal table, duplicate findings and verdict from the records; no agent."""
 import os
 import re
-import subprocess
 
 from collect_run_summary_findings import FINDING_ROW
-from loop_md import read_text, shown
+from loop_md import read, read_text, shown
 
 UNKNOWN = "unknown"
 TABLE_ROW = re.compile(r"^\|")
@@ -20,9 +19,8 @@ def numstat(repo, commits):
         if not HASH.match(str(commit)):
             return None
         try:
-            done = subprocess.run(["git", "-C", repo, "show", "--numstat", "--format=", commit],
-                                  capture_output=True, check=False, timeout=60)
-        except (OSError, subprocess.SubprocessError):
+            done = read(repo, "show", "--numstat", "--format=", commit)
+        except SystemExit:
             return None
         if done.returncode:
             return None
