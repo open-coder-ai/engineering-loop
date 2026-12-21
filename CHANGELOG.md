@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.121.
+Version 0.3.122.
+
+- L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
+  --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;
+  `check_size.py --quick` and `check_sizing.py --quick` exit 1 for a task that is not small or is high risk;
+  `check_new_dependencies.py` exits 1 for a dependency the plan does not name. The run skill does not start the path
+  yet, and the default behaviour of every existing check is unchanged.
 
 - HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
   it through before; checked against code.claude.com/docs/en/hooks). Codex, OpenCode and Devin are recorded as the

@@ -40,3 +40,9 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 6. **Fix** from the findings file: a fix round (the rules), at most the number `check_coverage.py` printed, with the critic re-run on what changed only when the findings it fixed had a blocking one; a round with no blocking finding needs no fix round and no re-run.
 7. Update progress.md for stage spec (the rules' `.run/` entry), commit
    spec.md, and record rounds for the run summary. Continue to plan.
+
+## Quick path (opt-in; the run skill does not start it yet)
+For one small, low-risk task a person has opted in, start `engineering-loop:writer-agent` with the request and the repo
+in place of steps 2 to 6: it writes `spec.md` and `plan.md` in one session, or replies `not quick: [reason]` and the
+full path is taken. `check_coverage.py [spec-folder] --quick` judges its files, and refuses a task that is not small or
+is high risk; `--seal-critic` binds the critic's review.

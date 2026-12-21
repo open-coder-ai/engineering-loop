@@ -192,11 +192,7 @@ def size_check(spec_dir, plan_text):
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
     console_replace()
-    if {"--quick", "--seal-critic"} & set(sys.argv[1:] if argv is None else argv):
-        import check_coverage_quick  # the quick path's plan check and seal, in their own file
-        return check_coverage_quick.main(argv)
-    parser = argparse.ArgumentParser(description=__doc__, epilog="quick path: --quick, --seal-critic (see "
-                                     "check_coverage_quick.py)")
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument(
         "--stage",
@@ -208,7 +204,12 @@ def main(argv=None):
     parser.add_argument("--seal", action="store_true",
                         help="after the plan reviewer agent returns: bind its .run/plan-review.json to this plan.md")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+    parser.add_argument("--quick", action="store_true", help="the quick path's plan check (check_coverage_quick.py)")
+    parser.add_argument("--seal-critic", action="store_true", help="bind .run/critic-review.json to spec.md, plan.md")
     args = parser.parse_args(argv)
+    if args.quick or args.seal_critic:
+        import check_coverage_quick  # the quick path's plan check and seal, in their own file
+        return check_coverage_quick.main(argv)
     if args.seal:
         seal(args.spec_dir)
         return 0
