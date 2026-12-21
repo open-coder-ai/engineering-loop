@@ -15,5 +15,6 @@ test_no_git
 test_on_demand_rules
 test_quick_path
 test_quick_record
+test_quick_run
 test_select_tests
 test_skill_commands

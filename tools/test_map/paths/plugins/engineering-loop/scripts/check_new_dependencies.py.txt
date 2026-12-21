@@ -1,3 +1,5 @@
+test_command_census
 test_figure
 test_quick_path
+test_quick_run
 test_skill_commands
