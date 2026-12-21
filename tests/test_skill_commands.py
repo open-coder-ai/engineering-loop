@@ -28,6 +28,7 @@ HELPERS = {
     "check_new_dependencies.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI

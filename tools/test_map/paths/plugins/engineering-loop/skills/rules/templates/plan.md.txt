@@ -40,6 +40,7 @@ test_project_step_retry
 test_quick_path
 test_readme_contracts
 test_run_log_background
+test_run_render
 test_select_checks
 test_ship_folder
 test_skill_commands

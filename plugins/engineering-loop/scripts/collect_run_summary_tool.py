@@ -9,6 +9,7 @@ from collect_run_summary_ci import with_ci_line
 from collect_run_summary_gate import LINE as GATE_LINE, gate_line
 from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
 from collect_run_summary_record import FAILURE_LINE, open_runs
+from collect_run_summary_render import render_rest
 from collect_run_summary_rows import DEFAULT_RESULT, fill_rows, unfilled
 from collect_run_summary_spend import LINE as SPEND_LINE, fill_stage_spend, spend_line
 from loop_md import MAX_BYTES, read, read_text, shown, stdin_text, stop, write_atomic
@@ -156,6 +157,7 @@ def write(args):
     spend = spend_line(args.session_result)
     extra = [gate_line(args.repo, events[0]["time"] if events else None)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
+    text = render_rest(text, events, args.spec_dir, getattr(args, "repo", "."))
     text = with_left_open(with_tool_line(text, args.plugin_dir, extra), getattr(args, "left_open", None))
     write_atomic(path, text)
     todo = unfilled(text, read_text(TEMPLATE))
