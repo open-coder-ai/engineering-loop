@@ -45,8 +45,8 @@ def holds(root, rule):
 def run_once(command, root, seconds):
     """Run a command once in the repo; return (passed, one line saying how it ended)."""
     try:
-        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, timeout=seconds,
-                              stdin=subprocess.DEVNULL, check=False)
+        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False)
     except subprocess.TimeoutExpired:
         return False, f"did not finish in {seconds} seconds"
     except OSError as error:
