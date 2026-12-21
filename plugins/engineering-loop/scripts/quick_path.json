@@ -1,0 +1,7 @@
+{
+  "_": "The quick path's limits: one small, low-risk task. A task is small when it has at most max_files files, one module and no public interface, data or migration, or config or CI (the rules' Sizing); the spec holds at most max_requirements requirements and max_tasks task. A task whose Checks line names an area in high_risk_checks is high risk, as the plan reviewer's risk rule says. Read by check_size_quick.py.",
+  "max_requirements": 3,
+  "max_tasks": 1,
+  "max_files": 5,
+  "high_risk_checks": ["security", "data", "infra"]
+}

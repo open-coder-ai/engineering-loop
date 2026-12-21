@@ -54,7 +54,6 @@ def listed(value):
     return [item for item in items if item and item.lower() != "none" and not item.startswith("paths")]
 
 
-
 def cited_ids(value):
     """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges it cannot expand).
 
@@ -193,7 +192,11 @@ def size_check(spec_dir, plan_text):
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__)
+    if {"--quick", "--seal-critic"} & set(sys.argv[1:] if argv is None else argv):
+        import check_coverage_quick  # the quick path's plan check and seal, in their own file
+        return check_coverage_quick.main(argv)
+    parser = argparse.ArgumentParser(description=__doc__, epilog="quick path: --quick, --seal-critic (see "
+                                     "check_coverage_quick.py)")
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument(
         "--stage",

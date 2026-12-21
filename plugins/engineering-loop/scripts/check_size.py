@@ -122,12 +122,19 @@ def main(argv=None):
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument("--stage", choices=("spec", "plan"), default="plan",
                         help="spec: Size line against spec.md; plan (default): also against plan.md's tasks")
+    parser.add_argument("--quick", action="store_true",
+                        help="the quick path: also refuse (exit 1) unless the task is small and not high risk")
     args = parser.parse_args(argv)
     spec_text = read_text(os.path.join(args.spec_dir, "spec.md"))
     plan_text = read_text(os.path.join(args.spec_dir, "plan.md")) if args.stage == "plan" else None
     if not requirement_rows(spec_text, "Requirements"):
         stop("spec.md has no requirement rows (R1, R2, ...) under '## Requirements'")
     found, name, requirements, tasks = findings(spec_text, plan_text)
+    if args.quick:
+        if plan_text is None:
+            stop("--quick judges the plan's task: use --stage plan")
+        import check_size_quick  # lazily: it imports this module's helpers
+        found += check_size_quick.findings(spec_text, plan_text)
     if found:
         print(f"size: fail ({len(found)} finding(s))")
         for finding in found:

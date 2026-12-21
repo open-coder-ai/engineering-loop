@@ -125,13 +125,24 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
+    parser.add_argument("--quick", action="store_true",
+                        help="the quick path: exit 1 when the task is not small or the diff is more than declared")
     args = parser.parse_args(argv)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     files = changed_files(args.repo, args.base, args.head)
     print(f"sizing {args.task}: files declared {block['count']}, actual {len(files)}")
-    for note in notes_for(block, files):
+    notes = notes_for(block, files)
+    for note in notes:
         print(f"- note: {note}")
-    return 0
+    if not args.quick:
+        return 0
+    import check_size_quick  # lazily: it imports this module's parser
+    more = ([f"the diff has {len(files)} files, more than the {block['count']} declared"]
+            if len(files) > block["count"] else [])
+    refused = check_size_quick.block_findings(block) + more + notes
+    for why in refused:
+        print(f"- quick path refused: {why}")
+    return 1 if refused else 0
 
 
 if __name__ == "__main__":
