@@ -9,8 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.121.
+Version 0.3.122.
 
+- L3: the run summary's task rows, refusal table, duplicate findings, tests and verify lines, progress.md
+  (`progress --render`) and the task extract (`render_task_extract.py`) are rendered by scripts from the run log, Git,
+  plan.md and verify.md; the summary and progress agents are no longer started. A fact no record holds prints `unknown`.
 - HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
   it through before; checked against code.claude.com/docs/en/hooks). Codex, OpenCode and Devin are recorded as the
   vendors' docs describe them (Codex fail-open, the OpenCode V1 gate may not load on V2, Devin has blocking
