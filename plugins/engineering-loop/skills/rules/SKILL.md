@@ -9,7 +9,7 @@ user-invocable: false
 The loop takes an idea or a GitHub issue to a verified pull request that a person merges: **spec → plan → build → verify → ship**. Templates are in `templates/` beside this file.
 
 **Sections, read only when a stage says so**, are the other files beside this one: `models.md`, `check-packs.md`,
-`merge-policy.md`, `project-mode.md`, `project-split.md`, `folder-mode.md`, `migration.md`, `guardrails.md`, `gate-layers.md`, `run-log.md`, `run-log-build.md`, `run-log-ship.md`, `findings-format.md`
+`merge-policy.md`, `project-mode.md`, `project-split.md`, `folder-mode.md`, `quick-path.md`, `migration.md`, `guardrails.md`, `gate-layers.md`, `run-log.md`, `run-log-build.md`, `run-log-ship.md`, `findings-format.md`
 and `evidence.md`. Each stage names the
 ones it reads. The eight check packs in `checks/` are api, ui, data, security, infra, dependencies, ai and docs. This file is
 the core every stage follows.

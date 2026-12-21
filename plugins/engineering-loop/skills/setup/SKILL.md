@@ -32,6 +32,17 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
    When the person finds that gh's own sign-in report and `doctor` disagree, tell them what the quick start says under
    `doctor`: `doctor` makes a real call, the one setup makes, and that call decides.
+   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes nothing and runs nothing: it reads
+   the repo's own files for the test and lint commands, the default branch, the remote and CI, prints the permissions
+   the loop will ask for (show them to the person in those words before the questions), and ends with the one short
+   message of what is left to ask. That message includes the person's yes to run the detected test and lint commands
+   once (they come from the repo's own files, so never run before the yes). Everything else is written as a documented
+   default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
+   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens (unmeasured, a conservative first cap), a local
+   specs repo). Ask only what that last line names (always the four models: they are never defaulted, and `models.md`
+   names none to suggest), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
+   `detect`, to see the result). The questions below are the full list for a case `detect` does not cover (a specs
+   remote, the project repo, Chock, git hooks, the split name).
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
@@ -51,7 +62,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    unanswered is never read as a choice and never falls back to a local repository: ask it once more in plain text,
    and if there is still no answer stop and print the one command that sets it (`onboard.py run ... --remote github`).
    Never search the disk for a folder.
-3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --model-explore [x] --model-write [x] --model-review [x]
+3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
    `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
    the build-output lines, the project's private GitHub repo (with `--project-remote github`: made as origin, the
@@ -66,7 +77,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    Never work round a failure by hand and never leave a half-made folder.
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
    unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
-   who edits nothing. Read the repo and fill each line marked `[to detect]` in the settings file (step 3, the commands; **run each once**
+   who edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: give the block in step 4. Then report as step 6 says and go back to the stage that called you,
    with no further question: the person's next message is the first intake question.

@@ -25,8 +25,8 @@ LIBRARIES = (
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
-    "quick_record.py",  # L5a: the quick path's approval and trigger records, read by the gate; no stage runs it until L5b
-    "check_new_dependencies.py",  # L4: the quick path's new-dependency check; no stage runs it until L5 wires the path
+    # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
+    "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
@@ -53,6 +53,7 @@ LIBRARIES = (
     "specs_remote.py",  # SPECS-REMOTE-STEP: a person's step that gives the specs repo its remote; not a stage's check
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
+    "onboard_detect.py", "onboard_first.py",
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
       # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks

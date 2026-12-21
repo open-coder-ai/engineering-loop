@@ -1,5 +1,6 @@
 test_check6_new_tests
 test_figure
+test_onboard_first_run
 test_ship_after_open
 test_skill_commands
 test_toolchain

@@ -9,10 +9,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.125.
+Version 0.3.126.
 
 - L5b (quick path wired into the run, opt-in only): `run --quick`, or a first message that asks for it, follows
-  `skills/run/quick-path.md`. `quick_record.py start` records the run as quick before any agent, so the gate holds it
+  `skills/rules/quick-path.md`. `quick_record.py start` records the run as quick before any agent, so the gate holds it
   from the first commit; `quick_record.py full` (a person's step) leaves the path. New `quick_build.py`, run by the
   skill and by the gate on a quick run only, refuses code with no recorded red run, a changed file the plan does not
   declare and a secret-shaped value; a tests lock with no run log is refused on a quick run; `render_task_extract.py`
@@ -30,6 +30,10 @@ Version 0.3.125.
   none of them is judged as before, and an item of a project is not touched. The run skill does not start the path yet.
   Safety cases: `process-brief-edited-after-approval` now runs, with five more.
 
+- L6 (easier first run): `onboard.py detect` reads the repo's own files for the test and lint commands (each run once,
+  a failure said plainly), the default branch, the remote and CI, prints the permissions the loop will ask for and the one
+  short message of what is left to ask; `onboard.py run --first-run` writes that into the settings file, marks each
+  default as changeable and defaults the specs to a local repo. The four models stay asked. The commands run only with `--try-commands`, after the person's yes. The first-run budget is a cap of 5000000 tokens (unmeasured). Without `--first-run` nothing changes.
 - L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
   --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;
   `check_size.py --quick` and `check_sizing.py --quick` exit 1 for a task that is not small or is high risk;

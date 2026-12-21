@@ -42,5 +42,6 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
    spec.md, and record rounds for the run summary. Continue to plan.
 
 ## Quick path (opt-in)
-A run a person opted in to the quick path does not use steps 2 to 6: `quick-path.md` in the run skill holds it, and
-takes step 1 (trust the request) from here.
+A run a person opted in to the quick path does not use steps 2 to 6: `engineering-loop:writer-agent` and then
+`engineering-loop:critic-agent` take their place. `quick-path.md` in the rules skill holds the steps, and takes step 1
+(trust the request) from here.

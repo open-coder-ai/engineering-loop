@@ -1,6 +1,7 @@
 """First-run setup in one step: check the platform, then make the specs repo and settings file, all or nothing.
 
 Usage: onboard.py status [--repo REPO]
+       onboard.py detect [--models-given] [--repo REPO]
        onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
@@ -26,6 +27,8 @@ or the one fix; exit 0 when none needs a fix, else 1. `run` makes the same check
 on a fix that its answers need (the machine's always; GitHub's when `--remote` or `--project-remote` is github).
 `doctor --fix` installs what the failing lines lack, with the system's own package manager, in one fix shown with each
 package named and run only at the person's Allow (a person's step: onboard_fix.py), then checks again.
+`detect` makes nothing: it says what setup works out, the permissions asked and what is left to ask. `run --first-run`
+writes that and marks each default as changeable.
 `run` never overwrites a settings file that exists.
 """
 import argparse
@@ -35,7 +38,9 @@ import sys
 import check_settings
 import loop_paths
 import loop_paths_notice
+import onboard_detect
 import onboard_doctor as doctor
+import onboard_first
 import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
@@ -121,6 +126,8 @@ def checked(args):
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               "for each of explore, write, review and lead (never assumed, `inherit` is no answer)")
+    if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
+        args.remote = "local"  # the first-run default: a local specs repo, changeable later
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
         raise make.StepFailed("say where the specs go (never defaulted: a project run needs a specs repo with a "
                               "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
@@ -136,7 +143,7 @@ def checked(args):
             raise make.StepFailed("gh is not signed in (a real call to the GitHub API failed): run `gh auth login` in "
                                   "your own terminal, or pass --specs <a clone with an ssh remote> and leave out "
                                   "--project-remote github")
-    plan.update(models=models, runs=args.runs, tokens=args.tokens, chock=args.chock,
+    plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
                 hooks=args.git_hooks == "yes", branch="main")
     try:
         paths = loop_paths.resolve(plan["root"])
@@ -170,6 +177,7 @@ def run(args):
             make.build_output(plan, undo)
         project_repo.make(plan, undo)
         plan["branch"] = make.default_branch(plan["root"])
+        plan["detected"] = onboard_first.detected(plan, args)
         paths = make.specs_repo(plan, undo)
         make.identity(plan)
         remote.reachable(plan)
@@ -225,12 +233,13 @@ def main(argv=None):
                     "private GitHub repository <owner>/<project> for the project folder (first commit, push)")
     mk.add_argument("--git-init", action="store_true", help="git init the project folder when it is not a repository")
     mk.add_argument("--runs", type=int, default=80, help="agent runs allowed per run (default 80)")
-    mk.add_argument("--tokens", default="none", help="tokens allowed per run, or none (default)")
+    mk.add_argument("--tokens", help="tokens allowed per run, or none (default none; with --first-run a modest cap)")
     mk.add_argument("--chock", default="not asked", choices=("repo", "agent", "both", "none", "not asked"),
                     help="the person's answer on Chock guardrails")
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")
+    det = onboard_first.add(commands, mk, project)
     mk.set_defaults(run=run)
-    for sub in (shw, doc, mk):
+    for sub in (shw, doc, mk, det):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names
