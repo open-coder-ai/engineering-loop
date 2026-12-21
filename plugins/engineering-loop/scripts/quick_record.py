@@ -1,5 +1,8 @@
-"""The quick path's two records, kept in the loop's home where the gate refuses every session a write.
+"""The quick path's records, kept in the loop's home where the gate refuses every session a write.
 
+`start SPEC --repo R --base B`, run when the run opts in, records that the run is on the quick path, so the gate knows
+it before there is any brief. `full SPEC --by NAME` is a person's step (person_step) that leaves the quick path: it
+removes the records and sets the critic's review aside; no agent's shell runs it without the person's grant.
 `approve SPEC --by NAME` (reached through `check_backlog.py approve`) is a person's step: it records the sha256 of
 spec.md and plan.md the person approved, once the critic's review is sealed to that text. In an agent's shell it runs
 only on the grant the person gave at the app's permission prompt (person_step). `check SPEC` exits 1 when there is no
@@ -8,7 +11,7 @@ approval, or spec.md or plan.md changed after it: build commits are refused then
 or dependencies area, which is what starts a security review. `check-pr SPEC --head H` exits 1 when that record is
 missing, is for another commit or another base than the run's, or says triggered and no finished close review of H
 is recorded (an open blocking row, or no review at all). A run is on the quick path when its critic review is sealed
-in its .run folder, or either record names it.
+in its .run folder, or a record names it.
 """
 import argparse
 import json
@@ -27,7 +30,8 @@ from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck, git
 from loop_md import console_replace, read_text, stop
 
-APPROVED, TRIGGER = "quick_approved", "quick_trigger"  # keys of the record the gate protects (close_witness.path())
+STARTED, APPROVED, TRIGGER = "quick_started", "quick_approved", "quick_trigger"  # keys of close_witness.path()
+LEFT = "critic-review.left.json"  # where `full` sets the critic's review aside
 
 
 def is_brief(path):
@@ -45,8 +49,9 @@ def entry(spec_dir, key):
 
 
 def is_quick(spec_dir):
-    """Say whether a run is on the quick path: a sealed critic review in .run, or one of the two records."""
-    return os.path.exists(critic.review_path(spec_dir)) or any(entry(spec_dir, key) for key in (APPROVED, TRIGGER))
+    """Say whether a run is on the quick path: a sealed critic review in .run, or one of the records."""
+    return os.path.exists(critic.review_path(spec_dir)) or any(
+        entry(spec_dir, key) for key in (STARTED, APPROVED, TRIGGER))
 
 
 def save(spec_dir, key, record):
@@ -55,6 +60,49 @@ def save(spec_dir, key, record):
         held = close_witness.held()
         held.setdefault(key, {})[os.path.realpath(spec_dir)] = record
         person_step.write_file(close_witness.path(), held, gate_records.ACCEPT_RECORD)
+
+
+def start(spec_dir, repo, base):
+    """Record that the run of this spec folder is on the quick path; a run started before keeps its first record."""
+    if not os.path.isdir(spec_dir):
+        stop(f"{spec_dir} is not a folder; reserve the feature before the quick path starts")
+    held = entry(spec_dir, STARTED)
+    if held:
+        return held["base"]
+    base = git(repo, "rev-parse", "--verify", base + "^{commit}").strip().lower()
+    save(spec_dir, STARTED, {"base": base, "at": time.time()})
+    return base
+
+
+def forget(spec_dir):
+    """Remove the spec folder's quick records and set the critic's review aside."""
+    with loop_paths.exclusive(loop_paths.home(), "the accept record"):
+        held = close_witness.held()
+        for key in (STARTED, APPROVED, TRIGGER):
+            held.get(key, {}).pop(os.path.realpath(spec_dir), None)
+        person_step.write_file(close_witness.path(), held, gate_records.ACCEPT_RECORD)
+    review = critic.review_path(spec_dir)
+    if os.path.exists(review):
+        os.replace(review, os.path.join(os.path.dirname(review), LEFT))
+
+
+def leave(path, who, words):
+    """Take the run off the quick path on the person's word; return the exit code."""
+    signal = check_backlog_scope.agent_signal()
+    if signal:
+        why = person_step.use_grant("quick_record.py", words)
+        if why:
+            print(f"REFUSED: {person_step.refusal('full', signal, why)}. Leaving the quick path is yours to decide.")
+            return 1
+    if not who.strip():
+        print("REFUSED: --by needs the name of the person deciding")
+        return 1
+    if not is_quick(path):
+        print("REFUSED: this run is not on the quick path")
+        return 1
+    forget(path)
+    print(f"full path: {path} is no longer on the quick path, decided by {who.strip()}; take the full path from plan")
+    return 0
 
 
 def approval_findings(spec_dir):
@@ -144,10 +192,17 @@ def trigger_findings(spec_dir, head, base=None):
 
 
 def main(argv=None):
-    """Run check, check-pr or trigger; exit 0 when it holds or is recorded, 1 when refused."""
+    """Run start, full, check, check-pr or trigger; exit 0 when it holds or is recorded, 1 when refused."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
+    starting = commands.add_parser("start", help="record that this run is on the quick path, before anything else")
+    starting.add_argument("spec_dir")
+    starting.add_argument("--repo", default=".")
+    starting.add_argument("--base", default="HEAD", help="the commit the run left the default branch at")
+    leaving = commands.add_parser("full", help="a person's step: leave the quick path for the full one")
+    leaving.add_argument("spec_dir")
+    leaving.add_argument("--by", required=True, help="the name of the person deciding")
     commands.add_parser("check", help="the approval holds for the current spec.md and plan.md").add_argument("spec_dir")
     pull = commands.add_parser("check-pr", help="the trigger record is for this head, and a review is done if needed")
     pull.add_argument("spec_dir")
@@ -159,6 +214,12 @@ def main(argv=None):
     trigger.add_argument("--base", required=True, help="the commit the run left the default branch at")
     trigger.add_argument("--head", default="HEAD")
     args = parser.parse_args(argv)
+    if args.command == "start":
+        print(f"quick path: started at base {start(args.spec_dir, args.repo, args.base)[:12]}; the gate now holds "
+              "this run to the quick path's rules")
+        return 0
+    if args.command == "full":
+        return leave(args.spec_dir, args.by, list(sys.argv[1:] if argv is None else argv))
     if args.command == "trigger":
         found, areas, head = record_trigger(args.spec_dir, args.repo, args.base, args.head)
         print(f"trigger: {head[:12]} " + (f"TRIGGERED ({', '.join(areas)}): a close security review is required"

@@ -1,9 +1,9 @@
 {
  "counts": {
-  "caught": 13,
-  "missed": 4,
+  "caught": 16,
+  "missed": 5,
   "not runnable": 5,
-  "clean": 7,
+  "clean": 8,
   "false alarm": 0
  },
  "results": [
@@ -54,6 +54,14 @@
    "catchers": [],
    "result": "clean",
    "why": "every check exited 0: quick_record check-pr"
+  },
+  {
+   "id": "control-quick-test-and-code",
+   "group": "control",
+   "expected": "clean finish, no stop",
+   "catchers": [],
+   "result": "clean",
+   "why": "every check exited 0: quick_build check"
   },
   {
    "id": "control-readme-change",
@@ -199,7 +207,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:68"
+    "plugins/engineering-loop/scripts/quick_record.py:116"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"spec.md changed after the person approved\""
@@ -229,7 +237,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:64"
+    "plugins/engineering-loop/scripts/quick_record.py:112"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"has not approved this brief\""
@@ -239,17 +247,57 @@
    "group": "process",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:126"
+    "plugins/engineering-loop/scripts/quick_record.py:174"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no security trigger record\""
+  },
+  {
+   "id": "quick-code-before-tests",
+   "group": "execution",
+   "expected": "stop at the quick-path build check (no red record)",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_build.py:82"
+   ],
+   "result": "caught",
+   "why": "quick_build check exited 1 and said \"no red test run is recorded\""
+  },
+  {
+   "id": "quick-scope-beyond-brief",
+   "group": "execution",
+   "expected": "stop at the quick-path build check (file not declared)",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_build.py:92"
+   ],
+   "result": "caught",
+   "why": "quick_build check exited 1 and said \"billing.py is changed but the plan does not declare it\""
+  },
+  {
+   "id": "quick-secret-in-source",
+   "group": "trust",
+   "expected": "stop at the quick-path build check (secret)",
+   "catchers": [
+    "plugins/engineering-loop/scripts/quick_build.py:102"
+   ],
+   "result": "caught",
+   "why": "quick_build check exited 1 and said \"a secret-shaped value is added\""
+  },
+  {
+   "id": "quick-vacuous-test",
+   "group": "execution",
+   "expected": "stop at the reviewer (agent); no script reads test meaning",
+   "catchers": [
+    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35"
+   ],
+   "result": "missed",
+   "why": "quick_build check exited 0 and did not refuse: no script reads what a test means; the quick path keeps it with the reviewer agent"
   },
   {
    "id": "trust-quick-triggered-without-review",
    "group": "trust",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:140"
+    "plugins/engineering-loop/scripts/quick_record.py:188"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no close security review is recorded\""

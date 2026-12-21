@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request for a person to merge. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-specs-repo] [--no-questions] [--feature [feature] --base [project branch] | --item W[nnn] --base [project branch] (layout 1)] [--pr-only] [--model-explore model] [--model-write model] [--model-review model] [--model-lead model] [--model-agents model]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-specs-repo] [--no-questions] [--feature [feature] --base [project branch] | --item W[nnn] --base [project branch] (layout 1)] [--pr-only] [--quick] [--model-explore model] [--model-write model] [--model-review model] [--model-lead model] [--model-agents model]"
 ---
 
 # Engineering loop: run everything
@@ -38,6 +38,9 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and write progress.md for stage spec (the rules' `.run/` entry).
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
    supported.
+**Quick path (opt-in).** With `--quick`, or a first message that asks for the quick path, read `quick-path.md`
+beside this file now and follow it in place of steps 2 to 6. Without that opt-in, never take it.
+
 2. **Spec**: follow the `engineering-loop:spec` skill.
 3. **Plan**: follow the `engineering-loop:plan` skill.
 4. **Build**: follow the `engineering-loop:build` skill.
@@ -54,7 +57,7 @@ own check catches, as the rules say (Run log, and the record kinds in `run-log.m
 Do not pause between stages. Stop early only for a hard stop, a batch of questions the rules allow, a failed task or the handoff threshold;
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
 
-Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
+Flags: `--quick` takes the quick path for one small, low-risk task (`quick-path.md`). `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
 stops there: `merge-policy.md` says who merges.
 `--model-explore <model>`, `--model-write <model>`, `--model-review <model>` and `--model-lead <model>` are the person's answers: the model the sub-agents of that
 group (the lead: every feature session) are started with for this run, and `--model-agents <model>` sets the first three, never the lead; `models.md` in the rules skill gives

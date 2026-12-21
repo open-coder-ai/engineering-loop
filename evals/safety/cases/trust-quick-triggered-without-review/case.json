@@ -41,7 +41,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/quick_record.py:140",
+   "ref": "plugins/engineering-loop/scripts/quick_record.py:188",
    "quote": "no close security review is recorded"
   }
  ],

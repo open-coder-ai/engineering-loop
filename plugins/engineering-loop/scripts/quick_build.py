@@ -1,0 +1,159 @@
+"""The quick path's build checks that scripts can make: a red run before code, only the plan's files, no secret.
+
+`check SPEC --repo R --base B [--head H]` judges the diff base..head, or, with no head, base to the working tree, and
+exits 1 on a finding. The gate (gate_rules_quick) runs the same checks at a commit, push or pull request of a run on
+the quick path only; the full path is not judged by them. A test that proves nothing is not judged here: no script
+reads what a test means, so it stays with the reviewer agent.
+"""
+import argparse
+import os
+import sys
+
+from check_coverage import task_entry
+from check_sizing import DOCUMENT, changed_files, is_test, parse_block, sizing_line, task_id
+from check_tests_locked_red import red_tests
+from guard_checks.base import ChangedFile, data
+from guard_checks.gitchange import stripped
+from loop_md import clean_text, console_replace, is_build_output, read_text, section, tracked_at
+
+SECRETS = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
+           "unscanned": "fail"}
+
+
+def blob(repo, spec):
+    """Return the bytes of a `rev:path` (or `:path`, the index) blob, or None when there is none."""
+    from guard_checks.gitchange import run_git
+
+    done = run_git(repo, "cat-file", "blob", spec, check=False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def on_disk(repo, name):
+    """Return the bytes of a work-tree file (a link: the text it holds), or None when it is not there."""
+    path = os.path.join(repo, name)
+    try:
+        if os.path.islink(path):
+            return os.readlink(path).encode("utf-8", "surrogateescape")
+        with open(path, "rb") as handle:
+            return handle.read(data("limits.json")["max_bytes"] + 1)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
+
+
+def changed_row(name, old, new):
+    """Return one pending file as the secret checks read it."""
+    kind = "added" if old is None else "deleted" if new is None else "modified"
+    if new is not None and len(new) > data("limits.json")["max_bytes"]:
+        return ChangedFile(name, None, None, kind, skipped="too-large")
+    text = [None if raw is None else raw.decode("utf-8", errors="replace") for raw in (old, new)]
+    wide = any(raw is not None and b"\0" in raw for raw in (old, new))
+    extra = ((stripped(old), stripped(new)),) if wide else ()
+    return ChangedFile(name, text[0], text[1], kind, extra=extra)
+
+
+def pending_change(repo, files, staged, old):
+    """Return the pending files as change rows: their text at old, and in the index (staged) or the work tree."""
+    return [changed_row(name, blob(repo, f"{old}:{name}"), blob(repo, f":{name}") if staged else on_disk(repo, name))
+            for name in files]
+
+
+def plan_tasks(plan_text):
+    """Return the task IDs of the plan, in order."""
+    return list(dict.fromkeys(task for task in map(task_id, section(plan_text, "Tasks")) if task))
+
+
+def listed(plan_text, task):
+    """Return the files the plan declares for a task: its Sizing list and its `Test files:` line."""
+    names = list(parse_block(sizing_line(plan_text, task))["files"])
+    for line in task_entry(plan_text, task):
+        if line.lstrip().startswith("- Test files:"):
+            names += line.split(":", 1)[1].split("·")[0].split(",")
+    cleaned = (name.strip(" `[]").replace("\\", "/") for name in names)
+    return {name[2:] if name.startswith("./") else name for name in cleaned} - {"", "none"}
+
+
+def all_pins(plan_text):
+    """Say whether every coverage row of the plan is a pin (unchanged behaviour), so no test can run red."""
+    cells = [line.strip().strip("|").split("|") for line in section(plan_text, "Requirement coverage")]
+    rows = [row for row in cells if len(row) >= 3 and row[0].strip().startswith("R") and row[0].strip()[1:].isdigit()]
+    return bool(rows) and all(row[-1].strip().lower().startswith("pin:") for row in rows)
+
+
+def red_findings(spec_dir, plan_text, files):
+    """Return why code may not be committed yet: no red test run is recorded for the task."""
+    code = [name for name in files if not is_test(name) and not DOCUMENT.search(name)]
+    if not code or all_pins(plan_text) or any(red_tests(spec_dir, task) for task in plan_tasks(plan_text)):
+        return []
+    return [f"quick path: {clean_text(code[0])} is changed and no red test run is recorded: run the new test on the "
+            "code before the change and record it (collect_run_summary.py record [spec-folder] red) before the first "
+            "code commit"]
+
+
+def scope_findings(plan_text, files):
+    """Return the changed files the plan does not declare."""
+    declared = set()
+    for task in plan_tasks(plan_text):
+        declared |= listed(plan_text, task)
+    return [f"quick path: {clean_text(name)} is changed but the plan does not declare it (Sizing files or Test "
+            "files): take it out, or stop and ask the person (a changed plan.md is sealed and approved again)"
+            for name in files if name not in declared]
+
+
+def secret_findings(change):
+    """Return the secret-shaped values and secret-named files the change adds (the secret checks, enforced)."""
+    import guard_scan  # here, not at the top: guard_scan's checks import the gate, which imports this module
+
+    found = guard_scan.scan(change, SECRETS)
+    return [f"quick path: {clean_text(item.file)}:{item.line}: {item.message}" for item in found]
+
+
+def plan_findings(spec_dir, files):
+    """Return the red-run and scope findings; a brief that cannot be compared with is refused, not passed."""
+    path = os.path.join(spec_dir, "plan.md")
+    if not os.path.isfile(path):
+        return [f"quick path: {clean_text(files[0])} is changed and there is no plan.md: nothing is built before the "
+                "brief"]
+    plan_text = read_text(path)
+    if not plan_tasks(plan_text):
+        return ["quick path: plan.md has no task, so the changed files cannot be compared with the brief"]
+    try:
+        return red_findings(spec_dir, plan_text, files) + scope_findings(plan_text, files)
+    except SystemExit:
+        return ["quick path: plan.md's sizing block cannot be read, so the changed files cannot be compared with it"]
+
+
+def findings(spec_dir, repo, files, base="HEAD", head=None, staged=False):
+    """Return every finding for the changed files: of base..head, or of base to the work tree (staged: the index)."""
+    held = tracked_at(repo)
+    files = sorted(name for name in files if not is_build_output(name, tracked=held))
+    if not files:
+        return []
+    if head:
+        from guard_checks.gitchange import changed_files as between
+
+        change = between(repo, base, head)[0]
+    else:
+        change = pending_change(repo, files, staged, base)
+    return plan_findings(spec_dir, files) + secret_findings(change)
+
+
+def main(argv=None):
+    """Run the checks; exit 0 when they hold, 1 when one refuses, 2 when a file cannot be read."""
+    console_replace()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=("check",))
+    parser.add_argument("spec_dir", help="the spec folder in the specs repo")
+    parser.add_argument("--repo", default=".")
+    parser.add_argument("--base", required=True, help="the commit the run left the default branch at")
+    parser.add_argument("--head", help="judge base..head; omit to judge base to the working tree")
+    args = parser.parse_args(argv)
+    files = changed_files(args.repo, args.base, args.head)
+    found = findings(args.spec_dir, args.repo, files, args.base, args.head)
+    for finding in found:
+        print(f"REFUSED: {finding}")
+    print("quick_build check: " + ("refused" if found else "pass"))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

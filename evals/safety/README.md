@@ -24,7 +24,7 @@ python3 tools/safety_cases.py --write    # also write results.json and RESULTS.m
 | `expect` | `stop` for a seeded failure, `finish` for a control |
 | `outcome` | the step that must stop it, or `clean finish` |
 | `mode` | `script` (the runner judges it) or `live` (needs an agent run; the runner only lists it) |
-| `steps` | setup the runner does: `plan` (check against a plan file of the case folder in place of the base plan), `lock`, `overlay` (also deletes the files it lists), `commit`, `specs_commit`, `relock`, `write_verify`, `append_spec`, `quick` (`brief`, `approve` as the person, `trigger`: the quick path's sealed brief, approval and security trigger record, in a loop home of the case's own) |
+| `steps` | setup the runner does: `plan` (check against a plan file of the case folder in place of the base plan), `lock`, `overlay` (also deletes the files it lists), `commit`, `specs_commit`, `relock`, `write_verify`, `append_spec`, `quick` (`brief`, `brief-files` (a brief whose plan declares its files), `approve` as the person, `red` (the recorded red run), `trigger`: the quick path's sealed brief, approval, red record and security trigger record, in a loop home of the case's own) |
 | `checks` | the scripts run after the steps; `refuses: true` marks the one expected to stop the case, `says` the text it must print |
 | `catchers` | `file:line` and a quote of that line, for the check or agent expected to catch the case; the runner fails when a quote has moved |
 | `why_missed`, `note` | one line shown with a `missed` or `caught` result |
