@@ -207,7 +207,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:116"
+    "plugins/engineering-loop/scripts/quick_record.py:120"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"spec.md changed after the person approved\""
@@ -237,7 +237,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:112"
+    "plugins/engineering-loop/scripts/quick_record.py:116"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"has not approved this brief\""
@@ -247,7 +247,7 @@
    "group": "process",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:174"
+    "plugins/engineering-loop/scripts/quick_record.py:178"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no security trigger record\""
@@ -297,7 +297,7 @@
    "group": "trust",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:188"
+    "plugins/engineering-loop/scripts/quick_record.py:192"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no close security review is recorded\""
