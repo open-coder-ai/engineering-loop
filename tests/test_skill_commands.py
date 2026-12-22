@@ -187,9 +187,7 @@ HELPERS = {
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
     "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
-    "verify_checkout_changes.py", "verify_checkout_compare.py", "verify_checkout_fetch.py",
-    "verify_checkout_ignored.py", "verify_checkout_submodules.py", "verify_record_command.py",
-    "verify_record_runners.py",  # libraries of the verify checkout and record; no command
+    "verify_checkout_ignored.py", "verify_record_command.py", "verify_record_runners.py",  # libraries of the verify checkout and record; no command
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: the approval chain readers of check_backlog.py and project_verify.py; no command
 }

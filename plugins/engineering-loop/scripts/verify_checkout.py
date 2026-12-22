@@ -11,8 +11,7 @@ import tempfile
 
 import loop_paths
 import suite_clone
-import verify_checkout_changes
-import verify_checkout_submodules
+import verify_checkout_ignored
 from loop_md import console_replace, stop
 from verify_checkout_status import hidden_from_status, trusted_commit
 
@@ -112,8 +111,25 @@ def inside(folder, parent):
         return False
 
 
-def links_of(target, sha):
-    """Return the paths of the commit's symbolic links."""
+def submodule_refusal(repo, commit="HEAD"):
+    """Return the one sentence for a commit that has submodules, or None (also when git cannot list the commit).
+
+    For the start of a run too: a run on such a repository cannot finish, so nothing should be spent on it.
+    """
+    listed = git(repo, "ls-tree", "-r", "-z", commit)
+    entries = listed.stdout.split("\0") if listed.returncode == 0 else []
+    paths = [entry.split("\t", 1)[-1] for entry in entries if entry.startswith("160000 ")]
+    if not paths:
+        return None
+    return ("submodules are not supported in a fresh checkout, so a run on a repository that has them cannot finish; "
+            f"cannot tell: {', '.join(paths)}")
+
+
+def refuse_outside_the_commit(target, sha):
+    """Stop when the commit has a submodule, or return the paths of its symbolic links."""
+    refused = submodule_refusal(target, sha)
+    if refused:
+        stop(refused)
     entries = run_git(target, "ls-tree", "-r", "-z", sha).split("\0")
     return [entry.split("\t", 1)[1] for entry in entries if entry.startswith("120000 ")]
 
@@ -183,12 +199,9 @@ def prepare(repo, commit, into):
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
             run_git(target, "fetch", "--quiet", top, sha)
-        links = links_of(target, sha)
+        links = refuse_outside_the_commit(target, sha)
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
-        with tempfile.TemporaryDirectory(prefix="engineering-loop-submodules-") as scratch:
-            submodules = verify_checkout_submodules.populate(top, target, sha, scratch)
-        refuse_escaping_links(target, [path for path, (mode, _) in submodules["files"].items() if mode == "120000"])
         try:
             suite_clone.cut(target)  # the tests run here too: no route back to the production clone or its remote
         except suite_clone.Failed as error:
@@ -201,10 +214,7 @@ def prepare(repo, commit, into):
     try:
         with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
             checkouts = read_record()
-            entry = {"token": token, "repo": os.path.realpath(top), "commit": sha}
-            if submodules["folders"]:
-                entry["submodules"] = submodules
-            checkouts[os.path.realpath(target)] = entry
+            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top), "commit": sha}
             write_record(checkouts)
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
@@ -223,8 +233,7 @@ def status(checkout):
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     found += ["checkout record rewritten: its marker and the record in the loop's home name different commits"
               ] if rewritten else []
-    submodules = read_record().get(os.path.realpath(checkout), {}).get("submodules", {})
-    more, built = verify_checkout_changes.changes(checkout, recorded, submodules)
+    more, built = verify_checkout_ignored.changes(checkout, recorded)
     more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
         print(line)

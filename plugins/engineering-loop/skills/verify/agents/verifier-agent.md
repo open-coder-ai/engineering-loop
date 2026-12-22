@@ -83,6 +83,7 @@ tests passed: at least one test passed and no failure or error. Skips alone or a
 Where the plan's coverage row for the requirement says `none` or `command` under "Tests to write" (documentation,
 a command line), a `command:` row needs no test count: "Ran and passed" holds only the exit status and the exact
 output between backticks, as `exit 0, printed ``--export  write a CSV```. A nonzero status (`exit 2 (as required)`)
-or silence (`no output (as required)`) proves only what the requirement itself asks for.
+or silence (`no output (as required)`) proves only what the requirement itself asks for, and so does output that is
+itself an error (a traceback, `command not found`, `FAIL`): write `(as required)` after its backticks.
 A **fail** or a **cannot tell** gives its reason in "Reason". A row that lacks these is refused by a script.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

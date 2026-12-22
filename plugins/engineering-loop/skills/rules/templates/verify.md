@@ -27,7 +27,7 @@ result lines or Maven `Tests run:` lines are added up. PHPUnit, CTest, Minitest,
 A pass may be written `**pass**` or `pass (see R1)`. A Rust test inside its source file is named
 `src/lib.rs: tests::parses_empty`. Where the plan's coverage row says `none` or `command` under "Tests to write", a
 `command:` row's "Ran and passed" holds only the exit status and the exact output between backticks (`exit 0, printed
-``--export  write a CSV```), no count; a nonzero status or no output needs `(as required)`.
+``--export  write a CSV```), no count; a nonzero status, no output, or output that is itself an error needs `(as required)`.
 - Accepted: `tests/export.test.ts: empty report` with `Ran 3 tests in 0.01s OK`; `command: ./app export --empty`
   with `4 passed in 0.12s`.
 - Refused: `the export tests` with `yes`; `tests/export.test.ts` with `0 passed, 3 failed` or `tests run: 4, skipped: 4`. -->

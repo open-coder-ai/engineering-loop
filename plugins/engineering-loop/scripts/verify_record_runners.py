@@ -28,74 +28,63 @@ TAP = re.compile(r"(?:1\.\.[1-9]\d* )?ok [1-9]\d* \S.*")
 TAP_DOUBT = re.compile(r"\bnot ok\b|# ?(?:skip|todo)\b|\bbut\b")
 
 
-def phpunit(text):
-    """Read 'OK (N tests, M assertions)' and the 'Tests: N, Assertions: M, ...' line."""
-    if "no tests executed" in text:
-        return text, 0, NONE
-    passes = [int(count) for count in PHPUNIT_OK.findall(text)]
-    for tests, assertions, rest in PHPUNIT.findall(text):
-        parts = {name: int(value) for name, value in PHPUNIT_PART.findall(rest)}
-        if parts.get("errors") or parts.get("failures") or "failures!" in text or "errors!" in text:
-            return text, 0, FAILED
-        empty = not int(assertions) and (parts.get("warnings") or parts.get("risky"))
-        passes.append(0 if empty else int(tests) - parts.get("skipped", 0) - parts.get("incomplete", 0))
-    if passes and max(passes) < 1:
-        return text, 0, NONE
-    return PHPUNIT.sub(" ", PHPUNIT_OK.sub(" ", text)), max(passes, default=0), None
+def phpunit_count(tests, assertions, rest, text):
+    """Return the passes of one 'Tests: N, Assertions: M, ...' line, or None for a failure or error."""
+    parts = {name: int(value) for name, value in PHPUNIT_PART.findall(rest)}
+    if parts.get("errors") or parts.get("failures") or "failures!" in text or "errors!" in text:
+        return None
+    empty = not int(assertions) and (parts.get("warnings") or parts.get("risky"))
+    return 0 if empty else int(tests) - parts.get("skipped", 0) - parts.get("incomplete", 0)
 
 
-def ctest(text):
-    """Read 'P% tests passed, F tests failed out of N', less the tests the run lists as skipped."""
-    if "no tests were found" in text:
+def ctest_count(percent, failed, total, text):
+    """Return the passes of 'P% tests passed, F tests failed out of N', less the listed skips."""
+    return None if int(percent) != 100 or int(failed) else int(total) - text.count("(skipped)")
+
+
+def minitest_count(runs, failures, errors, skips, _):
+    """Return the passes of 'R runs, A assertions, F failures, E errors, S skips'."""
+    return None if int(failures) or int(errors or 0) else int(runs) - int(skips or 0)
+
+
+def xctest_count(ran, skipped, failures, unexpected, _):
+    """Return the passes of 'Executed N tests, with [S tests skipped and] F failures'."""
+    return None if int(failures) or int(unexpected or 0) else int(ran) - int(skipped or 0)
+
+
+def exunit_count(doctests, properties, tests, failures, more, excluded, _):
+    """Return the passes of '[D doctests, ][P properties, ]N tests, F failures[, S skipped]'."""
+    left = {name: int(value) for value, name in re.findall(r"(\d+) (excluded|skipped|invalid)", more)}
+    if int(failures) or left.get("invalid"):
+        return None
+    return (int(doctests or 0) + int(properties or 0) + int(tests) - left.get("skipped", 0) - left.get("excluded", 0)
+            - int(excluded or 0))
+
+
+# (the summary, the passes of one match, how several matches add up, what else it replaces, the words for no tests)
+SUMMARIES = (
+    (PHPUNIT_OK, lambda tests, _: int(tests), max, None, "no tests executed"),
+    (PHPUNIT, phpunit_count, max, None, None),
+    (CTEST, ctest_count, max, CTEST_LINES, "no tests were found"),
+    (MINITEST, minitest_count, sum, None, None),
+    (XCTEST, xctest_count, max, None, None),  # each suite level repeats its totals
+    (EXUNIT, exunit_count, sum, None, None),
+)
+
+
+def summary(text, pattern, count, total, also, nothing):
+    """Read one kind of summary line: return (the cell without it, its passes, why it is no pass)."""
+    if nothing and nothing in text:
         return text, 0, NONE
-    found = CTEST.findall(text)
-    if not found:
+    passes = [count(*((found,) if isinstance(found, str) else found), text) for found in pattern.findall(text)]
+    if not passes:
         return text, 0, None
-    if any(int(percent) != 100 or int(failed) for percent, failed, _ in found):
+    if None in passes:
         return text, 0, FAILED
-    skipped = text.count("(skipped)")
-    passes = max(int(total) for *_, total in found) - skipped
-    if passes < 1:
+    if total(passes) < 1:
         return text, 0, NONE
-    return CTEST_LINES.sub(" ", CTEST.sub(" ", text)), passes, None
-
-
-def minitest(text):
-    """Read 'R runs, A assertions, F failures, E errors, S skips'."""
-    passes = []
-    for runs, failures, errors, skips in MINITEST.findall(text):
-        if int(failures) or int(errors or 0):
-            return text, 0, FAILED
-        passes.append(int(runs) - int(skips or 0))
-    if passes and min(passes) < 1:
-        return text, 0, NONE
-    return MINITEST.sub(" ", text), sum(passes), None
-
-
-def xctest(text):
-    """Read 'Executed N tests, with [S tests skipped and] F failures'; each suite level repeats its totals."""
-    passes = []
-    for ran, skipped, failures, unexpected in XCTEST.findall(text):
-        if int(failures) or int(unexpected or 0):
-            return text, 0, FAILED
-        passes.append(int(ran) - int(skipped or 0))
-    if passes and max(passes) < 1:
-        return text, 0, NONE
-    return XCTEST.sub(" ", text), max(passes, default=0), None
-
-
-def exunit(text):
-    """Read '[D doctests, ][P properties, ]N tests, F failures[, S skipped]'."""
-    passes = []
-    for doctests, properties, tests, failures, more, excluded in EXUNIT.findall(text):
-        left = {name: int(value) for value, name in re.findall(r"(\d+) (excluded|skipped|invalid)", more)}
-        if int(failures) or left.get("invalid"):
-            return text, 0, FAILED
-        passes.append(int(doctests or 0) + int(properties or 0) + int(tests) - left.get("skipped", 0)
-                      - left.get("excluded", 0) - int(excluded or 0))
-    if passes and min(passes) < 1:
-        return text, 0, NONE
-    return EXUNIT.sub(" ", text), sum(passes), None
+    text = pattern.sub(" ", text)
+    return also.sub(" ", text) if also else text, total(passes), None
 
 
 def go_lines(text):
@@ -127,10 +116,12 @@ def bats(text):
 
 def read_runners(text):
     """Return (the cell without the summaries read here, their passes, why it is no pass)."""
-    total = 0
-    for reader in (bats, phpunit, ctest, minitest, xctest, exunit, go_lines):
-        text, passes, why = reader(text)
-        if why:
-            return text, 0, why
+    text, total, why = bats(text)
+    for kind in SUMMARIES:
+        if not why:
+            text, passes, why = summary(text, *kind)
+            total += passes
+    if not why:
+        text, passes, why = go_lines(text)
         total += passes
-    return text, total, None
+    return text, 0 if why else total, why

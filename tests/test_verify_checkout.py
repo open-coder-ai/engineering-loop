@@ -268,7 +268,8 @@ class VerifyCheckout(Prepared):
         self.git("commit", "-q", "-m", "a submodule")
         code, _, _, err = self.prepare()
         self.assertEqual(code, 2)
-        self.assertIn("submodule sub cannot be fetched", err)  # a gitlink with no copy and no address
+        self.assertIn("submodules are not supported in a fresh checkout", err)
+        self.assertIn("cannot tell: sub", err)
 
     @SYMLINKS
     def test_a_symbolic_link_that_stays_inside_the_checkout_is_prepared(self):

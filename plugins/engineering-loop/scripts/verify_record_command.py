@@ -23,6 +23,21 @@ RUST_NAME = re.compile(r"(?<![\w./-])([\w./-]+\.rs)`? *(?::{1,2}|,)? *`?((?:\w+:
 RUST_COMMENT = re.compile(r"/\*.*?\*/|^[ \t]*//[^\n]*$", re.DOTALL | re.MULTILINE)
 
 
+REQUIRED = re.compile(r" *\(as required\)", re.IGNORECASE)
+NOTHING_BUT_DOTS = re.compile(r"[.\u2026\s]+")
+ERROR_REPORTS = tuple(re.compile(pattern) for pattern in (
+    r"traceback \(most recent call last\)|command not found|no such file|permission denied|segmentation fault"
+    r"|\bsegfault\b|core dumped|\bnot run\b|\bdid not\b|\bbuild failed\b|\bpanicked at\b",
+    # a failure word where a program reports: first in the output or a line of it, after its name at most
+    r"(?:^|<br */?>|\\n)\s*(?:[\w./-]+: )*(?:fail|failed|failure|errors?|fatal|panic|exception|killed|aborted|crashed"
+    r"|timeout|timed out|uncaught)(?![\w-])(?! *[:=] *0\b)",
+    r"(?<![-\w\"])(?:error|fatal|panic)(?: *:|!)(?! *0\b)",
+    r"\b(?:fail|failed)[.!]?$",
+    r"\"(?:error|errors|exception|failure)\" *: *(?:\"[^\"]|\{ *\"|\[ *[^\] ])",
+    r"\"(?:status|result|state)\" *: *\"(?:fail|failed|error)\"",
+))
+
+
 def result_word(cell):
     """Return the result a cell states, or None.
 
@@ -38,10 +53,12 @@ def result_word(cell):
 
 
 def output_is_a_failure(output):
-    """Say whether the output of a command that exited 0 is itself a report of a failed or empty test run."""
+    """Say whether the output of a command that exited 0 is itself a report of an error, a failed or empty test run,
+    or nothing but dots."""
     text = " ".join(output.lower().split())
     counted = [found.group(1) for found in COUNT_BEFORE.finditer(text)] + COUNT_AFTER.findall(text)
-    return bool(any(count not in ("0", "no") for count in counted) or ZERO_TESTS.search(text)
+    return bool(NOTHING_BUT_DOTS.fullmatch(text) or any(pattern.search(text) for pattern in ERROR_REPORTS)
+                or any(count not in ("0", "no") for count in counted) or ZERO_TESTS.search(text)
                 or read_runners(text)[2])
 
 
@@ -66,17 +83,20 @@ def command_proof(tests, ran):
                 found = OUTPUT_PART.match(text, at)
                 if not found:
                     return "write only the exit status and the exact output between backticks"
-                outputs += [chunk.group(2) for chunk in CHUNK.finditer(found.group(1))]
+                marked = REQUIRED.match(text, found.end())
+                outputs += [(chunk.group(2), marked is not None) for chunk in CHUNK.finditer(found.group(1))]
+                found = marked or found
         at = BETWEEN.match(text, found.end()).end()
     if len(exits) != 1:
         return "it needs exactly one exit status"
     status, required = int(exits[0].group(1)), exits[0].group(2)
     if status and not required:
         return "its exit status is not 0; write (as required) after it when the requirement asks for that"
-    if not silent and not any(output.strip() for output in outputs):
+    if not silent and not any(output.strip() for output, _ in outputs):
         return "it quotes no output; write 'no output (as required)' when the requirement asks for silence"
-    if not status and any(output_is_a_failure(output) for output in outputs):
-        return "its output reports a failed or empty test run"
+    if not status and any(not marked and output_is_a_failure(output) for output, marked in outputs):
+        return ("its output reports an error or a failure; write (as required) after it when the requirement asks "
+                "for that")
     return None
 
 

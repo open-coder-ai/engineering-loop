@@ -8,7 +8,8 @@ import tempfile
 
 import loop_paths
 import suite_clone
-from loop_md import stop
+from loop_md import is_build_output, stop
+from verify_checkout_status import PYC, build_label, compiled_without_source
 
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkout_ignored.json")
 
@@ -93,3 +94,43 @@ def interpreter_link(checkout, path, names):
             and os.path.isfile(os.path.join(os.path.dirname(folder), "pyvenv.cfg"))
             and interpreter.match(os.path.basename(link)) is not None
             and interpreter.match(os.path.basename(os.path.realpath(link))) is not None)
+
+
+def changes(checkout, sha):
+    """Return (what differs from the commit, what the run added that is allowed): build output, and files the
+    commit's own .gitignore files cover, but for those that would change what the tests do."""
+    import verify_checkout  # at the call: verify_checkout imports this module
+    tracked = set(verify_checkout.run_git(checkout, "ls-files", "-z").split("\0"))
+    found, built, position, rows = [], set(), 0, []
+    entries = verify_checkout.run_git(checkout, "status", "--porcelain", "-z", "--untracked-files=all",
+                                      "--ignored").split("\0")
+    while position < len(entries) and entries[position]:
+        rows.append((entries[position][:2], entries[position][3:]))
+        position += 2 if "R" in entries[position][:2] or "C" in entries[position][:2] else 1
+    untracked = {path for code, path in rows if code in ("??", "!!")}
+    ignored = covered(ignore_files(checkout, sha), untracked)
+    names = table()
+    root = os.path.realpath(checkout)
+    for code, path in rows:
+        if code not in ("??", "!!"):
+            found.append(f"changed tracked file: {path}")
+            continue
+        added = os.path.join(checkout, path)
+        if (os.path.islink(added) and not verify_checkout.inside(os.path.realpath(added), root)
+                and not interpreter_link(checkout, path, names)):
+            found.append(f"unexpected untracked file: {path} (a link that leaves the checkout)")
+        elif is_build_output(path):
+            if compiled_without_source(path, tracked, untracked, ignored):
+                found.append(f"unexpected untracked file: {path} (not a .pyc beside its tracked .py in __pycache__)")
+            else:
+                built.add(build_label(path))
+        elif path not in ignored:
+            found.append(f"unexpected untracked file: {path}")
+        elif changes_the_tests(path, names):
+            found.append(f"unexpected untracked file: {path} (ignored by git, but it changes what the tests do)")
+        elif (path.endswith(PYC) and not installed(path, names)
+              and compiled_without_source(path, tracked, untracked, ignored)):
+            found.append(f"unexpected untracked file: {path} (compiled code with no source in the checkout)")
+        else:
+            built.add(path.split("/")[0] + "/" if "/" in path else path)
+    return found, sorted(built)

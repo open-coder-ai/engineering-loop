@@ -30,10 +30,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
    fresh checkout of the current commit outside the working tree, with none of its staged, unstaged or untracked
    files, and prints `checkout: [folder]` and `commit: [sha]`. Everything below runs in that folder, never in the
-   original checkout. Submodules are written there at their recorded commits as plain files (no `.git`), from this
-   machine's copy, else fetched over https or ssh without asking for a password. If the host cannot make it, or it
-   refuses (a submodule it cannot fetch, or a symbolic link that leaves the checkout), every requirement is "cannot
-   tell" with that reason, never a pass; give the person the sentence it printed.
+   original checkout. If the host cannot make it, or it refuses (a submodule, or a symbolic link that leaves the
+   checkout), every requirement is "cannot tell" with that reason, never a pass; give the person the sentence it
+   printed.
 3. **Stamp.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" stamp [spec-folder]`. It prints the
    header line for the current commit, spec.md and the lock file. Never write or edit that line by hand. If the
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
@@ -81,7 +80,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `target/`, `node_modules/`, a `.pyc` beside its tracked source, and what the commit's own `.gitignore` files
    cover); put what it lists in the record as what setup produced. A file a tool loads by name (`.env`, a `conftest` or
    `sitecustomize` module, the list in `checkout_ignored.json`) is refused even when ignored, unless installed
-   dependencies hold it. With submodules, `loop_git.py status` refuses the checkout; its `diff` of two commits works. `clean` removes only a checkout `prepare` recorded.
+   dependencies hold it. `clean` removes only a checkout `prepare` recorded.
 5. **Check it yourself.** First `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" seal [spec-folder]`: it binds the verifier's table into the stamp line, and any later edit to a row is refused; never seal a table you did not get from the verifier. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
    its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
    decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. A refusal goes back to

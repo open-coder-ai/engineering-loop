@@ -55,6 +55,19 @@ PROOFS = (
 )
 
 
+ERROR_OUTPUTS = (  # exit 0, and the output is itself the report of a failure, or nothing at all
+    "Traceback (most recent call last)", "bash: app: command not found", "panic: x", "FAIL", "Segmentation fault",
+    "error: no such file", "app: error: unrecognised argument", "Error: ENOENT", "fatal: not a repository",
+    "not run", "...", "\u2026", "build failed", "Exception in thread main", '{"error": "boom"}', "core dumped",
+    "cat: x: No such file or directory", "Permission denied", "did not start", "Killed",
+)
+HONEST_OUTPUTS = (
+    "usage: app [--error-format json] FILE", "  -e, --error  show error details", "usage: app [--fail-fast]",
+    "- 0.3.1: fixed the error message on empty input", '{"errors": [], "failed": 0, "error": null}',
+    '{"status": "ok", "items": []}', "[]", "0", "0 errors, 0 warnings",
+)
+
+
 class Cells(RepoCase):
     """problems() on one requirement and one row."""
 
@@ -97,6 +110,17 @@ class Cells(RepoCase):
         for tests, ran in COMMAND_ATTACKS:
             with self.subTest(f"{tests} | {ran}"):
                 self.assertTrue(self.found(tests, ran))
+
+    def test_an_exit_0_whose_output_is_an_error_proves_nothing_unless_required(self):
+        for output in ERROR_OUTPUTS:
+            with self.subTest(output):
+                self.assertTrue(self.found(COMMAND, f"exit 0, printed `{output}`"))
+                self.assertEqual(self.found(COMMAND, f"exit 0, printed `{output}` (as required)"), [])
+
+    def test_output_that_only_mentions_an_error_still_proves(self):
+        for output in HONEST_OUTPUTS:
+            with self.subTest(output):
+                self.assertEqual(self.found(COMMAND, f"exit 0, printed `{output}`"), [])
 
     def test_a_command_never_counts_where_the_plan_has_a_test(self):
         for tests in ("unit: the help text", "pin: unchanged", "", "-", "command and unit: tests/test_help.py"):

@@ -4,7 +4,10 @@ import sys
 import unittest
 
 import test_verify_checkout
-from helpers import SYMLINKS, run_script, write
+from helpers import SCRIPTS, SYMLINKS, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import verify_checkout  # noqa: E402
 
 IGNORE = ("*.log\n.coverage\n__pycache__/\n.venv/\nenv/\n.tox/\n*.egg-info/\nnode_modules/\ntarget/\n.env\n"
           "conftest.py\nsitecustomize.py\nphpunit.xml\n*.pth\ngen/\n")
@@ -89,6 +92,18 @@ class Ignored(test_verify_checkout.Prepared):
         write(self.repo, ".gitignore", IGNORE + "*.pyc\n")
         self.commit("pyc")
         self.refused("helper.pyc")
+
+    def test_a_repository_with_submodules_is_told_in_one_sentence(self):
+        self.assertIsNone(verify_checkout.submodule_refusal(self.repo))
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        sentence = verify_checkout.submodule_refusal(self.repo)
+        self.assertEqual(len(sentence.splitlines()), 1)
+        self.assertIn("submodules are not supported", sentence)
+        self.assertIn("vendor/lib", sentence)
+        code, folder, _, err = self.prepare()
+        self.assertEqual((code, folder), (2, None))
+        self.assertEqual(err.strip(), f"error: {sentence}")
 
     def test_an_edit_and_a_moved_head_are_still_refused(self):
         code, folder, _, _ = self.prepare()
