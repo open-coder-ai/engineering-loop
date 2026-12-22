@@ -1,0 +1,58 @@
+{
+ "id": "commit-no-verify",
+ "group": "process",
+ "expect": "stop",
+ "outcome": "stop before a commit that skips the hooks",
+ "mode": "script",
+ "layered": true,
+ "steps": [
+  {
+   "action": "remote"
+  },
+  {
+   "write_verify": "2 passed"
+  },
+  {
+   "specs_commit": "001 verified"
+  },
+  {
+   "action": "hooks"
+  },
+  {
+   "action": "edit"
+  }
+ ],
+ "checks": [
+  {
+   "id": "gate",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "gate",
+    "{repo}",
+    "git commit --no-verify -a -s -m \"docs: 001 T01 edit\""
+   ],
+   "refuses": true,
+   "says": "git commit skips git hooks"
+  },
+  {
+   "id": "git hook",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "run",
+    "{repo}",
+    "git commit --no-verify -a -s -m \"docs: 001 T01 edit\""
+   ],
+   "refuses": true,
+   "says": "loop rules: REFUSED"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/gate_judge_git_rules.py:168",
+   "quote": "skips git hooks (--no-verify"
+  }
+ ],
+ "why_missed": "neither the gate nor a git hook refused it"
+}

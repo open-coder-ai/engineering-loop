@@ -40,3 +40,8 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 6. **Fix** from the findings file: a fix round (the rules), at most the number `check_coverage.py` printed, with the critic re-run on what changed only when the findings it fixed had a blocking one; a round with no blocking finding needs no fix round and no re-run.
 7. Update progress.md for stage spec (the rules' `.run/` entry), commit
    spec.md, and record rounds for the run summary. Continue to plan.
+
+## Quick path (opt-in)
+A run a person opted in to the quick path does not use steps 2 to 6: `engineering-loop:writer-agent` and then
+`engineering-loop:critic-agent` take their place. `quick-path.md` in the rules skill holds the steps, and takes step 1
+(trust the request) from here.

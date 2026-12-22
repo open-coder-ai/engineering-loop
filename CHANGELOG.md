@@ -9,8 +9,104 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.119.
+Version 0.3.131.
 
+- VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
+  folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
+  empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
+  interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
+  checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
+  "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
+  reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
+  (a session id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
+  merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
+  head with no review begun; `gate-layers.md` records this as a limit.
+  The box's refusal now says to use a home folder outside the granted one. `dry_run.py exec` refuses
+  `loop_gate.py hook` itself (`check` still runs). The verifier is told that a repeat file of a task with no new test
+  holds the `commit` line.
+
+Version 0.3.128.
+
+- A standalone dry run no longer refuses the verifier's steps after `dry_run.py exec verify_checkout.py prepare`: the
+  checkout is now recorded in the person's loop home, where the hand-driven session's gate hook and a direct
+  `run_in_checkout.py` look, and `exec` copies it into the sandbox's for the other scripts. `prepare` finds the
+  sandbox's specs repo and bare origin from the record `start` keeps. `exec loop_gate.py check` reads the same home, so
+  a run log deleted after a close review was begun is refused there too.
+- A standalone dry run no longer stops at the build commit with "no specs repo is set": a session driven by hand reads
+  the person's loop home, so it now takes the sandbox's specs repo from the record `start` keeps there. Where the gate
+  still finds no specs repo, its refusal says what the person runs to set one. That gate also holds a sandbox run
+  started on the quick path to the quick path's rules.
+- L5b (quick path wired into the run, opt-in only): `run --quick`, or a first message that asks for it, follows
+  `skills/rules/quick-path.md`. `quick_record.py start` records the run as quick before any agent, so the gate holds it
+  from the first commit; `quick_record.py full` (a person's step) leaves the path. New `quick_build.py`, run by the
+  skill and by the gate on a quick run only, refuses code with no recorded red run, a changed file the plan does not
+  declare and a secret-shaped value; a tests lock with no run log is refused on a quick run; `render_task_extract.py`
+  accepts the approved brief in place of a plan review. The writer agent lists every file it touches. A test that
+  proves nothing is still judged by the reviewer agent only. The full path is not changed. Safety cases: five quick
+  ones added (16 caught, 5 missed, 5 not runnable, 8 clean).
+- L5a (quick path, safety pieces only): `critic-agent` reads a quick brief cold and returns the `critic-review.json`
+  that `check_coverage.py --seal-critic` binds; `quick_record.py` keeps the person's approval of the brief bound to the
+  hashes of `spec.md` and `plan.md` (`check_backlog.py approve` on a quick brief is a person's step at the permission
+  prompt, so an agent cannot grant it) and the security trigger record of the final commit. For a standalone run that
+  has a sealed critic review or either record, the gate refuses a build commit, push or pull request while the approval
+  is missing or `spec.md` or `plan.md` changed after it, and refuses a pull request with no trigger record for its
+  head and base, or one that says a security review is triggered and no finished close review of the head. A run with
+  none of them is judged as before, and an item of a project is not touched. The run skill does not start the path yet.
+  Safety cases: `process-brief-edited-after-approval` now runs, with five more.
+
+- L6 (easier first run): `onboard.py detect` reads the repo's own files for the test and lint commands (each run once,
+  a failure said plainly), the default branch, the remote and CI, prints the permissions the loop will ask for and the one
+  short message of what is left to ask; `onboard.py run --first-run` writes that into the settings file, marks each
+  default as changeable and defaults the specs to a local repo. The four models stay asked. The commands run only with `--try-commands`, after the person's yes. The first-run budget is a cap of 5000000 tokens (unmeasured). Without `--first-run` nothing changes.
+- L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
+  --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;
+  `check_size.py --quick` and `check_sizing.py --quick` exit 1 for a task that is not small or is high risk;
+  `check_new_dependencies.py` exits 1 for a dependency the plan does not name. The run skill does not start the path
+  yet, and the default behaviour of every existing check is unchanged.
+
+- L3: the run summary's task rows, refusal table, duplicate findings, tests and verify lines, progress.md
+  (`progress --render`) and the task extract (`render_task_extract.py`) are rendered by scripts from the run log, Git,
+  plan.md and verify.md; the summary and progress agents are no longer started. A fact no record holds prints `unknown`.
+- HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
+  it through before; checked against code.claude.com/docs/en/hooks). Codex, OpenCode and Devin are recorded as the
+  vendors' docs describe them (Codex fail-open, the OpenCode V1 gate may not load on V2, Devin has blocking
+  PreToolUse hooks); those three are "unverified against docs" here (the doc hosts were unreachable), and no V2
+  OpenCode or Devin hook file is shipped.
+- CHECKS-FIX-2: a test added to a class from outside it (`Checks.test_works = ...`) is no longer taken for a helper, so
+  its file needs a red record (an attribute inside a function stays data). The spec-stage size report no longer says
+  the plan challenger is skipped for a small class: the plan stage decides. A failed Install that is denied a folder
+  outside the clone (`npm install` into `/usr/lib/node_modules`) gets a plain cause. `check_backlog.py` exits 2 and
+  names the file for a backlog file that is not UTF-8, instead of a traceback. The widened test names (`*-test.*`,
+  `tests.py`) stay, with a test for each form. H-PERF-9.2 (quadratic `<!--` removal) was not reproduced on main:
+  80 KB of `<!--` takes 0.037 s.
+
+- GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
+  `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
+  on a commit, a push, check pr and check merge; a person's own terminal, or a session that is not an item session on
+  another branch, is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass
+  row is written); `refuses` is unchanged and still equals the gate rows of `never_rules.json`.
+  `guardrails/data/SOURCES.md` names `home_folder.json`, `limits.json` and `checks.json` among the files written for
+  the loop, and a test holds that every data file is in its table or that list. The reference's person-step list names
+  `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` and `project_step.py resume
+  --lift-stop`, and a test holds the (script, command) pairs it names equal to `person_step.STEPS`. A person's steps
+  are four, with the Allow of a new project's first push, in the README banner, the answer-once, overview, guardrails
+  and project pictures (regenerated) and in every page and alt text that counted three or called a merge the way in; a
+  test reads every tracked .md and .json file for the old phrases. The GitHub render of the README and 18 docs pages
+  was read through the API: no stray markdown, and every relative link and anchor resolves.
+
+- ONBOARD-FIX-2 and LOCAL-EARLY (setup finishes its pushes and tells the truth; a local-remote choice is caught early):
+  - A rerun of `onboard.py run` after "committed, not pushed" now pushes what is left (the specs repo, and the project
+    with `--project-remote github`) and makes nothing twice; a finished or local-only setup is still refused (H-ONB-9.1).
+  - A commit that fails in an existing specs clone unstages the paths it staged (H-ONB-9.2).
+  - `onboard.py status` says folder mode is recorded instead of asking about git again, and says when the settings
+    file still has commands marked `[to detect]`; `check_settings.py check` prints the same note and still exits 0.
+    The setup skill gives the exits the scripts give in folder mode (C-S-n1, C-S-n2).
+  - `preflight.py remotes` prints one line when a project run lacks a remote on the specs repo or the production
+    repo (or has a local-path one), with the fix; intake runs it first, and `check` and `draft` print it before
+    their summary.
+    `specs_remote.py add` refuses a local path or `file://` address by naming the reason. Check 6 in `repo` mode
+    says "not run" for a local-path origin the loop's git cannot read, as check mode does, and still fails a readable
+    origin that is behind HEAD.
 - DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
   C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
   `ENGINEERING_LOOP_HOME`. The gate still refuses any command that sets it to another folder than the session's own
@@ -55,16 +151,6 @@ Version 0.3.119.
     a sandbox with none is B4's unused one.
 
 
-- VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
-  folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
-  empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
-  interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
-  checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
-  "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
-  reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
-  (a session id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
-  merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
-  head with no review begun; `gate-layers.md` records this as a limit.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the

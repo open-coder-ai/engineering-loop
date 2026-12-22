@@ -1,5 +1,6 @@
 test_checkout_registry
 test_confirmation2_driver
+test_dry_run_walk
 test_e2e_run
 test_figure
 test_final_round

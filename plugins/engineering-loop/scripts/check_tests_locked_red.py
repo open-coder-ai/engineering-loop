@@ -36,10 +36,41 @@ def is_helper_file(data):
             return False
     for node in ast.walk(tree):
         names = [node.name] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
-        names += [target.id for target in getattr(node, "targets", []) if isinstance(target, ast.Name)]
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) \
+            else []
+        for target in targets:
+            names += target_names(target, adds_test(node, tree) if node in tree.body else None)
         if any(name.lower().startswith("test") for name in names):
             return False
     return True
+
+
+def adds_test(node, tree):
+    """Return a function that says whether an attribute target of this top-level assignment adds a test: the class is
+    a TestCase, or the value is a function or lambda. `Cfg.test_mode = True` on a plain class sets data."""
+    functions = {each.name for each in tree.body if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    cases = {each.name for each in tree.body if isinstance(each, ast.ClassDef) and any(
+        (getattr(base, "id", None) or getattr(base, "attr", "")).endswith("TestCase") for base in each.bases)}
+    value = getattr(node, "value", None)
+    callable_value = isinstance(value, ast.Lambda) or (isinstance(value, ast.Name) and value.id in functions)
+
+    def counts(target):
+        return callable_value or (isinstance(target.value, ast.Name) and target.value.id in cases)
+    return counts
+
+
+def target_names(target, attributes):
+    """Return the names an assignment target binds. `attributes` is None inside a function (an attribute there is
+    data: `self.test_dir = ...`), else adds_test's answer for an attribute target."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Attribute):
+        return [target.attr] if attributes and attributes(target) else []
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [name for each in target.elts for name in target_names(each, attributes)]
+    if isinstance(target, ast.Starred):
+        return target_names(target.value, attributes)
+    return []
 
 
 def locked_helpers(files, read):
@@ -88,9 +119,12 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
     """Return 1 after printing the files with no red record, or None when every locked file has one, is a pin or
     holds no test (a helper, locked by its hash alone: read(name) gives its bytes).
 
-    A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked.
+    A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked,
+    except on the quick path, which requires the red run.
     """
-    if not os.path.exists(log_path(spec_dir)):
+    import quick_record  # here, not at the top: quick_record imports modules that import this one
+
+    if not os.path.exists(log_path(spec_dir)) and not quick_record.is_quick(spec_dir):
         return None
     stray = sorted(set(pins) - set(files))
     if stray:

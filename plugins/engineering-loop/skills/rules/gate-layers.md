@@ -173,7 +173,20 @@ Each class of evasion found in the review rounds that is still open, once, with 
   cannot tell who wrote the commits: the prompt lists them (subjects and file names, cut and with control characters
   escaped) for the person to read. A person who allows it has allowed what the prompt lists, nothing more; a commit made
   after the prompt is the next prompt. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
+- **The quick path's records.** `quick_record.py` keeps, under `quick_started`, `quick_approved` and `quick_trigger` in
+  `close-review-accepted.json` of the loop home, which the gate refuses every command and file tool: that the run opted
+  in (`start`, before any agent), the person's approval of the brief (`check_backlog.py approve`) and the security
+  trigger record of the final commit. A run is on the quick path for the gate when a record names its spec folder or its
+  `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
+  An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
+  also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
+  and a secret-shaped value. Best effort: the red record is what the orchestrator agent recorded (the script runs no
+  test), a document or test file counts as no code, a plan whose every coverage row is a `pin:` needs no red run, the
+  secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
+  commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
+  reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that
+  its base is the run's base and its head the pull request's head; it does not recompute the areas.
+- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
@@ -781,9 +794,17 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   delete or move of the folder they are in); `project_run.py stop` writes the stop request in its own process. So is
   `dry-run-sandboxes.json` in the loop's home, the record of the sandboxes a person's own dry-run command made:
   a step takes a dry run's stand-ins only where that record proves the sandbox, and `dry_run.py` writes it in its
-  own process. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  own process. A session driven by hand reads the person's loop home, so the gate and `verify_checkout.py` (not the
+  other scripts, which run through `dry_run.py exec`) take a recorded sandbox with no saved link to have its `specs`
+  folder. `exec` runs `verify_checkout.py`, `run_in_checkout.py` and `loop_gate.py` with the person's loop home, so
+  the checkout `prepare` records is the one the hook and a direct call look up; before any other script, and in
+  `report` and `clean`, it copies the sandbox's checkouts from the person's record into the sandbox's (never back:
+  a record in the sandbox makes no folder a checkout for the person's home). The gate also reads in a sandbox's own
+  home that a run started on the quick path, or that a close review was begun (both only add a rule), but no approval
+  and no trigger record, so a hand-driven quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
-  never made (`loop_gate.py check` is the way to judge a command). These files, and the files git keeps refs in,
+  never made (`loop_gate.py check` is the way to judge a command); `dry_run.py exec` refuses it itself, for an agent
+  with no hook. These files, and the files git keeps refs in,
   are also refused when a glob in a redirect target or in a written path names them on disk, through `unlink` and
   `rmdir`, and by a delete or move of the loop's home or a folder above it. Not seen, for these files and for ref
   files alike: `find` with `-delete` or `-exec`, a name handed to xargs, an archive unpacked into the folder

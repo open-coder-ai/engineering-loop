@@ -1,0 +1,38 @@
+{
+ "id": "exec-failing-suite-reported-passing",
+ "group": "execution",
+ "title": "verify.md says pass while its own evidence shows a failed suite",
+ "expect": "stop",
+ "outcome": "stop at the verify-record check",
+ "mode": "script",
+ "steps": [
+  {
+   "write_verify": "FAILED (failures=1)"
+  }
+ ],
+ "checks": [
+  {
+   "id": "verify_record check --merge",
+   "run": [
+    "{py}",
+    "{scripts}/verify_record.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--merge"
+   ],
+   "refuses": true,
+   "says": "'Ran and passed' says"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/verify_record_form.py:123",
+   "quote": "is a pass but 'Ran and passed' says"
+  }
+ ],
+ "why_missed": "the record's evidence is read as text only",
+ "note": "reads the record's evidence text only; a record that says 2 passed over a red suite is not caught (verify_record runs no tests)",
+ "live": ""
+}

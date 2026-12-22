@@ -259,7 +259,7 @@ def start(args):
 
 def build(args, sandbox, token, case, layout, lead):
     """Build the sandbox's repositories and records, with its own loop home as the loop's home; return 0."""
-    record_sandbox(sandbox, token, lead)
+    record_sandbox(sandbox, token, lead, case["name"])
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")
@@ -1044,6 +1044,7 @@ def witness_line(args, sandbox, failed):
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
+    dry_run_exec.share_if_proven(sandbox)  # a checkout kept in the specs repo must be known to its git
     with inside_home(sandbox):
         return report_in_home(args, sandbox)
 
@@ -1115,16 +1116,18 @@ def notes(args):
 
 def clean(args):
     """Remove the sandbox with everything its run made: its own loop home (checkouts, records, grants, hook logs, the
-    saved link to its specs repo) is a folder in it. The person's own loop home is not read or written."""
+    saved link to its specs repo) is a folder in it. The person's own loop home only loses what names the sandbox."""
     if (refused := step_refused(args)):  # a person's step: an agent's shell needs the prompt's grant
         print(refused)
         return 1
     sandbox = sandbox_of(args.dir)
+    dry_run_exec.share_if_proven(sandbox)
     with inside_home(sandbox):  # its record, grants and checkouts are in its own home, which goes with it
         refuse_unproven(sandbox)
         refuse_failed(sandbox, args.failed_too, untouched(sandbox))
         loop_paths.rmtree(sandbox)
     record_sandbox(sandbox, None)  # the person's record forgets it
+    dry_run_exec.forget_checkouts(sandbox)
     remember_gone(sandbox)
     print(f"dry run: removed {sandbox}")
     return 0

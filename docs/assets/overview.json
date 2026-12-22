@@ -95,5 +95,5 @@
  "pills_title": "What it refuses, for example",
  "pills": ["a test changed after it was locked", "code without a spec", "loop files in your repo", "an unverified commit merged", "secret-named files"],
  "own": {"label": "+ guard scan packs", "line": "report, enforce or off"},
- "footer": "Your steps are three: approve the folder, lift a park, open and merge the one pull request. The gate refuses a push to the default branch."
+ "footer": "Your steps are four: approve the folder, lift a park, Allow a new project's first push, open and merge the one pull request. The gate refuses an agent's push to the default branch, except a new project's first push, which you Allow."
 }

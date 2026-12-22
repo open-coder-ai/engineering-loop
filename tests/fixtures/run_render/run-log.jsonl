@@ -1,0 +1,10 @@
+{"kind": "start", "stage": "build", "agent": "reviewer-agent", "findings_file": ".run/handoff/findings-a.md", "time": "2026-12-01T10:00:00Z"}
+{"kind": "agent", "stage": "build", "agent": "reviewer-agent", "read": ".run/handoff/findings-a.md", "blocking": 1, "non_blocking": 0, "time": "2026-12-01T10:01:00Z"}
+{"kind": "start", "stage": "build", "agent": "security-reviewer-agent", "findings_file": ".run/handoff/findings-b.md", "time": "2026-12-01T10:02:00Z"}
+{"kind": "agent", "stage": "build", "agent": "security-reviewer-agent", "read": ".run/handoff/findings-b.md", "blocking": 1, "non_blocking": 1, "time": "2026-12-01T10:03:00Z"}
+{"kind": "refusal", "policy": "no-secrets", "agent": "implementer-agent", "where": "commit", "rounds": 2, "needed_person": true, "time": "2026-12-01T10:04:00Z"}
+{"kind": "refusal", "policy": "no-secrets", "agent": "implementer-agent", "where": "commit", "rounds": 1, "time": "2026-12-01T10:04:30Z"}
+{"kind": "fix-round", "stage": "build", "task": "T01", "time": "2026-12-01T10:05:00Z"}
+{"kind": "red", "task": "T01", "test": "tests/test_export.py: test_rows", "output": "FAIL", "time": "2026-12-01T10:05:30Z"}
+{"kind": "task", "task": "T01", "path": "small", "declared": 2, "actual": 2, "commit": ["COMMIT1"], "time": "2026-12-01T10:06:00Z"}
+{"kind": "agent", "stage": "verify", "agent": "verifier-agent", "time": "2026-12-01T10:07:00Z"}

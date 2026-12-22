@@ -18,11 +18,15 @@ import gate_unread
 import loop_paths
 import model_choice
 import person_step
+import verify_checkout
 from dry_run_agent import MARKER
-from dry_run_home import HOME_FOLDER, Stop, inside_a_sandbox, person_home, person_record, sandbox_home
+from dry_run_home import HOME_FOLDER, Stop, inside_a_sandbox, inside_home, person_home, person_record, sandbox_home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = "dry_run"  # the dry run's own scripts (this one, dry_run.py, dry_run_agent.py ...) are not run through exec
+# Scripts exec runs with the person's own loop home, as a hand-driven session's gate hook and direct calls run: the
+# verify checkouts are recorded and looked up there, and the gate's check reads the begun close reviews there.
+PERSON_RECORDS = ("verify_checkout.py", "run_in_checkout.py", "loop_gate.py")
 
 
 def proven(sandbox):
@@ -59,9 +63,10 @@ def sandbox_for(args, dry):
     return dry.sandbox_of(folder)
 
 
-def child_env(sandbox):
-    """Return the environment of a script run for the sandbox: its own loop home, and no specs repo of the person's."""
-    env = {**os.environ, loop_paths.ENV_HOME: sandbox_home(sandbox)}
+def child_env(sandbox, home=None):
+    """Return the environment of a script run for the sandbox: its own loop home (or the home given), and no specs repo
+    of the person's."""
+    env = {**os.environ, loop_paths.ENV_HOME: home or sandbox_home(sandbox)}
     env.pop(loop_paths.ENV_SPECS, None)  # the sandbox's own record names its specs repo
     for name in [name for name in env if name.startswith("GIT_")]:  # git's own variables name other repos and files
         del env[name]
@@ -86,6 +91,41 @@ def inside(path, sandbox):
     return real == sandbox or real.startswith(sandbox + os.sep)
 
 
+def share_checkouts(sandbox):
+    """Copy the sandbox's verify checkouts from the person's record into the sandbox's own, for the scripts that run
+    with the sandbox's loop home (their git in the specs repo must know the checkout there). Only from the person's
+    home into the sandbox's, never back: a session can write the sandbox's records."""
+    under = sandbox + os.sep
+    checkouts = {path: entry for path, entry in verify_checkout.read_record().items() if path.startswith(under)}
+    if not checkouts:
+        return
+    try:
+        with inside_home(sandbox), loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
+            verify_checkout.write_record({**verify_checkout.read_record(), **checkouts})
+    except OSError as error:
+        raise Stop(f"the checkouts of {sandbox} cannot be recorded in its loop home: {error}") from error
+
+
+def share_if_proven(sandbox):
+    """share_checkouts for report and clean, whose checks run git in the specs repo with the sandbox's loop home: only
+    for a sandbox proven() accepts; any other is left as it is."""
+    try:
+        proven(sandbox)
+    except Stop:
+        return
+    share_checkouts(sandbox)
+
+
+def forget_checkouts(sandbox):
+    """Take the checkouts of a removed sandbox off the person's record (exec's verify_checkout.py puts them there)."""
+    under = sandbox + os.sep
+    if not any(path.startswith(under) for path in verify_checkout.read_record()):
+        return
+    with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
+        kept = {path: entry for path, entry in verify_checkout.read_record().items() if not path.startswith(under)}
+        verify_checkout.write_record(kept)
+
+
 def refuse_unsafe(script, words, sandbox):
     """Stop unless exec may run this script and these words: a person's step is never run here (its grant is read
     from the sandbox's loop home, which a session can write), the folder it runs in and every path it is given are in
@@ -94,6 +134,9 @@ def refuse_unsafe(script, words, sandbox):
     if named:
         raise Stop(f"{script} {named[0]} is a person's step: exec never runs it (a person runs it at the app's "
                    "permission prompt)")
+    if script == "loop_gate.py" and next((word for word in words if not word.startswith("-")), "") == "hook":
+        raise Stop("loop_gate.py hook is run by the app only: a hook input piped into it would count a call that was "
+                   "never made (loop_gate.py check is the way to judge a command)")
     if not inside(os.getcwd(), sandbox):
         raise Stop(f"exec runs only in the sandbox: the current folder {os.getcwd()} is not in {sandbox}")
     for word in words:
@@ -113,13 +156,18 @@ def refuse_unsafe(script, words, sandbox):
 
 
 def run_script(args, dry):
-    """exec: run one plugin script in the current folder with the sandbox's loop home; return its exit status."""
+    """exec: run one plugin script in the current folder with the sandbox's loop home (PERSON_RECORDS: with the
+    person's); return its exit status."""
     path = script_path(args.script)
     sandbox = sandbox_for(args, dry)
     proven(sandbox)
     with dry.inside_home(sandbox):  # the specs repo the sandbox's own record names
         refuse_unsafe(args.script, args.words, sandbox)
-    return subprocess.run([sys.executable, path, *args.words], env=child_env(sandbox), check=False).returncode
+    home = person_home() if args.script in PERSON_RECORDS else None
+    if home is None:
+        share_checkouts(sandbox)
+    env = child_env(sandbox, home)
+    return subprocess.run([sys.executable, path, *args.words], env=env, check=False).returncode
 
 
 def drive_command(sandbox, split, models=None):

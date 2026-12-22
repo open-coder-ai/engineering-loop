@@ -1,0 +1,4 @@
+test_figure
+test_quick_record
+test_quick_run
+test_skill_commands

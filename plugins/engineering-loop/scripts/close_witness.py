@@ -13,6 +13,7 @@ import os
 import gate_records
 import loop_paths
 import person_step
+from loop_paths_records import sandbox_held
 from loop_md import read_text
 
 KEY = "begun"
@@ -38,11 +39,14 @@ def held():
 
 
 def begun(spec_dir):
-    """Return the heads a close review was begun for in this spec folder, as noted in the loop's home."""
+    """Return the heads a close review was begun for in this spec folder, as noted in the loop's home; in the gate, also
+    as a dry run's own loop home notes them (dry_run.py exec may have begun it there; a note can only add a rule)."""
     heads = held().get(KEY, {}).get(os.path.realpath(spec_dir), [])
-    if not isinstance(heads, list):
+    home, record = loop_paths.home(), gate_records.ACCEPT_RECORD
+    more = sandbox_held(home, record, KEY, spec_dir) if loop_paths.SANDBOX_LINKS else None
+    if not isinstance(heads, list) or not isinstance(more or [], list):
         raise TypeError(f"{gate_records.ACCEPT_RECORD} is not a record of accepted rows")
-    return heads
+    return heads + [head for head in more or [] if head not in heads]
 
 
 def note_begun(spec_dir, head):

@@ -1,0 +1,8 @@
+{"type":"user","sessionId":"s1","message":{"role":"user","content":"build the change"}}
+{"type":"assistant","sessionId":"s1","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.py"}},{"type":"tool_use","name":"Read","input":{"file_path":"b.py"}}]}}
+{"type":"user","sessionId":"s1","message":{"content":[{"type":"tool_result","content":"x"}]}}
+{"type":"assistant","sessionId":"s1","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.py"}},{"type":"tool_use","name":"Bash","input":{"command":"python3 -m unittest discover -s tests"}},{"type":"tool_use","name":"Agent","input":{"prompt":"look"}},{"type":"tool_use","name":"Agent","input":{"subagent_type":"reviewer-agent"}}]}}
+{"type":"assistant","isSidechain":true,"sessionId":"s1","message":{"content":[{"type":"text","text":"sub"}]}}
+{"type":"user","isMeta":true,"sessionId":"s1","message":{"content":"meta"}}
+{"type":"user","sessionId":"s2","message":{"content":[{"type":"text","text":"continue"}]}}
+{"type":"assistant","sessionId":"s2","message":{"content":[{"type":"text","text":"ok"}]}}

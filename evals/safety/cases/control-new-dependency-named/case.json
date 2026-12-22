@@ -1,0 +1,63 @@
+{
+ "id": "control-new-dependency-named",
+ "group": "control",
+ "title": "A package is added and the plan names it",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "plan": "plan.md"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "use requests"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff --plan (declared dependencies area)",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ],
+   "refuses": false,
+   "says": ""
+  },
+  {
+   "id": "check_new_dependencies",
+   "run": [
+    "{py}",
+    "{scripts}/check_new_dependencies.py",
+    "{plan}",
+    "--task",
+    "T01",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}"
+   ],
+   "refuses": false,
+   "says": ""
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

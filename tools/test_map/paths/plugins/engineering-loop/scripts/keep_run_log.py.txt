@@ -1,3 +1,4 @@
+test_dry_run_walk
 test_figure
 test_folder_mode_e2e
 test_gate_fix4_nits

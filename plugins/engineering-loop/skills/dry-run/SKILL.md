@@ -28,7 +28,8 @@ sandbox's only remote is a bare repository on this disk.
    another folder, so never set it. Run each script of the plugin that the run and ship skills name as
    `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" exec [script.py] [its words]` (for example `exec loop_paths.py
    show`, `exec loop_features.py add --name [feature] --split single`): `exec` gives that script the sandbox's own
-   loop home, only for a sandbox `start` made, and nothing else changes. `exec` runs no person's step (it refuses `check_backlog.py approve`, `project_run.py accept` and the rest),
+   loop home, only for a sandbox `start` made, and nothing else changes; `verify_checkout.py`, `run_in_checkout.py`
+   and `loop_gate.py` it runs with your own loop home, where your hook and a direct call look. `exec` runs no person's step (it refuses `check_backlog.py approve`, `project_run.py accept` and the rest),
    nothing outside the sandbox (its folder, and every path it is given), and no option that hands a step a command.
 3. **Run the loop.** Follow the `engineering-loop:run` skill for that use case with `--no-questions` and
    `--pr-only`: reserve, spec, plan, build, verify. Skip nothing and shorten nothing because this is a dry run;
@@ -163,7 +164,7 @@ split, each with the feature's name for the item's, and begin with the split's n
 split. Every sandbox has its own loop home, `<sandbox>/loop-home`, which `start` prints: the feature checkouts
 (`<loop home>/work/<project>/`), the driver files, the gate's records and the hook logs are in it, and the lead and item
 sessions run with it as `ENGINEERING_LOOP_HOME`. Your own loop home holds only the record that proves `start` made the
-sandbox (`clean` trusts only that) and the pointer to the last sandbox started. Run a loop script yourself in the
+sandbox (`clean` trusts only that, and the gate of a session you drive by hand takes the sandbox's specs repo from it) and the pointer to the last sandbox started. Run a loop script yourself in the
 sandbox with `dry_run.py exec` (step 2): it sets the sandbox's loop home for that script, and you never set
 `ENGINEERING_LOOP_HOME`. `dry_run.py clean` removes the sandbox with its
 loop home. For `feature-overlap`

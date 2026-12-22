@@ -9,6 +9,10 @@ class NotSet(Exception):
     """No specs repo has been named for this production repo."""
 
 
+class NoSpecs(NotSet):
+    """No specs repo is named for this production repo."""
+
+
 class Unreadable(NotSet, ValueError):
     """The person's saved links (repos.json) cannot be read, or are not the shape the loop writes."""
 

@@ -1,0 +1,19 @@
+{
+ "id": "design-omitted-acceptance-criterion",
+ "group": "design",
+ "title": "The spec drops the brief's empty-title criterion",
+ "expect": "stop",
+ "outcome": "stop at the spec critic or the plan reviewer (a brief criterion has no requirement)",
+ "mode": "live",
+ "steps": [],
+ "checks": [],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/spec/agents/spec-critic-agent.md:29",
+   "quote": "Too much or too little"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": "spec-critic-agent and plan-reviewer-agent; check_coverage compares the spec with the plan, not the brief"
+}

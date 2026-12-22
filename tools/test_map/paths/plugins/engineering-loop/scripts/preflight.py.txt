@@ -32,6 +32,7 @@ test_intake_fix
 test_lazy_fetch_paths
 test_loop_migrate
 test_names_convention
+test_onboard_fix_2
 test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe
@@ -65,6 +66,7 @@ test_project_unpark
 test_project_verify_folder
 test_project_verify_layout2
 test_python_boxed_only
+test_quick_run
 test_readme_contracts
 test_repeat_new_tests
 test_review3_checks

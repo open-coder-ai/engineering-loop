@@ -149,7 +149,7 @@ def enter(checkout, policy=None, unix=False):
     rules = grants(real, policy, home, version, git, private, on_path, configs)
     reason = refusal(rules, home)
     if reason:  # the box could run here but cannot keep the home folder out: no command runs in its place
-        raise Unsafe(reason)
+        raise Unsafe(f"{reason}; run it again with HOME set to a folder outside that one")
     close_inherited_sockets()
     namespace = private_network_works()
     if namespace:

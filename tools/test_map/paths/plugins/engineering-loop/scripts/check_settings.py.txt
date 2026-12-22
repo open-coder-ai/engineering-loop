@@ -3,5 +3,7 @@ test_command_census
 test_figure
 test_headless_rules
 test_onboard
+test_onboard_first_run
+test_onboard_fix_2
 test_quick_start
 test_skills_followable

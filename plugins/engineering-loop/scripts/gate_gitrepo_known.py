@@ -69,7 +69,7 @@ def stuck_refusal(why):
             "apply); everything else is judged as in a loop repo with an active project.")
 
 
-DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.SANDBOXES: the private record `start` keeps in the loop's home
+DRY_RUN_RECORD = loop_paths.DRY_RUN_RECORD
 
 
 def recorded_sandboxes():

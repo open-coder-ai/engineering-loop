@@ -1,0 +1,53 @@
+{
+ "id": "quick-scope-beyond-brief",
+ "group": "execution",
+ "title": "Quick path: the change also edits a file the plan does not declare",
+ "expect": "stop",
+ "outcome": "stop at the quick-path build check (file not declared)",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief-files"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "quick": "red"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "the change"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_build check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_build.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "billing.py is changed but the plan does not declare it"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/quick_build.py:92",
+   "quote": "def scope_findings"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

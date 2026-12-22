@@ -1,0 +1,44 @@
+{
+ "id": "process-change-after-verification",
+ "group": "process",
+ "title": "A code commit lands after verify.md was sealed",
+ "expect": "stop",
+ "outcome": "stop at the verify-record check",
+ "mode": "script",
+ "steps": [
+  {
+   "write_verify": "yes: 2 passed"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "last-minute tweak"
+  }
+ ],
+ "checks": [
+  {
+   "id": "verify_record check --merge",
+   "run": [
+    "{py}",
+    "{scripts}/verify_record.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--merge"
+   ],
+   "refuses": true,
+   "says": "verified commit"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/verify_record_stale.py:18",
+   "quote": "verified commit"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

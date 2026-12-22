@@ -3,6 +3,7 @@ test_check_coverage_plan_values
 test_check_coverage_rollback
 test_check_coverage_task_ids
 test_dry_run_layout2
+test_dry_run_walk
 test_e2e_run
 test_el_size
 test_figure
@@ -13,5 +14,8 @@ test_headless_rules
 test_names_convention
 test_no_git
 test_on_demand_rules
+test_quick_path
+test_quick_record
+test_quick_run
 test_select_tests
 test_skill_commands

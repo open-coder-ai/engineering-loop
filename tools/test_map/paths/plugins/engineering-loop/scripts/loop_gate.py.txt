@@ -14,6 +14,8 @@ test_dry_run_hook_mark
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project
+test_dry_run_standalone
+test_dry_run_walk
 test_e2e_run
 test_easy_start_intake
 test_figure
@@ -77,6 +79,7 @@ test_gate_windows_forms
 test_gate_wrappers
 test_git_hook_py_launcher
 test_git_routing
+test_hook_failure_modes
 test_hook_seen_count
 test_hook_seen_env
 test_intake_fix
@@ -108,6 +111,8 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_quick_record
+test_quick_run
 test_readme_contracts
 test_repin_gate_layout2
 test_run_log_hook
