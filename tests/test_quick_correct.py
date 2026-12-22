@@ -87,6 +87,24 @@ class ChangedLockedTest(Walk):
         self.assertNotIn("--approved-by", out)
 
 
+class NamedFromTheDiff(Walk):
+    """`red` with no --test finds the new tests, so the lead reads no diff for their names."""
+
+    def test_red_finds_runs_and_records_the_new_tests(self):
+        self.approved()
+        out = self.q("build")
+        self.assertIn("quick_step.py red   (or --test", out.replace('"', "").replace("'", ""))
+        self.agent(out, "builder-agent", work=lambda _: write(self.repo, "tests/test_slug.py", TEST_FILE))
+        out = self.q("red")
+        self.assertIn("New tests in the diff: tests/test_slug.py::test_words", out)
+        self.assertIn("red run recorded for tests/test_slug.py::test_words", out)
+
+    def test_red_with_no_new_test_asks_for_names(self):
+        self.approved()
+        self.q("build")
+        self.assertIn("no new test was found", self.q("red", code=2))
+
+
 class Printed(Walk):
     """What a run prints and hands on, so that nobody types a look behind it."""
 

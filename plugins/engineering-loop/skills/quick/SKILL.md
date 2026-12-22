@@ -61,7 +61,7 @@ tokens of your own: start none, commit the specs repo, report `handoff`. A resum
 `Q open [feature]`, plus `--model-write` / `--model-review` only if the person named them. `[feature]` is a short name
 they confirm (`--no-questions`: propose, mark assumed); never suffix a taken name. An issue: `issue-[n]` with `--issue
 [n]`, which checks and scrubs it; do not read it yourself. No setup yet: it prints one message and one command; send
-that one message as your only question, run the command with the answer, open again (`--no-questions`: stop).
+that one message as your only question, run the command line with the answer (`--no-questions`: stop).
 On "show me the rules": `Q rules`, give every line, add none. Pass on what the guardrails lines say; name any Chock
 plugin your tool lists, never install it. Specs, settings and working files live in the specs repo only.
 

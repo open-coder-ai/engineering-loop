@@ -13,6 +13,7 @@ import check_coverage_quick as critic
 import quick_build
 import quick_correct
 import quick_context as context
+import quick_late
 import quick_prompt
 import quick_runs
 import run_log_reply
@@ -74,6 +75,10 @@ def brief(args):
         if os.path.exists(quick_prompt.reply_path(ctx, "critic")):
             run_log_reply.refresh(ctx.spec, quick_prompt.reply_path(ctx, "critic"))
         if not os.path.exists(quick_prompt.reply_path(ctx, "critic")):
+            if quick_late.running(ctx.spec, os.path.basename(quick_prompt.reply_path(ctx, "critic"))):
+                print("The critic is still in the background: wait for its completion notice, then: "
+                      + context.stage_command("brief"))
+                return 0
             quick_prompt.agent(ctx, "critic")
             print(f"then: {context.stage_command('brief')}")
             return 0
@@ -155,8 +160,8 @@ def build(args):
             return 0
         write_atomic(baseline, quick_runs.baseline_text(results))
     quick_prompt.agent(ctx, "tests")
-    print("Then, with every new test named, this runs them and records each failure:\n"
-          + context.stage_command("red", "--test", "[file::name]") + "   (--test again for each)\n"
+    print("Then this finds the new tests, runs them and records each failure:\n"
+          + context.stage_command("red") + "   (or --test [file::name] for each, to name them yourself)\n"
           "Read each recorded line: the test must fail because the behaviour is missing. A new package: the builder "
           f"writes stubs; commit them alone, `stub: {ctx.feature} T01 stubs`, and add --stub [file]. An `Unchanged:` "
           "pin test has no red run.")
@@ -167,13 +172,18 @@ def red(args):
     """Run the tests and record a red run for each named test; with --output, record that one line as given."""
     ctx = context.load(args.repo)
     stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
-    results, lines = [], {args.test[0]: args.output}
-    if args.output and len(args.test) != 1:
+    tests = args.test or quick_runs.new_tests(ctx)
+    if not args.test:
+        if not tests:
+            stop("no new test was found in the changed test files: name each with --test [file::name]")
+        print("New tests in the diff: " + ", ".join(tests))
+    results, lines = [], {(tests or [""])[0]: args.output}
+    if args.output and len(args.test or ()) != 1:
         stop("--output goes with one --test")
     if not args.output:
         results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS)
         found = {name: line for _, code, out in results if code for name, line in quick_runs.failures(out).items()}
-        lines = {test: quick_runs.line_for(test, found) for test in args.test}
+        lines = {test: quick_runs.line_for(test, found) for test in tests}
     for test, line in lines.items():
         if line:
             context.record(ctx, "red", "--task", "T01", "--test", test, "--output", line, *stubs, "--repo", ctx.repo)

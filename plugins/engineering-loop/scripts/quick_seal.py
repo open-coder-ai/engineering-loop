@@ -1,4 +1,4 @@
-"""The quick path's results seal: taken by the hook that sees the verifier return, kept in the loop's home.
+"""The quick path's results seal: taken by the hook that sees the verifier end, kept in the loop's home.
 
 One record for each `verify`: the commit, the exact Agent call that command printed and the inputs file it wrote. The
 hook seals verify.md as it is when that call returns. Nothing seals that record a second time; only `verify` opens a
@@ -59,17 +59,24 @@ def on_call(event, call, spec_dir):
     if event == "pre" and theirs(record, tool):
         with contextlib.suppress(FileNotFoundError):  # only what this verifier writes is sealed
             os.replace(table, os.path.join(spec_dir, ".run", "verify.before.md"))
-        note(spec_dir, armed=use)
+        note(spec_dir, armed=use, awaiting=None)
     elif event == "post" and record.get("armed") == use and theirs(record, tool):
         if run_log_background.launched_in_background(call):
-            return "verifier launched in the background, so its table is not sealed"
-        try:
-            seal(spec_dir)
-        except CannotJudge as error:
-            return f"table not sealed: {error}"
-        note(spec_dir, sealed=text_sha256(table), by="hook", armed=None)
-        return "the verifier's table is sealed"
+            return ""  # its end is not this call's: quick_late takes it up
+        return sealed_now(spec_dir, "hook")
     return ""
+
+
+def sealed_now(spec_dir, by):
+    """Seal verify.md as it is and note who did; return the words to show."""
+    try:
+        seal(spec_dir)
+    except CannotJudge as error:
+        if by == "stop":
+            note(spec_dir, late=f"table not sealed: {error}")
+        return f"table not sealed: {error}"
+    note(spec_dir, sealed=text_sha256(os.path.join(spec_dir, "verify.md")), by=by, armed=None)
+    return "the verifier's table is sealed"
 
 
 def hand(spec_dir):
@@ -95,6 +102,12 @@ def findings(spec_dir, commit):
         return [f"verify.md verified commit {str(record.get('commit'))[:12]}, but the branch is at {commit[:12]}; "
                 f"{AGAIN}."]
     if not record.get("sealed"):
+        if record.get("awaiting"):
+            return ["no seal yet: the verifier was moved to the background. Wait for its completion notice, then run "
+                    "`sealed` again; do not start another verifier. Only if the notice has come and this still says "
+                    f"so, {AGAIN}."]
+        if record.get("late"):
+            return [f"no seal: {record['late']}; {AGAIN}."]
         if record.get("hooked"):
             return ["no seal: the hook did not see the verifier of the last verify run return (another prompt, the "
                     f"background, a crash); {AGAIN}, in the foreground."]

@@ -28,7 +28,7 @@ def stage_parser():
     subs["open"].add_argument("feature", help="the feature's name: lowercase letters, digits and hyphens")
     subs["open"].add_argument("--issue", type=int, help="the request is this GitHub issue")
     model_choice.add_flags(subs["open"])
-    subs["red"].add_argument("--test", action="append", required=True, help="a new test; again for each")
+    subs["red"].add_argument("--test", action="append", help="a new test, again for each (default: found in the diff)")
     subs["red"].add_argument("--output", help="one test's failing line, where the run's own was not found")
     subs["red"].add_argument("--stub", action="append")
     subs["lock"].add_argument("--also", action="append")

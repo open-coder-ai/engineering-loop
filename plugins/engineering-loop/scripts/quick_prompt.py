@@ -11,6 +11,7 @@ import re
 from collections import namedtuple
 
 import quick_context as context
+import quick_late
 import run_log_reply
 import select_checks
 from gate_base import git
@@ -218,6 +219,7 @@ def agent(ctx, role, note=""):
     with contextlib.suppress(FileNotFoundError):
         os.remove(reply_path(ctx, role))
     run_log_reply.note(ctx.spec, os.path.basename(reply_path(ctx, role)), None, "")  # nor is its transcript
+    quick_late.forget(ctx.spec, os.path.basename(reply_path(ctx, role)))
     log = [f"RUN-LOG: spec={word(shown(ctx))} stage={spec.stage} agent={spec.agent}"]
     log += [f"task={spec.task}"] if spec.task else []
     log += [f"findings={word(context.shown_path(findings))}"] if findings else []

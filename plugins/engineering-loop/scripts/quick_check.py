@@ -190,9 +190,9 @@ def save_reply(ctx, role):
     if os.path.exists(path) and not os.path.exists(reply):
         return path
     if not os.path.exists(reply):
-        stop(f"no reply of the {role} agent is saved ({context.shown_path(reply)}): it ran in the background or this "
-             "tool has no run-log hook. Ask the same agent for its whole reply again (SendMessage), write it there "
-             "unchanged, and run this command again")
+        stop(f"no reply of the {role} agent is saved ({context.shown_path(reply)}). Still running: wait for its "
+             "notice and run this again. Ended: ask the same agent for its whole reply again (SendMessage), write it "
+             "there unchanged, and run this command again")
     code, out = context.run("collect_run_summary.py", "save-findings", ctx.spec, path, "--file", reply,
                             repo=ctx.repo)
     print(out.strip())

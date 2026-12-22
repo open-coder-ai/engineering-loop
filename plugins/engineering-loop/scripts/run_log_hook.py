@@ -1,6 +1,6 @@
-"""Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. Its
-`stop` branch is NOT wired: hooks/claude-hooks.json has no SubagentStop entry (the owner's edit), so a background
-return is recorded at the next Agent call's pre or post hook."""
+"""Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. The
+`stop` branch is for hooks/claude-hooks.json's SubagentStop entry (the owner's edit): a quick run's verifier or
+reviewer in the background is then sealed or saved; the run log's return waits for the next Agent call either way."""
 import json
 import os
 import re
@@ -196,6 +196,13 @@ def main(argv=None, stdin=None):
         return 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     closed = back.close_finished(call, sys.modules[__name__])
+    if event == ["stop"]:
+        try:
+            import quick_late
+            closed += quick_late.stop(call)
+        except BaseException as error:  # noqa: BLE001  fail open: nothing is sealed, and `sealed` says so
+            traceback.print_exc(file=sys.stderr)
+            closed.append(f"run-log: the background agent's end was not taken up ({type(error).__name__})")
     if event == ["stop"] or fields is None:  # a call that is not a loop agent's: nothing of its own to record
         return notice("; ".join(closed)) if closed else 0
     label = f"[{fields.get('stage', '?')}] {short(fields.get('agent', '?'))}"
@@ -212,9 +219,11 @@ def main(argv=None, stdin=None):
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
+            import quick_late
             import quick_seal
-            said = quick_seal.on_call(event[0], call, args.spec_dir)
-            text += f"; {said}" if said else ""
+            said = [quick_seal.on_call(event[0], call, args.spec_dir)]
+            said += [quick_late.moved(call, args.spec_dir, fields)] if event == ["post"] else []
+            text += "".join(f"; {one}" for one in said if one)
         if event == ["pre"] and code == 0:
             try:
                 back.note_lead(call, args.spec_dir, quiet)
