@@ -15,11 +15,15 @@ def prints_only(args):
         word.startswith("-") and word != "-" for word in words[1:])
 
 
-# A whole command line that is one loop over written-out files whose every command reads: sed -n N,Mp, cat, head,
-# tail, wc or echo, of the loop's own variable. No glob, other variable, redirect, pipe or command beside it.
-_VAR = r'"\$(?:(?P=var)(?!\w)|\{(?P=var)\})"'
-_ECHO = r'echo(?: +(?:' + _VAR + r'|"[^"$`\\]*(?:\$(?P=var)(?!\w)[^"$`\\]*)?"|[\w=.-]+))*'
+# A whole command line that is one loop over written-out files (under a one-letter root set in the same line, if any)
+# whose every command reads: sed -n N,Mp, cat, head, tail, wc or echo, of the loop's own variable. No glob, other
+# variable, redirect, pipe or command beside it, so no file word holds a blank or a glob and a bare $f is that word.
+_PATH = r'[\w./][\w./+-]*'
+_USE = r'\$(?:(?P=var)(?!\w)|\{(?P=var)\})'
+_VAR = r'(?:' + _USE + r'|"' + _USE + r'")'
+_ECHO = r'echo(?: +(?:' + _VAR + r'|"[^"$`\\]*(?:' + _USE + r'[^"$`\\]*)?"|[\w=.-]+))*'
 _READ = r'(?:sed -n ' + PRINT.pattern + r' +' + _VAR + r'|(?:cat|head|tail|wc)(?: +-[a-z]*(?: ?\d+)?)* +' + _VAR \
     + r'|' + _ECHO + r')'
-READ_LOOP = re.compile(r'\s*for (?P<var>[a-z_]\w*) in(?: +[\w./][\w./+-]*)+ *[;\n]\s*do\s+' + _READ
+READ_LOOP = re.compile(r'\s*(?:(?P<root>[A-Z])=' + _PATH + r' *[;\n]\s*)?for (?P<var>[a-z_]\w*) in(?: +(?:' + _PATH
+                       + r'|(?(root)(?:\$(?P=root)|\$\{(?P=root)\})/[\w./+-]*|(?!))))+ *[;\n]\s*do\s+' + _READ
                        + r'(?: *[;\n]\s*' + _READ + r')* *[;\n]\s*done\s*;?\s*', re.ASCII)
