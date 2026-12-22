@@ -38,6 +38,26 @@ const starArt = (W, H) => `<g opacity=".55">${[[1, 12], [14, 4], [37, 9], [58, 3
   .filter(([, y]) => y < H).map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${y}" r=".9" fill="${i % 2 ? SKY.star : C.ink}"/>`).join('')}</g>`;
 const skyLayer = () => `<svg class="stars" width="880" height="560">${starArt(880, 560)}</svg><svg class="dawn" width="880" height="${DAWN}">${dawnArt(880, 0)}</svg>`;
 
+// Runs in the page before the arrows are drawn: throws when a line lies outside its box, or when two things
+// placed by hand on a board (boxes, zone headings, the signs above a box) lie on each other.
+const FITS = `(() => {
+  const bad = [], rect = (e) => e.getBoundingClientRect(), name = (e) => e.id || e.textContent.slice(0, 30);
+  document.querySelectorAll('.card').forEach((card) => {
+    const c = rect(card);
+    card.querySelectorAll('.name,.line,.badge,.cycle,.where,.chips,.agent,.caption').forEach((e) => {
+      const r = rect(e);
+      if (r.bottom > c.bottom - 4 || r.right > c.right - 4 || e.scrollWidth > e.clientWidth + 1) bad.push('outside its box: ' + name(card) + ' / ' + e.textContent.slice(0, 30));
+    });
+  });
+  const placed = [...document.querySelectorAll('.box,.zone,.actors')];
+  placed.forEach((a, i) => placed.slice(i + 1).forEach((b) => {
+    if (a.contains(b) || b.contains(a)) return;
+    const p = rect(a), q = rect(b);
+    if (p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom) bad.push('overlap: ' + name(a) + ' / ' + name(b));
+  }));
+  if (bad.length) throw new Error(bad.join('; '));
+})()`;
+
 const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:${P.paper};color:${P.ink};font-family:"Instrument Sans",system-ui,sans-serif;font-weight:500}
@@ -46,7 +66,7 @@ body{margin:0;background:${P.paper};color:${P.ink};font-family:"Instrument Sans"
 .figure>.stars,.figure>.dawn{position:absolute;left:0;z-index:0}.figure>.stars{top:0}.figure>.dawn{bottom:0}
 .figure>:not(svg){position:relative;z-index:1}
 h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
-.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 74px 24px 16px 104px 16px;row-gap:52px;align-items:start}
+.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 56px 24px 16px 122px 16px;row-gap:52px;align-items:start}
 .frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
 .frame b{position:absolute;left:16px;top:-12px;padding:0 8px;border-radius:6px;background:${SKY.top};color:${P.accent};font-size:14px;font-weight:700;line-height:18px;white-space:nowrap}
 .frame.repo b{left:6px;padding:0 5px}
@@ -239,7 +259,7 @@ const boardFlow = () => {
     ? `<span class="ico ${a.toLowerCase()}" title="${esc(a)}"><svg viewBox="0 0 24 24" width="20" height="20">${ICONS[a]}</svg></span>`
     : `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`;
   const tags = (b) => (b.actor || []).map(tag).join('');
-  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `min-height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
     + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
     + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
   const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
@@ -264,13 +284,14 @@ const boardFlow = () => {
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
 <style>${CSS}.figure{width:880px;padding:20px 0 ${DAWN}px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
-.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13.5px;line-height:17px}
+.box{position:absolute;padding:9px 9px 10px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13.5px;line-height:17px}
 .box .badge{white-space:normal;font-size:13px;line-height:15px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
 .box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:13px}
 .box.agentbox{border:2px solid ${C.accent2}}.actors{position:absolute;right:7px;top:-24px;display:flex;gap:4px;z-index:4}
 .ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--c);--bg:var(--c);color:${C.on_accent};flex:none}
 .ico svg{position:static;overflow:hidden}.ico.human{--c:${C.warm};--bg:${P.paper};background:${P.paper};color:${C.warm};border:2px solid ${C.warm}}.ico.agent{--c:${C.accent};width:37px;height:37px}.ico.agent svg{width:25px;height:25px}.ico.script{--c:${C.ok}}
 .actor{padding:1px 4px;border-radius:999px;font-size:13px;line-height:15px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
+.actors .actor{position:relative;top:31px}
 .actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
 .zone{position:absolute;font-size:13px;font-weight:700;letter-spacing:.1em;color:${P.accent};text-transform:uppercase;z-index:1}
@@ -343,7 +364,7 @@ ${nodes}
 <text x="${cx + 2}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
 ${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 21 + i * 13}" text-anchor="middle" font-family="${SANS}" font-size="10" fill="${C.soft}">${esc(line)}</text>`).join('')}
 <text x="40" y="285" font-family="${MONO}" font-size="12.5" xml:space="preserve">${steps}</text>
-<text x="40" y="307" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(F.aside)}</text>
+${F.aside.split('\n').map((line, i) => `<text x="40" y="${307 + i * 16}" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(line)}</text>`).join('')}
 </svg></div></body></html>`;
   return { HTML, DRAW: '0' };
 };
@@ -409,6 +430,7 @@ await page.setContent(HTML, { waitUntil: 'networkidle' });
 const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "JetBrains Mono"'];
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
 if (F.layout !== 'hero' && F.layout !== 'catalog' && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
+if (['project', 'board', undefined].includes(F.layout)) await page.evaluate(FITS);
 await page.evaluate(DRAW);
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });

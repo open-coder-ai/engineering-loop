@@ -576,6 +576,13 @@ class Palette(unittest.TestCase):
         for name in ("overview", "project-loop", "guardrails", "engineering-loop", "hero"):
             self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b", json.dumps(load(ASSETS, name + ".json"))), [], name)
 
+    def test_the_renderer_refuses_a_line_outside_its_box_and_boxes_that_lie_on_each_other(self):
+        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
+            code = handle.read()
+        self.assertIn("await page.evaluate(FITS)", code)
+        self.assertIn("outside its box: ", code)
+        self.assertIn("overlap: ", code)
+
     def test_every_fill_a_figure_names_is_in_the_palette(self):
         named = {card["fill"] for card in load(ASSETS, "project-loop.json")["cards"]}
         for name in ("overview", "guardrails"):
