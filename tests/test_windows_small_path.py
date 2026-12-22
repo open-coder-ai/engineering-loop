@@ -365,7 +365,7 @@ class Shell(unittest.TestCase):
             self.assertIn("shell", [one["name"] for one in onboard_doctor.machine(None)])
 
     def test_the_refusal_and_the_quick_path_name_the_bash_tool_and_git_bash(self):
-        with open(os.path.join(SCRIPTS, "..", "skills", "rules", "quick-path.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SCRIPTS, "..", "skills", "quick", "SKILL.md"), encoding="utf-8") as handle:
             text = handle.read()
         for said in (loop_gate_hookio.POWERSHELL_REFUSAL, text):
             self.assertIn("Bash tool", said)

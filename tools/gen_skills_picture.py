@@ -28,8 +28,8 @@ GROUPS = {"explore": "ok", "write": "accent", "review": "unsure", "lead": "ink"}
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
 ROWS = (("start here", ("setup", "idea-to-pr", "run", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
-        ("around the loop", ("dry-run", "retro", "import-spec", "rules")))
-LEADS = ("idea-to-pr", "run", "project-lead")  # the skills that start a whole loop, in the lead's colour
+        ("around the loop", ("quick", "dry-run", "retro", "import-spec", "rules")))
+LEADS = ("idea-to-pr", "run", "quick", "project-lead")  # the skills that start a whole loop, in the lead's colour
 FILLS = {"spec": "spec", "plan": "plan", "build": "build", "verify": "verify", "ship": "ship"}
 CUTS = (" in ", " for ", " from ", " with ", " across ", " against ", " by ")  # where a cut may fall besides a comma
 

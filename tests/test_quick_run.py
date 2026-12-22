@@ -26,7 +26,7 @@ class Run(quick.QuickCase):
     del _name
 
     def start(self):
-        """Record that the run is on the quick path, as quick-path.md step 1 does."""
+        """Record that the run is on the quick path, as the quick skill's step 1 does."""
         os.makedirs(self.spec, exist_ok=True)  # reserving the feature makes the folder
         base = self.git("merge-base", "HEAD", "main")
         code, out = self.quick("start", self.spec, "--repo", self.repo, "--base", base)
@@ -221,7 +221,7 @@ class Extract(Run):
 
 
 class EndToEnd(Run):
-    """One quick run on a slug fixture, in the order quick-path.md gives, with real red and green test runs."""
+    """One quick run on a slug fixture, in the order the quick skill gives, with real red and green test runs."""
 
     def run_fixture_tests(self):
         """Run the fixture's tests; return the exit code and the output."""

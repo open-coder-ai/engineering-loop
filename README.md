@@ -26,7 +26,7 @@ Engineering Loop is a plugin for a coding agent. You tell it your idea and answe
 
 More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
 
-<p><img src="docs/assets/skills-and-agents.png" width="100%" alt="The plugin's 13 skills in the order a person meets them, with its 17 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
+<p><img src="docs/assets/skills-and-agents.png" width="100%" alt="The plugin's 14 skills in the order a person meets them, with its 17 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
 
 ## What you get
 

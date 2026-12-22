@@ -1,4 +1,4 @@
-"""The quick path's stage commands, one per step of a run (skills/rules/quick-path.md).
+"""The quick path's stage commands, one per step of a run (skills/quick/SKILL.md).
 
 A script of its own, not subcommands of quick_build.py: the gate imports that one, and the stages name most of the
 plugin's scripts.

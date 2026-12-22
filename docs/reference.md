@@ -10,6 +10,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | --- | --- |
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
 | `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
+| `/engineering-loop:quick <idea \| #issue> [--no-questions]` | One small, low-risk task on the quick path, to an open pull request; the same as `run --quick` |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a feature name; `ship` also takes `--pr-only` |
 | `/engineering-loop:idea-to-pr [idea \| path \| finish [split] \| amend [split]]` | Project intake, the final record, or an amendment of a started split |
 | `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
@@ -43,7 +44,8 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 
 ### Fewer permission prompts on a quick run
 
-Setup's message and its last line say how to be asked less. When you say "show me the rules", the session runs
+Under Claude Code, setup's message and its last line say how to be asked less (another agent gets one line and no
+rule text). When you say "show me the rules", the session runs
 `quick_step.py rules`, which works before and after setup, writes nothing, and prints Claude Code permission rules that
 you may add with `/permissions`; the loop never edits your settings.
 

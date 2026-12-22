@@ -20,14 +20,14 @@ import quick_record  # noqa: E402
 class Text(unittest.TestCase):
     """The lead's one text."""
 
-    TEXT = read(SKILLS, "rules", "quick-path.md")
+    TEXT = read(SKILLS, "quick", "SKILL.md")
 
     def test_the_lead_text_stays_under_its_size(self):
         self.assertLessEqual(len(self.TEXT), LIMIT, f"{len(self.TEXT)} characters")
 
     def test_the_run_skill_leaves_for_it_before_it_loads_any_other_skill(self):
         run = read(SKILLS, "run", "SKILL.md")
-        quick = run.index("../rules/quick-path.md")
+        quick = run.index("../quick/SKILL.md")
         self.assertLess(quick, run.index("Load the `engineering-loop:rules` skill"))
         self.assertIn("do not load the rules skill", " ".join(run[:quick].split()))
 
@@ -40,7 +40,7 @@ class Text(unittest.TestCase):
         self.assertRegex(flat, r"full path.{0,200}engineering-loop:run` and take its steps 2 to 6")
         for name in re.findall(r"[a-z-]+\.md\b", flat):
             self.assertIn(name, ("spec.md", "plan.md", "verify.md", "run-summary.md", "assumed.md", "AGENTS.md",
-                                 "baseline.md", "gate-layers.md"), name)
+                                 "baseline.md", "gate-layers.md", "run-log.md"), name)
 
     def test_the_stage_commands_point_at_no_full_path_skill_either(self):
         for name in sorted(os.listdir(SCRIPTS)):

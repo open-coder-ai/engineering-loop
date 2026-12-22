@@ -1,4 +1,6 @@
 """A first task on a machine with no setup: one setup message, one answer, the brief; and the parts of that way."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -109,6 +111,22 @@ class AnotherWriter(Machine):
         with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
             words = onboard_quick.other_writer()
         self.assertEqual(words, 'To let a cheaper model write, answer: "yes, but NAME writes", NAME being that model.')
+
+
+class AnotherAgent(unittest.TestCase):
+    """The rules are Claude Code's: another agent hears one line and gets no rule text."""
+
+    def test_the_words_offer_the_rules_only_where_the_shell_is_claude_codes(self):
+        self.assertEqual(onboard_quick.ask_less({}), onboard_quick.OTHER_AGENT)
+        self.assertNotIn("show me the rules", onboard_quick.OTHER_AGENT)
+        self.assertIn('say "show me the rules"', onboard_quick.ASK_LESS)
+
+    def test_the_rules_command_then_says_one_line_and_prints_no_rule(self):
+        out = io.StringIO()
+        other = mock.patch.object(onboard_quick, "ask_less", return_value=onboard_quick.OTHER_AGENT)
+        with other, contextlib.redirect_stdout(out):
+            self.assertEqual(onboard_quick.rules(None), 0)
+        self.assertEqual(out.getvalue().strip(), onboard_quick.OTHER_AGENT)
 
 
 class NoSetup(Machine):
@@ -415,7 +433,7 @@ class Text(unittest.TestCase):
         self.assertIn(f"{walk['still_ask']} still ask", text)
 
     def test_the_lead_text_and_the_run_skill_say_where_setup_comes_from(self):
-        flat = " ".join(read(SKILLS, "rules", "quick-path.md").split())
+        flat = " ".join(read(SKILLS, "quick", "SKILL.md").split())
         self.assertIn("No setup yet", flat)
         self.assertIn("one message", flat)
         run = " ".join(read(SKILLS, "run", "SKILL.md").split())

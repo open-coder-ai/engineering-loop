@@ -140,6 +140,7 @@ skills/
   retro/    SKILL.md
   idea-to-pr/ SKILL.md  agents/ backlog-challenger-agent.md  design-reviewer-agent.md  runs-on-reviewer-agent.md
   import-spec/ SKILL.md                   experimental: drafts the project files from a Spec Kit, OpenSpec or BMAD spec
+  quick/    SKILL.md                      the quick path's whole text, for one small task a person asks it for
   project-lead/ SKILL.md                  leads an approved project from your session through project_step.py
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py

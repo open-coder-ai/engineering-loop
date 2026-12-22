@@ -1,7 +1,4 @@
-"""The quick path's setup: the one message and the one command `open` prints, the test command, and the allow rules.
-
-The quick path's `open` calls offer() when a project has no setup; `onboard.py run --quick` uses the rest.
-"""
+"""Quick-path setup: the message and command `open` prints, the test command and the allow rules; also run --quick."""
 import glob
 import os
 import re
@@ -24,6 +21,12 @@ SIGN_IN = "Before the pull request: sign in with `gh auth login`."
 ASK_LESS = ('Claude Code asks before each step. To be asked less, say "show me the rules": I print permission rules '
             "you can add yourself, and what you give up with each. About 9 to 16 questions for one small task with all "
             "of them, about 40 with none (estimates).")
+OTHER_AGENT = "To be asked less, use your tool's own permission settings: the rules I can print are for Claude Code."
+
+
+def ask_less(env=None):
+    """Return the words on being asked less: the rules are offered where the shell is marked as Claude Code's."""
+    return ASK_LESS if (os.environ if env is None else env).get("CLAUDECODE") == "1" else OTHER_AGENT
 
 
 def models_given(args, models, groups):
@@ -61,7 +64,7 @@ def say_fixes(results, quick):
 
 def done_lines(later):
     """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
-    return "\n".join([ASK_LESS] + ([SIGN_IN] if later else []))
+    return "\n".join([ask_less()] +([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -138,10 +141,9 @@ def detected(plan, args):
 
 def specs_line(folder, known):
     """Return the one sentence that says where the specs go and what that folder is."""
-    if known:
-        return f"Specs, plans and records go to the specs repository you already use for this project, {folder}."
-    return (f"Specs, plans and records go to a new local git repository beside the project, {folder}; nothing is "
-            "published.")
+    new = f"a new local git repository beside the project, {folder}; nothing is published."
+    return "Specs, plans and records go to " + (f"the specs repository you already use for this project, {folder}."
+                                                if known else new)
 
 
 def other_writer():
@@ -176,7 +178,7 @@ def message(root, feature, folder, known):
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
         f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
         "",
-        ASK_LESS,
+        ask_less(),
     ])
 
 
@@ -214,6 +216,9 @@ def offer(repo, feature):
 
 def rules(args):
     """Print the allow rules a person may add, before or after setup (`quick_step.py rules`); write nothing."""
+    if ask_less() == OTHER_AGENT:
+        print(OTHER_AGENT)
+        return 0
     import onboard
     root = loop_paths.git(args.repo, "rev-parse", "--show-toplevel") or args.repo
     if set_up(root):
