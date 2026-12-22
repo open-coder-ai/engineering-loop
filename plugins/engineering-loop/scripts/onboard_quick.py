@@ -1,4 +1,4 @@
-"""Quick-path setup: the message and command `open` prints (offer), the test command and the allow rules; also run --quick."""
+"""Quick-path setup: the message and command `open` prints, the test command and the allow rules; also run --quick."""
 import glob
 import os
 import re
