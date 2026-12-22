@@ -181,7 +181,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
   also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
   and a secret-shaped value. Best effort: the red record is what the orchestrator agent recorded (the script runs no
-  test), a document or test file counts as no code, a plan whose every coverage row is a `pin:` needs no red run, the
+  test), a document or test file counts as no code, as do `Dockerfile`, `Containerfile`, `*.dockerfile`,
+  `.dockerignore`, `.gitignore`, `.gitattributes`, `.editorconfig`, `.mailmap`, `CODEOWNERS`, `LICENSE`, `NOTICE`,
+  `.github/dependabot.yml` and a workflow directly in `.github/workflows/` (by name: what runs inside one is not
+  tested by anything here), a plan whose every coverage row is a `pin:` needs no red run, the
   secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
   commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
   reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that

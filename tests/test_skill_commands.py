@@ -79,6 +79,7 @@ HELPERS = {
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
+    "check_tests_locked_content.py", "collect_run_summary_red.py", "red_record_reach.py",  # libraries, no CLI
     # H5 loop_gate split 2
     "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
     "interpreter.py",  # F-EL-PY: the interpreter name for messages; imported by preflight, no CLI

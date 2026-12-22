@@ -1,0 +1,52 @@
+{
+  "about": "Failing lines copied from runs of each runner on 2026-12-22 (paths shortened); the runner and version are in source.",
+  "accept": [
+    {"source": "written for the case (Maven form)", "test": "com.acme.SlugTest.words", "line": "[ERROR] SlugTest.words:12 expected: <a-b> but was: <A b>"},
+    {"source": "written for the case (RSpec form)", "test": "spec/slug_spec.rb: joins words", "line": "rspec ./spec/slug_spec.rb:4 # Slug joins words"},
+    {"source": "real run: pytest 9.1.1", "test": "tests/test_slug.py::T::test_words", "line": "FAILED tests/test_slug.py::T::test_words - AssertionError: 'a b' != 'a-b'"},
+    {"source": "real run: pytest 9.1.1", "test": "tests/test_r.py::test_raises", "line": "FAILED tests/test_r.py::test_raises - Failed: DID NOT RAISE ImportError"},
+    {"source": "real run: pytest 9.1.1", "test": "tests/test_slug.py::T::test_import_message", "line": "FAILED tests/test_slug.py::T::test_import_message - AssertionError: 'x' != 'ImportError'"},
+    {"source": "written for the case", "test": "tests/t.py::test_syntax", "line": "FAILED t.py::test_syntax - AssertionError: expected SyntaxError"},
+    {"source": "written for the case", "test": "tests/t.py::test_rejects", "line": "FAILED t.py::test_rejects - Failed: DID NOT RAISE <class 'ImportError'>"},
+    {"source": "real run: unittest, Python 3.13", "test": "tests.test_slug.T.test_words", "line": "FAIL: test_words (tests.test_slug.T.test_words)"},
+    {"source": "real run: Jest 30.5.2, verbose reporter", "test": "tests/jest_sum.test.js::adds two numbers", "line": "    ✕ adds two numbers (6 ms)"},
+    {"source": "real run: Jest 30.5.2, verbose reporter", "test": "tests/jest_sum.test.js::throws SyntaxError on bad input", "line": "    ✕ throws SyntaxError on bad input (1 ms)"},
+    {"source": "real run: Jest 30.5.2", "test": "tests/jest_sum.test.js::adds two numbers", "line": "  ● slug › adds two numbers"},
+    {"source": "real run: Vitest 5.1.2", "test": "tests/sum.test.mjs::adds two numbers", "line": " × tests/sum.test.mjs > adds two numbers 7ms"},
+    {"source": "real run: Vitest 5.1.2", "test": "tests/sum.test.mjs::adds two numbers", "line": " FAIL  tests/sum.test.mjs > adds two numbers"},
+    {"source": "real run: Mocha 12.0.3", "test": "test/sum.js::adds two numbers", "line": "    1) adds two numbers"},
+    {"source": "real run: go test", "test": "slug_test.go::TestWords", "line": "--- FAIL: TestWords (0.00s)"},
+    {"source": "real run: Maven surefire 3.5.2, JUnit 5.11.4", "test": "src/test/java/SlugTest.java::words", "line": "[ERROR]   SlugTest.words:7 expected: <a-b> but was: <a b>"},
+    {"source": "real run: Maven surefire 3.5.2, JUnit 5.11.4", "test": "src/test/java/SlugTest.java::words", "line": "[ERROR] SlugTest.words -- Time elapsed: 0.033 s <<< FAILURE!"},
+    {"source": "real run: Gradle 8.14.3, JUnit 5.11.4", "test": "src/test/java/SlugTest.java::words", "line": "SlugTest > words() FAILED"},
+    {"source": "real run: dotnet test, SDK 8.0.134, xUnit", "test": "UnitTest1.cs::Words", "line": "  Failed Slug.Tests.UnitTest1.Words [2 ms]"},
+    {"source": "real run: RSpec, installed here", "test": "spec/slug_spec.rb::Slug makes words", "line": "rspec ./spec/slug_spec.rb:2 # Slug makes words"},
+    {"source": "real run: cargo test", "test": "src/lib.rs::tests::words", "line": "test tests::words ... FAILED"}
+  ],
+  "setup": [
+    {"source": "real run: pytest 9.1.1", "test": "tests/test_slug.py::T::test_missing", "line": "FAILED tests/test_slug.py::T::test_missing - ModuleNotFoundError: No module n..."},
+    {"source": "real run: unittest, Python 3.13", "test": "tests/test_broken.py::test_broken", "line": "ERROR: test_broken (unittest.loader._FailedTest.test_broken)"},
+    {"source": "real run: Jest 30.5.2", "test": "tests/jest_broken.test.js::broken", "line": "  ● Test suite failed to run: broken"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "FAILED t.py::TestImportError::test_x - ImportError: cannot import name 'y'"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "ERROR: test_x (tests.test_a.TestSyntaxError.test_x) SyntaxError: invalid syntax"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "FAILED t.py::test_x - SyntaxError: expected ':'"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "test_x failed:ImportError(a.py)"},
+    {"source": "written for the case", "test": "spec/a_spec.rb::loads", "line": "1) loads LoadError: cannot load such file -- slug"},
+    {"source": "written for the case", "test": "UnitTest1.cs::Words", "line": "Words failed: error CS0103: The name 'Slug' does not exist"},
+    {"source": "written for the case", "test": "test/a.mjs::loads", "line": "1) loads Error [ERR_MODULE_NOT_FOUND]: Cannot find module"}
+  ],
+  "refused": [
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "tests/t.py::test_x ... skipped 'expected failure'"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "XFAIL tests/t.py::test_x - AssertionError (expected)"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "test_x (t.T.test_x) ... expected failure"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "--- SKIP: test_x expected"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "ERROR tests/t.py::test_x - fixture 'db' not found"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "FAILED tests/t.py::test_x - TypeError: test_x() missing 1 required positional argument: 'db'"},
+    {"source": "written for the case", "test": "tests/t.py::test_words", "line": "def test_words(): assert slug('A b') == 'a-b'"},
+    {"source": "written for the case", "test": "tests/t.py::test_words", "line": "I expect test_words to fail"},
+    {"source": "real run: Jest 30.5.2 (the header of a file names no test)", "test": "tests/jest_sum.test.js::adds two numbers", "line": "FAIL tests/jest_sum.test.js"},
+    {"source": "real run: Jest 30.5.2, verbose reporter", "test": "tests/jest_sum.test.js::works", "line": "    ✓ works (1 ms)"},
+    {"source": "written for the case", "test": "tests/a.test.js::handles errors", "line": "✓ handles errors"},
+    {"source": "written for the case", "test": "tests/a.test.js::adds two numbers", "line": "✕ subtracts two numbers"}
+  ]
+}

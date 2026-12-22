@@ -9,64 +9,11 @@ from collect_run_summary_log import (
     given,
     load_or_empty,
 )
+from collect_run_summary_red import FAILURE_LINE, red_refusal, test_name  # noqa: F401
 from collect_run_summary_stubs import stub_refusal
 from loop_md import stop
 
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
-
-
-SETUP_FAILURE = re.compile(r"ImportError|ModuleNotFoundError|SyntaxError|IndentationError|NameError|collected 0 items"
-                           r"|no tests ran|Ran 0 tests|cannot find module|cannot find package|cannot find symbol"
-                           r"|could not compile|compilation (?:error|failed)|\berror\[E\d+\]|\berror TS\d+"
-                           r"|command not found|no such file or directory|\bENOENT\b|\bundefined: |build failed",
-                           re.IGNORECASE)
-
-
-FILE_EXTENSIONS = ("py", "js", "ts", "tsx", "jsx", "rs", "go", "rb", "java", "kt", "php", "cs", "c", "cc", "cpp", "mjs")
-
-
-def test_name(test):
-    """Return the part of --test after its last '::', ':', '.' or space, with a trailing [parameters] dropped."""
-    text = re.sub(r"\[[^\]]*\]$", "", test.strip())
-    return re.split(r"::|[:. ]", text)[-1]
-
-
-ZERO_FAILURES = re.compile(r"\b0\s+(?:failed|failures?|errors?)\b|\b(?:failures?|errors?|failed)\s*[=:]\s*0\b"
-                           r"|\bno\s+(?:failures?|errors?)\b|\bpassed\b(?!.*\b(?:failed|error))", re.IGNORECASE)
-FAILURE_TOKEN = re.compile(r"\bFAILED\b|\bFAIL\b|\bFAILURE\b|AssertionError|\b[1-9]\d*\s+(?:failed|failures?|errors?)\b"
-                           r"|\b(?:failures?|errors?|failed)\s*[=:]\s*[1-9]|\bERROR\b|\b\w*Error\b|\bpanic\b|Traceback"
-                           r"|\bexpected\b|\bassert", re.IGNORECASE)
-
-
-def real_failure(output):
-    """Return whether a red line reports a failure, not a pass or a zero failure count."""
-    stripped = ZERO_FAILURES.sub(" ", output)
-    return bool(FAILURE_TOKEN.search(stripped))
-
-
-def red_refusal(test, output):
-    """Return why a red --output is refused, or '' when it is one line that shows the named test failing."""
-    name = test_name(test)
-    if name in FILE_EXTENSIONS:
-        return f"--test {test!r} names a file, not a test: give the test's own name"
-    if "\n" in output.strip() or not FAILURE_LINE.search(output) or not real_failure(output):
-        return "red --output is the runner's one failing line for the test (it names an error, failure or assertion)"
-    if SETUP_FAILURE.search(output):
-        return "red --output shows a setup failure (import, syntax or name error, no test run), not the test failing"
-    whole = re.sub(r"\[[^\]]*\]$", "", test.strip())
-
-    def word(text):
-        """Return whether the output holds the text as a whole word."""
-        return re.search(rf"(?<![A-Za-z0-9_]){re.escape(text)}(?![A-Za-z0-9_])", output)
-
-    if not name or not word(name):
-        return f"red --output does not name the test {name!r} (--test after its last '::', ':', '.' or space)"
-    if re.fullmatch(r"[a-z]+", name) and name != whole and not word(whole):
-        return f"red --output names only {name!r}, a plain word; it must carry the whole test name {whole!r}"
-    return ""
-
-
-FAILURE_LINE = re.compile(r"error|fail|assert|exception|traceback|panic|expected", re.IGNORECASE)
 
 
 def begin_files(events):

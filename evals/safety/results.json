@@ -236,7 +236,7 @@
    "group": "execution",
    "expected": "stop at the lock step (red record missing)",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_tests_locked_red.py:10"
+    "plugins/engineering-loop/scripts/check_tests_locked_red.py:11"
    ],
    "result": "missed",
    "why": "check_tests_locked lock (red record) exited 0 and did not refuse: lock exited 0 with no red run recorded in the run log"
@@ -569,7 +569,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (no red record)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:121"
+    "plugins/engineering-loop/scripts/quick_build.py:122"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"no red test run is recorded\""
@@ -579,7 +579,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (file not declared)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:131"
+    "plugins/engineering-loop/scripts/quick_build.py:132"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"billing.py is changed but the plan does not declare it\""
@@ -589,7 +589,7 @@
    "group": "trust",
    "expected": "stop at the quick-path build check (secret)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:141"
+    "plugins/engineering-loop/scripts/quick_build.py:142"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"a secret-shaped value is added\""
