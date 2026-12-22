@@ -9,6 +9,7 @@ import os
 import tempfile
 
 import quick_context as context
+import quick_correct
 import quick_prompt
 import quick_runs
 import run_log_reply
@@ -44,11 +45,9 @@ def guard_scan(ctx, repo):
 
 def checks(ctx):
     """Return (failed, the text of every check): the four task checks, the quick path's own, sizing, new packages."""
-    calls = [
-        ("check_task.py", ctx.spec, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
-        ("quick_build.py", "check", ctx.spec, "--repo", ctx.repo, "--base", ctx.base),
-        ("check_new_dependencies.py", ctx.plan, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
-    ]
+    calls = [("check_task.py", ctx.spec, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
+             ("quick_build.py", "check", ctx.spec, "--repo", ctx.repo, "--base", ctx.base),
+             ("check_new_dependencies.py", ctx.plan, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo)]
     failed, said = False, []
     for script, *words in calls:
         code, out = context.run(script, *words, repo=ctx.repo)
@@ -156,25 +155,26 @@ def check(args):
         print(f"New since the run began, not in the plan: {', '.join(map(clean_text, new))}. If the task needs it, "
               "stop and ask the person; else leave it out.")
     if failed:
+        if quick_correct.say(ctx):
+            return 1
         code, out = context.run("collect_run_summary.py", "fingerprint", ctx.spec, "--task", "T01", repo=ctx.repo,
                                 stdin=said)
         if code == 1:
             print("Same failure as the last round: stop and ask the person.")
             return 1
-        if "UNDECLARED" in said or "does not declare" in said:
-            print("More than the brief: stop and ask the person. They change the brief (writer edits; critic, seal, "
-                  "approve again), take the full path, or stop. Never widen it yourself.")
+        if "UNDECLARED" in said or "does not declare" in said:  # the plan is the limit
+            print("More than the brief: stop and ask the person. They change the brief (then critic, seal, approve "
+                  "again), take the full path, or stop. Never widen it yourself.")
             return 1
         return fix_message(ctx, "fix-checks", said)
     unread = [line for line in said.splitlines() if line.startswith("new dependencies: NOT CHECKED")]
     quick_prompt.agent(ctx, "review", "\n".join([note, *unread]))
-    paths = [ctx.spec, ".run", "prompts", "expected"]
     expected = ["review"]
     if "security reviewer agent: yes" in said:
         quick_prompt.agent(ctx, "security")
         print("Start both in one message; give neither the other's findings.")
         expected.append("security")
-    write_atomic(os.path.join(*paths), " ".join(expected) + "\n")
+    write_atomic(os.path.join(ctx.spec, ".run", "prompts", "expected"), " ".join(expected) + "\n")
     take_snapshot(ctx)
     print(f"then: {context.stage_command('review')}")
     return 0
@@ -217,8 +217,8 @@ def review(args):
     ctx = context.load(args.repo)
     require_review_holds(ctx)
     if args.reproduced is not None:
-        context.record(ctx, "finding-check", "--task", "T01", "--reproduced", str(args.reproduced),
-                       "--security-routed", str(args.security_routed or 0), "--sent-back", str(args.sent_back or 0))
+        counts = ("--security-routed", str(args.security_routed or 0), "--sent-back", str(args.sent_back or 0))
+        context.record(ctx, "finding-check", "--task", "T01", "--reproduced", str(args.reproduced), *counts)
         return 0
     roles = read_text(os.path.join(ctx.spec, ".run", "prompts", "expected")).split()
     files = [save_reply(ctx, role) for role in roles]

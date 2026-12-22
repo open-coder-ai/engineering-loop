@@ -15,11 +15,13 @@ import run_log_reply
 import select_checks
 from gate_base import git
 from loop_md import read_text, section, write_atomic
+from onboard_rules import settings_commands
 
 Role = namedtuple("Role", "agent stage group task findings")
 TASK = "T01"
 HOW = ("Change files with the Edit and Write tools, never with a script or a heredoc. Run a command exactly as it "
        "is written: no variable, no assignment in front.")
+LOOK = "Look with Read, Glob and Grep, not with ls, cat or git status."
 ROLES = {
     "writer": Role("writer-agent", "spec", "write", None, None),
     "critic": Role("critic-agent", "spec", "review", None, None),
@@ -53,6 +55,12 @@ def findings_path(ctx, role, fresh=True):
     if fresh:
         return next(path for path in rounds if path not in saved)
     return saved[-1] if saved else rounds[0]
+
+
+def look(ctx):
+    """Return the two lines that keep an agent to commands it was given."""
+    found = settings_commands(ctx.settings, ("Unit tests",))
+    return "\n".join([f"Run the tests with exactly this line: {found[0]}"] * bool(found) + [LOOK])
 
 
 def target_path(ctx, role):
@@ -128,6 +136,7 @@ def body(ctx, role, note):
         return lines(where, f"Plan: {plan}, task {TASK}", f"The task's entry: {shown(ctx, '.run', 'task-T01.md')}",
                      f"Fix round, the last: read {note} and do it. Never touch a locked test." if note else
                      "Part 1, tests only: write them, then stop and wait to be told the tests are committed.", HOW,
+                     look(ctx),
                      f"Evidence: {rules_file('evidence.md')}",
                      plan_packs(ctx, ["Tests", "Code"] if note else ["Tests"]))
     if role == "review":
@@ -136,7 +145,7 @@ def body(ctx, role, note):
         packs = pack_text(ctx, ["Review"])
         return lines(where, diff, f"Plan: {plan}, task {TASK}: {shown(ctx, '.run', 'task-T01.md')}",
                      "Tests and code by: one agent", f"Real output of the tests and lint before this review: {note}",
-                     earlier, findings, "Check packs (the security pack is the security reviewer's):", packs)
+                     earlier, findings, look(ctx), "Check packs (the security pack is the security reviewer's):", packs)
     if role == "security":
         earlier = findings_path(ctx, role, False)
         earlier = f"Your earlier findings: {earlier}. Re-review only the fix." * os.path.exists(earlier)
@@ -170,7 +179,8 @@ def later(ctx, role, note, where, spec, plan):
                      f"Template: {template('verify.md')}", f"Evidence: {rules_file('evidence.md')}",
                      "Status and diffs of another folder: "
                      + context.command("loop_git.py", "status|diff-stat|diff", "[folder]", "[base]", "[head]"),
-                     baseline, "Recorded red runs:", red, proven(ctx), HOW, repeat.group(0) if repeat else "",
+                     baseline, "Recorded red runs:", red, proven(ctx), HOW, look(ctx),
+                     repeat.group(0) if repeat else "",
                      pack_text(ctx, ["Verify"]), chock, f"Before you return, run `{form}`; it checks the form of your "
                      "table only. Correct verify.md until it passes; never change a result for it.")
     return lines(where, f"Plan: {plan}, task {TASK}: {shown(ctx, '.run', 'task-T01.md')}",

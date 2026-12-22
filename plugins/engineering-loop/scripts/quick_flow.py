@@ -11,6 +11,7 @@ import re
 
 import check_coverage_quick as critic
 import quick_build
+import quick_correct
 import quick_context as context
 import quick_prompt
 import quick_runs
@@ -114,8 +115,9 @@ def show(ctx):
     spec_text = read_text(os.path.join(ctx.spec, "spec.md"))
     plan_text = read_text(ctx.plan)
     print("THE BRIEF. Show the person all of it, in plain words:")
-    for title in ("Goal", "Requirements", "Not doing", "Assumed"):
-        held = [line for line in section(spec_text, title) if line.strip()]
+    texts = [(spec_text, title) for title in ("Goal", "Requirements", "Not doing", "Assumed")]
+    for text, title in [*texts, (plan_text, "Decisions")]:
+        held = [line for line in section(text, title) if line.strip()]
         if held:
             print(f"## {title}", *held, sep="\n")
     print("## Files declared", *sorted(quick_build.declared_files(plan_text)), sep="\n")
@@ -183,7 +185,8 @@ def red(args):
               "it does fail and only its line was not found, record it with its failing line:\n"
               + context.stage_command("red", "--test", "[file::name]", "--output", "'[its failing line]'"))
         return 1
-    lock_line(ctx)
+    if not quick_correct.say(ctx):
+        lock_line(ctx)
     return 0
 
 
@@ -216,6 +219,7 @@ def lock(args):
         f"Your tests are committed and locked at {context.head(ctx.repo)}. Part 2: the code. Never touch the tests; "
         "say TEST DISPUTE if one is wrong, PLAN GAP (one question) if the plan is silent or wrong.",
         quick_prompt.HOW,
+        quick_prompt.look(ctx),
         quick_prompt.plan_packs(ctx, ["Code"])]) + "\n")
     print(f"Send the same builder agent (SendMessage): Read {context.shown_path(path)} and do it.")
     print(f"then (it runs the tests, lint and every check): {context.stage_command('check-task')}")

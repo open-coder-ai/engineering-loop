@@ -65,13 +65,22 @@ def more_rules(tests, specs, project):
     return rules, ask, edit
 
 
+ASKED_IN_AUTO = ("Bash(git push *)", "Bash(gh pr create *)")
+
+
 def rules_block(tests, specs, project):
     """Return the lines that offer allow rules: the loop's own three, then the further ones, apart."""
     allow, ask, edit = more_rules(tests, specs, project)
     guarded = ["Now add these under ASK, not Allow, and before the Edit rules below. They keep the record of old "
                "failures and the reviews asking:", *(f"    {rule}" for rule in ask),
                "Only with the ASK rules above in place, add these under Allow:", *(f"    {rule}" for rule in edit)]
-    return ["To be asked less often, you can add allow rules with /permissions; setup never writes your settings.",
+    return ["Claude Code now usually starts in auto mode. There you are asked for the brief's approval and for real "
+            "questions, not for each step, and the push and the pull request run without a question, because you asked "
+            "for a pull request.",
+            "To be asked before those two, add these under ASK with /permissions; they ask in auto mode too (setup "
+            "never writes your settings):",
+            *(f"    {rule}" for rule in ASKED_IN_AUTO),
+            "The rest is for Manual mode, where each step asks. To be asked less often there, add allow rules.",
             "These three cover the loop's own scripts. The first also runs your tests and lint, so code the agent "
             "wrote then runs without a question:",
             *(f"    Bash({rule})" for rule in allow_rules()),
@@ -79,6 +88,5 @@ def rules_block(tests, specs, project):
             "question first, and commits on your computer and edits of the loop's planning files are not asked about.",
             *(f"    {rule}" for rule in allow),
             *(guarded if edit else []),
-            "The brief's approval, every push and every gh command still ask. With all of these, expect about 9 to "
-            "16 questions for one small task, and about 40 with none (both estimates). The rules name this plugin "
-            "version's folder: add them again after an update."]
+            "In Manual mode the brief's approval, every push and every gh command still ask. The rules name this "
+            "plugin version's folder: add them again after an update."]

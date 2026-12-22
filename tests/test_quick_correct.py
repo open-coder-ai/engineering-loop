@@ -1,0 +1,83 @@
+"""A locked test that changes on a quick run: the printed lines take it to a commit the gate passes, with approval."""
+import json
+import os
+import unittest
+
+from helpers import write
+from quick_walk import TEST_FILE, Walk, read
+
+MORE = ("\n    def test_spaces(self):\n        self.assertEqual(slugify('A  b'), 'a-b')\n")
+
+
+class ChangedLockedTest(Walk):
+    """The builder gives a locked file one more test, after the code was written."""
+
+    def changed(self):
+        spec = self.approved()
+        self.build(spec)
+        write(self.repo, "tests/test_slug.py", TEST_FILE + MORE)
+        return spec
+
+    def lines(self, out):
+        """Return the printed lines of the correction, in order: lock, specs commit, test commit."""
+        found = [line.strip() for line in out.splitlines()]
+        return [next(line for line in found if "check_tests_locked.py" in line and " record " in line),
+                next(line for line in found if line.startswith("git -C ") and " commit " in line),
+                next(line for line in found if line.startswith("git add -- tests/test_slug.py"))]
+
+    def test_check_task_says_who_approves_and_prints_lines_that_record_and_commit_it(self):
+        spec = self.changed()
+        out = self.q("check-task", code=1)
+        self.assertIn("LOCKED TEST CHANGED: tests/test_slug.py", out)
+        self.assertIn("Someone who did not write the change approves it first", out)
+        self.assertNotIn("Send the same builder agent (SendMessage): Read", out)  # no fix round is spent on it
+        lock, specs, commit = self.lines(out)
+        self.assertIn("--approved-by reviewer-agent", lock)
+        for line in (lock.replace("[why]", "a second case of the same requirement"), specs, commit):
+            self.run_line(line, line.split()[0])
+        changes = json.loads(read(spec, "tests-lock.json"))["changes"]
+        self.assertEqual([(one["file"], one["approved_by"]) for one in changes],
+                         [("tests/test_slug.py", "reviewer-agent")])
+        self.assertEqual(self.git("status", "--porcelain", "--", "tests-lock.json", repo=self.specs).strip(), "")
+        self.assertEqual(self.git("diff", "HEAD", "--name-only", "--", "tests").strip(), "")
+        self.code_files()
+        self.assertIn("quick_build check: pass", self.q("check-task"))
+
+    def test_red_prints_the_same_lines_for_a_new_test_in_a_locked_file(self):
+        self.changed()
+        write(self.repo, "slug.py", "def slugify(text):\n    return text.lower().replace(' ', '-')\n")
+        out = self.q("red", "--test", "tests/test_slug.py::test_spaces")
+        self.assertIn("red run recorded", out)
+        self.assertIn("LOCKED TEST CHANGED", out)
+        self.assertNotIn("Commit the tests alone", out)
+
+    def test_a_removed_locked_test_is_the_persons(self):
+        self.changed()
+        os.remove(os.path.join(self.repo, "tests", "test_slug.py"))
+        out = self.q("check-task", code=1)
+        self.assertIn("stop and ask the person", out)
+        self.assertNotIn("--approved-by", out)
+
+
+class Printed(Walk):
+    """What a run prints and hands on, so that nobody types a look behind it."""
+
+    def test_each_agent_hears_the_test_line_and_the_stages_print_what_was_read_behind_them(self):
+        spec = self.approved()
+        out = self.q("brief")
+        self.assertIn("## Decisions", out)
+        self.assertEqual(out.strip().splitlines()[-1], "brief: exit 0")
+        self.build(spec)
+        self.commit_reviewed()
+        out = self.verified(spec)
+        self.assertIn("verify.md as sealed:\n# Verify slug", out)
+        self.assertEqual(out.strip().splitlines()[-1], "sealed: exit 0")
+        for name in ("tests", "code", "review", "verify"):
+            with self.subTest(name):
+                said = read(spec, ".run", "prompts", f"{name}.md")
+                self.assertIn("Run the tests with exactly this line: python3 -m unittest discover -s tests -t .", said)
+                self.assertIn("Look with Read, Glob and Grep, not with ls, cat or git status.", said)
+
+
+if __name__ == "__main__":
+    unittest.main()
