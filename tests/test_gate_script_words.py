@@ -89,6 +89,15 @@ class Judged(PluginBase):
         run = self.script(SCRATCH)
         self.assertEqual(self.refusals(f"{run} {bashed(os.path.join(self.repo, 'copy'))}", self.repo), [])
 
+    def test_a_filled_body_is_judged_where_it_is_called_too(self):
+        made = bashed(self.specs)
+        for body in ('f() { echo x > "$1"; }\ncd ' + made + '\nf .git/config\n',
+                     'f() { echo x > "$1"; }\npushd ' + made + '\nf .git/config\n',
+                     'g() { cd ' + made + '; }\nf() { echo x > "$1"; }\ng\nf .git/config\n',
+                     'f() { echo x > "$1"; }\ng() { f .git/config; }\ncd ' + made + '\ng\n'):
+            self.assertTrue(self.refusals(f"echo y; {self.script(body)}", self.repo), body)
+        self.assertEqual(self.refusals(self.script('f() { echo x > "$1"; }\nf notes.md\n'), self.repo), [])
+
     def test_words_added_by_the_runner_are_not_read(self):
         run = self.script('rm "$@"\n')
         self.assertNotEqual(self.refusals(f"echo {{scripts}}/gate_trust.py | xargs {run} a".format(

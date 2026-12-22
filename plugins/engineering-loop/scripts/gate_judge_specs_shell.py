@@ -109,4 +109,5 @@ class JudgeSpecsShell:
             deep = f"{name} is nested more than {SCRIPT_DEPTH} scripts deep"
             return self.unreadable(folder, deep) if mentions else []
         lines = [line for line in body.splitlines() if not line.lstrip().startswith("#")]
-        return self.run(gate_script_words.filled("\n".join(lines), args), folder, depth + 1, hops)
+        readings = gate_script_words.readings("\n".join(lines), args)
+        return list(dict.fromkeys(item for text in readings for item in self.run(text, folder, depth + 1, hops)))

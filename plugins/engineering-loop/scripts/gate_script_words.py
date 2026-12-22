@@ -156,7 +156,7 @@ def functions(text):
     return None if len({name for name, *_ in found}) != len(found) else found
 
 
-def filled(script, args):
+def filled(script, args, placed=None):
     """Return a script's text with its positionals read as the words written for them, else the text as it is.
 
     A function's positionals take the words of each call of it (its body is read once per call); the rest take args,
@@ -179,6 +179,8 @@ def filled(script, args):
         body = text[start:end]
         span = [(head + text[head:start].find(name), end + 1)]
         given = calls(text, name, span)
+        if placed is not None and given:
+            placed[name] = body
         copies = [put(body, words) for words in given] if given and len(given) <= CALLS else [None]
         if None in copies or re.search(r"\b(?:cd|pushd|popd)\b", body):
             copies = [body]
@@ -187,6 +189,28 @@ def filled(script, args):
     rest = text[at:]
     pieces.append((put(rest, args) if args else None) or rest)
     return "".join(pieces)
+
+
+def at_calls(text, bodies, depth=0):
+    """Return the text with each function's body, filled, written again after each call of it."""
+    for name, body in bodies.items():
+        call = rf"""(?<![\w$./-]){name}(?![\w-])(?![ \t]*\()((?:[ \t]+(?:{SAFE}|"{SAFE}"|'{SAFE}'))*)"""
+
+        def copy(found, body=body):
+            words = [word.strip("\"'") for word in found.group(1).split()]
+            again = put(body, words) or body
+            return found.group(0) + "\n" + (at_calls(again, bodies, depth + 1) if depth < 2 else again) + "\n"
+        text = re.sub(call, copy, text)
+    return text
+
+
+def readings(script, args):
+    """Return the texts the gate judges for a script: filled where it is defined, and again with each function's body
+    at the place of its calls, so that a cd before a call, or in another function, counts."""
+    bodies = {}
+    text = filled(script, args, bodies)
+    again = at_calls(text, bodies)
+    return [text] if again == text else [text, again]
 
 
 def script_args(tokens, program, shell_arguments, shells, line):
