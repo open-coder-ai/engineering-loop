@@ -188,6 +188,13 @@ class Runs(Walk):
         self.assertNotIn("root:", out)
 
 
+    def test_a_cell_that_cites_no_file_is_passed_over(self):
+        for number, cell in enumerate(("-", "the lock verifies", ":12", "slug.py:1; -"), 1):
+            verify = write(self.home, f"verify{number}.md", "## Every requirement\n| ID | W | T | R | C | Result | N |\n"
+                           f"| --- | --- | --- | --- | --- | --- | --- |\n| R1 | - | {cell} | ok | - | pass | |\n")
+            out = quick_runs.cited(self.repo, verify)
+            self.assertEqual("slugify" in out, cell.startswith("slug.py"), (cell, out))
+
     def test_a_file_nobody_committed_is_found_in_the_fresh_checkout(self):
         spec = self.built()
         self.run_line(self.q("red", "--test", "tests/test_slug.py::test_words"), "git add")

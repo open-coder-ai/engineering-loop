@@ -40,6 +40,15 @@ class PluginRoot(TrustBase):
         with mock.patch.object(gate_trust, "PLUGIN_ROOT", root), mock.patch.dict(os.environ, self.env):
             return loop_gate.file_judged("Write", path, cwd or self.repo)
 
+    def test_a_subcommand_from_the_stages_table_is_no_file_when_run_from_the_plugin_folder(self):
+        root = self.installed()
+        write(root, "scripts/quick_step.py", 'STAGES = {"lock": "quick_flow.lock", "brief": "quick_flow.brief"}\n')
+        for command in ("python3 scripts/quick_step.py lock --help", "python3 scripts/quick_step.py brief"):
+            self.assertEqual(self.judged(command, root, root), [], command)
+        for command in ("python3 scripts/quick_step.py other", "python3 scripts/loop_gate.py lock",
+                        "python3 scripts/quick_step.py lock scripts/loop_gate.py"):
+            self.assertTrue(self.judged(command, root, root), command)
+
     def test_this_checkouts_scripts_are_refused_to_the_file_tools_through_the_hook(self):
         for branch in ("loop/001-export", "project/demo", "main"):
             self.git("checkout", "-q", "-B", branch)
