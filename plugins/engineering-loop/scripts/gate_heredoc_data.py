@@ -10,7 +10,8 @@ import re
 READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "diff", "cmp", "grep", "egrep", "fgrep",
            "base64", "md5sum", "sha1sum", "sha256sum")
 _AFTER = r"\b[^;|&()`$<]*<<-?\s*(['\"]?)(\w+)\1[^;|&()`$<]*$"
-DATA_HEREDOC = re.compile(r"^\s*(?:" + "|".join(READERS) + r")" + _AFTER)
+_CD = r"(?:cd\s+[\w./-]+\s*(?:;|&&)\s*)?"  # a move to a folder written out, before the reader
+DATA_HEREDOC = re.compile(r"^\s*" + _CD + r"(?:" + "|".join(READERS) + r")" + _AFTER)
 # a program that reads its script from stdin (python) or a message (git commit, gh pr create)
 PYTHON_HEREDOC = re.compile(r"^\s*(?:python[\d.]*|git\s+commit|gh\s+\w+\s+\w+)" + _AFTER)
 OPERATOR = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([\w.-]+))""")
