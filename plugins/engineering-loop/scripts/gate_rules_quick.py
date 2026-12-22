@@ -21,11 +21,13 @@ def rule_quick_approved(folder):
 def rule_quick_build(repo, folder, files, base="HEAD", head=None, staged=False):
     """Refuse code with no red run, a file the plan does not declare, and a secret, in the files of this commit or
     of base..head."""
-    return quick_rule(folder, lambda: quick_build.findings(folder, repo, files, base, head, staged))
+    return quick_rule(folder, lambda: quick_build.findings(
+        folder, repo, files, quick_build.present_base(repo, base, head) if head else base, head, staged))
 
 
 def rule_quick_trigger(repo, folder, head, base):
     """Refuse a pull request with no security trigger record for this head and base, or one that says triggered with
     no finished close security review."""
     full = lambda ref: git(repo, "rev-parse", "--verify", ref + "^{commit}").strip().lower()  # noqa: E731
-    return quick_rule(folder, lambda: quick_record.trigger_findings(folder, full(head), full(base)))
+    return quick_rule(folder, lambda: quick_record.trigger_findings(
+        folder, full(head), quick_build.present_base(repo, full(base), full(head))))

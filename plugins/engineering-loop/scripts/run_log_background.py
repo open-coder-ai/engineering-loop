@@ -164,13 +164,55 @@ def launched_in_background(call):
     return tool.get("run_in_background") is True or "async_launched" in text or "async agent launched" in text
 
 
+REPLIES = ("critic-agent", "reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
+
+
+def reply_of(call):
+    """Return the agent's reply text from an Agent tool response (text blocks or a plain string), or ''."""
+    reply = call.get("tool_response")
+    if isinstance(reply, str):
+        return reply.strip()
+    content = reply.get("content") if isinstance(reply, dict) else None
+    parts = content if isinstance(content, list) else []
+    return "\n".join(block["text"] for block in parts
+                     if isinstance(block, dict) and isinstance(block.get("text"), str)).strip()
+
+
+def keep_reply(call, hook):
+    """On a quick run only, save what a read-only agent returned to `[spec]/.run/reply-*`, so the lead never types it
+    again; return the lines to print. The quick path's stage command reads it and refuses a bad one there."""
+    if call.get("hook_event_name") != "PostToolUse" or launched_in_background(call):
+        return []
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    fields = hook.run_log_line(tool.get("prompt"))
+    text = reply_of(call)
+    if not fields or fields.get("agent") not in REPLIES or not text or not os.path.isdir(fields.get("spec", "")):
+        return []
+    import quick_record
+    from loop_md import write_atomic
+    spec = fields["spec"]
+    if not quick_record.is_quick(spec):
+        return []
+    name = os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md"
+    path = os.path.join(spec, ".run", "reply-" + name)
+    if os.path.islink(path):
+        return [f"run-log: reply not saved, {path} is a link"]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, text + "\n")
+    return [f"reply saved to {path}"]
+
+
 def close_finished(call, hook):
     """Close the starts of background agents whose completion notice is in the session transcript, as the hook module
     `hook` records a foreground return; return the lines to print. A fault is one line, and nothing else changes."""
     import collect_run_summary_log as log
+    try:
+        kept = keep_reply(call, hook)
+    except BaseException as error:  # noqa: BLE001  a fault here must not stop the call
+        kept = [f"run-log: reply not saved ({type(error).__name__})"]
     path = call.get("transcript_path")
     if not isinstance(path, str) or not path:
-        return []
+        return kept
 
     def cancel(args):
         """Record a cancel for the start of an agent that ended without a return; return the exit code."""
@@ -186,9 +228,9 @@ def close_finished(call, hook):
 
     try:
         lines = read_transcript(path)[0]
-        return sweep(lines, hook.run_log_line, hook.arguments, give_back, cancel) if lines else []
+        return kept + (sweep(lines, hook.run_log_line, hook.arguments, give_back, cancel) if lines else [])
     except BaseException as error:  # noqa: BLE001  a fault here must not stop the call
-        return [f"run-log: background returns not recorded ({type(error).__name__})"]
+        return [*kept, f"run-log: background returns not recorded ({type(error).__name__})"]
 
 
 def note_lead(call, spec_dir, quiet):
