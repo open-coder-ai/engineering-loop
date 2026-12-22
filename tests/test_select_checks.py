@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import helpers
+import quick_walk as walk
 from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
@@ -222,6 +223,18 @@ class SecuritySignals(RepoCase):
         areas = select_checks.load_areas(select_checks.AREAS_FILE)
         write(self.repo, "src/author.py", "authors = [author.name for author in book.authored_by]\n")
         self.assertNotIn("security", select_checks.areas_of_diff(areas, self.repo, self.base, None))
+
+
+class QuickReviewers(walk.Walk):
+    """From the diff of a quick run to the reviewers its check-task step asks for."""
+
+    def test_a_security_word_in_a_comment_adds_the_security_reviewer_to_the_list(self):
+        spec = self.approved()
+        self.build(spec)
+        write(self.repo, "slug.py", walk.CODE + "\n# the title may hold a password reset subject\n")
+        self.q("check-task", "--tests", "Ran 1 test OK")
+        with open(os.path.join(spec, ".run", "prompts", "expected"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().split(), ["review", "security"])
 
 
 class SelectChecks(RepoCase):
