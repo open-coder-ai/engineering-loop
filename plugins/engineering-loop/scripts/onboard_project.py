@@ -2,9 +2,10 @@
 made with gh as origin of the folder, the first commit when the folder has none, and the push."""
 import sys
 
-import gate_base
 import loop_paths
 import onboard_remote as remote
+from guard_checks import secret_content
+from guard_checks import secret_content
 from onboard_make import StepFailed
 
 FIRST = "Initial commit"
@@ -21,7 +22,8 @@ def secrets(root):
     code, listed, error = loop_paths.run_git(root, "ls-files", "-o", "--exclude-standard")
     if code != 0:
         raise StepFailed(f"could not list the project's files: {error}")
-    found = gate_base.secret_paths([line for line in listed.splitlines() if line])
+    found = secret_content.refused([line for line in listed.splitlines() if line],
+                                   lambda name: [secret_content.work_file(root, name)])
     if found:
         raise StepFailed("the first commit would take in " + ", ".join(sorted(found)) + ", which look like secrets "
                          "(keys, credentials, .env files): add them to .gitignore or move them away, then run again")

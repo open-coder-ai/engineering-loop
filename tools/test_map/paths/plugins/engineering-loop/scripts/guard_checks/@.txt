@@ -11,6 +11,7 @@ test_guard_unscanned
 test_lazy_fetch_stripped
 test_loop_md_no_filters
 test_pr_text_check
+test_secret_content
 test_secret_pattern_linear
 test_select_tests
 test_special_git_files

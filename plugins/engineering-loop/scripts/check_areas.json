@@ -20,9 +20,12 @@
     "paths": ["auth/*", "security/*", "auth.*", "auth_*", "*_auth.*", "authn*", "authz*", "login*", "oauth*", "jwt*",
               "*password*", "*permission*", "*secret*", "*credential*", "*crypto*"],
     "signals": ["passw(or)?d", "api[_-]?key", "secret[_-]?key", "private[_-]?key", "\\bjwt\\b", "\\boauth", "bcrypt",
-                "argon2", "\\bhmac\\b", "\\bcsrf\\b", "set-cookie", "\\bauthoriz", "\\bauthentic", "os\\.system\\(",
-                "shell\\s*=\\s*True", "\\beval\\(", "\\bexec\\(", "pickle\\.loads?\\(", "yaml\\.load\\(",
-                "innerHTML", "dangerouslySetInnerHTML", "verify\\s*=\\s*False", "execute\\(\\s*f[\"']"]
+                "argon2", "\\bhmac\\b", "\\bcsrf\\b", "set-cookie", "\\bauthoriz", "\\bauthenticat",
+                "authenticity[ _-]?token", "os\\.system\\(", "shell\\s*=\\s*True",
+                "(?<!\\.)\\beval\\(|\\.eval\\((?!\\s*\\))",
+                "(?<!\\bre\\.)(?<!_re\\.)(?<!regex\\.)(?<!regexp\\.)(?<!pattern\\.)(?<!/\\.)(?<!/[dgimsuvy]\\.)\\bexec\\(",
+                "pickle\\.loads?\\(", "yaml\\.load\\(", "innerHTML", "dangerouslySetInnerHTML", "verify\\s*=\\s*False",
+                "execute\\(\\s*f[\"']"]
   },
   "infra": {
     "sizing": "config_or_ci",

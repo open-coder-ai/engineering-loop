@@ -19,6 +19,7 @@ SECRET_RULE = "secrets/credential-pattern"  # the guard's check id for the same 
 ATTRIBUTION_RULE = "text/agent-attribution"  # a co-author trailer naming a model, or a link to an agent session
 CO_AUTHOR = r"^[\s>*_-]*co-authored-by\s*:(?P<who>.*)$"
 VENDOR_NOREPLY = {"noreply@anthropic.com", "noreply@openai.com"}  # exact addresses, compared whole and in lower case
+VENDOR_DOMAINS = {address.rsplit("@", 1)[1] for address in VENDOR_NOREPLY}
 FAMILIES = {"claude", "chatgpt", "gpt", "gemini", "copilot", "codex", "anthropic", "openai"}
 TIER_FIRST = {"opus", "sonnet", "haiku", "fable"}
 TIERS = TIER_FIRST | {"pro", "ultra", "flash", "nano", "mini", "turbo", "code", "codex", "latest", "preview", "max",
@@ -121,6 +122,13 @@ def model_name(name):
     return tokens[0] in TIER_FIRST and len(tokens) > 1 and all(version_token(token) for token in tokens[1:])
 
 
+def person_named_claude(name, address):
+    """Say whether a trailer is the given name alone with its own address: a person (no version or vendor address)."""
+    address = address.strip().lower()
+    return (name.strip().strip("\"'`").strip().lower() == "claude" and "@" in address and "[bot]" not in address
+            and address.rsplit("@", 1)[1] not in VENDOR_DOMAINS)
+
+
 def named_as_a_model(who):
     """Say whether a trailer's value is a vendor no-reply address, or a name that is a product or a model."""
     who = who.strip()
@@ -129,6 +137,8 @@ def named_as_a_model(who):
         who, address = who[:start], who[start + 1:-1]
         if address.strip().lower() in VENDOR_NOREPLY:
             return True
+        if person_named_claude(who, address):
+            return False
     return model_name(who.strip().strip("\"'`").strip())
 
 

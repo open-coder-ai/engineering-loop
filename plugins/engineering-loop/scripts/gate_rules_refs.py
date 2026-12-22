@@ -6,8 +6,9 @@ import gate_folders
 import gate_layout2
 import loop_paths
 import project_verify
+from guard_checks import secret_content
 import verify_record
-from gate_base import CannotCheck, git, head_branch, names, read, secret_paths, secret_refusal, specs_paths
+from gate_base import CannotCheck, git, head_branch, names, read, secret_refusal, specs_paths
 from gate_gitrepo import default_names
 from gate_rules_specs import rule_final_pr2
 
@@ -41,15 +42,14 @@ def base_commit(repo, paths, head="HEAD", item=None):
 
 
 def rule_no_secret_files(repo, base=None, head="HEAD"):
-    """Refuse a secret-named file this commit adds or renames to, or, given a base, that a commit in base..head did."""
+    """Refuse a secret-named file this commit adds or renames to, or, given a base, that a commit in base..head did.
+    secret_content reads the names: one in secret_files.json's by_content is refused only for what the file holds.
+    """
     if base is not None:
-        log = git(repo, "log", "--format=", "--name-only", "--diff-filter=AR", "-M", "-z", f"{base}..{head}")
-        return secret_refusal(secret_paths(names(log)), f"were added by the commits in {base[:7]}..{head[:7]}")
-    tip = "HEAD" if git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False) else \
-        (git(repo, "hash-object", "-t", "tree", "/dev/null") or "").strip()
-    flags = ("--name-only", "--diff-filter=AR", "-M", "-z")
-    added = set(names(git(repo, "diff", "--cached", *flags))) | set(names(git(repo, "diff", tip, *flags)))
-    return secret_refusal(secret_paths(sorted(added)), "would be added by this commit")
+        found = secret_content.ranged(repo, base, head)
+        return secret_refusal(found, f"were added by the commits in {base[:7]}..{head[:7]}")
+    found = secret_content.pending(repo)
+    return secret_refusal(found, "would be added by this commit")
 
 
 def rule_no_loop_files(changed, paths=None):

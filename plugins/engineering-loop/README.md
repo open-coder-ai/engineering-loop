@@ -231,6 +231,7 @@ Each pack has the same five sections, and each section is applied by the agents 
   change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
 - Content signals are not applied to documentation files, so a README that mentions a password does not start a
   security review. Path patterns still apply to every file.
+- On a quick run a security selection the plan did not declare stops nothing: it starts the security reviewer.
 
 One limit: a change that only deletes lines, in a file that is not listed and whose removed lines match no signal,
 still picks nothing.
@@ -270,7 +271,7 @@ push that forces or deletes; with no python, the hook refuses only on a loop bra
 | Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the specs repo's record is not committed |
 | No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
 | Verified before merge | a pull request without a well-formed, current, sealed `verify.md`, with a `fail` row, or from a branch that is not pushed or differs from its upstream; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
-| No secret-named files | a commit, push, pull request or merge that adds or renames to a file named in `scripts/secret_files.json` (any letter case), or an untracked file that `git add -A` would pick up; private key names such as `id_rsa` or `id_ed25519_work` are refused and `.pub` public keys are allowed; a modified tracked file is not refused, and a person can commit one deliberately outside the loop |
+| No secret-named files | a commit, push, pull request or merge that adds or renames to a file named in `scripts/secret_files.json` (any letter case), or an untracked file that `git add -A` would pick up; private key names such as `id_rsa` or `id_ed25519_work` are refused and `.pub` public keys are allowed; a `*.pem`, a locale's `*.key` (`en.key`) and `.env.test` are refused only for what they hold (`by_content`, best effort: public certificate blocks, a string table, made-up test settings); a modified tracked file is not refused unless it turns such a harmless one into a secret, and a person can commit one deliberately outside the loop |
 
 What "current" means for `verify.md`: it names the full commit that was verified, the sha256 of `spec.md` and the
 sha256 of `tests-lock.json`, and it carries the seal `verify_record.py seal` put on its stamp line over the verifier's

@@ -21,6 +21,7 @@ test_folder_context
 test_folder_mode_project_e2e
 test_folder_mode_start
 test_folder_specs
+test_gate_folders
 test_gate_git_calls
 test_gate_plugin_subcommand
 test_gate_unread_item
