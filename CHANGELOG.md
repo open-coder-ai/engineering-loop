@@ -9,8 +9,6 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.133.
-
 - The verifier's proof refuses fewer honest results. A file a test run writes that the commit's own `.gitignore` files
   cover no longer discards the run; a file a tool loads by name (`.env`, `conftest.py` and the rest of
   `checkout_ignored.json`), a link that leaves the folder and compiled code with no source still do. PHPUnit, CTest,
