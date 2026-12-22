@@ -27,6 +27,7 @@ test_run_in_checkout
 test_safe_git_honest
 test_skill_commands
 test_skills_es8
+test_state_gate_branches
 test_step_ancestry
 test_toolchain
 test_verify_fix2_tree
