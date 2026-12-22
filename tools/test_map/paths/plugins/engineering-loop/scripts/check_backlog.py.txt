@@ -45,6 +45,7 @@ test_project_run_layout2
 test_project_step
 test_project_verify_folder
 test_project_verify_layout2
+test_quick_brief_build
 test_quick_lead
 test_quick_lead_paths
 test_quick_record

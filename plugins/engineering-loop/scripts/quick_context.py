@@ -16,9 +16,10 @@ import model_choice
 import quick_build
 import quick_record
 import run_models
-from gate_base import git
-from loop_md import is_build_output, read_text, stop, tracked_at
+from gate_base import git, secret_paths
+from loop_md import read_text, stop, untracked, write_atomic
 
+AT_OPEN = "untracked-at-open"  # in .run: the untracked files the repository held when the run opened
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(SCRIPTS)
 
@@ -111,11 +112,27 @@ def load(repo=".", feature=None):
 
 
 def pending(ctx):
-    """Return the uncommitted files of the work tree, build output left out."""
-    held = tracked_at(ctx.repo)
+    """Return the uncommitted files of the work tree that the plan declares: what a printed `git add` names."""
+    declared = quick_build.declared_files(read_text(ctx.plan))
     out = git(ctx.repo, "status", "--porcelain", "-z", "--untracked-files=all")
-    return [name for name in (entry[3:] for entry in out.split("\0") if entry)
-            if not is_build_output(name, tracked=held)]
+    return [name for name in (entry[3:] for entry in out.split("\0") if entry) if name in declared]
+
+
+def note_untracked(spec, repo):
+    """Keep, once, the names of the untracked files there at open; never a secret-named one."""
+    held = os.path.join(spec, ".run", AT_OPEN)
+    if not os.path.exists(held):
+        write_atomic(held, "\0".join(name for name in untracked(repo) if not secret_paths([name])))
+
+
+def new_since_open(ctx):
+    """Return the untracked files that appeared during the run and the plan does not declare, to be named, never
+    refused. What was there at the start stays unnamed, and so does a secret-named file."""
+    held = os.path.join(ctx.spec, ".run", AT_OPEN)
+    if not os.path.exists(held):
+        return []
+    known = set(read_text(held).split("\0")) | quick_build.declared_files(read_text(ctx.plan))
+    return [name for name in untracked(ctx.repo) if name not in known and not secret_paths([name])]
 
 
 def words(names):

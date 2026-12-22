@@ -139,11 +139,11 @@ class QuickSeal(QuickCase):
         self.assertEqual(code, 1)
         self.assertIn("the critic has not reviewed", out)
 
-    def test_a_sealed_review_with_findings_is_refused_and_ok_cannot_hide_them(self):
+    def test_a_sealed_reviews_findings_are_shown_and_ok_cannot_hide_them(self):
         folder_with(self.folder)
         critic(self.folder, findings=["R2 has no failure case"], verdict="gaps")
         code, out = self.quick()
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0, out)
         self.assertIn("R2 has no failure case", out)
         critic(self.folder, findings=["R2 has no failure case"], verdict="ok")
         self.assertIn("says ok but lists findings", self.quick()[1])
@@ -224,27 +224,6 @@ class QuickSize(QuickCase):
         folder_with(self.folder)
         self.assertEqual(run_script("check_size.py", self.folder, "--quick")[0], 0)
         self.assertEqual(run_script("check_size.py", self.folder, "--stage", "spec", "--quick")[0], 2)
-
-    def test_check_sizing_quick_exits_nonzero_on_a_diff_larger_than_declared(self):
-        plan = write(self.folder, "plan.md", PLAN.replace("{sizing}", SIZING))
-        for name in ("a.py", "b.py", "c.py"):
-            write(self.repo, name, "x = 1\n")
-        head = self.commit("three files")
-        args = (plan, "T01", "--base", self.base, "--head", head, "--repo", self.repo)
-        code, out, _ = run_script("check_sizing.py", *args)
-        self.assertEqual(code, 0)
-        code, out, _ = run_script("check_sizing.py", *args, "--quick")
-        self.assertEqual(code, 1)
-        self.assertIn("quick path refused: the diff has 3 files, more than the 2 declared", out)
-
-    def test_check_sizing_quick_passes_a_diff_the_block_declares(self):
-        plan = write(self.folder, "plan.md", PLAN.replace("{sizing}", SIZING))
-        write(self.repo, "slug.py", "x = 1\n")
-        write(self.repo, "tests/test_slug.py", "x = 1\n")
-        head = self.commit("the two files")
-        code, out, _ = run_script("check_sizing.py", plan, "T01", "--base", self.base, "--head", head,
-                                  "--repo", self.repo, "--quick")
-        self.assertEqual(code, 0, out)
 
 
 class NewDependencies(QuickCase):

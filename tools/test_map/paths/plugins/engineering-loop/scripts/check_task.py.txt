@@ -4,6 +4,7 @@ test_folder_mode_e2e
 test_folder_scripts
 test_git_routing
 test_names_convention
+test_quick_brief_build
 test_select_checks
 test_select_tests
 test_skill_commands

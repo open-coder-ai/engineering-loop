@@ -44,3 +44,5 @@ Your whole reply is one JSON object and nothing else, in the form `check_coverag
   section) and what is wrong, in one sentence.
 - `verdict` is `ok` only when `findings` is empty, and `gaps` otherwise; a review that says `ok` with a finding, or
   omits a task, is refused by the check.
+- The person reads every finding and decides. Add `"blocking": true` to one that would have them approve the wrong
+  thing: those are shown first.

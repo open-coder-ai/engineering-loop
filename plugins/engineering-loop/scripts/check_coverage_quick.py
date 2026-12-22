@@ -1,9 +1,10 @@
 """The quick path's plan check: check_coverage --stage plan with the critic's sealed review, and the sizing enforced.
 
 The critic agent writes .run/critic-review.json: {"stage": "quick", "tasks": [{"id": "T01"}], "findings": [{"where":
-"T01", "text": "..."}], "verdict": "ok" | "gaps"}. `--seal-critic` binds it to the sha256 of spec.md and plan.md; any
-edit of either makes the review stale, as an edit of plan.md does the plan reviewer's. `--quick` is --stage plan with
-that review in place of the plan reviewer's, and with check_size_quick.py's rule on top: one small, low-risk task.
+"T01", "text": "...", "blocking": true}], "verdict": "ok" | "gaps"}. `--seal-critic` binds it to the sha256 of spec.md
+and plan.md; any edit of either makes the review stale, as an edit of plan.md does the plan reviewer's. `--quick` is
+--stage plan with that review in place of the plan reviewer's, and with check_size_quick.py's rule on top: one small,
+low-risk task. A missing or stale review is refused; its findings are not: the person reads them and decides.
 """
 import argparse
 import hashlib
@@ -31,9 +32,12 @@ def hashes(spec_dir):
 
 
 def parse(review):
-    """Return (the task IDs the review lists, its findings as shown text); raise on a review of any other shape."""
+    """Return (the task IDs the review lists, its findings as shown text, blocking ones first); raise on a review of
+    any other shape."""
     listed = [task["id"].upper() for task in review["tasks"]]
-    said = [check_coverage.shown(f"{item['where']}: {item['text']}") for item in review["findings"]]
+    items = sorted(review["findings"], key=lambda item: item.get("blocking") is not True)
+    said = [check_coverage.shown(("blocking: " if item.get("blocking") is True else "")
+                                 + f"{item['where']}: {item['text']}") for item in items]
     if review["verdict"] not in ("ok", "gaps"):
         raise ValueError("verdict is ok or gaps")
     return listed, said
@@ -52,8 +56,16 @@ def seal(spec_dir):
         json.dump(review, handle)
 
 
+def critic_said(spec_dir):
+    """Return what the critic found, for the person to read; nothing when there is no readable review."""
+    try:
+        return parse(json.loads(read_text(review_path(spec_dir))))[1]
+    except (OSError, SystemExit, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return []
+
+
 def critic_findings(spec_dir, plan_text):
-    """Return the critic's findings: it can add findings, never clear one; no review, or a stale one, is refused."""
+    """Return why the review does not count: none, a stale one, one that omits a task or says ok with findings."""
     path = review_path(spec_dir)
     if not os.path.exists(path):
         return [NOT_REVIEWED]
@@ -67,7 +79,7 @@ def critic_findings(spec_dir, plan_text):
     missing = [f"the critic's review does not list task {task}" for task in map(task_id, section(plan_text, "Tasks"))
                if task and task not in listed]
     liar = ["the critic's review says ok but lists findings"] if said and review["verdict"] == "ok" else []
-    return missing + said + liar
+    return missing + liar
 
 
 def main(argv=None):
@@ -89,6 +101,11 @@ def main(argv=None):
     findings += (check_coverage.task_findings(plan_text) + critic_findings(args.spec_dir, plan_text)
                  + (sized[0] if sized else ["spec.md has no Size section (the quick path needs one)"])
                  + check_size_quick.findings(spec_text, plan_text))
+    said = critic_said(args.spec_dir)
+    if said:
+        print(f"critic: {len(said)} finding(s), for the person to read with the brief")
+        for finding in said:
+            print(f"- {finding}")
     if findings:
         print(f"coverage: fail ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
         for finding in findings:

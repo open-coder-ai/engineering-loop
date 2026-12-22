@@ -1,6 +1,7 @@
 test_command_census
 test_figure
 test_headless_rules
+test_quick_brief_build
 test_quick_lead
 test_quick_run
 test_red_reach
