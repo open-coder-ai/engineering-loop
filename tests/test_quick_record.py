@@ -10,6 +10,7 @@ import test_gate_close_review as closing
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+import quick_seal  # noqa: E402
 import test_loop_gate as base  # noqa: E402
 
 AGENT = {"CLAUDE" + "CODE": "1"}
@@ -83,6 +84,16 @@ class QuickCase(closing.CloseReviewGate):
         self.seal()
         code, out = self.approve(env=self.grant())
         self.assertEqual(code, 0, out)
+
+    def verify(self, text=base.VERIFY):
+        """Verify as `quick_step.py` does on a run no hook saw: a cycle, a hand seal, a judged checkout."""
+        code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, err)
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
+            quick_seal.cycle(self.spec, self.git("rev-parse", "HEAD"), "prompt", os.path.join(self.spec, "spec.md"))
+            write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
+            self.assertIsNone(quick_seal.hand(self.spec)[1])
+            quick_seal.note(self.spec, clean=True)
 
     def built(self, auth=False):
         """Build the task (with an auth file in the diff when auth) and verify it; the push is a test of its own."""

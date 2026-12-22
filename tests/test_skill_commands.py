@@ -22,7 +22,7 @@ HELPERS = {
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_seal.py",
     "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
@@ -182,7 +182,7 @@ HELPERS = {
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
-    "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
+    "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "verify_box_cfg.py", "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it

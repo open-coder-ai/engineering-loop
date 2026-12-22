@@ -107,8 +107,10 @@ path (`quick_record.py full [spec-folder] --by [name]`, run on its own, their Al
 `engineering-loop:run` and take its steps 2 to 6), or stop.
 
 ## 4. Verify
-`Q verify`, start the verifier agent it prints; `Q sealed`, then re-run the suite yourself where it says and start the
-lister; `Q evidence` until it says verified. A requirement is pass, fail or cannot tell; a red suite never passes, and
+`Q verify`, start the verifier agent it prints (foreground, exactly that prompt): the hook that sees it return seals
+`verify.md`. Then `Q sealed`, and re-run the suite yourself where it says. Nothing seals a second time: an edit, a
+resumed verifier or a refused table needs `Q verify` again. Only where no hook sees your agents, `Q sealed` has you run
+`Q seal` once; that shows no later change, not who wrote the table. A requirement is pass, fail or cannot tell; a red suite never passes, and
 a test that proves nothing is no evidence. A red test is "pre-existing" only when its failing line equals the one in
 `baseline.md`. A spec that adds network requests and states no request budget is "cannot tell". A fail gets one builder
 fix round inside the brief and a fresh verifier; a second fail, or a fix the brief does not cover, goes to the person.
@@ -118,7 +120,8 @@ change makes it stale, and only `Q verify` again cures it. Never edit the hash o
 ## 5. Ship
 `Q ship`, running what it prints (push, the close security review when the diff triggers one, then `gh pr create`),
 until it prints the pull request command. A blocking close finding is fixed or reported to the person (accepting one is
-their step: `close_review.py accept-finding`); every finding is listed in the pull request. Watch CI for the pushed
+their step: `close_review.py accept-finding`); every finding is listed in the pull request. Put no path of this
+computer in its title, body or a comment. Watch CI for the pushed
 head in the background (Claude Code: the Monitor tool, 30 minutes):
 `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
 Never ran: say `CI: not run`, never passing. Still pending after 30 minutes: report it. A failure in checkout, setup or

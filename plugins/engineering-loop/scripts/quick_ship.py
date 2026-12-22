@@ -8,6 +8,7 @@ import re
 import tempfile
 
 import quick_check
+import quick_close
 import quick_context as context
 import quick_prompt
 import quick_record
@@ -15,7 +16,10 @@ from gate_base import git
 from loop_md import read_text, section, stop, table_rows, write_atomic
 
 CI_ROUNDS = 3
-HOSTED = re.compile(r"(?:(?:https?|ssh)://(?:[^/@]*@)?|[\w.-]+@)(?P<host>[\w.-]+)(?::\d+/|[:/])(?P<rest>[^?#]+)")
+HOSTED = re.compile(r"(?:(?:https?|ssh)://(?:[^/@]*@)?|[\w.-]+@)(?P<host>[\w-]+(?:\.[\w-]+)+)(?::\d+/|[:/])"
+                    r"(?P<rest>[^/~?#][^?#]*)")  # a bare host name, or a path from / or ~, is a machine's own folder
+SCP_PATH = re.compile(r"[\w.-]+@[\w.-]+:[/~][^\s'\"`|)]*")
+ANY_HOME = re.compile(r"(?:/home/|/Users/|\b[A-Za-z]:[\\/]Users[\\/])[^\s/\\:'\"`|)]+")
 POLICY = "merge policy: pr-only (only a person merges into the default branch)"
 
 
@@ -68,14 +72,15 @@ def spec_link(ctx):
 
 
 def scrub_paths(ctx, text):
-    """Return the text with this computer's paths replaced: an agent's note or a command row may hold one."""
+    """Return the text with this computer's paths replaced: an agent's note, a command row or a title may hold one."""
+    text = SCP_PATH.sub("[remote]", text)
     home, temp = os.path.expanduser("~"), tempfile.gettempdir()
     named = [(ctx.spec, "[spec folder]"), (ctx.specs, "[specs]"), (ctx.repo, "[repo]"), (home, "~"),
              (temp, "[temp]"), (os.path.realpath(temp), "[temp]")]
     for path, name in sorted(named, key=lambda pair: -len(pair[0])):
         for spelled in (path, path.replace("\\", "/")):
             text = text.replace(spelled, name) if len(spelled) > 1 else text
-    return text
+    return ANY_HOME.sub("~", text)
 
 
 def pr_body(ctx, issue):
@@ -141,19 +146,24 @@ def ship(args):
     if not close_review(ctx):
         return 1
     code, out = context.run("loop_gate.py", "check", "pr", "--repo", ctx.repo, repo=ctx.repo)
-    print(out.strip())
+    print(quick_close.FULL_PATH_ADVICE.sub("", out).strip())
+    if code and quick_close.FAILED_ROW in out:
+        return quick_close.verify_fail(ctx, "verify: a requirement failed")
     if code:
         stop("fix what the gate refused; `verified:` means run verify again, never edit the record")
+    if os.path.exists(quick_close.checkout_file(ctx)):  # the lead's own re-run there is over
+        print(context.run("verify_checkout.py", "clean", quick_close.checkout_of(ctx), repo=ctx.repo)[1].strip())
+        os.remove(quick_close.checkout_file(ctx))
     summary(ctx, "--ci-state", "unknown")
     context.commit_specs(ctx, "run summary", "run-summary.md")
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
     body = context.path_word(pr_body(ctx, issue.group(1) if issue else None))
-    number = existing_pr(ctx)
+    number, title = existing_pr(ctx), scrub_paths(ctx, context.subject(ctx))
     if number:
-        print(f"A pull request exists: gh pr edit {number} --title '{context.subject(ctx)}' --body-file {body}")
+        print(f"A pull request exists: gh pr edit {number} --title '{title}' --body-file {body}")
     else:
-        print(f"gh pr create --title '{context.subject(ctx)}' --body-file {body}")
+        print(f"gh pr create --title '{title}' --body-file {body}")
     print("With a .github pull request template, put its headings first in that file (Edit), nothing that asks for "
           "credentials.\nThen watch CI (lead text, Ship) and, when green or reported: "
           + context.stage_command("done", "--pr", "[n]", "--ci", "[passed|failed|not-run|unknown]", "--ci-detail",
@@ -170,7 +180,7 @@ def ci(args):
     context.record(ctx, "fix-round", "--stage", "ship")
     quick_prompt.agent(ctx, "fix", args.run_id)
     print("Then run the affected tests yourself; loop_gate.py check commit; commit; "
-          f"{context.stage_command('verify')} (checks the new diff, fresh verifier), sealed, evidence, push, ship.")
+          f"{context.stage_command('verify')} (checks the new diff, fresh verifier), sealed, push, ship.")
     return 0
 
 

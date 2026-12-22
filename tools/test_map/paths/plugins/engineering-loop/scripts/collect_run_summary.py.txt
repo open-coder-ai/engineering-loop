@@ -39,6 +39,8 @@ test_open_runs_and_tokens
 test_project_close_finish
 test_quick_record
 test_quick_run
+test_quick_seal
+test_quick_seal_hand
 test_reply_shapes
 test_run_log_background
 test_run_log_hook

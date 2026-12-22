@@ -1,4 +1,4 @@
-"""VERIFY-FIX V13: a pull-request body is read as GitHub shows it, so markup does not hide a secret or an attribution."""
+"""VERIFY-FIX V13: a commit message is read as GitHub shows it, so markup does not hide an attribution."""
 import sys
 import time
 import unittest
@@ -8,39 +8,9 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import pr_text_check  # noqa: E402
 
-HALF = "gh" + "p_" + "FAKE" * 4
-REST = "FAKE" * 5  # HALF + REST is a token-shaped value, plainly fake
-WHOLE = HALF + REST
 TRAILER = "Co-Authored" + "-By"
 WHO = "Clau" + "de Son" + "net 5 <noreply@" + "anthro" + "pic.com>"
 HOST = "claude" + ".ai"
-
-
-def found(text):
-    """Return the (line, rule) pairs for a body."""
-    return pr_text_check.hits(text, time.monotonic() + 10)
-
-
-class SplitSecrets(unittest.TestCase):
-    """A secret that GitHub shows whole but that the raw text splits."""
-
-    def test_a_token_split_by_something_that_is_not_shown_is_found(self):
-        splits = ("<!-- -->", "<!---->", "&#8203;", "&#x200b;", "&ZeroWidthSpace;", "\u200b", "\u2060", "\u034f", "\ufe0f",
-                  "<b></b>")
-        for split in splits:
-            self.assertIn((1, pr_text_check.SECRET_RULE), found(HALF + split + REST), repr(split))
-
-    def test_a_token_split_by_a_comment_over_lines_is_found_on_its_first_line(self):
-        self.assertIn((2, pr_text_check.SECRET_RULE), found("intro\n" + HALF + "<!--\nhidden\n-->" + REST + "\nend"))
-
-    def test_the_whole_token_is_still_found(self):
-        self.assertEqual(found("a " + WHOLE + " b"), [(1, pr_text_check.SECRET_RULE)])
-
-    def test_an_honest_body_with_comments_entities_and_marks_is_clean(self):
-        body = ("## Summary\n\n<!-- reviewers: please check the table -->\nThe export returns a CSV &amp; a header.\n"
-                "Rows: caf\u00e9 \u2713 \u2764\ufe0f done, see `ghp_` in the docs, <b>bold</b> and \\* a star.\n"
-                "<details><summary>More</summary>\n\ntext\n\n</details>\n")
-        self.assertEqual(found(body), [])
 
 
 class MarkedUpAttribution(unittest.TestCase):
@@ -53,7 +23,6 @@ class MarkedUpAttribution(unittest.TestCase):
                  f"{TRAILER[:3]}\u034f{TRAILER[3:]}: {WHO}", f"{TRAILER[:3]}\ufe0f{TRAILER[3:]}: {WHO}",
                  f"`{TRAILER}`: {WHO}", f"~~{TRAILER}~~: {WHO}")
         for line in lines:
-            self.assertIn((1, pr_text_check.ATTRIBUTION_RULE), found(line), repr(line))
             self.assertTrue(pr_text_check.attribution_hit(line), repr(line))
 
     def test_a_vendor_name_with_a_list_is_found(self):
@@ -75,9 +44,6 @@ class MarkedUpAttribution(unittest.TestCase):
         self.assertFalse(pr_text_check.attribution_hit(f"See {slug} for the docs"))
         self.assertTrue(pr_text_check.attribution_hit(f"https://{HOST}/code/" + "a1b2" * 6))  # a bare 24-character id
 
-    def test_a_folded_trailer_is_found_after_a_lone_carriage_return(self):
-        self.assertIn((2, pr_text_check.ATTRIBUTION_RULE), found(f"text\r{TRAILER}: {WHO}"))
-
     def test_a_human_co_author_and_ordinary_links_stay_clean(self):
         for line in (f"{TRAILER}: Ada Lovelace <ada@example.org>", f"**{TRAILER}**: Ada Lovelace",
                      f"{TRAILER}: Ada Lovelace, Grace Hopper", f"{TRAILER}: Ada &amp; Grace",
@@ -93,7 +59,7 @@ class Slow(unittest.TestCase):
                    ("<!--\n" * 20000))
         for text in hostile:
             start = time.monotonic()
-            found(text)
+            pr_text_check.attribution_hit(text)
             self.assertLess(time.monotonic() - start, 5, repr(text[:12]))
 
 
