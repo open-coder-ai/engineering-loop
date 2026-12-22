@@ -1,23 +1,15 @@
 """Markdown comments, image alt text and unused link definitions (scrub_content.py)."""
 import re
 
+from scrub_content_chars import MARK, MARK_TEXT
 from scrub_content_clock import CLOCK_STEPS, check_clock, clocked
-from scrub_content_md import HEADING, LIST_ITEM, block_lines, inside, markdown_reading
+from scrub_content_inline import BREAK, DEFINITION, LINE_START, markdown_reading
+from scrub_content_md import HEADING, LIST_ITEM, block_lines, inside
 
-MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
-BREAK = r"(?:\r\n|\r(?!\n)|\n)"  # a line ending: CRLF, a lone CR or LF, as Markdown reads them
-LINE_START = r"(?:\A|(?<=[\r\n]))"
-NEXT_LINE = rf"[ \t]*{BREAK}(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
-TITLE_LINE = r"(?:[^{0}\\\r\n]|\\.)*"  # any text on one line but the closing mark
-# a title over up to MAX_TITLE_LINES lines, never across a blank one
-TITLE_TEXT = TITLE_LINE + rf"(?:{BREAK}(?![ \t]*[\r\n]){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"
-TITLES = (TITLE_TEXT.format('"'), TITLE_TEXT.format("'"), TITLE_TEXT.format("()"))  # in ", ' and ( ) marks
-DEFINITION = re.compile(LINE_START + r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
-                        rf"\[(?!\^)((?:[^\]\\\r\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\r\n]*>|[^\s<]\S*)"
-                        rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLES[0]}\"|'{TITLES[1]}'"
-                        rf"|\({TITLES[2]}\)))?[ \t]*(?:{BREAK}|\Z)")
 BRACKET = re.compile(rf"\\.|\[|\]|{BREAK}[ \t]*[\r\n]", re.DOTALL)
 BRACKET_RUN = re.compile(r"\[(?:[^\[\]\\]|\\.)*")  # a [ and the text a link label may hold after it
+FOOTNOTE = re.compile(r"[ \t]{0,3}\[\^([^\]\s]{1,999})\]:")
+FOOTNOTE_USE = re.compile(r"\[\^([^\]\s]{1,999})\](?!:)")
 COMMENT_LINE = re.compile(LINE_START + r"[ \t]{0,3}\[[^\]\r\n]*\]:[ \t]*(?:#|<>)"
                           r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=[\r\n]|\Z)",
                           re.MULTILINE)
@@ -52,14 +44,16 @@ def drop_image_alt(text, labels=frozenset()):
     The alt text ends at the bracket that balances its own, so nested [x] and escaped \\] stay inside it."""
     if "![" not in text:
         return text, 0
-    out, position, alts, pairs = [], 0, 0, bracket_pairs(text)
+    out, position, alts, pairs, literal = [], 0, 0, bracket_pairs(text), markdown_reading(text)[0]
     for found in clocked(re.finditer(r"!\[", text)):
         start = found.start()
         close = pairs.get(start + 1)
         if start < position or close is None:
             continue
-        if close > start + 2 and (text[close + 1:close + 2] in ("(", "[") or label(text[start + 2:close]) in labels):
-            out.append(text[position:start + 2])
+        if inside(literal, start) or text[start + 2:close] in ("", MARK, MARK_TEXT):
+            continue
+        if text[close + 1:close + 2] in ("(", "[") or label(text[start + 2:close]) in labels:
+            out += [text[position:start + 2], MARK]
             position = close
             alts += 1
     out.append(text[position:])
@@ -121,19 +115,60 @@ def drop_definitions(text, found_lines):
         if name not in used:
             piece = text[start:end]
             ending = next((end for end in ("\r\n", "\r", "\n") if piece.endswith(end)), "")
-            parts.append(text[last:start] + ending)
+            parts.append(text[last:start] + MARK + ending)
             last, count = end, count + 1
+    return "".join(parts) + text[last:], count
+
+
+def drop_footnotes(text):
+    """Return (text with each footnote definition nothing refers to replaced by a mark, count): GitHub shows none."""
+    if "[^" not in text:
+        return text, 0
+    literal, lines = markdown_reading(text)[0], block_lines(text)
+    used = {label(use.group(1)) for use in clocked(FOOTNOTE_USE.finditer(text)) if not inside(literal, use.start())}
+    parts, last, count, position = [], 0, 0, 0
+    for index, (offset, line, kind) in enumerate(lines):
+        check_clock()
+        note = FOOTNOTE.match(line) if kind in ("text", "quote") and index >= position else None
+        if note is None or label(note.group(1)) in used:
+            continue
+        end, blank = index + 1, False
+        while end < len(lines):  # its other lines: indented ones, and the rest of its first paragraph
+            check_clock()
+            following = lines[end][1]
+            if not following.strip():
+                blank = True
+            elif FOOTNOTE.match(following) or blank and not following.startswith(("    ", "\t")):
+                break
+            end += 1
+        while not lines[end - 1][1].strip():
+            end -= 1
+        stop = lines[end - 1][0] + len(lines[end - 1][1].rstrip("\r\n"))
+        parts += [text[last:offset], MARK]
+        last, count, position = stop, count + 1, end
     return "".join(parts) + text[last:], count
 
 
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
-    text, hits = COMMENT_LINE.subn("", text)
+    literal, hits = markdown_reading(text)[0], 0
+
+    def comment_line(match):
+        """Return the mark for a markdown comment line, or the line itself where it is code."""
+        nonlocal hits
+        check_clock()
+        if inside(literal, match.start()):
+            return match.group()
+        hits += 1
+        return MARK
+
+    text = COMMENT_LINE.sub(comment_line, text)
     found_lines = definitions(text)
     text, alts = drop_image_alt(text, {name for _, _, name in clocked(found_lines)})
     found_lines = definitions(text) if alts else found_lines
     text, unused = drop_definitions(text, found_lines)
-    hits += unused
+    text, notes = drop_footnotes(text)
+    hits += unused + notes
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
             found[kind] = found.get(kind, 0) + count
