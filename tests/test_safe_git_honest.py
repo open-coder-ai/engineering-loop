@@ -13,6 +13,7 @@ from test_safe_git import REAL_GIT, SYSTEM_PATH, World, commit, doctor, setup_ru
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_trust  # noqa: E402
 import interpreter  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_unasked  # noqa: E402
@@ -303,6 +304,24 @@ class AddressAndFolder(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             found = gate_confread.readback(world.repo)
         self.assertEqual(found[0], os.path.join(world.repo, ".git"))
+
+    def test_the_gates_places_of_a_repo_are_right_under_such_a_git(self):
+        world = World(self)
+        # A git before 2.31 prints the option it does not know where it stands among the answers, and exits 0.
+        old = write(world.root, "old/git", f"#!{sys.executable}\nimport os, subprocess, sys\n"
+                    f"real, option, words = {REAL_GIT!r}, '--path-format=absolute', sys.argv[1:]\n"
+                    "if option not in words:\n    os.execv(real, [real, *words])\n"
+                    "at, verb = words.index(option), words.index('rev-parse') + 1\n"
+                    "if words[verb:at]:\n    subprocess.run([real, *words[:at]], check=True)\n"
+                    "print(option, flush=True)\n"
+                    "sys.exit(subprocess.run([real, *words[:verb], *words[at + 1:]]).returncode)\n")
+        os.chmod(old, 0o700)
+        interpreter.FOUND.clear()
+        env = {**world.env, "PATH": os.path.dirname(old) + os.pathsep + world.env["PATH"]}
+        with mock.patch.dict(os.environ, env, clear=True):
+            found = gate_trust.git_places(world.repo)
+        common = os.path.join(world.repo, ".git")
+        self.assertEqual(found, (common, common, world.repo, world.repo))
 
     def test_a_recorded_folder_that_is_gone_trusts_no_other_folder(self):
         world = self.set_up()
