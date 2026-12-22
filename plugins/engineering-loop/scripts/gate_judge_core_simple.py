@@ -5,7 +5,6 @@ import gate_launchers
 import gate_options
 import gate_push
 import gate_sed
-import gate_sedscript
 import gate_trust
 import gate_unread
 import gate_wrappers
@@ -109,8 +108,8 @@ class JudgeCoreSimple:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
-        if program in gate_sedscript.SED:
-            written, commands, unread = gate_sedscript.acts(tokens[1:])
+        if program in ("sed", "gsed"):
+            written, commands, unread = gate_sed.acts(tokens[1:])
             found = self.hook_files("redirect", written, folder) if written else []
             found += [finding for line in commands if depth < SCRIPT_DEPTH
                       for finding in self.run(line, folder, depth + 1, hops)]

@@ -131,13 +131,22 @@ def note(spec, name, transcript, text):
     write_atomic(taken_path(spec), json.dumps(held) + "\n")
 
 
+def own_transcript(path):
+    """Say whether a noted path is still a sub-agent's transcript: its name, its subagents folder, and no link."""
+    if not isinstance(path, str):
+        return False
+    folder, name = os.path.split(path)
+    return (re.fullmatch(rf"agent-{SAFE_ID.pattern}\.jsonl", name) is not None
+            and os.path.basename(folder) == "subagents" and not os.path.islink(path) and not os.path.islink(folder))
+
+
 def refresh(spec, reply):
     """Write `reply` again when its agent has handed back a later report than the one taken: the Agent hook sees an
     agent's first return only, not what it hands back when it is resumed."""
     from loop_md import write_atomic
     name = os.path.basename(reply)
     held = taken(spec).get(name)
-    if not isinstance(held, dict) or os.path.islink(reply):
+    if not isinstance(held, dict) or os.path.islink(reply) or not own_transcript(held.get("transcript")):
         return
     text = handed_back(held.get("transcript"))
     if text and digest(text) != held.get("taken"):

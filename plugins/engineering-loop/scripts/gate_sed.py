@@ -20,6 +20,22 @@ def prints_only(args):
         word.startswith("-") and word != "-" for word in words[1:])
 
 
+# a w or W command or flag and the file it names; an e command, after its address, and its line; the e flag of s
+WRITES = re.compile(r"(?<![A-Za-z])[gpiImMe\d]*[wW](?=\s|[./~])(?P<name>[^\n]*)")
+RUNS = re.compile(r"(?:^|[;{}\n])\s*(?:" + _ADDRESS + r"(?:," + _ADDRESS + r")?)?[\s!]*e(?![\w/])(?P<line>[^\n]*)")
+FLAGGED = re.compile(r"s([^\\\n\s\w])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[gpiImMw\d]*e")
+
+
+def acts(args):
+    """Return (files a sed script writes, commands its e lines run, whether it runs what it reads), from its text."""
+    import gate_programtext  # here: it imports the modules that import this one
+    texts = gate_programtext.program_text("sed", args)
+    written = [found["name"].strip() for text in texts for found in WRITES.finditer(text)]
+    lines = [found["line"].strip() for text in texts for found in RUNS.finditer(text)]
+    unread = "" in lines or any(FLAGGED.search(text) for text in texts)
+    return [name for name in written if name and not name.startswith("/dev/std")], [x for x in lines if x], unread
+
+
 def unread_operand(args, source):
     """Say whether a print by /regex/ address reads a file named by a variable this line does not set to written-out
     words: what such a word holds is not known, an option or a second script among the things it can be."""

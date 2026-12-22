@@ -93,6 +93,20 @@ class Reports(Walk):
         self.assertEqual(read(spec, ".run", "handoff", "T01", "findings-review.md").strip(), CLEAN.strip())
         self.assertFalse(os.path.exists(reply))
 
+    def test_a_noted_path_that_is_no_longer_the_agents_transcript_is_not_read(self):
+        spec, call, reply = self.reviewing()
+        prompt = call["tool_input"]["prompt"]
+        session = self.transcripts(prompt, "Looks good.")
+        self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "agentId": "a0b1c2d3"},
+                      transcript_path=session)
+        other = write(self.home, "elsewhere.jsonl", "".join(json.dumps(row) + "\n" for row in [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "SubagentHandback", "input": {"message": CLEAN}}]}}]))
+        noted = json.loads(read(spec, ".run", "agents-taken.json"))
+        noted["reply-findings-review.md"]["transcript"] = other
+        write(spec, ".run/agents-taken.json", json.dumps(noted))
+        self.assertIn("REFUSED: nothing saved", self.q("review", code=2))
+
     def test_an_agent_id_that_is_no_file_name_reads_nothing(self):
         _, call, reply = self.reviewing()
         session = self.transcripts(call["tool_input"]["prompt"], CLEAN)

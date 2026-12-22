@@ -89,6 +89,22 @@ class Sed(PluginRoot):
             self.assertEqual(self.judged(command, root), [], command)
 
 
+    def test_the_eighteen_lines_of_the_review(self):
+        root = self.installed()
+        script = f"{root}/scripts/loop_gate.py"
+        refused = (f"sed -n '1w {script}' a", f"sed -n '/x/w {script}' a", f"sed -n '1p;1w {script}' a",
+                   f"sed -n 's/a/b/w {script}' a", f"sed -n '1W {script}' a", f"sed -n '1e rm {script}' a",
+                   f"sed -n 's|.*|rm {script}|e' a", f"sed -i s/gate/x/ {script}", f"sed -i 's/0$/3/' {script}",
+                   f"sed -ni 1p {script}", f"sed -f fix.sed -i {script}", f"f={script}; sed -i s/a/b/ $f",
+                   f"sed -n 'p\nw {script}' a", f"sed -n 1p a > {script}")
+        honest = (f"sed -n '/a/,$p' {script}", f"sed -n '/a/,/b/p' {script}", f"sed -n '10,$p' {script}",
+                  "sed -i 's/    return 0$/    return 3/' scratch.py")
+        for command in refused:
+            self.assertTrue(self.judged(command, root), command)
+        for command in honest:
+            self.assertEqual(self.judged(command, root), [], command)
+
+
 del PluginRoot
 
 if __name__ == "__main__":
