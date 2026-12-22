@@ -371,6 +371,19 @@ class PrTextCheck(unittest.TestCase):
         refused = [line for line in lines if pr_text_check.attribution_hit(line)]
         self.assertEqual(refused, [])
 
+    def test_a_co_author_whose_first_name_alone_is_claude_and_has_an_own_address_is_a_person(self):
+        name = "Clau" + "de"
+        people = [f"{TRAILER}: {name} <{name.lower()}@example.com>", f"{TRAILER}:  {name}  <c.d@example.org>",
+                  f"{TRAILER}: {name} <123+cdupont@users.noreply.github.com>"]
+        self.assertEqual([line for line in people if pr_text_check.attribution_hit(line)], [])
+        models = [f"{TRAILER}: {name}", f"{TRAILER}: {name} <>", f"{TRAILER}: {name} <noreply@" + "anthropic.com>",
+                  f"{TRAILER}: {name} <" + name.lower() + "@anthropic.com>",
+                  f"{TRAILER}: {name} <bot@" + "openai.com>", f"{TRAILER}: {name} (Opus 4.1) <x@example.org>",
+                  f"{TRAILER}: {name}[bot] <1+x@users.noreply.github.com>",
+                  f"{TRAILER}: {name} <1+{name.lower()}[bot]@users.noreply.github.com>",
+                  f"{TRAILER}: {name} 4 <x@example.org>"]
+        self.assertEqual([line for line in models if not pr_text_check.attribution_hit(line)], [])
+
     def test_a_link_to_the_chat_page_is_not_a_session_and_passes(self):
         refused = [line for line in NOT_SESSIONS if pr_text_check.attribution_hit(line)]
         self.assertEqual(refused, [])

@@ -5,4 +5,5 @@ test_headless_rules
 test_quick_lead
 test_quick_record
 test_quick_run
+test_select_checks
 test_skill_commands

@@ -243,7 +243,8 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    that part is yours to keep.
 5. **No secret-named files.** A commit, push, pull request or merge that adds or renames to a file named in
    `scripts/secret_files.json` is refused, and so is an untracked file that `git add -A` would pick up. Private key
-   names are refused and `.pub` public keys are allowed; a modified tracked file is not refused.
+   names are refused and `.pub` public keys are allowed, as is a `*.pem` holding only public blocks. A modified
+   tracked file is not refused, unless it stops such a `*.pem` being public.
    A person can commit one deliberately outside the loop.
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
