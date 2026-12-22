@@ -169,7 +169,8 @@ class HookAndDoctor(unittest.TestCase):
 class SetUpProject(unittest.TestCase):
     """After setup, a filter in the project's own config (git-crypt writes its own there) reads as it always did."""
 
-    def test_a_touched_unchanged_file_under_the_projects_filter_refuses_no_commit(self):
+    def set_up_with_an_encrypted_file(self):
+        """Return a set-up project whose config/.env is committed through a filter of the project's own config."""
         world = World(self)
         done = setup_run(world)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -180,6 +181,25 @@ class SetUpProject(unittest.TestCase):
         write(world.repo, "config/.env", "PLAIN=1\n")
         world.git("add", "-A")
         world.git("commit", "-q", "-m", "encrypted settings")
+        return world
+
+    def test_with_a_run_open_a_commit_the_gate_allows_stays_allowed(self):
+        world = self.set_up_with_an_encrypted_file()
+        for words in (("split", "add", "--single"), ("add", "--name", "export-csv", "--split", "single")):
+            done = world.script("loop_features.py", *words)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with mock.patch.dict(os.environ, world.env, clear=True):
+            folder = loop_paths.feature_dir(loop_paths.locate(world.repo), "export-csv")
+        write(folder, "spec.md", "# Spec\n")
+        write(folder, "plan.md", "# Plan\n")
+        world.git("checkout", "-q", "-b", "loop/export-csv")
+        write(world.repo, "a.txt", "changed\n")
+        os.utime(os.path.join(world.repo, "config", ".env"), (1, 1))
+        done = commit(world)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+    def test_a_touched_unchanged_file_under_the_projects_filter_refuses_no_commit(self):
+        world = self.set_up_with_an_encrypted_file()
         world.git("checkout", "-q", "-b", "loop/001-export")
         os.utime(os.path.join(world.repo, "config", ".env"), (1, 1))
         done = commit(world)
