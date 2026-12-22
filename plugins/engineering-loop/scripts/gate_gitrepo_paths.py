@@ -70,5 +70,7 @@ def sweep(args, where):
         listed = names(git(loop_paths.production_root(where) or where, "ls-files", "--others", "--exclude-standard",
                            "-z", check=False))
     import quick_build  # here, not at the top: quick_build's checks import the gate, which imports this module
-    quick_build.ADDING.update(listed)
+    unnamed = gate_gitargs.given("add", args, "pathspec-from-file", "interactive")  # any untracked file may go in
+    quick_build.ADDING.update(names(git(where, "ls-files", "--others", "--exclude-standard", "--full-name", "-z",
+                                        check=False)) if unnamed else listed)
     return secret_paths(listed)

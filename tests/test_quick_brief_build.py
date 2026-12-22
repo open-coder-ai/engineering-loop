@@ -83,7 +83,9 @@ class Untracked(Steps):
     def test_a_secret_in_an_untracked_file_the_same_command_adds_is_still_refused(self):
         self.built()
         write(self.repo, "notes.py", ENV_LINE)
-        for add in ("git add notes.py", "git add -A", "git add ."):
+        write(self.home, "list.txt", "notes.py\n")
+        named = "git add --pathspec-from-file=" + shlex.quote(os.path.join(self.home, "list.txt"))
+        for add in ("git add notes.py", "git add -A", "git add .", named):
             line = f"{add} && git commit -s -m 'feat: slug T01 Slug'"
             payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
                        "cwd": self.repo, "session_id": walk.SESSION}
