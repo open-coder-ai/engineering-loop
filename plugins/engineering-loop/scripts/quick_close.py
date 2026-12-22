@@ -1,9 +1,8 @@
-"""The quick path's verify stage: verify, sealed, evidence (reached through quick_step.py).
+"""The quick path's verify stage: verify and sealed (reached through quick_step.py).
 
-The record's own scripts do the work (verify_checkout, verify_record, save-evidence); these commands run them in order,
-build the agents' prompts and stop on anything that is not a pass.
+The record's own scripts do the work (verify_checkout, verify_record); these commands run them in order, build the
+verifier's prompt and stop on anything that is not a pass. The Agent hook seals the table (quick_seal).
 """
-import contextlib
 import json
 import os
 import re
@@ -11,11 +10,11 @@ import re
 import quick_check
 import quick_context as context
 import quick_prompt
+import quick_seal
 from gate_base import git
 from loop_md import read_text, stop
 
 FULL_PATH_ADVICE = re.compile(r"\s*Fix it through the plan stage[^\n]*")
-ANSWER = re.compile(r"evidence\s*\[?(\d+)\]?:\s*(fix|keep:\s*\S.*)")
 
 
 def record_task(ctx):
@@ -42,11 +41,20 @@ def checkout_of(ctx):
     return read_text(checkout_file(ctx)).strip()
 
 
+def uncommitted(ctx):
+    """Return what keeps HEAD from being the task: a changed or staged tracked file, or a declared file left
+    untracked. Caches and a person's own untracked files are not the task's: the checkout holds the commit only."""
+    from quick_build import listed
+    changed = git(ctx.repo, "status", "--porcelain", "--untracked-files=no").strip()
+    new = git(ctx.repo, "ls-files", "--others", "--exclude-standard").splitlines()
+    return changed or set(new) & set(listed(read_text(ctx.plan), "T01"))
+
+
 def verify(args):
     """A clean, up-to-date branch in a fresh checkout, stamped, and the verifier asked for."""
     ctx = context.load(args.repo)
-    if git(ctx.repo, "status", "--porcelain", "--untracked-files=all").strip():
-        stop("the work tree is not clean: commit the task (review prints the commands) or move what is not the task's")
+    if uncommitted(ctx):
+        stop("the task is not committed: commit it (review prints the commands)")
     if git(ctx.repo, "remote").strip():
         git(ctx.repo, "fetch", "-q", "origin", ctx.default)
         behind = git(ctx.repo, "rev-list", "--count", f"HEAD..origin/{ctx.default}").strip()
@@ -82,7 +90,8 @@ def verify(args):
     if code:
         stop(stamp.strip())
     context.progress(ctx, "verify")
-    quick_prompt.agent(ctx, "verify", stamp.strip())
+    prompt, inputs = quick_prompt.agent(ctx, "verify", stamp.strip())
+    quick_seal.cycle(ctx.spec, context.head(ctx.repo), prompt, inputs)
     print(f"then: {context.stage_command('sealed')}")
     return 0
 
@@ -90,93 +99,45 @@ def verify(args):
 def verify_fail(ctx, why):
     """A failed verify: one builder fix round inside the brief, then a fresh verifier; after that, the person."""
     print(why)
-    if context.events(ctx, "fix-round", stage="verify"):
-        print("Second failed verify: stop and report to the person. There is never a third.")
-        return 1
-    context.record(ctx, "fix-round", "--stage", "verify")
-    print(f"Send the same builder agent (SendMessage): Read {context.shown_path(ctx.spec, 'verify.md')}; fix only the "
-          "failing rows, inside the plan's files; a test first where none proves the row.\n"
-          "A row the brief does not cover (a plan gap): stop and ask the person; never widen it.\n"
-          f"then: {context.stage_command('check-task', '--tests', '[line]')}, review, commit, verify")
+    said = quick_seal.held(ctx.spec).get("said")  # ship, or sealed again, says what sealed said
+    if not said and context.events(ctx, "fix-round", stage="verify"):
+        said = "Second failed verify: stop and report to the person. There is never a third."
+    elif not said:
+        context.record(ctx, "fix-round", "--stage", "verify")
+        said = (f"Send the same builder agent (SendMessage): Read {context.shown_path(ctx.spec, 'verify.md')}; fix "
+                "only the failing rows, inside the plan's files; a test first where none proves the row.\n"
+                "A row the brief does not cover (a plan gap): stop and ask the person; never widen it.\n"
+                f"then: {context.stage_command('check-task', '--tests', '[line]')}, review, commit, verify")
+    quick_seal.note(ctx.spec, said=said)
+    print(said)
     return 1
 
 
+def failed_row(out):
+    """Say whether the record's check refused a requirement the verifier marked fail."""
+    return "is 'fail' in verify.md" in out
+
+
 def sealed(args):
-    """After the verifier: the checkout is unchanged, the table is sealed and checked; then your own suite run."""
+    """After the verifier: the checkout is unchanged and the sealed table holds; commit verify.md."""
     ctx = context.load(args.repo)
     ctx.checkout = checkout_of(ctx)
-    code, out = context.run("verify_checkout.py", "status", ctx.checkout, repo=ctx.repo)
-    print(out.strip())
+    if not quick_seal.held(ctx.spec).get("clean"):
+        code, out = context.run("verify_checkout.py", "status", ctx.checkout, repo=ctx.repo)
+        print(out.strip())
+        if code:
+            stop("setup or tests changed candidate files: discard this result, keep the checkout, run verify again")
+        quick_seal.note(ctx.spec, clean=True)
+    code, out = context.run("verify_record.py", "check", ctx.spec, "--pr", repo=ctx.repo)
+    print(FULL_PATH_ADVICE.sub("", out).strip())
+    if code and failed_row(out):
+        return verify_fail(ctx, "verify: a requirement failed")
     if code:
-        stop("setup or tests changed candidate files: discard this result, keep the checkout, run verify again")
-    for words in (("seal", ctx.spec), ("check", ctx.spec, "--pr")):
-        code, out = context.run("verify_record.py", *words, repo=ctx.repo)
-        print(FULL_PATH_ADVICE.sub("", out).strip())
-        if code and words[0] == "check" and re.search(r"(?im)\|\s*fail\s*\|", read_text(
-                os.path.join(ctx.spec, "verify.md"))):
-            return verify_fail(ctx, "verify: a requirement failed")
-        if code:
-            stop("give this refusal to the same verifier agent (SendMessage), then run sealed again; record a wrong "
-                 "report: collect_run_summary.py end ... --amend --wrong-report")
-    print(f"Re-run the full suite once yourself in {context.shown_path(ctx.checkout)} and open the tests and code "
-          "lines verify.md cites. A red test not failing the same way in baseline.md is a regression: tell the person "
-          "it is a fail.")
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(os.path.join(ctx.spec, ".run", "handoff", "branch", "yagni-evidence.md"))
-    quick_prompt.agent(ctx, "evidence", context.head(ctx.repo))
-    print(f"then: {context.stage_command('evidence')}")
-    return 0
-
-
-def answered(listing, answers):
-    """Return (items with no answer, items answered fix) of the evidence listing."""
-    items = re.findall(r"(?m)^(\d+)\. ", listing)
-    said = dict(ANSWER.findall(answers))
-    return [item for item in items if item not in said], [item for item in items if said.get(item) == "fix"]
-
-
-def evidence(args):
-    """Save the evidence listing, then its answers; on a clean result commit verify.md and clear the checkout."""
-    ctx = context.load(args.repo)
-    ctx.checkout = checkout_of(ctx)
-    branch = os.path.join(ctx.spec, ".run", "handoff", "branch")
-    listing = os.path.join(branch, "yagni-evidence.md")
-    reply = quick_prompt.reply_path(ctx, "evidence")
-    if os.path.exists(reply):
-        code, out = context.run("collect_run_summary.py", "save-evidence", ctx.spec, "--file", reply, repo=ctx.repo)
-        print(out.strip())
-        if code:
-            stop("the listing was refused; send the same agent that line and write its new reply to the same file")
-        os.remove(reply)
-        if re.search(r"(?m)^1\. ", read_text(listing)):
-            quick_prompt.agent(ctx, "answers")
-            print(f"then: {context.stage_command('evidence')}")
-            return 0
-    elif not os.path.exists(listing):
-        stop(f"no listing is saved; write the reviewer's whole reply to {context.shown_path(reply)}, unchanged "
-             "(none or unreadable: write an empty file and say so in the summary)")
-    if re.search(r"(?m)^1\. ", read_text(listing)):
-        answers = quick_check.save_reply(ctx, "answers")
-        missing, fix = answered(read_text(listing), read_text(answers))
-        if missing:
-            stop(f"items {', '.join(missing)} have no answer: send the same reviewer agent that, then evidence again")
-        if fix:
-            return verify_fail(ctx, f"scope finding: evidence item(s) {', '.join(fix)} answered fix ({answers})")
-    return passed(ctx)
-
-
-def passed(ctx):
-    """Scan, commit verify.md, clear the checkout and point to ship."""
-    for script, *words in quick_check.guard_scan(ctx, ctx.checkout):
-        code, out = context.run(script, *words, repo=ctx.repo)
-        print(out.strip())
-        if code:
-            stop("the guard scan blocks or did not run: a blocking row is a verify fail; never read an error as clean")
-    if git(ctx.repo, "ls-files", ".chock").strip():
-        print("Chock is at the repo level: run `chock check`, add its result to verify.md; a failure is a fail.")
+        stop(f"a refused table is not repaired: {context.stage_command('verify')} (a fresh verifier), unless the line "
+             "above says otherwise; record a wrong report: collect_run_summary.py end ... --amend --wrong-report")
     quick_check.take_snapshot(ctx)  # verified as it is: a later change needs a review or a CI round again
     context.commit_specs(ctx, "verify", "verify.md")
-    code, out = context.run("verify_checkout.py", "clean", ctx.checkout, repo=ctx.repo)
-    print(out.strip())
-    print(f"verified. then: {context.stage_command('ship')}")
+    print(f"verified. Re-run the full suite once yourself in {context.shown_path(ctx.checkout)} and open the tests and "
+          "code lines verify.md cites. A red test not failing the same way in baseline.md is a regression: tell the "
+          f"person it is a fail.\nthen: {context.stage_command('ship')}")
     return 0

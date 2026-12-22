@@ -25,10 +25,16 @@ from verify_record_table import results_findings, seal
 
 def findings(spec_dir, repo, merge=False, pull_request=False, rev="HEAD"):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
-    head(repo, rev)
+    commit = head(repo, rev)
     found = problems(spec_dir, repo, rev)
     if found:
         return found
+    import quick_record  # here, not at the top: see main
+    if quick_record.is_quick(spec_dir):
+        import quick_seal
+        found = quick_seal.findings(spec_dir, commit)
+        if found:
+            return found
     found = stale(spec_dir, repo, rev) + repeat_findings(spec_dir, repo, rev)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
@@ -88,8 +94,14 @@ def main(argv=None):
         return verify_folder.run(args)
     try:
         if args.command == "seal":
-            print(seal(args.spec_dir))
-            return 0
+            import quick_record  # here, not at the top: the quick path's modules import the gate, which imports this one
+            if quick_record.is_quick(args.spec_dir):
+                import quick_seal
+                line, why = quick_seal.hand(args.spec_dir)
+            else:
+                line, why = seal(args.spec_dir), None
+            print(f"REFUSED: {why}" if why else line)
+            return 1 if why else 0
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
             return 0

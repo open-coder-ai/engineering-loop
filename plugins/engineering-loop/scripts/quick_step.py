@@ -13,7 +13,7 @@ from loop_md import console_replace
 STAGES = {"open": "quick_open.open_run", "brief": "quick_flow.brief", "build": "quick_flow.build",
           "red": "quick_flow.red", "lock": "quick_flow.lock", "check-task": "quick_check.check",
           "review": "quick_check.review", "verify": "quick_close.verify", "sealed": "quick_close.sealed",
-          "evidence": "quick_close.evidence", "ship": "quick_ship.ship", "ci": "quick_ship.ci",
+          "ship": "quick_ship.ship", "ci": "quick_ship.ci",
           "done": "quick_ship.done", "status": "quick_ship.status"}
 
 

@@ -16,7 +16,7 @@ from gate_gitconfig import bare_option, builtins
 from gate_gitrepo import (
     dry_run_sandbox, git_attacks, item_branch_known, judges_config, known, script_of, stuck_refusal, stuck_repo,
 )
-from gate_judge_core_names import EDITORS, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRITERS
+from gate_judge_core_names import AGENT_HOOK_REFUSAL, EDITORS, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRITERS
 from gate_judge_core_texts import PREFLIGHT_REPO_REFUSAL
 from gate_shell import git_folder, option_pairs, program_name, subcommand
 
@@ -92,6 +92,8 @@ class JudgeCoreSimple:
         gate_call = person_step.script_call(tokens, ("loop_gate.py",))
         if gate_call and "hook" in gate_call[1]:
             return [HOOK_CALL_REFUSAL]
+        if person_step.script_call(tokens, ("run_log_hook.py",)):
+            return [AGENT_HOOK_REFUSAL]
         link = person_step.script_call(tokens, ("loop_paths.py",))
         if link and "set" in link[1] and self.linked_project(link[1], folder):
             return [LINK_REFUSAL]

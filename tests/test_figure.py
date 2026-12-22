@@ -28,7 +28,7 @@ LIBRARIES = (
     # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_seal.py",
     "quick_ship.py", "quick_step.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
@@ -201,7 +201,7 @@ LIBRARIES = (
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
-    "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
+    "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout

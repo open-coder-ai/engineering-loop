@@ -186,6 +186,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
   commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
   reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that
   its base is the run's base and its head the pull request's head; it does not recompute the areas.
+  The loop-file, spec-first and tests-commit rules are not applied to a quick run: the approved brief and the declared
+  files say the same, so a loop file the plan declares may be committed. A branch pushed without `-u` counts as pushed
+  when `origin/loop/[name]` is at the commit.
+- **The quick run's results seal.** The Agent hook seals `verify.md` when the call `verify` printed returns, and keeps
+  its hash in the loop's home (`quick_seal`); `sealed`, the gate and `verify_record.py check` refuse any other text, and
+  nothing seals it again before the next `verify`. A command that runs `run_log_hook.py` is refused. Not seen: an edit
+  made while the verifier still runs is sealed with its table; an interpreter that calls the plugin's code or writes
+  the loop's home; a tool whose Agent calls no hook sees, where the lead seals by hand once for each `verify`, so
+  the seal shows no change after that and not who wrote the table; a lead there can also write the table itself.
+  A hooked tool whose verifier runs in the background gets no seal.
 - **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
