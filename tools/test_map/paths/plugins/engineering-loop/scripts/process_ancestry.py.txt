@@ -1,4 +1,5 @@
 test_figure
 test_git_routing
+test_process_ancestry_reuse
 test_skill_commands
 test_step_ancestry

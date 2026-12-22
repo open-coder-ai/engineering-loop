@@ -26,6 +26,14 @@ Version 0.3.131.
   holds the `commit` line.
 
 
+Version 0.3.130.
+
+- WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
+  where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
+  system has none (a link is then refused by a check). The ancestry check on Windows no longer reads a reused
+  parent pid (one now held by a younger process) as the parent, which looped the chain.
+
+
 Version 0.3.129.
 
 - RUNLOG-TRACE-FIX: only the run-log hook writes `.run/run-log.jsonl`: a shell append is now refused in any spec folder,

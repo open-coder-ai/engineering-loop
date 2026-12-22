@@ -439,7 +439,8 @@
   "test_quick_run": 15.1,
   "test_safety_cases": 16.5,
   "test_onboard_first_run": 8.8,
-  "test_run_cost": 0.0
+  "test_run_cost": 0.0,
+  "test_process_ancestry_reuse": 0.1
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,

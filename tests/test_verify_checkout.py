@@ -244,6 +244,7 @@ class VerifyCheckout(RepoCase):
     @SYMLINKS
     def test_a_commit_with_a_symbolic_link_that_leaves_the_checkout_or_a_submodule_is_refused(self):
         outside = os.path.join(os.path.dirname(self.repo), "outside.txt")
+        self.git("config", "core.symlinks", "true")  # git for Windows would store a link as a plain file
         os.symlink(".", os.path.join(self.repo, "dot"))
         cases = {"up": "../outside.txt", "absolute": outside, "deep": "a/../../x", "chain": "dot/.."}
         for name, target in cases.items():
@@ -251,8 +252,11 @@ class VerifyCheckout(RepoCase):
             os.symlink(target, link)
             self.commit(name)
             code, folder, _, err = self.prepare()
-            self.assertEqual((code, folder, len(err.strip().splitlines())), (2, None, 1), name)
-            self.assertIn(f"{name} is", err)
+            if os.name == "nt":  # git writes a link as a plain file there: it points nowhere (test_verify_checkout_windows)
+                self.assertEqual((code, os.path.islink(os.path.join(folder, name))), (0, False), name)
+            else:
+                self.assertEqual((code, folder, len(err.strip().splitlines())), (2, None, 1), name)
+                self.assertIn(f"{name} is", err)
             os.remove(link)
         os.remove(os.path.join(self.repo, "dot"))
         self.commit("links gone")

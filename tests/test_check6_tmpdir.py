@@ -88,6 +88,22 @@ class Granting(Base):
         os.mkdir(os.path.join(folder, "pyvenv.cfg"))
         self.assertEqual(venv_configs(self.home, [], folder, [], []), {})
 
+    def test_where_the_system_has_no_open_flags_for_links_a_file_is_granted_and_a_link_is_not(self):
+        """Windows has no O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC: the file still reads, and a link is refused by a check."""
+        folder = self.path_folder(os.path.join(self.top, "tmp"))
+        secret = write(self.home, ".ssh/id_rsa", "key\n")
+        plain = write(os.path.dirname(folder), "pyvenv.cfg", CFG)
+        os.symlink(secret, os.path.join(folder, "pyvenv.cfg"))
+        gone = {name: getattr(os, name) for name in ("O_NONBLOCK", "O_NOFOLLOW", "O_CLOEXEC") if hasattr(os, name)}
+        for name in gone:
+            delattr(os, name)
+        try:
+            found = venv_configs(self.home, [], folder, [], [])
+        finally:
+            for name, value in gone.items():
+                setattr(os, name, value)
+        self.assertEqual(sorted(found), [plain])
+
     def test_a_hard_link_to_a_file_is_not_granted(self):
         """A secret hard-linked as pyvenv.cfg has two names: nlink is 2, so it is refused, whatever it holds."""
         folder = self.path_folder(os.path.join(self.top, "tmp"))
