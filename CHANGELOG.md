@@ -9,6 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.139.
+
+- A `sed` script is read command by command, so a `w` or an `e` inside a pattern, a replacement or an inserted text no
+  longer refuses an honest line. A command after a label, or after a bare `+` or `~` address, is now seen.
+
 Version 0.3.138.
 
 - A critic's or reviewer's report is saved in every form the app gives it back, so the lead no longer types it in.
