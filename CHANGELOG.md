@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.141.
+
+- Quick setup now also offers more allow rules, printed apart, that you can add yourself: tests, `git add` and
+  `git commit`, two read-only scripts, and reading and editing the loop's planning folder. It says what you give up.
+  The brief's approval, pushes and `gh` still ask. Setup never writes your settings.
+- A project whose origin is a folder path is also told it can remove the remote for a local quick run.
+
 Version 0.3.140.
 
 - On the quick path the stage commands run your test and lint commands themselves (the baseline, the red runs, the
