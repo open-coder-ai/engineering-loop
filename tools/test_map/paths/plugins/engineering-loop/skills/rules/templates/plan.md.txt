@@ -15,6 +15,7 @@ test_command_census
 test_dry_run
 test_dry_run_layout2
 test_dry_run_standalone
+test_dry_run_walk
 test_e2e_run
 test_el_size
 test_file_tools_gate

@@ -1,6 +1,7 @@
 test_agent_hooks
 test_branch_grammar_single_source
 test_budget_fix
+test_dry_run_walk
 test_figure
 test_gate_plugin_root
 test_gate_plugin_script_run

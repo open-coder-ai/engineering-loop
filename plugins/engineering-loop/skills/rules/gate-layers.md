@@ -794,10 +794,14 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   delete or move of the folder they are in); `project_run.py stop` writes the stop request in its own process. So is
   `dry-run-sandboxes.json` in the loop's home, the record of the sandboxes a person's own dry-run command made:
   a step takes a dry run's stand-ins only where that record proves the sandbox, and `dry_run.py` writes it in its
-  own process. A session driven by hand reads the person's loop home, so the gate (not the other scripts, which
-  run through `dry_run.py exec`) takes a recorded sandbox with no saved link to have its `specs` folder. It
-  also reads there that a run started on the quick path, but no approval and no trigger record, so a hand-driven
-  quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  own process. A session driven by hand reads the person's loop home, so the gate and `verify_checkout.py` (not the
+  other scripts, which run through `dry_run.py exec`) take a recorded sandbox with no saved link to have its `specs`
+  folder. `exec` runs `verify_checkout.py`, `run_in_checkout.py` and `loop_gate.py` with the person's loop home, so
+  the checkout `prepare` records is the one the hook and a direct call look up; before any other script, and in
+  `report` and `clean`, it copies the sandbox's checkouts from the person's record into the sandbox's (never back:
+  a record in the sandbox makes no folder a checkout for the person's home). The gate also reads in a sandbox's own
+  home that a run started on the quick path, or that a close review was begun (both only add a rule), but no approval
+  and no trigger record, so a hand-driven quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
   never made (`loop_gate.py check` is the way to judge a command). These files, and the files git keeps refs in,
   are also refused when a glob in a redirect target or in a written path names them on disk, through `unlink` and

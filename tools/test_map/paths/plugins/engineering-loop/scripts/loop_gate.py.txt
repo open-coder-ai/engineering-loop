@@ -15,6 +15,7 @@ test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project
 test_dry_run_standalone
+test_dry_run_walk
 test_e2e_run
 test_easy_start_intake
 test_figure
