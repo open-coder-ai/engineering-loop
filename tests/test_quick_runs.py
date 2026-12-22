@@ -188,6 +188,13 @@ class Runs(Walk):
         self.assertNotIn("root:", out)
 
 
+    def test_a_cited_path_written_with_backslashes_is_the_tracked_file(self):
+        write(self.repo, "pkg/held.py", "HELD = 1\n")
+        self.git("add", "pkg/held.py")
+        verify = write(self.home, "verify.md", "## Every requirement\n| ID | W | T | R | C | Result | N |\n"
+                       "| --- | --- | --- | --- | --- | --- | --- |\n| R1 | - | pkg\\held.py:1 | ok | - | pass | |\n")
+        self.assertIn("HELD = 1", quick_runs.cited(self.repo, verify))
+
     def test_a_cell_that_cites_no_file_is_passed_over(self):
         for number, cell in enumerate(("-", "the lock verifies", ":12", "slug.py:1; -"), 1):
             verify = write(self.home, f"verify{number}.md", "## Every requirement\n| ID | W | T | R | C | Result | N |\n"

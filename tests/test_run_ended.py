@@ -1,0 +1,175 @@
+"""A git that runs out of time is really ended. On Windows `subprocess.run` ends the first process only and then waits
+for the pipe the one it started holds. On Linux a stand-in takes the Job Object's place, so what is proven here is what
+the runner does with a job; how Windows itself answers is proven by the last class, which runs only there."""
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import gate_base  # noqa: E402
+import loop_run_ended  # noqa: E402
+
+HELD = 30  # seconds the second process holds the pipe
+QUICK = 15  # a call that waited for it would take HELD
+LIMIT = 2  # the time given: enough for the first process to start the second
+WRAPPER = ("import subprocess, sys, time\n"
+           "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(%d)'])\n"
+           "with open(sys.argv[1], 'w') as handle:\n    handle.write(str(child.pid))\n"
+           "print('started', flush=True)\ntime.sleep(%d)\n") % (HELD, HELD)
+LEAVE = ("import subprocess, sys\n"
+         "quiet = subprocess.DEVNULL\n"
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(%d)'], stdin=quiet,\n"
+         "                         stdout=quiet, stderr=quiet)\n"
+         "with open(sys.argv[1], 'w') as handle:\n    handle.write(str(child.pid))\n") % HELD
+
+
+def alive(pid):
+    """Say whether a process still runs (a zombie does not)."""
+    if os.name == "nt":
+        import loop_paths_wincalls  # noqa: PLC0415
+        return loop_paths_wincalls.alive_windows(pid)
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            return handle.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+    except FileNotFoundError:
+        if os.path.isdir("/proc/self"):
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class StandIn(loop_run_ended.NoJob):
+    """A job that ends the second process by the pid the first wrote down, or (holds_on) leaves it outside."""
+
+    def __init__(self, record, holds_on=False):
+        self.record, self.holds_on, self.calls = record, holds_on, []
+
+    def adopt(self, process):
+        self.calls.append("adopt")
+
+    def end(self):
+        self.calls.append("end")
+        if not self.holds_on:
+            os.kill(second(self.record), signal.SIGTERM)
+
+    def close(self):
+        self.calls.append("close")
+
+
+def second(record):
+    """Return the pid the first process wrote down."""
+    with open(record, encoding="ascii") as handle:
+        return int(handle.read())
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.record = os.path.join(folder.name, "second.pid")
+        self.argv = [sys.executable, "-c", WRAPPER, self.record]
+        self.addCleanup(self.end_second)
+
+    def end_second(self):
+        if os.path.exists(self.record) and alive(second(self.record)):
+            os.kill(second(self.record), signal.SIGTERM)
+
+    def gone(self):
+        until = time.monotonic() + 5
+        while alive(second(self.record)) and time.monotonic() < until:
+            time.sleep(0.05)
+        return not alive(second(self.record))
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in is for where there is no Job Object")
+class WithAStandInJob(Base):
+    def windows(self, job):
+        for name, value in (("windows", lambda: True), ("job", lambda: job), ("GRACE", 1)):
+            patch = mock.patch.object(loop_run_ended, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_at_the_timeout_the_job_is_ended_and_the_output_so_far_is_kept(self):
+        job = StandIn(self.record)
+        self.windows(job)
+        with self.assertRaises(subprocess.TimeoutExpired) as late:
+            loop_run_ended.run_ended(self.argv, capture_output=True, text=True, timeout=LIMIT)
+        self.assertEqual((job.calls, late.exception.output), (["adopt", "end", "close"], "started\n"))
+        self.assertTrue(self.gone())
+
+    def test_a_process_that_stays_outside_the_job_and_holds_the_pipe_is_not_waited_for(self):
+        self.windows(StandIn(self.record, holds_on=True))
+        began = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            loop_run_ended.run_ended(self.argv, capture_output=True, timeout=LIMIT)
+        self.assertLess(time.monotonic() - began, QUICK)
+
+    def test_the_gates_own_runner_ends_it_too_and_its_clock_reads_as_spent(self):
+        job = StandIn(self.record)
+        self.windows(job)
+        with gate_base.within(LIMIT) as clock:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                subprocess.run(self.argv, capture_output=True, text=True, check=False)
+            self.assertTrue(clock["expired"])
+        self.assertIn("end", job.calls)
+        self.assertTrue(self.gone())
+
+    def test_a_run_that_finishes_ends_nothing_and_answers_as_subprocess_run_does(self):
+        job = StandIn(self.record)
+        self.windows(job)
+        echo = [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read()); sys.exit(3)"]
+        options = {"input": "a\nb", "capture_output": True, "text": True, "timeout": 30}
+        done, plain = loop_run_ended.run_ended(echo, **options), subprocess.run(echo, check=False, **options)
+        self.assertEqual((done.args, done.returncode, done.stdout, done.stderr),
+                         (plain.args, plain.returncode, plain.stdout, plain.stderr))
+        with self.assertRaises(subprocess.CalledProcessError):
+            loop_run_ended.run_ended(echo, check=True, **options)
+        self.assertNotIn("end", job.calls)
+
+
+class OffWindows(unittest.TestCase):
+    def test_the_runner_is_handed_the_call_as_it_came(self):
+        seen = []
+        with mock.patch.object(loop_run_ended, "windows", lambda: False):
+            loop_run_ended.bounded(lambda *args, **kwargs: seen.append((args, kwargs)))(["x"], timeout=1, check=True)
+            self.assertIsInstance(loop_run_ended.job(), loop_run_ended.NoJob)
+            self.assertEqual(loop_run_ended.job().flags, 0)
+        self.assertEqual(seen, [((["x"],), {"timeout": 1, "check": True})])
+
+    def test_a_program_that_cannot_be_let_run_is_ended_and_said(self):
+        job = loop_run_ended.Job.__new__(loop_run_ended.Job)
+        job.flags, job.handle, job.kernel = loop_run_ended.SUSPENDED, object(), mock.Mock()
+        job.resume = lambda held: 1
+        process = mock.Mock(_handle=7)
+        with self.assertRaises(OSError):
+            job.adopt(process)
+        process.kill.assert_called_once_with()
+
+
+@unittest.skipUnless(os.name == "nt", "only Windows can show how Windows ends a process tree")
+class OnWindows(Base):
+    def test_a_program_that_runs_out_of_time_is_ended_with_what_it_started(self):
+        began = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            loop_run_ended.run_ended(self.argv, capture_output=True, timeout=LIMIT)
+        self.assertLess(time.monotonic() - began, QUICK)
+        self.assertTrue(self.gone())
+
+    def test_a_run_that_finishes_leaves_what_it_started_running(self):
+        done = loop_run_ended.run_ended([sys.executable, "-c", LEAVE, self.record], capture_output=True, timeout=QUICK)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(alive(second(self.record)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,7 @@ import tempfile
 import threading
 
 import interpreter
+import loop_run_ended
 from loop_md_base import GIT_SECONDS, NO_GIT, GitMissing, git_failed, shown, stop
 from loop_md_gitenv import READ, no_programs, read_env
 
@@ -84,11 +85,14 @@ def git(repo, *args):
             loop_paths.check_deadline()  # the caller's own time (the gate's clock) may be spent already
             limit = min(GIT_SECONDS, loop_paths.time_left(GIT_SECONDS))
             with tempfile.TemporaryFile() as errors:
+                held = loop_run_ended.job()  # on Windows the program git.exe starts holds the pipe read below
                 process = subprocess.Popen(argv, executable=interpreter.started(argv), stdout=subprocess.PIPE,
-                                           stderr=errors, env=env)
+                                           stderr=errors, env=env, creationflags=held.flags)
+                held.adopt(process)
 
                 def expire():
                     late.set()
+                    held.end()
                     process.kill()
 
                 timer = threading.Timer(limit, expire)
@@ -96,11 +100,13 @@ def git(repo, *args):
                 try:
                     data = read_pipe(process.stdout, MAX_GIT_BYTES)
                     if len(data) > MAX_GIT_BYTES:
+                        held.end()
                         process.kill()
                 finally:
                     timer.cancel()
                     process.stdout.close()
                     process.wait()
+                    held.close()
                 errors.seek(0)
                 message = errors.read().decode("utf-8", errors="replace").strip()
         except BaseException:

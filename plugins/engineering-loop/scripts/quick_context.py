@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import interpreter
 import loop_paths
+import loop_run_ended
 import model_choice
 import quick_build
 import quick_record
@@ -33,15 +34,16 @@ def shown_path(*parts):
 def process(argv, cwd, timeout=600, stdin=None, env=None):
     """Start a program in a folder, hardened as every start of the loop is; return the finished process."""
     argv, env = loop_paths.harden(argv, cwd, env)
-    return subprocess.run(argv, executable=interpreter.started(argv), cwd=cwd, env=env, capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", input=stdin, check=False, timeout=timeout)
+    return loop_run_ended.run_ended(argv, executable=interpreter.started(argv), cwd=cwd, env=env, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", input=stdin, check=False,
+                                    timeout=timeout)
 
 
 def raw(repo, *args):
     """Return the bytes a git command prints."""
     argv, env = loop_paths.harden(["git", "-C", repo, *args])
-    return subprocess.run(argv, executable=interpreter.started(argv), env=env, capture_output=True, check=True,
-                          timeout=120).stdout
+    return loop_run_ended.run_ended(argv, executable=interpreter.started(argv), env=env, capture_output=True,
+                                    check=True, timeout=120).stdout
 
 
 def run(script, *args, repo, stdin=None):

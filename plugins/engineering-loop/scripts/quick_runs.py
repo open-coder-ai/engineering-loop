@@ -112,7 +112,7 @@ def cited(root, verify_path):
     out, missed = [], []
     rows = table_rows(section(read_text(verify_path), "Every requirement"))
     for part in (part.strip() for cells in rows if len(cells) > 6
-                 for part in re.split(r"[,;]", f"{cells[2]},{cells[4]}".replace("`", ""))):
+                 for part in re.split(r"[,;]", f"{cells[2]},{cells[4]}".replace("`", "").replace("\\", "/"))):
         found = CITED.fullmatch(part)
         name, at = found.groups() if found else ("", "")
         lines = read_text(os.path.join(root, name)).splitlines() if name in held \

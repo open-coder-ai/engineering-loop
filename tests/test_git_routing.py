@@ -37,6 +37,9 @@ ALLOWED = {
                                           "config in a cleaned environment; it runs nothing and writes nothing",
     ("gate_confread.py", "ask"): "git rev-parse and git config --list read the repo's settings with every GIT_* variable "
                                  "dropped and no system or global file; neither runs a hook or an fsmonitor",
+    ("loop_run_ended.py", "ended"): "starts what its caller passed, as the caller's runner would (RUN_PROCESS, RAW_RUN, "
+                                    "run_ended: each of those calls is routed or listed where it is made)",
+    ("loop_run_ended.py", "run_ended"): "subprocess.run with a timeout that holds on Windows; its callers are listed",
     ("gate_base.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
     ("gate_base.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
                                      "RUN_PROCESS (EveryListedStartHolds checks that it does)",

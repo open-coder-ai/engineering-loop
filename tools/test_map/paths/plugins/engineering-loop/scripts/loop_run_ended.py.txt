@@ -1,0 +1,4 @@
+test_figure
+test_git_routing
+test_run_ended
+test_skill_commands

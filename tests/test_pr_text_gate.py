@@ -1,10 +1,15 @@
 """The text a pull request publishes holds no link to an agent session and no model credit: at the gate, on both
 paths, and in the quick path's ship step."""
 import os
+import sys
 import unittest
+from unittest import mock
 
-from helpers import write
+from helpers import SCRIPTS, write
 from test_gate_trust import TrustBase
+
+sys.path.insert(0, SCRIPTS)
+import gate_pr_text  # noqa: E402
 
 # a footer as a client asks for one, made up: the link and the trailer are assembled so no file here holds either
 LINK = "https://claude." + "ai/code/" + "session_" + "0123456789ABCDEFGHJKLMNP"
@@ -41,6 +46,16 @@ class PullRequestText(TrustBase):
         for command in (f"gh pr create --title t --body-file {body}", "gh pr create --title t --body plain",
                         "gh pr create --fill", "gh pr edit 3 --title 'a new title'"):
             self.assertNotIn(RULE, self.bash(command), command)
+
+
+class GitBashPaths(unittest.TestCase):
+    def test_on_windows_a_git_bash_drive_path_is_the_file_that_is_read(self):
+        """`/c/x` is Git Bash's C:/x: read as written it is no file, and the body went unread."""
+        seen = []
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(gate_pr_text, "read", seen.append):
+            list(gate_pr_text.texts(["--body-file", "/c/work/body.md"], "folder", "gh pr create"))
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].endswith("C:/work/body.md") and "/c/work" not in seen[0], seen)
 
 
 if __name__ == "__main__":
