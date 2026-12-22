@@ -460,7 +460,8 @@ def run_command_text(argv, folder, env=None, base="", timeout=600, cwd=None):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, executable=interpreter.started(argv), stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
     except OSError:
         return 2, ""
     join_job(process)

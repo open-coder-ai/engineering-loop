@@ -138,11 +138,11 @@ CONNECTS = re.compile(r"^(?:core\.(?:askpass|sshcommand|gitproxy)|credential\.(?
 def own_way(folder):
     """Return the first setting of the repository's own config that names a program for signing in or connecting,
     else None. The person's global and system config are not read here: what they name is theirs."""
-    argv = ["git", "-C", folder, "config", "-z", "--list", "--show-scope", "--includes"]
     try:
-        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+        argv, env = loop_paths.harden(["git", "-C", folder, "config", "-z", "--list", "--show-scope", "--includes"])
+        done = subprocess.run(argv, executable=interpreter.started(argv), env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", check=False, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return None
     fields = done.stdout.split("\0")
     for scope, entry in zip(fields[0::2], fields[1::2]):

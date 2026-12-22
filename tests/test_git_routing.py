@@ -54,7 +54,9 @@ ALLOWED = {
     ("onboard_doctor.py", "machine"): "git --version asks whether git is installed at all; it runs in no folder",
     ("onboard_fix.py", "fix"): "the default runner of the package manager and `sudo -n` (fixed names, argv, no shell, "
                                "only at the person's Allow); no git, no folder of a repo",
-    ("onboard_remote.py", "gh"): "gh api asks GitHub who is signed in and makes the specs repository; it runs in no folder",
+    ("loop_md_gitenv.py", "ask"): "git config --list, rev-parse and cat-file with fsmonitor and hooks off, the plain "
+                                  "reads the hook's filter check makes (loop_paths imports this module)",
+    ("onboard_remote.py", "gh"):"gh api asks GitHub who is signed in and makes the specs repository; it runs in no folder",
     ("onboard_remote.py", "readable"): "the same hardened git the driver runs in a specs repo (specs_env, only the passed "
                                        "credential helpers, no hooks, no account config), for a folder that is not a "
                                        "specs repo yet; a specs repo or a verify checkout goes through run_in",
