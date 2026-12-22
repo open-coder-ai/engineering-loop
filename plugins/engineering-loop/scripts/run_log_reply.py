@@ -79,6 +79,19 @@ def reply_of(call):
     return handed_back(agent_transcript(call.get("transcript_path"), agent_id or (named and named.group(1))))
 
 
+def critic_counts(call):
+    """Return (blocking, non-blocking) counts of the quick critic's JSON report, or None when it is not one."""
+    found = re.search(r"\{.*\}", reply_of(call), re.DOTALL)
+    try:
+        findings = json.loads(found.group(0))["findings"] if found else None
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    if not isinstance(findings, list):
+        return None
+    blocking = sum(1 for one in findings if isinstance(one, dict) and one.get("blocking") is True)
+    return blocking, len(findings) - blocking
+
+
 def save(fields, text):
     """On a quick run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
     import quick_record

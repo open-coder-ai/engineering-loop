@@ -196,6 +196,7 @@ def save_reply(ctx, role):
 
 def commit_commands(ctx):
     """Print the code commit, one command per line."""
+    print(context.NO_ATTRIBUTION)
     print(context.command("loop_gate.py", "check", "commit"))
     print("git add -- " + context.words(name for name in context.pending(ctx) if not is_test(name)))
     print(f"git commit -s -m '{context.subject(ctx, 'T01 ')}'")

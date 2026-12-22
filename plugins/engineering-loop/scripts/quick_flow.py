@@ -6,6 +6,7 @@ gate reads them.
 """
 import json
 import os
+import shlex
 import re
 
 import check_coverage_quick as critic
@@ -96,6 +97,13 @@ def brief_findings(ctx, out):
     return 1
 
 
+def git_name(repo):
+    """Return git's user name when a command line can carry it as one written-out word, else ''."""
+    done = context.process(["git", "-C", repo, "config", "--get", "user.name"], repo)
+    name = done.stdout.strip() if done.returncode == 0 else ""
+    return name if name.isprintable() and not name.startswith("-") and not set("$`\\") & set(name) else ""
+
+
 def show(ctx):
     """Print what the person approves, and the one command that records it."""
     spec_text = read_text(os.path.join(ctx.spec, "spec.md"))
@@ -110,8 +118,12 @@ def show(ctx):
     if said:
         print("## The critic's findings (show every one; they do not stop an approval)", *(f"- {x}" for x in said),
               sep="\n")
-    print("Then run on its own, as one command and with their name (the permission prompt is their approval):")
-    print(context.command("check_backlog.py", "approve", context.path_word(ctx.spec), "--by", "[name]"))
+    name = git_name(ctx.repo)
+    print("Then run on its own, as one command (the permission prompt is their approval, and shows the name, git's "
+          "user name):" if name else "Git has no user name here: in one question, ask them to approve and for the name "
+          "to record. Then run on its own, as one command with that name (the permission prompt is their approval):")
+    print(context.command("check_backlog.py", "approve", context.path_word(ctx.spec), "--by",
+                          shlex.quote(name) if name else "[name]"))
     print(f"Nothing is built before it. An edit of spec.md or plan.md voids it: run brief again.\n"
           f"after their Allow: {context.stage_command('build')}")
 
@@ -161,6 +173,7 @@ def lock(args):
         print("Commit the tests alone (no production code), each command on its own:")
         print(context.command("loop_gate.py", "check", "commit"))
         print("git add -- " + (context.words(pending) or "[the test files]"))
+        print(context.NO_ATTRIBUTION)
         print(f"git commit -s -m 'test: {ctx.feature} T01 tests: {context.title(ctx)}'")
         print(f"then: {context.stage_command('lock', '[--also fixture-or-runner-config]', '[--pin file]')}")
         return 0

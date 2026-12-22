@@ -3,6 +3,7 @@
 `ship` records the security trigger, asks for the close review when it says so, runs the gate's pull request check and
 writes the pull request body; the lead runs the push and `gh pr create` itself, where the gate reads them.
 """
+import glob
 import os
 import re
 import tempfile
@@ -184,6 +185,16 @@ def ci(args):
     return 0
 
 
+def open_notes(ctx):
+    """Return the non-blocking notes of the saved reviews, for a `done` that names none, or `none`."""
+    notes = []
+    for found in sorted(glob.glob(os.path.join(glob.escape(ctx.spec), ".run", "handoff", "*", "findings-*.md"))):
+        notes += [line.strip().removeprefix("non-blocking:").strip() for line in read_text(found).splitlines()
+                  if line.strip().startswith("non-blocking:")]
+    notes = list(dict.fromkeys(notes))
+    return f"{len(notes)}: " + "; ".join(notes) if notes else "none"
+
+
 def done(args):
     """Hand over: the gate's check once more, the summary, the kept log, and `.run/` removed."""
     ctx = context.load(args.repo)
@@ -193,7 +204,7 @@ def done(args):
         stop("the pull request must carry a record for its current commit; fix that first")
     detail = ["--ci-detail", args.ci_detail] if args.ci_detail else []
     summary(ctx, "--result", f"PR open #{args.pr}, {POLICY}, verified {context.head(ctx.repo)[:12]}", "--ci-state",
-            args.ci, *detail, "--left-open", args.left_open or "none")
+            args.ci, *detail, "--left-open", args.left_open or open_notes(ctx))
     context.run("collect_run_summary.py", "progress", ctx.spec, "--repo", ctx.repo, "--render", "--stage", "ship",
                 "--set-pull-request", str(args.pr), "--set-merge-policy", POLICY, repo=ctx.repo)
     code, out = context.run("keep_run_log.py", ctx.spec, repo=ctx.repo)

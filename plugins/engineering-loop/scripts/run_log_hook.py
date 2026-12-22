@@ -166,6 +166,9 @@ def post(call, args):
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
     args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
+    if args.agent == "critic-agent" and not args.findings_file:
+        from run_log_reply import critic_counts
+        args.blocking, args.non_blocking = critic_counts(call) or (None, None)
     return returned(args, duration(call, args, events), events)[0], 0
 
 
@@ -179,8 +182,8 @@ def notice(text, code=0):
 
 
 def main(argv=None, stdin=None):
-    """Run the hook for the event in argv[0] (pre, post, stop or handback); exit 0, or 2 for a reached budget, a missing model
-    or an unreadable run log."""
+    """Run the hook for the event in argv[0] (pre, post, stop or handback); exit 0, or 2 for a reached budget, a
+    missing model or an unreadable run log."""
     event = (argv if argv is not None else sys.argv[1:])[:1]
     if stdin is None:
         from loop_md import stdin_text  # UTF-8 whatever the console's code page is

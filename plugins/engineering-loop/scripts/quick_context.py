@@ -49,6 +49,10 @@ def run(script, *args, repo, stdin=None):
     return done.returncode, done.stdout + done.stderr
 
 
+NO_ATTRIBUTION = ("The commit hook refuses a line that credits a model or links an agent session: commit with "
+                  "the message exactly as printed, nothing added.")
+
+
 def path_word(*parts):
     """Return a path as one shell word, quoted when it holds a space or anything a shell reads."""
     return shlex.quote(shown_path(*parts))
