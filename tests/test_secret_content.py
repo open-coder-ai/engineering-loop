@@ -11,7 +11,7 @@ import gate_base  # noqa: E402
 import gate_gitrepo_paths  # noqa: E402
 import gate_rules_refs  # noqa: E402
 import loop_gate  # noqa: E402
-from guard_checks import secret_content  # noqa: E402
+from guard_checks import public_pem  # noqa: E402
 from guard_checks.base import ChangedFile  # noqa: E402
 from guard_checks.secrets import secret_file_name, secret_pattern  # noqa: E402
 
@@ -48,18 +48,18 @@ class ByContent(RepoCase):
     def test_a_pem_of_public_blocks_is_not_a_secret_file(self):
         for path, text in ALLOWED:
             with self.subTest(path=path, text=text):
-                self.assertEqual(secret_content.refused([path], lambda name, text=text: [text.encode()]), [])
+                self.assertEqual(public_pem.refused([path], lambda name, text=text: [text.encode()]), [])
                 self.assertEqual(self.change(path, text), [])
 
     def test_everything_else_stays_refused(self):
         for path, text in REFUSED:
             with self.subTest(path=path, text=text):
-                self.assertEqual(secret_content.refused([path], lambda name, text=text: [text.encode()]), [path])
+                self.assertEqual(public_pem.refused([path], lambda name, text=text: [text.encode()]), [path])
                 self.assertEqual(len(self.change(path, text)), 1)
 
     def test_a_file_that_cannot_be_read_is_refused(self):
-        self.assertEqual(secret_content.refused(["a.pem"], lambda name: [None]), ["a.pem"])
-        self.assertEqual(secret_content.refused(["a.pem"], lambda name: []), ["a.pem"])
+        self.assertEqual(public_pem.refused(["a.pem"], lambda name: [None]), ["a.pem"])
+        self.assertEqual(public_pem.refused(["a.pem"], lambda name: []), ["a.pem"])
 
     def test_a_refusal_by_name_says_the_way_out(self):
         for said in (gate_base.secret_refusal([".env.test"], "would be added")[0],

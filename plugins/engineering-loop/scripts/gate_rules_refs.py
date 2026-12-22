@@ -6,7 +6,7 @@ import gate_folders
 import gate_layout2
 import loop_paths
 import project_verify
-from guard_checks import secret_content
+from guard_checks import public_pem
 import verify_record
 from gate_base import CannotCheck, git, head_branch, names, read, secret_refusal, specs_paths
 from gate_gitrepo import default_names
@@ -43,12 +43,12 @@ def base_commit(repo, paths, head="HEAD", item=None):
 
 def rule_no_secret_files(repo, base=None, head="HEAD"):
     """Refuse a secret-named file this commit adds or renames to, or, given a base, that a commit in base..head did.
-    secret_content reads the names: one in secret_files.json's by_content is refused only for what the file holds.
+    A *.pem is refused only for what it holds (guard_checks.public_pem).
     """
     if base is not None:
-        found = secret_content.ranged(repo, base, head)
+        found = public_pem.ranged(repo, base, head)
         return secret_refusal(found, f"were added by the commits in {base[:7]}..{head[:7]}")
-    found = secret_content.pending(repo)
+    found = public_pem.pending(repo)
     return secret_refusal(found, "would be added by this commit")
 
 
