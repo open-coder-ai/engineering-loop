@@ -169,7 +169,7 @@ class Printed(StateGateBase):
             gate = shlex.quote(os.path.abspath(loop_gate.__file__))
             write(hooks, name, f"#!/bin/sh\n{loop_gate.HOOK_MARK}\n"
                   f"# engineering-loop git hook version: 0\nGATE={gate}\n")
-            os.chmod(os.path.join(hooks, name), 0o755)
+            os.chmod(os.path.join(hooks, name), 0o700)
         subprocess.run(["git", "init", "-q", repo], check=True)
         with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
             loop_gate.git_hooks(mock.Mock(repo=repo, action="status"))
