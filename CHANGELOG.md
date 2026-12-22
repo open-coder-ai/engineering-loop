@@ -9,6 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.136.
+
+- Small path: a small addition (an option, a function, a new field in JSON output) may take it now, and so may the fix
+  of a wrong result or a clearer error message. The brief says what it adds or corrects. Still not small: something
+  public removed or renamed, a changed default, a call that works today now failing or answering differently, an
+  endpoint, sign-in, secrets, stored data, money, CI, config or a new kind of dependency.
+- The loop gate no longer refuses a `for` loop that only reads written-out plugin files. Still refused: a loop that
+  could write.
+
 Version 0.3.135.
 
 - The plugin starts git and gh only from an absolute PATH folder outside the current folder and the project.

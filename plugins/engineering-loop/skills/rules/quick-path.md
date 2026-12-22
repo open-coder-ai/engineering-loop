@@ -70,9 +70,9 @@ and working files live in the specs repo only.
 the critic agent reads them cold, and its sealed review is checked, with one fix round.
 **Not small**: tell the person the reasons, offer the full path and wait. Never switch silently and never trim the
 request to fit.
-**The person approves**: show the brief in plain words (goal, requirements, the files declared, assumed items, every
-critic finding, none stops them), then run the printed `check_backlog.py approve` command on its own. Their Allow is the
-approval; nothing is built before it.
+**The person approves**: show the brief in plain words (goal, `Adds:`/`Corrects:` lines, requirements, the files declared, assumed items,
+every critic finding, none stops them), then run the printed `check_backlog.py approve` command on its own. Their Allow
+is the approval; nothing is built before it.
 
 ## 3. Build
 `Q build`, then as printed. First the baseline. The builder writes the tests only; you run them and record each red run

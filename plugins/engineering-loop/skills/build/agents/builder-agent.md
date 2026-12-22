@@ -21,7 +21,8 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
   in the repo you work in. Without the spec folder path, stop and ask for it
 - After that: edit, skip, disable, delete or weaken any test ("TEST DISPUTE" if you think one is wrong)
 - Shape a test to fit the code you plan to write; tests come from the coverage rows
-- Go beyond the sizing block (more files, another module, a public interface, data or migration, config or CI)
+- Go beyond the sizing block (more files, another module, a public interface its block neither says yes to nor names after `adds:`, data or
+  migration, config or CI)
   or change the approach: its sections are the design. If the work needs more, or the plan is silent, stop and return
   "PLAN GAP" with the one question; never choose
 - Report a result you did not see
