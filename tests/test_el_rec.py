@@ -266,6 +266,17 @@ class PluginSkew(unittest.TestCase):
             handle.write(plugin_skew.hash_text(target))
         return target
 
+    def test_stray_files_a_tool_leaves_are_not_skew_and_a_real_extra_file_still_is(self):
+        target = self.copy()
+        for rel in (".DS_Store", "scripts/.DS_Store", ".pytest_cache/v/cache/x", "scripts/Thumbs.db"):
+            os.makedirs(os.path.dirname(os.path.join(target, rel)), exist_ok=True)
+            with open(os.path.join(target, rel), "w", encoding="utf-8") as handle:
+                handle.write("x")
+        self.assertEqual(plugin_skew.check(target)[0], 0)
+        with open(os.path.join(target, "scripts", "stray.py"), "w", encoding="utf-8") as handle:
+            handle.write("x = 1\n")
+        self.assertEqual(plugin_skew.check(target)[0], 1)
+
     def test_an_install_that_matches_is_none(self):
         code, line = plugin_skew.check(self.copy())
         self.assertEqual((code, line.startswith("plugin skew: none (all ")), (0, True), line)

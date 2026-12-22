@@ -16,6 +16,7 @@ import loop_gate  # noqa: E402
 import person_step  # noqa: E402
 import run_trace  # noqa: E402
 import run_trace_text
+import run_trace_trace  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "run_trace")
 USAGE = {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -772,6 +773,38 @@ class Hostile(Item):
         self.assertEqual(len([line for line in out.splitlines() if line.startswith("not read: ") and ": not JSON" in line]), 50,
                          out[:600])
         self.assertIn("not read: 450 more lines\n", out)
+
+
+class ReportFixes(unittest.TestCase):
+    """The report counts every call, every id-less message's tokens, and writes no home folder."""
+
+    def trace(self, rows):
+        """Return a Trace of the rows as one transcript of the main agent."""
+        trace = run_trace_trace.Trace()
+        trace.add(os.path.join(os.path.expanduser("~"), "t.jsonl"), "main", float("inf"), list(enumerate(rows, 1)))
+        return trace
+
+    def test_the_call_count_is_the_whole_count_when_the_rows_are_capped(self):
+        rows = [row for n in range(5) for row in call(f"2026-01-01T00:00:0{n}Z", n, f"echo {n}", "ok")]
+        with mock.patch("run_trace_trace.MAX_ROWS", 2):
+            out = "\n".join(run_trace_trace.report(self.trace(rows), "x"))
+        self.assertIn("tool calls: 5 (the first 2 shown)", out)
+        self.assertIn("tool calls: 5\n", "\n".join(run_trace_trace.report(self.trace(rows), "x")) + "\n")
+
+    def test_rows_with_no_id_each_count_their_tokens_and_a_repeated_id_counts_once(self):
+        def row(ident):
+            message = {"usage": {**USAGE, "output_tokens": 10}, "content": []}
+            if ident:
+                message["id"] = ident
+            return {"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": message}
+        self.assertEqual(self.trace([row(None), row(None), row(None)]).tokens["main"], 33)
+        self.assertEqual(self.trace([row("m1"), row("m1"), row("m1")]).tokens["main"], 11)
+
+    def test_a_path_under_home_is_written_with_a_tilde_and_one_elsewhere_is_kept(self):
+        home = os.path.expanduser("~")
+        self.assertEqual(run_trace_trace.homed(os.path.join(home, "a", "s.jsonl")), "~/a/s.jsonl".replace("/", os.sep))
+        self.assertEqual(run_trace_trace.homed("/srv/other/s.jsonl"), "/srv/other/s.jsonl")
+        self.assertNotIn(home + os.sep, "\n".join(run_trace_trace.report(self.trace([]), "x")))
 
 
 if __name__ == "__main__":
