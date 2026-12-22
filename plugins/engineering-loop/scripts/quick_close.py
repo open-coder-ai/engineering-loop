@@ -4,6 +4,7 @@ The record's own scripts do the work (verify_checkout, verify_record, save-evide
 build the agents' prompts and stop on anything that is not a pass.
 """
 import contextlib
+import json
 import os
 import re
 
@@ -13,6 +14,7 @@ import quick_prompt
 from gate_base import git
 from loop_md import read_text, stop
 
+FULL_PATH_ADVICE = re.compile(r"\s*Fix it through the plan stage[^\n]*")
 ANSWER = re.compile(r"evidence\s*\[?(\d+)\]?:\s*(fix|keep:\s*\S.*)")
 
 
@@ -62,6 +64,10 @@ def verify(args):
     roles = read_text(expected).split() if os.path.exists(expected) else []
     if not roles or not all(os.path.exists(quick_prompt.target_path(ctx, role)) for role in roles):
         stop(f"the task's review is not saved; run: {context.stage_command('review')}")
+    held = os.path.join(ctx.spec, ".run", "prompts", "reviewed")
+    rounds = json.loads(read_text(held))["ci_rounds"] if os.path.exists(held) else 0
+    if len(context.events(ctx, "fix-round", stage="ship")) == rounds:  # no CI fix since the review
+        quick_check.require_review_holds(ctx)
     record_task(ctx)
     code, out = context.run("verify_checkout.py", "prepare", repo=ctx.repo)
     print(out.strip())
@@ -105,7 +111,7 @@ def sealed(args):
         stop("setup or tests changed candidate files: discard this result, keep the checkout, run verify again")
     for words in (("seal", ctx.spec), ("check", ctx.spec, "--pr")):
         code, out = context.run("verify_record.py", *words, repo=ctx.repo)
-        print(out.strip())
+        print(FULL_PATH_ADVICE.sub("", out).strip())
         if code and words[0] == "check" and re.search(r"(?im)\|\s*fail\s*\|", read_text(
                 os.path.join(ctx.spec, "verify.md"))):
             return verify_fail(ctx, "verify: a requirement failed")
@@ -168,6 +174,7 @@ def passed(ctx):
             stop("the guard scan blocks or did not run: a blocking row is a verify fail; never read an error as clean")
     if git(ctx.repo, "ls-files", ".chock").strip():
         print("Chock is at the repo level: run `chock check`, add its result to verify.md; a failure is a fail.")
+    quick_check.take_snapshot(ctx)  # verified as it is: a later change needs a review or a CI round again
     context.commit_specs(ctx, "verify", "verify.md")
     code, out = context.run("verify_checkout.py", "clean", ctx.checkout, repo=ctx.repo)
     print(out.strip())

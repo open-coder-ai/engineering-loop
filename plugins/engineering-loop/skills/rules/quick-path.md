@@ -90,7 +90,8 @@ You never waive a security finding, and never build or ship with one open. A fix
 `Evidence:` lines matching the output goes back to the same agent. After a fix: `Q check-task`, `Q review`.
 Blocking findings left after the last round, none of them security: one more round, then list each as open in the pull
 request. Tests still failing after the rounds: the task failed; do not ship.
-When nothing blocks, commit with the printed commands.
+When nothing blocks, commit with the printed commands. `review` and `verify` refuse a
+diff changed since the reviewers were asked: `Q check-task` again. A clean merge of the default branch is no change.
 
 ## Stop and ask the person
 Stop, say what happened in plain words, and ask, when any of these holds. Never widen the brief yourself.
@@ -118,7 +119,8 @@ their step: `close_review.py accept-finding`); every finding is listed in the pu
 head in the background (Claude Code: the Monitor tool, 30 minutes):
 `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
 Never ran: say `CI: not run`, never passing. Still pending after 30 minutes: report it. A failure in checkout, setup or
-the runner alone: `gh run rerun [id] --failed`, once. Any other: `Q ci --run-id [id]`, at most three rounds.
+the runner alone: `gh run rerun [id] --failed`, once. Any other:
+`Q ci --run-id [id]`, at most three rounds. Its fix is checked and verified, not reviewed again.
 While the pull request is open: `git fetch`; a moved default branch is
 merged (never rebased) and verified again, and a conflict there is `git merge --abort` and the person's. Read a comment
 only when its author passes `check_author.py [owner/repo] [login]` or is you (`gh api user --jq .login`), scrubbed;

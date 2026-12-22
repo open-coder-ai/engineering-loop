@@ -5,6 +5,7 @@ saves their replies (run-log hook's copy), lists what blocks and, when nothing d
 """
 import json
 import os
+import tempfile
 
 import project_guard
 import quick_context as context
@@ -12,6 +13,7 @@ import quick_prompt
 import quick_record
 from check_sizing import changed_files, is_test
 from collect_run_summary_findings import blocking_lines
+from gate_base import git
 from loop_md import clean_text, is_build_output, read_text, stop, tracked_at, write_atomic
 
 ROUNDS = 3
@@ -51,6 +53,68 @@ def checks(ctx):
         failed = failed or bool(code)
         said.append(out.strip())
     return failed, "\n".join(said)
+
+
+def blob(ctx, spec):
+    """Return the object id of a rev:path, or None when there is none."""
+    return (git(ctx.repo, "rev-parse", "--verify", "--quiet", spec, check=False) or "").strip() or None
+
+
+def content(ctx, name):
+    """Return the object id of a work-tree file, written to the object store; None when it is not there."""
+    if not os.path.lexists(os.path.join(ctx.repo, name)):
+        return None
+    return git(ctx.repo, "hash-object", "-w", "--", name).strip()
+
+
+def merged(ctx, ours, old, new):
+    """Return the id of a clean three-way merge of the reviewed file with what the base gained, else None."""
+    if not (ours and old and new):
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for label, oid in (("ours", ours), ("old", old), ("new", new)):
+            paths.append(os.path.join(folder, label))
+            with open(paths[-1], "wb") as handle:
+                handle.write(context.raw(ctx.repo, "cat-file", "blob", oid))
+        done = context.process(["git", "merge-file", "-q", *paths], folder)
+        return None if done.returncode else git(ctx.repo, "hash-object", "-w", "--", paths[0]).strip()
+
+
+def snapshot_path(ctx):
+    """Return the file that keeps what the reviewers were asked to read."""
+    return os.path.join(ctx.spec, ".run", "prompts", "reviewed")
+
+
+def take_snapshot(ctx):
+    """Keep the base and each changed file's content as the reviewers are asked to read them."""
+    held = {"base": ctx.base, "ci_rounds": len(context.events(ctx, "fix-round", stage="ship")),
+            "files": {name: content(ctx, name) for name in diff_files(ctx)}}
+    os.makedirs(os.path.dirname(snapshot_path(ctx)), exist_ok=True)
+    write_atomic(snapshot_path(ctx), json.dumps(held) + "\n")
+
+
+def changed_since_review(ctx):
+    """Return the files that are no longer what the reviewers were asked to read. A clean merge of the default
+    branch is not a change."""
+    held = json.loads(read_text(snapshot_path(ctx)))
+    before = held["files"]
+    now = diff_files(ctx)
+    found = sorted(set(before) ^ set(now))
+    for name in sorted(set(before) & set(now)):
+        current = content(ctx, name)
+        if current != before[name] and (current is None or current != merged(
+                ctx, before[name], blob(ctx, f"{held['base']}:{name}"), blob(ctx, f"{ctx.base}:{name}"))):
+            found.append(name)
+    return found
+
+
+def require_review_holds(ctx):
+    """Stop when the diff is not the one the reviewers were asked to read."""
+    changed = changed_since_review(ctx) if os.path.exists(snapshot_path(ctx)) else ["(no review was asked)"]
+    if changed:
+        stop(f"changed since the review was asked: check-task again ({', '.join(map(clean_text, changed))}): "
+             + context.stage_command("check-task", "--tests", "'[line]'"))
 
 
 def fix_message(ctx, name, text):
@@ -99,6 +163,7 @@ def check(args):
         print("Start both in one message; give neither the other's findings.")
         expected.append("security")
     write_atomic(os.path.join(*paths), " ".join(expected) + "\n")
+    take_snapshot(ctx)
     print(f"then: {context.stage_command('review')}")
     return 0
 
@@ -134,6 +199,7 @@ def commit_commands(ctx):
 def review(args):
     """Save the reviewers' replies; route what blocks, or print the commit commands."""
     ctx = context.load(args.repo)
+    require_review_holds(ctx)
     if args.reproduced is not None:
         context.record(ctx, "finding-check", "--task", "T01", "--reproduced", str(args.reproduced),
                        "--security-routed", str(args.security_routed or 0), "--sent-back", str(args.sent_back or 0))

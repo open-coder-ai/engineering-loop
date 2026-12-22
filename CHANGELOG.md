@@ -23,6 +23,10 @@ Version 0.3.132.
   brief.
 - Fix: since 0.3.129, a quick run in a named folder did not record its writer agent: it runs before `spec.md`, so
   the budget did not count it. The run-log hook now takes a folder with `feature.md` as a spec folder.
+- A quick run no longer counts work merged by others as its own: the stage commands, `quick_build.py` and the gate's
+  quick rules take the merge base with origin's default branch once it holds the recorded base.
+- `review` and `verify` refuse a diff changed since the reviewers were asked to read it; a clean merge of the default
+  branch is no change, and a CI fix is checked and verified without a new task review.
 
 Version 0.3.131.
 

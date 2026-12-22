@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import loop_paths
 import model_choice
+import quick_build
 import quick_record
 import run_models
 from gate_base import git
@@ -31,6 +32,12 @@ def process(argv, cwd, timeout=600, stdin=None):
     argv, env = loop_paths.harden(argv, cwd)
     return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           input=stdin, check=False, timeout=timeout)
+
+
+def raw(repo, *args):
+    """Return the bytes a git command prints."""
+    argv, env = loop_paths.harden(["git", "-C", repo, *args])
+    return subprocess.run(argv, env=env, capture_output=True, check=True, timeout=120).stdout
 
 
 def run(script, *args, repo, stdin=None):
@@ -92,7 +99,8 @@ def load(repo=".", feature=None):
         stop(f"no quick run for {feature}; start with: {stage_command('open', feature)}")
     default = setting(paths["settings"], "Default branch").strip("[]") or "main"
     return SimpleNamespace(
-        repo=repo, branch=branch, feature=feature, spec=spec, plan=os.path.join(spec, "plan.md"), base=record["base"],
+        repo=repo, branch=branch, feature=feature, spec=spec, plan=os.path.join(spec, "plan.md"),
+        base=quick_build.present_base(repo, record["base"]),
         settings=paths["settings"], specs=paths["specs"], project=paths["project"], default=default,
         models={**settings_models(paths["settings"]), **run_models.load(spec)}, checkout=None)
 
