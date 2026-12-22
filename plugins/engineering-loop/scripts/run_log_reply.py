@@ -1,4 +1,5 @@
 """Save what a read-only agent of a quick run reports, in either form a client returns it."""
+import hashlib
 import json
 import os
 import re
@@ -60,6 +61,15 @@ def handed_back(path):
     return found
 
 
+def transcript_of(call):
+    """Return the transcript of the sub-agent an Agent call ran, as its return names it, or None."""
+    reply = call.get("tool_response")
+    said = text_of(reply.get("content") if isinstance(reply, dict) else reply)
+    agent_id = reply.get("agentId") if isinstance(reply, dict) else None
+    named = re.search(r'as a message from "([A-Za-z0-9_-]+)"', said) or AGENT_ID.search(said)
+    return agent_transcript(call.get("transcript_path"), agent_id or (named and named.group(1)))
+
+
 def reply_of(call):
     """Return the agent's report from an Agent call's PostToolUse input, or ''; never the client's delivery notice.
 
@@ -73,10 +83,7 @@ def reply_of(call):
     said = text_of(reply.get("content") if isinstance(reply, dict) else reply)
     if said and not NOTICE.search(said):
         return said
-    agent_id = reply.get("agentId") if isinstance(reply, dict) else None
-    agent_id = agent_id or (AGENT_ID.search(said).group(1) if AGENT_ID.search(said) else None)
-    named = re.search(r'as a message from "([A-Za-z0-9_-]+)"', said)
-    return handed_back(agent_transcript(call.get("transcript_path"), agent_id or (named and named.group(1))))
+    return handed_back(transcript_of(call))
 
 
 def critic_counts(call):
@@ -92,17 +99,64 @@ def critic_counts(call):
     return blocking, len(findings) - blocking
 
 
-def save(fields, text):
+def digest(text):
+    """Return the hash a taken report is remembered by."""
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def taken_path(spec):
+    """Return the file that notes, for each reply file, the agent's transcript and the report last taken from it."""
+    return os.path.join(spec, ".run", "agents-taken.json")
+
+
+def taken(spec):
+    """Return that note, or {} when it cannot be read."""
+    try:
+        with open(taken_path(spec), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def note(spec, name, transcript, text):
+    """Note where the agent behind a reply file writes; with no transcript, forget it."""
+    from loop_md import write_atomic
+    held = taken(spec)
+    if transcript:
+        held[name] = {"transcript": transcript, "taken": digest(handed_back(transcript) or text)}
+    elif held.pop(name, None) is None:
+        return
+    os.makedirs(os.path.dirname(taken_path(spec)), exist_ok=True)
+    write_atomic(taken_path(spec), json.dumps(held) + "\n")
+
+
+def refresh(spec, reply):
+    """Write `reply` again when its agent has handed back a later report than the one taken: the Agent hook sees an
+    agent's first return only, not what it hands back when it is resumed."""
+    from loop_md import write_atomic
+    name = os.path.basename(reply)
+    held = taken(spec).get(name)
+    if not isinstance(held, dict) or os.path.islink(reply):
+        return
+    text = handed_back(held.get("transcript"))
+    if text and digest(text) != held.get("taken"):
+        write_atomic(reply, text + "\n")
+        note(spec, name, held["transcript"], text)
+
+
+def save(fields, text, transcript=None):
     """On a quick run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
     import quick_record
     from loop_md import write_atomic
     spec = fields["spec"]
     if not quick_record.is_quick(spec):
         return []
+    name = "reply-" + (os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md")
+    note(spec, name, transcript, text)
     if not text:
         return [NO_REPORT]
-    name = os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md"
-    path = os.path.join(spec, ".run", "reply-" + name)
+    path = os.path.join(spec, ".run", name)
     if os.path.islink(path):
         return [f"run-log: reply not saved, {path} is a link"]
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -121,18 +175,4 @@ def keep_reply(call, hook):
         return []
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     fields = hook.run_log_line(tool.get("prompt"))
-    return save(fields, reply_of(call)) if replying(fields) else []
-
-
-def keep_handback(call, hook):
-    """Save a report a sub-agent hands back (its SubagentHandback call), a resumed agent's too: the Agent hook sees
-    only the first return. The agent's RUN-LOG line is in the first message of its own transcript."""
-    given = call.get("tool_input")
-    message = given.get("message") if isinstance(given, dict) else None
-    path = agent_transcript(call.get("transcript_path"), call.get("agent_id"))
-    if not isinstance(message, str) or not path:
-        return []
-    first = next((row for row in rows(path) if row.get("type") == "user"), None)
-    prompt = text_of(first["message"].get("content")) if first and isinstance(first.get("message"), dict) else ""
-    fields = hook.run_log_line(prompt)
-    return save(fields, message.strip()) if replying(fields) else []
+    return save(fields, reply_of(call), transcript_of(call)) if replying(fields) else []

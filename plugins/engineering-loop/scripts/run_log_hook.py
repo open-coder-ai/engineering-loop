@@ -182,8 +182,8 @@ def notice(text, code=0):
 
 
 def main(argv=None, stdin=None):
-    """Run the hook for the event in argv[0] (pre, post, stop or handback); exit 0, or 2 for a reached budget, a
-    missing model or an unreadable run log."""
+    """Run the hook for the event in argv[0] (pre, post or stop); exit 0, or 2 for a reached budget, a missing model
+    or an unreadable run log."""
     event = (argv if argv is not None else sys.argv[1:])[:1]
     if stdin is None:
         from loop_md import stdin_text  # UTF-8 whatever the console's code page is
@@ -192,16 +192,9 @@ def main(argv=None, stdin=None):
         call = read_call(stdin.read())
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     fields = run_log_line(tool.get("prompt"))
-    if event not in (["pre"], ["post"], ["stop"], ["handback"]):
+    if event not in (["pre"], ["post"], ["stop"]):
         return 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    if event == ["handback"]:
-        try:
-            import run_log_reply
-            said = run_log_reply.keep_handback(call, sys.modules[__name__])
-        except BaseException as error:  # noqa: BLE001  a fault here must not stop the agent's report
-            said = [f"run-log: reply not saved ({type(error).__name__})"]
-        return notice("; ".join(said)) if said else 0
     closed = back.close_finished(call, sys.modules[__name__])
     if event == ["stop"] or fields is None:  # a call that is not a loop agent's: nothing of its own to record
         return notice("; ".join(closed)) if closed else 0

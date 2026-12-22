@@ -13,6 +13,7 @@ import check_coverage_quick as critic
 import quick_build
 import quick_context as context
 import quick_prompt
+import run_log_reply
 import quick_record
 from gate_base import git
 from loop_md import read_text, section, stop, write_atomic
@@ -28,7 +29,8 @@ def critic_reply(ctx):
         critic.parse(review)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
-             "Send the same critic agent this line (SendMessage), write its new reply to that file, run brief again")
+             "Send the same critic agent this line (SendMessage) and run brief again; only if it is refused "
+             "unchanged, write its new reply to that file first")
     write_atomic(critic.review_path(ctx.spec), json.dumps(review) + "\n")
     os.remove(path)
     code, out = context.run("check_coverage.py", ctx.spec, "--seal-critic", repo=ctx.repo)
@@ -67,6 +69,8 @@ def brief(args):
               + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
         return 1
     if not current_review(ctx):
+        if os.path.exists(quick_prompt.reply_path(ctx, "critic")):
+            run_log_reply.refresh(ctx.spec, quick_prompt.reply_path(ctx, "critic"))
         if not os.path.exists(quick_prompt.reply_path(ctx, "critic")):
             quick_prompt.agent(ctx, "critic")
             print(f"then: {context.stage_command('brief')}")

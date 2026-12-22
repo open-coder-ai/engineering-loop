@@ -69,29 +69,37 @@ class Reports(Walk):
         self.assertFalse(os.path.exists(reply))
         self.assertIn("reply not saved, this client delivered the report in a form this hook does not read", out)
 
-    def test_a_resumed_agents_hand_back_replaces_its_refused_report(self):
+    def test_a_resumed_agents_report_replaces_its_refused_one(self):
         spec, call, reply = self.reviewing()
-        session = self.transcripts(call["tool_input"]["prompt"], "Looks good.")
+        prompt = call["tool_input"]["prompt"]
+        session = self.transcripts(prompt, "Looks good.")
         self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "agentId": "a0b1c2d3"},
                       transcript_path=session)
         self.assertIn("REFUSED: nothing saved", self.q("review", code=2))
-        back = {"tool_name": "SubagentHandback", "tool_input": {"message": CLEAN}, "agent_id": "a0b1c2d3",
-                "transcript_path": session, "cwd": self.repo}
-        self.hook("handback", back, "PreToolUse")
-        self.assertEqual(read(reply), CLEAN)
+        self.assertIn("REFUSED: nothing saved", self.q("review", code=2))  # nothing new handed back: still refused
+        self.transcripts(prompt, "Looks good.", CLEAN)  # resumed: it hands back again, and no hook sees that
         self.assertIn("nothing blocking", self.q("review"))
         self.assertEqual(read(spec, ".run", "handoff", "T01", "findings-review.md").strip(), CLEAN.strip())
 
-    def test_a_hand_back_that_is_not_a_reviewers_is_not_kept(self):
+    def test_a_saved_review_is_not_replaced_by_a_later_hand_back(self):
+        spec, call, reply = self.reviewing()
+        prompt = call["tool_input"]["prompt"]
+        session = self.transcripts(prompt, CLEAN)
+        self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "agentId": "a0b1c2d3"},
+                      transcript_path=session)
+        self.assertIn("nothing blocking", self.q("review"))
+        self.transcripts(prompt, CLEAN, "stands: an answer to a send-back, not a review")
+        self.assertIn("nothing blocking", self.q("review"))
+        self.assertEqual(read(spec, ".run", "handoff", "T01", "findings-review.md").strip(), CLEAN.strip())
+        self.assertFalse(os.path.exists(reply))
+
+    def test_an_agent_id_that_is_no_file_name_reads_nothing(self):
         _, call, reply = self.reviewing()
-        other = call["tool_input"]["prompt"].replace("agent=reviewer-agent", "agent=builder-agent")
-        back = {"tool_name": "SubagentHandback", "tool_input": {"message": CLEAN}, "agent_id": "a0b1c2d3",
-                "cwd": self.repo}
-        self.hook("handback", {**back, "transcript_path": self.transcripts(other)}, "PreToolUse")
+        session = self.transcripts(call["tool_input"]["prompt"], CLEAN)
+        out = self.returned(call, {"content": [{"type": "text", "text": NOTICE.replace("a0b1c2d3", "..")}],
+                                   "agentId": "../../x"}, transcript_path=session)
         self.assertFalse(os.path.exists(reply))
-        session = self.transcripts(call["tool_input"]["prompt"])
-        self.hook("handback", {**back, "agent_id": "../../x", "transcript_path": session}, "PreToolUse")
-        self.assertFalse(os.path.exists(reply))
+        self.assertIn("reply not saved", out)
 
 
 del Walk  # not this module's tests
