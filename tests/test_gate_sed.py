@@ -110,6 +110,41 @@ class Sed(PluginRoot):
         for command in honest:
             self.assertEqual(self.judged(command, root), [], command)
 
+    def test_words_inside_a_pattern_a_replacement_or_a_text_are_not_commands(self):
+        refused_on_0_3_138 = (
+            "sed 's#/home/users/bob/projects/engine/##' f", "sed 's#docs/en/api/errors#x#' f",
+            "sed 's#^plugins/a/b/engine/##' f", "sed -i 's/old/new/; s/ e / é /' f", "sed -i 's/{ e }/{ event }/' f",
+            "sed -i 's/; e = 1/; event = 1/' f", "sed -i 's/(e) => {/(event) => {/' f", "sed -i '3a e is a letter' f",
+            "sed 's/s,a,b,e/x/' f", "sed -i 's#tests/unit/#tests/e2e/#' f", "sed -i 's#class/a/#b/e2e/#' f",
+            "grep -rn x src | sed 's#/tmp/s/746/scratchpad/engine/##'")
+        honest = (
+            "sed 's/x => e.target/x => event.target/' f", "sed -i 's/onClick={e => f(e)}/onClick={f}/' f",
+            "sed -i 's#src/e/index#src/s/index#' f", "sed 's#/usr/share/e2e/s/w /out#x#' f",
+            "sed -i 's/function (e) { w = 1; e() }/x/' f", "sed -i '1i // e: see w below' f",
+            "sed -i 's/a/b/\ni\\\ne = 1\\\nw /etc/x' f", "sed -i '/^}/c\\\nexport default e' f",
+            "sed 'y/sew/abc/;p' f", "sed 's|a/e|b/w|g' f", "sed 's,x,s/y/z/e,' f", "sed 's;e;w;' f",
+            "sed '\\,x/e,d' f", "sed '\\%a/w b%s//c/g' f", "sed -n '/; e/,/w x/p' f", "sed -n '/{e}/Ip' f",
+            "sed 's/[/]e/x/' f", "sed -E 's/(s|e)[[:space:]]+/\\1 /2g' f", "sed -e 'a\\' -e 'we wrote this' f",
+            "sed -e 's/a/e/' -e 's/w/s/' f", "sed --expression='s#a/e/#b#' f", "sed -ne '1~3p;/a/,+2p' f",
+            "sed -n '$!{N};P;D' f", "sed -n ':a;N;$!ba;s/e\\n/ /g;p' f", "sed '# e and w in a comment\n/x/d' f",
+            "sed 's/a/b/;/^$/d;q 0' f", "sed -i.bak 's/ e / /' f", "sed \"s/$old/e/\" f", "sed -n \"${n}p\" f",
+            "sed 's/a/b/' f 2>/dev/null")
+        for command in refused_on_0_3_138 + honest:
+            self.assertEqual(self.bash(command), "", command)
+
+    def test_a_command_behind_a_pattern_or_a_text_is_still_read(self):
+        root = self.installed()
+        script = f"{root}/scripts/loop_gate.py"
+        for form in ("s/[/]/x/w {0}", "s/a/b/;w {0}", "y/a/b/;w {0}", "# note\nw {0}", ":a;w {0}", "r in\\\nw {0}",
+                     "a x\nw {0}", "/a/Iw {0}", "0~3w {0}", "/a/,+2w {0}", "$!{{w {0}\n}}", "s/a/b/2pw {0}",
+                     "1!G;h;$!d;w {0}", "k;w {0}", "+w {0}", "~w {0}", "1~w {0}", "b x w {0}", ":a w {0}", "!#c\nw {0}",
+                     "w {0}\nM", ":a e rm {0}", "~e rm {0}", "+e rm {0}"):  # GNU sed reads each of these
+            self.assertTrue(self.judged(f"sed -n '{form.format(script)}' README.md", root), form)
+        for command in (f"sed -e 'a x' -e 'w {script}' README.md", f"sed -ne 'w {script}' README.md",
+                        f"sed --expression='w {script}' README.md", f"sed -n 's/a/b/e' README.md",
+                        "sed -n '1e' README.md", f"sed -n -e p -e 'e rm {script}' README.md"):
+            self.assertTrue(self.judged(command, root), command)
+
 
 class Long(unittest.TestCase):
     """The hook lets a command through when it runs out of time, so no sed line may take long to read."""

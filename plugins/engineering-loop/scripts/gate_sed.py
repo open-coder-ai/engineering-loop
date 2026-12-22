@@ -18,7 +18,29 @@ def prints_only(args):
         word.startswith("-") and word != "-" for word in words[1:])
 
 
-# a w or W command or flag and the file it names; an e command, after its address, and its line; the e flag of s
+# one command of a script, matched from where the last one ended; a delimiter inside [...] does not close
+_BRACKET = r"\[\^?\]?(?:\[[:.=][^\]\n]*\]|[^\]\n])*\]"
+_PATTERN = r"(?:(?!(?P=d))" + _BRACKET + r"|\\[\s\S]|(?!(?P=d))[^\\\n\[])*(?P=d)"
+_END = r"(?=[ \t\r]*(?:[;\n}#]|\Z))"
+
+
+def _at(name):
+    """Return one address as COMMAND reads it, with its own group name for a delimiter of its own."""
+    other = r"\\(?P<" + name + r">[^\\\n])(?:\\.|(?!(?P=" + name + r"))[^\\\n])*(?P=" + name + r")[IM]*"
+    plain = r"\d+(?:~\d*)?|\$|[+~]\d*"  # GNU sed takes a bare +N or ~N as an address too
+    return r"(?:" + plain + r"|/(?:" + _BRACKET + r"|\\.|[^/\\\n\[])*/[IM]*|" + other + r")"
+
+
+SKIP = re.compile(r"(?:[ \t\r\n;{}]|#[^\n]*)*")
+COMMAND = re.compile(
+    r"(?:" + _at("a") + r"(?:[ \t]*,[ \t]*(?:[+~]\d+|" + _at("b") + r"))?)?[ \t!]*"
+    r"(?:s(?P<d>[^\\\n])" + _PATTERN + r"(?:\\[\s\S]|(?!(?P=d))[^\\\n])*(?P=d)(?P<flags>[gpiImMe\d]*)"
+    r"(?:[wW][ \t]*(?P<also>[^\n]+)|" + _END + r")"
+    r"|y(?P<y>[^\\\n])(?:(?:\\[\s\S]|(?!(?P=y))[^\\\n])*(?P=y)){2}" + _END
+    + r"|[wW][ \t]*(?P<name>[^\n]+)|e(?P<line>[^\n]*)"
+    r"|[aic](?:\\[\s\S]|[^\\\n])*\\?|[rR][^\n]*|[btTv:][ \t]*[^;\s]*|[qQlL][ \t]*\d*" + _END  # a label ends at a blank
+    + r"|[=dDgGhHnNpPxzF]" + _END + r"|[{}]|#[^\n]*)")
+# where a script cannot be followed, these three say whether it may write or run something
 WRITES = re.compile(r"(?<![A-Za-z\d])[gpiImMe\d]*[wW](?=\s|[./~])(?P<name>[^\n]*)")
 RUNS = re.compile(r"(?:^|[;{}\n])[ \t!]*(?:" + _ADDRESS + r"(?:," + _ADDRESS + r")?[ \t!]*)?e(?![\w/])(?P<line>[^\n]*)")
 FLAGGED = re.compile(r"s([^\\\n\s\w])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[gpiImMw\d]*e")
@@ -34,15 +56,59 @@ def script_texts(args):
     return None if sum(len(word) for word in args if word in texts) > LONGEST else texts  # texts holds pieces too
 
 
+def scripts(args):
+    """Return sed's scripts in the order it joins them: every -e, else the first operand; -f names a file instead."""
+    found, operands, named, words = [], [], False, iter(args)
+    for word in words:
+        if word == "--":
+            operands += words
+        elif word.startswith("--"):
+            name, given, value = word.partition("=")
+            if name in ("--expression", "--file", "--line-length"):
+                value = value if given else next(words, "")
+                found += [value] if name == "--expression" else []
+                named = named or name != "--line-length"
+        elif re.match(r"\d*[<>]", word):  # a redirection, and its target when that is the next word
+            if re.fullmatch(r"\d*[<>]+&?", word):
+                next(words, "")
+        elif word.startswith("-") and word != "-":
+            flag = re.search(r"[efil]", word)
+            if flag and flag[0] != "i":  # what follows -i is its suffix
+                value = word[flag.end():] or next(words, "")
+                found += [value] if flag[0] == "e" else []
+                named = named or flag[0] != "l"
+        else:
+            operands.append(word)
+    return found if named else operands[:1]
+
+
+def follow(script):
+    """Return (names written, e lines, whether an s runs what it makes, whether all of it was followed) of a script read
+    command by command from its start. sed opens a w file before it sees a later fault, so those read so far count."""
+    written, lines, runs, at = [], [], False, SKIP.match(script).end()
+    while at < len(script):
+        found = COMMAND.match(script, at)
+        if not found:
+            return written, lines, runs, False
+        written += [name.strip() for name in (found["name"], found["also"]) if name]
+        lines += [] if found["line"] is None else [found["line"].strip()]
+        runs = runs or "e" in (found["flags"] or "")
+        at = SKIP.match(script, found.end()).end()
+    return written, lines, runs, True
+
+
 def acts(args):
     """Return (files a sed script writes, commands its e lines run, whether it runs what it reads), from its text."""
     texts = script_texts(args)
-    if texts is None:
+    script = "\n".join(scripts(args))
+    if texts is None or len(script) > LONGEST:
         return [], [], True
-    written = [found["name"].strip() for text in texts for found in WRITES.finditer(text)]
-    lines = [found["line"].strip() for text in texts for found in RUNS.finditer(text)]
-    unread = "" in lines or any(FLAGGED.search(text) for text in texts)
-    return [name for name in written if name and not name.startswith("/dev/std")], [x for x in lines if x], unread
+    written, lines, runs, followed = follow(script)
+    if not followed:  # the names the patterns see are judged too, so the refusal can say which file
+        written += [found["name"].strip() for text in texts for found in WRITES.finditer(text)]
+        runs = runs or any(pattern.search(text) for pattern in (WRITES, RUNS, FLAGGED) for text in texts)
+    written = [name for name in written if name and not name.startswith("/dev/std")]
+    return written, [line for line in lines if line], runs or "" in lines
 
 
 def unread_operand(args, source):
