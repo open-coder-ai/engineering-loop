@@ -5,9 +5,11 @@ Usage: check_settings.py check [--repo REPO] [--specs SPECS] [--file FILE]
 
 `check` is run by setup after it writes the file and by the run skill at step 0, before anything is written. Required
 lines: Production repo, Default branch, Merge policy, Models (all four groups named; a group may still be unset, the run
-asks for it at step 0b), Commit subjects and Budget per run (--quick: only the lines a quick run reads). Exit 0: the file has them all. Exit 1:
-a line is missing or reads wrong; each is printed with the template's own line for it. Exit 2: the file or the specs repo cannot be
-found. `template` prints the settings template, for a session that cannot read the plugin folder.
+asks for it at step 0b), Commit subjects and Budget per run (--quick: only the lines a quick run reads). Exit 0: the
+file has them all. Exit 1: a line is missing or reads wrong; each is printed with the template's own line for it. Exit
+2: the file or the specs repo cannot be found. `template` prints the settings template, for a session that cannot
+read the
+plugin folder.
 """
 import argparse
 import contextlib

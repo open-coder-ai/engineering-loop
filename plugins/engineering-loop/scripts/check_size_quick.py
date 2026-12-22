@@ -59,5 +59,6 @@ def findings(spec_text, plan_text):
         except SystemExit:
             found.append(f"{task}: its sizing block cannot be read (fill it in as the plan template says)")
             continue
-        found += [f"{task}: {why}" for why in block_findings(block) + risk_findings("\n".join(task_entry(plan_text, task)))]
+        entry = "\n".join(task_entry(plan_text, task))
+        found += [f"{task}: {why}" for why in block_findings(block) + risk_findings(entry)]
     return found

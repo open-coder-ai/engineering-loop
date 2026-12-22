@@ -3,8 +3,8 @@
 The critic agent writes .run/critic-review.json: {"stage": "quick", "tasks": [{"id": "T01"}], "findings": [{"where":
 "T01", "text": "...", "blocking": true}], "verdict": "ok" | "gaps"}. `--seal-critic` binds it to the sha256 of spec.md
 and plan.md; any edit of either makes the review stale, as an edit of plan.md does the plan reviewer's. `--quick` is
---stage plan with that review in place of the plan reviewer's, and with check_size_quick.py's rule on top: one small, low-risk task. A
-missing or stale review is refused; its findings are not: the person reads them with the brief and decides.
+--stage plan with that review in place of the plan reviewer's, and with check_size_quick.py's rule on top: one small,
+low-risk task. A missing or stale review is refused; its findings are not: the person reads them and decides.
 """
 import argparse
 import hashlib
