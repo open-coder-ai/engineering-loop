@@ -3,31 +3,27 @@
 The quick path's `open` calls offer() when a project has no setup; `onboard.py run --quick` uses the rest.
 """
 import glob
-import json
 import os
 import re
 import shutil
 
-import interpreter
 import loop_paths
 import model_choice
 import onboard_detect
 import onboard_doctor
 import onboard_make
+from onboard_rules import (allow_rules, facts, rules_block, script_line,  # noqa: F401  (allow_rules: read here)
+                           settings_commands)
 
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
 MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
 UNSET = "unset"
 CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
-
-
-def facts():
-    """Return the facts file of the quick path's setup."""
-    with open(DATA, encoding="utf-8") as handle:
-        return json.load(handle)
+ASK_LESS = ('Claude Code asks before each step. To be asked less, say "show me the rules": I print permission rules '
+            "you can add yourself, and what you give up with each. About 9 to 16 questions for one small task with all "
+            "of them, about 40 with none (estimates).")
 
 
 def models_given(args, models, groups):
@@ -64,11 +60,8 @@ def say_fixes(results, quick):
 
 
 def done_lines(later):
-    """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
-    lines = ["To be asked less often, add these three rules with /permissions. The first also runs your tests and "
-             "lint: code the agent wrote then runs without a question."]
-    lines += [f"    Bash({rule})" for rule in allow_rules()]
-    return "\n".join(lines + ([SIGN_IN] if later else []))
+    """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
+    return "\n".join([ASK_LESS] + ([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -143,12 +136,6 @@ def detected(plan, args):
     return result
 
 
-def script_line(script, *words):
-    """Return a command line for one of the plugin's scripts, spelled as quick_context.command spells it."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script)
-    return interpreter.script_command(path, *words)
-
-
 def specs_line(folder, known):
     """Return the one sentence that says where the specs go and what that folder is."""
     if known:
@@ -188,6 +175,8 @@ def message(root, feature, folder, known):
         tests,
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
         f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
+        "",
+        ASK_LESS,
     ])
 
 
@@ -223,6 +212,27 @@ def offer(repo, feature):
     return 1
 
 
+def rules(args):
+    """Print the allow rules a person may add, before or after setup (`quick_step.py rules`); write nothing."""
+    import onboard
+    root = loop_paths.git(args.repo, "rev-parse", "--show-toplevel") or args.repo
+    if set_up(root):
+        paths = loop_paths.locate(root)
+        specs, project = paths["specs"], paths["project"]
+        tests = settings_commands(paths["settings"], ("Unit tests", "Lint / format / type check"))
+    else:
+        try:
+            plan = onboard.project(root, loop_paths.locate(root)["specs"] if loop_paths.configured(root) else None)
+        except (onboard_make.StepFailed, loop_paths.NotSet) as error:
+            print(f"the rules cannot be named yet: {error}")
+            return 1
+        lint = onboard_detect.commands(root).get("lint")
+        specs, project = plan["specs"], plan["name"]
+        tests = [one["command"] for one in candidates(root)[:1] + ([lint] if lint else [])]
+    print("\n".join(rules_block(tests, specs, project)))
+    return 0
+
+
 def set_up(repo):
     """Return False when the project has no specs repo or no settings file; else True."""
     try:
@@ -231,8 +241,3 @@ def set_up(repo):
         return False
     except loop_paths.NotSet:
         return True  # something else is wrong: the settings check says what
-
-
-def allow_rules():
-    """Return the Claude Code allow rules for the plugin's own script calls of a quick run."""
-    return [script_line(*words) + " *" for words in facts()["allow"]]

@@ -8,6 +8,7 @@ test_dry_run_walk
 test_e2e_run
 test_example_verify_record
 test_figure
+test_first_use
 test_folder_mode_e2e
 test_headless_rules
 test_input_limits
