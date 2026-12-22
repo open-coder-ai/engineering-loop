@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import uuid
 
+import interpreter
 import loop_paths
 import project_run
 from preflight_base import plain, raw, run
@@ -76,7 +77,7 @@ def probe_agent(ctx, settings):
         allowed = project_run.allowed_commands(text)
         found = project_run.read_preflight(text)
         limits = probe_limits(ctx, found)
-        top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
+        top = interpreter.present("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         session = str(uuid.uuid4())  # the probe's own: the gate's record is read for this id only
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
                                         settings=settings, permissions=found["permissions"], session_id=session)

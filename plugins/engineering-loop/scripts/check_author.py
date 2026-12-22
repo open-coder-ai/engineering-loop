@@ -1,10 +1,10 @@
 """Say whether a GitHub login has write access to a repository (exit 0), asking GitHub's REST API; else exit 1."""
 import argparse
 import re
-import shutil
 import subprocess
 import sys
 
+import interpreter
 from loop_md import console_replace
 
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -36,7 +36,7 @@ def main(argv=None):
         return refuse(f"{args.repo!r} is not an owner/repo name")
     if not LOGIN.match(args.login):
         return refuse(f"{args.login!r} is not a valid user login (bots are refused)")
-    gh = shutil.which("gh")
+    gh = interpreter.present("gh")
     if gh is None:
         return refuse(f"could not run gh: it is not on PATH, so the permission of {args.login} on {args.repo} was not "
                       "checked, and an author nobody checked is not trusted (no gh: install the GitHub CLI, or have "

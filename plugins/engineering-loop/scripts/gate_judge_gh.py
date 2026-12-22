@@ -1,8 +1,8 @@
 """The gh rules of the loop gate's judge: JudgeGh is built from the mixins of the gate_judge_gh_* modules."""
 import gate_has_project
+import interpreter
 import os
 import re
-import shutil
 import subprocess
 from gate_base import BRACES, DryRun, EXPANSION, GH_VALUE_FLAGS, git, read
 from gate_ghwords import api_method, gh_slug
@@ -41,7 +41,7 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
         key = (folder, reference, repo)
         if key not in self.heads:
             asked = self.lookup(folder, reference, repo)
-            program = shutil.which("gh")
+            program = interpreter.present("gh")
             command = [program, "pr", "view", asked, "--json", "headRefName", "--jq", ".headRefName"]
             try:
                 if asked is None or program is None:
@@ -57,7 +57,7 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
     def base_of(self, folder, reference, repo):
         """Return the branch a pull request goes into, asked of gh in the folder; None when gh cannot say."""
         asked = self.lookup(folder, reference, repo)
-        program = shutil.which("gh")
+        program = interpreter.present("gh")
         if asked is None or program is None:
             return None
         command = [program, "pr", "view"] + ([asked] if asked else []) + ["--json", "baseRefName", "--jq",

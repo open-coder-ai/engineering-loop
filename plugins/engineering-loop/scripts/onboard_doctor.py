@@ -52,12 +52,13 @@ def machine(stop):
         out.append(line("interpreter", "fix", "no python 3.9 or later starts as python3, python or `py -3`: install "
                         "python 3.9 or later", ALWAYS))
     try:
-        said = subprocess.run(["git", "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=20, check=False).stdout
+        argv = ["git", "--version"]
+        said = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=20, check=False).stdout
         out.append(line("git", "pass", said.strip() or "git answers"))
     except (OSError, subprocess.SubprocessError):
-        out.append(line("git", "fix", "git is not installed or not on PATH: install git, then open a new terminal",
-                        ALWAYS))
+        out.append(line("git", "fix", "git is not installed or not in an absolute folder of PATH outside this "
+                        "project: install git, then open a new terminal", ALWAYS))
     return out + shell()
 
 
@@ -70,7 +71,7 @@ def git_bash():
         return named
     if found := shutil.which("sh"):
         return found
-    git = shutil.which("git")
+    git = interpreter.present("git")
     folder = os.path.dirname(os.path.realpath(git)) if git else ""
     for root in (os.path.dirname(folder), os.path.dirname(os.path.dirname(folder))) if folder else ():
         for name in (os.path.join(root, "bin", "bash.exe"), os.path.join(root, "usr", "bin", "sh.exe")):
@@ -133,10 +134,15 @@ def remotes_read(repo):
         folders["the specs repo"] = loop_paths.resolve(repo)["specs"]
     except (loop_paths.NotSet, OSError, KeyError):
         pass
-    bad, seen, fixes = [], [], []
+    bad, seen, fixes, unasked = [], [], [], []
     for what, folder in folders.items():
         code, address, _ = loop_paths.run_git(folder, "remote", "get-url", "origin")
         if code != 0 or not address:
+            continue
+        key = remote.own_way(folder) if what == "the project" else None
+        if key:
+            unasked.append(f"not checked: this project sets its own way to connect ({loop_md.shown(key)}); run "
+                           "`git ls-remote origin` yourself")
             continue
         seen.append(what)
         if not remote.readable(folder, "origin"):
@@ -145,6 +151,8 @@ def remotes_read(repo):
     if bad:
         return line("fetch", "fix", "the loop's own git cannot read " + "; ".join(bad) + ": "
                     + "; ".join(dict.fromkeys(fixes)), ALWAYS)
+    if unasked:
+        return line("fetch", "skip", "; ".join(unasked))
     return line("fetch", "pass", "the loop's own git reads the origin of " + " and ".join(seen) if seen else
                 "no remotes yet: each one made is checked as it is made")
 

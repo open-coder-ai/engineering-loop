@@ -2,10 +2,10 @@
 clone's remote, or (a labelled last choice) a local repository with no remote."""
 import os
 import re
-import shutil
 import subprocess
 
 import interpreter
+import loop_md_gitenv
 import loop_paths
 import loop_paths_gh
 
@@ -51,11 +51,12 @@ class RemoteKept(Exception):
 
 def gh(*args):
     """Run gh with an explicit argument list and no folder (a GitHub question, never a git repository); return
-    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is the one PATH
-    finds (on Windows a bare name reaches only gh.exe, never a gh installed as a .cmd launcher)."""
+    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is interpreter.tool's:
+    the first on an absolute folder of PATH outside the project."""
     try:
-        done = subprocess.run([shutil.which("gh") or "gh", *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=30, check=False)
+        argv = ["gh", *args]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return 127, "", "gh did not answer"
     return done.returncode, done.stdout.strip(), done.stderr.strip()
@@ -123,9 +124,32 @@ def readable(folder, address):
         argv = ["git", *lead, "-C", folder, "ls-remote", address]
         env = {**loop_paths.specs_env(), "XDG_CONFIG_HOME": os.devnull, **extra,
                **loop_paths.git_transports(argv, folder)}
-        return subprocess.run(argv, env=env, **options).returncode == 0
+        env["PATH"] = interpreter.clean_path()  # the ssh and the helper git starts by name are not the project's
+        return subprocess.run(argv, executable=interpreter.started(argv), env=env, **options).returncode == 0
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return False
+
+
+# the settings that name a program git starts to sign in or to connect
+CONNECTS = re.compile(r"^(?:core\.(?:askpass|sshcommand|gitproxy)|credential\.(?:.+\.)?helper"
+                      r"|remote\..+\.(?:uploadpack|vcs))$", re.IGNORECASE)
+
+
+def own_way(folder):
+    """Return the first setting of the repository's own config that names a program for signing in or connecting,
+    else None. The person's global and system config are not read here: what they name is theirs."""
+    argv = ["git", "-C", folder, "config", "-z", "--list", "--show-scope", "--includes"]
+    try:
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    fields = done.stdout.split("\0")
+    for scope, entry in zip(fields[0::2], fields[1::2]):
+        key, _, value = entry.partition("\n")
+        if scope in loop_md_gitenv.PROJECT_SCOPES and value and CONNECTS.match(key):
+            return key
+    return None
 
 
 def is_github_helper_key(key):
@@ -141,9 +165,9 @@ def gh_helper_missing():
     setup-git` writes it): the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote
     needs it. A helper scoped to another host does not count."""
     try:
-        done = subprocess.run(["git", "config", "--global", "--includes", "--get-regexp",
-                               r"^credential\..*helper$"], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=20)
+        argv = ["git", "config", "--global", "--includes", "--get-regexp", r"^credential\..*helper$"]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
     rows = (row.partition(" ") for row in done.stdout.splitlines())

@@ -15,6 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+import interpreter
 import onboard_doctor as doctor
 import onboard_remote
 import person_step
@@ -39,12 +40,17 @@ AUTH_WHAT = ("run `gh auth setup-git` (gh's own credential helper for github.com
              "git can read an https GitHub remote)")
 
 
+def found(name):
+    """Return the path of a program as the loop starts it: git and gh outside the project, another as PATH has it."""
+    return interpreter.present(name) if name in ("git", "gh") else shutil.which(name)
+
+
 @dataclass
 class Host:
     """What the fix reads of this machine; a test passes its own."""
 
     system: str = field(default_factory=platform.system)
-    which: object = shutil.which
+    which: object = found
     os_release: object = None  # the text of /etc/os-release; None reads the file
     is_root: bool = field(default_factory=lambda: hasattr(os, "geteuid") and os.geteuid() == 0)
 
@@ -149,7 +155,8 @@ def execute(todo, run, say):
         line = (["sudo", "-n"] if sudo and argv is not AUTH else []) + argv
         say("doctor --fix: running: " + " ".join(line))
         try:
-            done = run(line, capture_output=True, text=True, timeout=SECONDS, check=False, input="")
+            done = run(line, executable=interpreter.started(line), capture_output=True, text=True, timeout=SECONDS,
+                       check=False, input="")
         except (OSError, subprocess.SubprocessError) as error:
             say(f"doctor --fix: failed: {error}")
             return False

@@ -32,14 +32,15 @@ def shown_path(*parts):
 def process(argv, cwd, timeout=600, stdin=None):
     """Start a program in a folder, hardened as every start of the loop is; return the finished process."""
     argv, env = loop_paths.harden(argv, cwd)
-    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          input=stdin, check=False, timeout=timeout)
+    return subprocess.run(argv, executable=interpreter.started(argv), cwd=cwd, env=env, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", input=stdin, check=False, timeout=timeout)
 
 
 def raw(repo, *args):
     """Return the bytes a git command prints."""
     argv, env = loop_paths.harden(["git", "-C", repo, *args])
-    return subprocess.run(argv, env=env, capture_output=True, check=True, timeout=120).stdout
+    return subprocess.run(argv, executable=interpreter.started(argv), env=env, capture_output=True, check=True,
+                          timeout=120).stdout
 
 
 def run(script, *args, repo, stdin=None):

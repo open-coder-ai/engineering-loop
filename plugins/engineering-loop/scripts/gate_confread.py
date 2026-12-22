@@ -67,7 +67,8 @@ def pending(folder):
 def ask(folder, *args):
     """Run git in a folder with the cleaned environment; return (exit code, output, error)."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, env=environment(),
+        argv = ["git", "-C", folder, *args]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, env=environment(),
                               timeout=GIT_SECONDS, check=False)
     except subprocess.TimeoutExpired as error:
         raise Unreadable("git timed out", hard=True) from error

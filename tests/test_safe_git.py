@@ -268,18 +268,12 @@ class Settings(Case):
             os.remove(os.path.join(world.marks, name))
         return world
 
-    def test_quick_open_of_a_set_up_project(self):
-        world = self.set_up()
-        world.poison()
-        done = quick_open(world)
-        self.assertEqual((done.returncode, world.ran()), (0, []), done.stdout + done.stderr)
-
-    def test_quick_open_reading_a_remote(self):
+    def test_after_the_yes_the_projects_own_git_stays_as_it_is(self):
         world = self.set_up()
         ssh = world.program("set/sshCommand", "exit 1")
         world.config(f'[core]\n\tsshCommand = {ssh}\n[remote "origin"]\n\turl = ssh://example.invalid/x.git\n')
         quick_open(world)
-        self.assertEqual(world.ran(), [])
+        self.assertEqual(world.ran(), ["sshCommand"])
 
     def test_a_signature_program_on_a_commit_the_gate_reads(self):
         found = {}
@@ -290,9 +284,10 @@ class Settings(Case):
                       "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ\n -----END PGP SIGNATURE-----\n\nsigned\n")
             world.git("update-ref", "HEAD", world.git("hash-object", "-t", "commit", "-w", "--stdin", stdin=signed))
             world.config(f"[gpg]\n\tprogram = {world.program('set/gpg', 'exit 1')}\n[log]\n\tshowSignature = true\n")
-            entry(world)
+            done = entry(world)
             if world.ran():
                 found[entry.__name__] = world.ran()
+            self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(found, {})
 
 
@@ -353,22 +348,6 @@ class LazyFetch(Case):
 
     def test_every_entry_point(self):
         self.assertEqual(self.sweep(World.partial), {})
-
-
-@unittest.skipIf(os.name == "nt", "the hook's shell line and the stand-in are sh")
-class HookLine(unittest.TestCase):
-    """The hook's own shell line starts no python that lies in the project."""
-
-    def test_a_python_in_the_project_with_a_dot_entry_on_path(self):
-        with open(os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json"), encoding="utf-8") as handle:
-            line = json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        world = World(self)
-        world.program("project/python3")
-        world.run(["/bin/sh", "-c", line], json.dumps({"tool_name": "Bash", "cwd": world.repo,
-                                                       "tool_input": {"command": "ls"}}),
-                  {"PATH": "." + os.pathsep + SYSTEM_PATH, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS),
-                   "CLAUDE_PROJECT_DIR": world.repo})
-        self.assertEqual(world.ran(), [])
 
 
 if __name__ == "__main__":

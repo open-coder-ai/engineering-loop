@@ -1,6 +1,7 @@
 """Preflight's reading of the latest CI run on a branch: passed, failed, blocked or unknown, never a guess."""
-import shutil
 import urllib.parse
+
+import interpreter
 
 from preflight_rules import gh_json, github_base, required_by_branch, required_by_rules
 
@@ -48,7 +49,7 @@ def latest_run(key, branch, workflows=()):
     base, why = github_base(key)
     if base is None:
         return "unknown", why
-    gh = shutil.which("gh")
+    gh = interpreter.present("gh")
     if gh is None:
         return "unknown", "no gh: the gh command is not on PATH, so GitHub was not asked about CI runs"
     required = required_names(gh, base, branch)

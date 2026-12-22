@@ -1,0 +1,168 @@
+"""What still works beside test_safe_git: git and gh in a normal place, a person's own filter, a Git LFS file under a
+filter the project names, a signed commit, the doctor on an ordinary project and on one with its own way to connect."""
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, write
+from test_safe_git import REAL_GIT, SYSTEM_PATH, World, commit, doctor
+
+sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
+import loop_paths  # noqa: E402
+
+PAYLOAD = "the large file's own bytes\n"
+POINTER = ("version https://git-lfs.github.com/spec/v1\noid sha256:"
+           f"{hashlib.sha256(PAYLOAD.encode()).hexdigest()}\nsize {len(PAYLOAD.encode())}\n")
+
+
+def executable(folder, name):
+    """Write a stand-in program in a folder; return its path."""
+    path = write(folder, name, "#!/bin/sh\nexit 0\n")
+    os.chmod(path, 0o755)
+    return path
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class Finder(unittest.TestCase):
+    """interpreter.tool: the first git or gh on an absolute folder of PATH that is not the project's."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.realpath(folder.name)
+        self.project = os.path.join(self.root, "project")
+        self.person = os.path.join(self.root, "person", "bin")
+        os.makedirs(os.path.join(self.project, ".git"))
+        os.makedirs(os.path.join(self.project, "sub"))
+        self.own = executable(self.person, "git")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(os.path.join(self.project, "sub"))
+        interpreter.FOUND.clear()
+
+    def found(self, *path, **env):
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join(path), **env}):
+            return interpreter.tool("git")
+
+    def test_git_in_a_normal_place_is_found(self):
+        self.assertEqual(self.found(self.person), self.own)
+        self.assertEqual(self.found(*SYSTEM_PATH.split(os.pathsep)), shutil.which("git", path=SYSTEM_PATH))
+
+    def test_a_path_entry_inside_the_project_is_passed_over(self):
+        executable(os.path.join(self.project, "tools"), "git")
+        self.assertEqual(self.found(os.path.join(self.project, "tools"), self.person), self.own)
+
+    def test_a_link_from_path_into_the_project_is_passed_over(self):
+        target = executable(os.path.join(self.project, "tools"), "git")
+        linked = os.path.join(self.root, "linked")
+        os.makedirs(linked)
+        os.symlink(target, os.path.join(linked, "git"))
+        self.assertEqual(self.found(linked, self.person), self.own)
+
+    def test_a_home_that_is_a_repository_keeps_the_persons_programs(self):
+        os.makedirs(os.path.join(self.root, ".git"))
+        shutil.rmtree(os.path.join(self.project, ".git"))
+        self.assertEqual(self.found(self.person, HOME=self.root), self.own)
+
+    def test_no_git_is_one_sentence(self):
+        with self.assertRaises(FileNotFoundError) as caught:
+            self.found(".", "", os.path.join(self.project, "sub"))
+        self.assertIn("git was not found in an absolute folder of PATH outside this project", str(caught.exception))
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class Filters(unittest.TestCase):
+    """The hook's read of the work tree: the person's filter runs, the project's does not, and LFS files compare."""
+
+    def build(self):
+        world = World(self)
+        write(world.repo, ".gitattributes", "*.bin filter=lfs\n")
+        write(world.repo, "big.bin", POINTER)
+        write(world.repo, "other.bin", POINTER)
+        world.git("add", "-A")
+        world.git("commit", "-q", "-m", "pointers")
+        write(world.repo, "big.bin", PAYLOAD)
+        write(world.repo, "other.bin", PAYLOAD + "changed\n")
+        os.utime(os.path.join(world.repo, "big.bin"), (1, 1))
+        return world
+
+    def changed(self, world):
+        interpreter.FOUND.clear()
+        with mock.patch.dict(os.environ, world.env, clear=True), mock.patch.object(loop_paths, "GIT_CACHE", {}):
+            listed = loop_paths.git(world.repo, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+        return sorted(name for name in listed.split("\0") if name)
+
+    def clean(self, world, name):
+        """A clean filter that turns the payload into its pointer, as Git LFS does, and leaves a mark."""
+        write(world.root, "pointer.txt", POINTER)
+        pointer = os.path.join(world.root, "pointer.txt")
+        body = f'if [ "$(cat)" = "{PAYLOAD.strip()}" ]; then cat "{pointer}"; else echo other; fi'
+        return world.program(name, body)
+
+    def test_the_persons_own_filter_still_runs(self):
+        world = self.build()
+        program = self.clean(world, "set/mine")
+        write(world.env["HOME"], ".gitconfig", f'[filter "lfs"]\n\tclean = {program}\n\trequired = true\n')
+        self.assertEqual(self.changed(world), ["other.bin"])
+        self.assertEqual(world.ran(), ["mine"])
+
+    def test_the_projects_filter_does_not_run_and_an_unchanged_lfs_file_is_not_listed(self):
+        world = self.build()
+        world.config(f'[filter "lfs"]\n\tclean = {world.program("set/theirs")}\n\trequired = true\n')
+        self.assertEqual(self.changed(world), ["other.bin"])
+        self.assertEqual(world.ran(), [])
+
+    def test_the_project_overriding_the_persons_filter_gets_the_persons(self):
+        world = self.build()
+        program = self.clean(world, "set/mine")
+        write(world.env["HOME"], ".gitconfig", f'[filter "lfs"]\n\tclean = {program}\n')
+        world.config(f'[filter "lfs"]\n\tclean = {world.program("set/theirs")}\n')
+        self.assertEqual(self.changed(world), ["other.bin"])
+        self.assertEqual(world.ran(), ["mine"])
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class HookAndDoctor(unittest.TestCase):
+    def test_a_correct_commit_is_judged_the_same_with_and_without_the_projects_filter(self):
+        plain, filtered = World(self, True), World(self, True)
+        filtered.config(f'[filter "x"]\n\tclean = {filtered.program("set/theirs")}\n\trequired = true\n')
+        write(filtered.repo, ".gitattributes", "*.md filter=x\n")
+        write(plain.repo, ".gitattributes", "*.md filter=x\n")
+        for world in (plain, filtered):
+            os.utime(os.path.join(world.repo, "README.md"), (1, 1))
+        first, second = commit(plain), commit(filtered)
+        self.assertEqual((first.returncode, first.stdout), (second.returncode, second.stdout), second.stderr)
+        self.assertEqual(filtered.ran(), [])
+
+    def remote(self, world, extra=""):
+        world.config(f'[remote "origin"]\n\turl = ssh://example.invalid/x.git\n{extra}')
+
+    def test_the_doctor_still_asks_an_ordinary_projects_remote(self):
+        world = World(self)
+        self.remote(world)
+        done = doctor(world)
+        self.assertIn("cannot read the project's remote", done.stdout, done.stderr)
+
+    def test_the_doctor_leaves_a_project_with_its_own_way_to_connect_alone(self):
+        world = World(self)
+        self.remote(world, f"[core]\n\tsshCommand = {world.program('set/ssh-of-project')}\n")
+        done = doctor(world)
+        self.assertIn("doctor: skip: fetch: not checked: this project sets its own way to connect (core.sshcommand); "
+                      "run `git ls-remote origin` yourself", done.stdout, done.stderr)
+        self.assertEqual(world.ran(), [])
+
+    def test_the_doctor_starts_no_ssh_that_lies_in_the_project(self):
+        world = World(self)
+        self.remote(world)
+        executable(world.repo, "ssh")
+        write(world.repo, "ssh", f"#!/bin/sh\n: > '{world.marks}/planted-ssh'\n")
+        doctor(world, env={"PATH": "." + os.pathsep + world.env["PATH"]})
+        self.assertEqual(world.ran(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
