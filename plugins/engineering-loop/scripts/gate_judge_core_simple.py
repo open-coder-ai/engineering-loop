@@ -4,6 +4,7 @@ import gate_gitargs
 import gate_launchers
 import gate_options
 import gate_push
+import gate_sed
 import gate_trust
 import gate_unread
 import gate_wrappers
@@ -62,8 +63,9 @@ class JudgeCoreSimple:
         inner = refusals + [finding for found in reached for finding in found]
         inner += [finding for line in lines if depth < SCRIPT_DEPTH
                   for finding in self.run(line, folder, depth + 1, hops)]
-        reach = [] if words is None or not self.feeds and gate_trust.reads_only(program, words, git_word) else \
-            gate_trust.plugin_words(program, words, folder, source)
+        listed = program == "for" and gate_sed.READ_LOOP.fullmatch(source)  # its files are only read
+        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word)
+        reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     @staticmethod

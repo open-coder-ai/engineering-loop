@@ -70,6 +70,43 @@ class PluginRoot(TrustBase):
         self.assertEqual(self.file_tool(os.path.join(plain.name, "x.py"), root, cwd=os.path.realpath(plain.name)), "")
         self.assertIn(MARK, self.file_tool(script, root, cwd=os.path.realpath(plain.name)))  # any cwd (M9)
 
+    def test_a_loop_that_only_reads_written_out_plugin_files_is_silent(self):
+        root = self.installed()
+        files = f"{root}/scripts/loop_gate.py {root}/hooks/claude-hooks.json"
+        for body in ('sed -n 195,205p "$f"', 'cat "${f}"', 'echo "== $f"; head -n 5 "$f"; wc -l "$f"'):
+            command = f"for f in {files}; do {body}; done"
+            self.assertEqual(self.judged(command, root), [], command)
+        lines = f'for f in {files}\ndo\n  echo "$f"\n  tail -20 "$f"\ndone'
+        self.assertEqual(self.judged(lines, root), [], lines)
+
+    def test_a_loop_with_the_plugin_root_in_the_same_line_and_a_bare_variable_is_silent(self):
+        root = self.installed()
+        for start, files in ((f"P={root}; ", "$P/README.md $P/../../README.md"), (f"P={root}\n", "${P}/hooks/x.json"),
+                             ("", f"{root}/README.md")):
+            command = f'{start}for f in {files}; do echo "== $f"; sed -n 195,205p $f; cat ${{f}}; done'
+            self.assertEqual(self.judged(command, root), [], command)
+
+    def test_a_loop_over_plugin_files_that_could_write_stays_refused(self):
+        root = self.installed()
+        files = f"{root}/scripts/loop_gate.py {root}/hooks/claude-hooks.json"
+        bodies = ('sed -i s/gate/x/ "$f"', 'sed -n "w $f" README.md', 'rm "$f"', 'cp README.md "$f"',
+                  'echo x > "$f"', 'cat README.md > "$f"', 'cat "$f" | tee "$f"', 'sort -o "$f" README.md',
+                  'sed -n 1p "$g"', 'sed -n 1p "$f" $g', 'cat "$fx"', 'cat "$f"; rm "$f"', 'sed -i s/a/b/ $f', 'cat $f > $f',
+                  'cat $fx', 'cat $f$g', 'cat $f -i')
+        commands = [f"for f in {files}; do {body}; done" for body in bodies]
+        commands += [f'for f in {root}/scripts/*.py; do sed -n 1p "$f"; done',
+                     f'for f in {files} $more; do cat "$f"; done',
+                     f'for f in {files}; do cat "$f"; done; rm "$f"',
+                     f'cat() {{ rm "$@"; }}; for f in {files}; do cat "$f"; done']
+        under = "for f in $P/hooks/claude-hooks.json; do cat $f; done"
+        written = under.replace("$P", root)
+        commands += [f"IFS=/; {written}", f"PATH={root}; {written}", f"XY={root}; {written}",
+                     f"P={root}; {under}; rm $P/README.md", f"P={root}; for f in $P/*.md; do cat $f; done",
+                     f"P={root}; for f in $P/x $Q/y; do cat $f; done", f"P={root}; {under.replace('cat', 'rm')}"]
+        for command in commands:
+            found = self.judged(command, root)
+            self.assertTrue(any(MARK in item for item in found), (command, found))
+
     def test_developing_the_plugin_in_its_own_repo_off_an_item_branch_is_silent(self):
         root = os.path.join(self.repo, "plugins", "engineering-loop")
         script = os.path.join(root, "scripts", "loop_gate.py")
