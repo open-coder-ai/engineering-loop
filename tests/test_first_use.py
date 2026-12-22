@@ -148,13 +148,17 @@ class NoSetup(Machine):
         self.assertIn(f"- Unit tests: `{PY} -m unittest discover -s tests`",
                       read(self.specs, os.path.basename(self.repo), "engineering-loop.md"))
 
-    def test_no_test_command_is_asked_for_and_the_one_given_is_run(self):
+    def test_no_test_command_is_asked_for_and_the_one_given_is_saved_unrun(self):
+        """The gate does not read a command inside another's argument, so setup runs none that the caller typed."""
         os.remove(os.path.join(self.repo, "tests", "test_slug.py"))
         out, line = self.offered()
         self.assertRegex(out, r"(?m)^3\. Tests: I found no test command")
-        code, said = self.shell(line.replace("[command]", "true"))
+        code, said = self.shell(line.replace("[command]", "touch ran-by-setup"))
         self.assertEqual(code, 0, said)
-        self.assertIn("- Unit tests: `true`", read(self.specs, os.path.basename(self.repo), "engineering-loop.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-by-setup")))
+        self.assertIn("not run by setup", said)
+        self.assertIn("- Unit tests: `touch ran-by-setup`",
+                      read(self.specs, os.path.basename(self.repo), "engineering-loop.md"))
 
     def test_the_allow_rules_cover_the_plugins_scripts_only(self):
         code, said = self.shell(self.offered()[1])

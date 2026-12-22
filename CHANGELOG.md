@@ -13,11 +13,12 @@ Version 0.3.132.
 
 - A first quick task on a project with no setup takes one message. `quick_step.py open` says in one sentence that the
   project is not set up and prints the message to send (the write and review models, the budget, the test command it
-  found, the git hooks; a "yes" takes every default) and the one command, `onboard.py run --quick`. That setup needs
-  no explore or lead model, offers no Chock guardrails, runs the test and lint commands once, shows each result, saves
-  no failing test command unless the person says so, and prints the allow rules a person may add for Claude Code. It
-  never edits the agent's settings. Its test detection knows plain unittest, pytest, npm, pnpm and yarn, Go, Cargo,
-  dotnet, Maven, Gradle, make, just, tox and nox. The full path's setup is not changed.
+  found, the git hooks; a "yes" takes every default) and the one command, `onboard.py run --quick`. That setup needs no
+  explore or lead model, offers no Chock guardrails, runs the found test and lint commands once, shows each result (a
+  command typed in their place is saved, not run), saves no failing test command unless the person says so, and prints
+  the allow rules a person may add for Claude Code. It never edits the agent's settings. Its test detection knows plain
+  unittest, pytest, npm, pnpm and yarn, Go, Cargo, dotnet, Maven, Gradle, make, just, tox and nox. The full path's setup
+  is not changed.
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
   lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
   loads. `quick_step.py` has one command per stage (`open`, `brief`, `build`, `red`, `lock`, `check-task`, `review`,

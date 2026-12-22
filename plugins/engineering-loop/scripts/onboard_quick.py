@@ -52,23 +52,30 @@ def candidates(root):
 
 
 def detected(plan, args):
-    """Run the test command (the person's, else the first found) and the lint command once, say how each ended, and
-    return what the settings file is written from. Raises ValueError when no working test command is left to save."""
+    """Run the found test command (the first, or the one --test-command picks) and the lint command once, say how each
+    ended, and return what the settings file is written from. Raises ValueError when there is no test command to save.
+
+    Only a command found in the project's own files is run. The gate does not read a command inside another command's
+    argument, so one the caller typed is saved unrun and first runs where the gate reads it."""
     root = plan["root"]
     found = candidates(root)
     chosen = args.test_command or (found[0]["command"] if found else None)
     if not chosen:
         raise ValueError("no test command was found: ask the person which command runs the tests, then run this "
                          "command again with --test-command '<command>'")
-    source = next((one["source"] for one in found if one["command"] == chosen), "the person's answer")
+    source = next((one["source"] for one in found if one["command"] == chosen), None)
     others = onboard_detect.commands(root)
-    commands = {"unit": {"command": chosen, "source": source}}
+    commands = {"unit": {"command": chosen, "source": source or "the person's answer"}}
     commands.update({label: others[label] for label in ("install", "lint") if label in others})
     seconds = onboard_detect.table()["run_timeout_seconds"]
     for label, one in commands.items():
         tail = []
         if label == "install":
             one.update(state="unrun", said="not run here: it changes this machine")
+            continue
+        if label == "unit" and source is None:
+            one.update(state="unrun", said="not run by setup: run it yourself once and show the person the result")
+            print(f"onboard: `{one['command']}` {one['said']}")
             continue
         passed, said = onboard_detect.run_once(one["command"], root, seconds, tail)
         one.update(state="passed" if passed else "failed", said=said)
@@ -77,8 +84,9 @@ def detected(plan, args):
     if commands["unit"]["state"] == "failed":
         if not args.save_failing:
             raise ValueError(f"the test command `{chosen}` {commands['unit']['said']}. Show the person that; then run "
-                             "this command again with --test-command '<one that works>', or, when the project's tests "
-                             "fail today and they want it saved, with --save-failing")
+                             "this command again with --test-command '<one that works>' (saved, not run by "
+                             "setup), or, when the project's tests fail today and they want this one saved, with "
+                             "--save-failing")
         commands["unit"]["state"] = "saved"
     branch, origin = onboard_detect.git_facts(root, plan["branch"])
     result = {"commands": commands, "branch": branch, "origin": origin, "ci": onboard_detect.ci_names(root)}
