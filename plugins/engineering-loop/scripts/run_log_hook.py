@@ -166,6 +166,9 @@ def post(call, args):
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
     args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
+    if args.agent == "critic-agent" and not args.findings_file:
+        from run_log_reply import critic_counts
+        args.blocking, args.non_blocking = critic_counts(call) or (None, None)
     return returned(args, duration(call, args, events), events)[0], 0
 
 

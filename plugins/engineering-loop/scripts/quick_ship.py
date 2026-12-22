@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 
+import gate_pr_text
 import quick_check
 import quick_close
 import quick_context as context
@@ -168,8 +169,12 @@ def ship(args):
         return 0
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
-    body = context.path_word(pr_body(ctx, issue.group(1) if issue else None))
+    body_path = pr_body(ctx, issue.group(1) if issue else None)
+    body = context.path_word(body_path)
     number, title = existing_pr(ctx), scrub_paths(ctx, context.subject(ctx))
+    held = gate_pr_text.findings(["--title", title, "--body-file", body_path], ctx.repo, "")
+    if held:
+        stop(held[0])
     if number:
         print(f"A pull request exists: gh pr edit {number} --title '{title}' --body-file {body}")
     else:
@@ -207,7 +212,7 @@ def done(args):
     detail = ["--ci-detail", args.ci_detail] if args.ci_detail else []
     result = f"no remote: stopped with the commits on {ctx.branch}" if alone else f"PR open #{args.pr}, {POLICY}"
     summary(ctx, "--result", f"{result}, verified {context.head(ctx.repo)[:12]}", "--ci-state", args.ci, *detail,
-            "--left-open", args.left_open or "none")
+            "--left-open", args.left_open or context.open_notes(ctx))
     opened = [] if alone else ["--set-pull-request", str(args.pr), "--set-merge-policy", POLICY]
     context.run("collect_run_summary.py", "progress", ctx.spec, "--repo", ctx.repo, "--render", "--stage", "ship",
                 *opened, repo=ctx.repo)

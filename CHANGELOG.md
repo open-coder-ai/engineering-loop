@@ -9,6 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.138.
+
+- A critic's or reviewer's report is saved in every form the app gives it back, so the lead no longer types it in.
+- An edit or a read with `sed` is no longer refused for a `$` in a single-quoted script or for a `/pattern/` range.
+- A `sed` script that writes a file is now judged by the file it writes; one over 4,000 characters is refused.
+- A pull request title or body with a link to an agent session, or a line crediting a model as co-author, is refused.
+- The approval command carries your git user name, so you are not asked for a name.
+- The run summary counts the critic's findings and lists the notes left open.
+
 Version 0.3.137.
 
 - The setup message says how to let a cheaper model write. A plain "yes" still uses your session's model.

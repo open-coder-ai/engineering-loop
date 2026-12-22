@@ -64,7 +64,8 @@ class JudgeCoreSimple:
         inner += [finding for line in lines if depth < SCRIPT_DEPTH
                   for finding in self.run(line, folder, depth + 1, hops)]
         listed = program == "for" and gate_sed.READ_LOOP.fullmatch(source)  # its files are only read
-        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word)
+        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word) \
+            and not (program == "sed" and gate_sed.unread_operand(words, source))
         reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
@@ -107,16 +108,25 @@ class JudgeCoreSimple:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
+        if program in ("sed", "gsed"):
+            written, commands, unread = gate_sed.acts(tokens[1:])
+            found = self.hook_files("redirect", written, folder) if written else []
+            found += [finding for line in commands if depth < SCRIPT_DEPTH
+                      for finding in self.run(line, folder, depth + 1, hops)]
+            found += self.unreadable(folder, "a sed script runs what it reads") if unread else []
+            if found:
+                return list(dict.fromkeys(found))
         kind = gate_trust.language(program)
         if kind:
             found = self.inline_writes(source, folder)
             if program in EDITORS or kind == "ruby":
-                return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program,
-                                                                  tokens[1:], folder)))
+                args = gate_sed.literal_dollars(tokens[1:], source) if program == "sed" else tokens[1:]
+                return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program, args, folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
         if program in ("rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS, *EDITORS):
-            return self.hook_files(program, tokens[1:], folder)
+            args = gate_sed.literal_dollars(tokens[1:], source) if program == "sed" else tokens[1:]
+            return self.hook_files(program, args, folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if gate_wrappers.runs_later(tokens, program_name):

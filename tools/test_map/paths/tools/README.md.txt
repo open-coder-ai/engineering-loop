@@ -31,6 +31,7 @@ test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_project_wired
 test_gate_review_round1
+test_gate_sed
 test_gate_trial_refusals
 test_gate_unread_item
 test_gate_verify_checkouts

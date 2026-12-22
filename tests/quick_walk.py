@@ -66,7 +66,7 @@ class Walk(RepoCase):
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
         fake_gh(self, self.env)
         for repo in (self.repo, self.specs):
-            self.git("config", "user.name", "Test", repo=repo)
+            self.git("config", "user.name", "Pat", repo=repo)  # the person who approves
             self.git("config", "user.email", "test@example.com", repo=repo)
             self.git("config", "commit.gpgsign", "false", repo=repo)
         remote = tempfile.TemporaryDirectory()

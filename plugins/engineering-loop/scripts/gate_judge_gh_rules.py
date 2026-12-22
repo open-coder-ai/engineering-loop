@@ -1,6 +1,7 @@
 """The gh rules of the loop gate's judge: gh commands and pull requests."""
 import gate_folders
 import gate_layout2
+import gate_pr_text
 import loop_paths
 import os
 import re
@@ -107,6 +108,8 @@ class JudgeGhRules:
             if kind == "review" and approves(after[at + 1:]):
                 return [APPROVE_REFUSAL]
             refused = pr_refusal(kind, after[at + 1:]) if judged_here else []
+            if kind in ("create", "edit") and judged_here:
+                refused = refused + gate_pr_text.findings(after[at + 1:], cwd, self.source or text)
             if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)

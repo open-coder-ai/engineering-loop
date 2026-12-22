@@ -10,6 +10,7 @@ import re
 from collections import namedtuple
 
 import quick_context as context
+import run_log_reply
 import select_checks
 from gate_base import git
 from loop_md import read_text, section, write_atomic
@@ -192,6 +193,7 @@ def agent(ctx, role, note=""):
         write_atomic(os.path.join(ctx.spec, ".run", "prompts", f"{role}.target"), findings + "\n")
     with contextlib.suppress(FileNotFoundError):
         os.remove(reply_path(ctx, role))
+    run_log_reply.note(ctx.spec, os.path.basename(reply_path(ctx, role)), None, "")  # nor is its transcript
     log = [f"RUN-LOG: spec={word(shown(ctx))} stage={spec.stage} agent={spec.agent}"]
     log += [f"task={spec.task}"] if spec.task else []
     log += [f"findings={word(context.shown_path(findings))}"] if findings else []

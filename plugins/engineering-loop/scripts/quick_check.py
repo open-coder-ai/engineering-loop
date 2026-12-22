@@ -10,6 +10,7 @@ import tempfile
 
 import quick_context as context
 import quick_prompt
+import run_log_reply
 import quick_record
 from check_sizing import changed_files, is_test
 from collect_run_summary_findings import blocking_lines
@@ -178,6 +179,8 @@ def save_reply(ctx, role):
     nothing is saved: the reply file stays to be read and the same agent answers again."""
     path = quick_prompt.target_path(ctx, role)
     reply = quick_prompt.reply_path(ctx, role)
+    if os.path.exists(reply) or not os.path.exists(path):
+        run_log_reply.refresh(ctx.spec, reply)
     if os.path.exists(path) and not os.path.exists(reply):
         return path
     if not os.path.exists(reply):
@@ -189,13 +192,15 @@ def save_reply(ctx, role):
     print(out.strip())
     if code:
         stop(f"REFUSED: nothing saved. The reply is {context.shown_path(reply)}; send the same {role} agent the "
-             "refusal above (SendMessage), write its corrected reply to that file, run this command again")
+             "refusal above (SendMessage) and run this command again; only if it is refused unchanged, write "
+             "the corrected reply to that file first")
     os.remove(reply)
     return path
 
 
 def commit_commands(ctx):
     """Print the code commit, one command per line."""
+    print(context.NO_ATTRIBUTION)
     print(context.command("loop_gate.py", "check", "commit"))
     print("git add -- " + context.words(name for name in context.pending(ctx) if not is_test(name)))
     print(f"git commit -s -m '{context.subject(ctx, 'T01 ')}'")
