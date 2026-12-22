@@ -117,6 +117,8 @@ class Helper(RepoCase):
         """Return a log path under a .run/handoff folder of a spec folder of its own, outside the checkout."""
         spec = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spec, True)
+        with open(os.path.join(spec, "spec.md"), "w", encoding="utf-8") as out:
+            out.write("# spec\n")
         return os.path.join(spec, ".run", "handoff", name)
 
     def test_log_keeps_the_whole_output_in_the_file_and_prints_only_its_end(self):
@@ -137,6 +139,20 @@ class Helper(RepoCase):
         code, out, _ = self.run_logged(log, EXE, "-c", "print('boom'); raise SystemExit(3)")
         self.assertEqual(code, 3)
         self.assertIn("boom", out)
+
+    def test_log_refuses_a_run_handoff_folder_that_is_not_in_a_spec_folder(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        code, _, err = self.run_logged(os.path.join(folder, ".run", "handoff", "x.log"), EXE, "-c", "pass")
+        self.assertEqual(code, 2)
+        self.assertIn("not in a spec folder", err)
+
+    def test_a_signal_death_exits_128_plus_the_signal_and_a_plain_exit_is_kept(self):
+        log = self.spec_log("T03/kill.log")
+        code, _, err = self.run_logged(log, EXE, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)")
+        self.assertEqual(code, 143, err)
+        code, _, err = self.run_logged(self.spec_log("T04/ok.log"), EXE, "-c", "raise SystemExit(5)")
+        self.assertEqual(code, 5, err)
 
     def test_log_refuses_a_file_outside_run_handoff_or_inside_the_checkout_and_runs_nothing(self):
         spec = tempfile.mkdtemp()

@@ -179,6 +179,7 @@ class Locks(Case):
 
     def test_the_hook_names_the_lock_that_stayed_held(self):
         spec = self.spec.replace(os.sep, "/")
+        write(self.spec, "spec.md", "# spec\n")  # the hook records only in a spec folder
         tool = {"description": "plan", "model": "model-a",
                 "prompt": f"Do it.\nRUN-LOG: spec={spec} stage=plan agent=planner-agent task=T01\n"}
         call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool})

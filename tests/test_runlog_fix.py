@@ -228,6 +228,7 @@ class LogThroughLinks(unittest.TestCase):
         for folder in (self.spec, self.checkout, self.elsewhere):
             os.makedirs(folder)
         write(self.elsewhere, "x.log", "keep\n")
+        write(self.spec, "spec.md", "# spec\n")  # --log belongs to a spec folder
 
     def kept(self):
         """Return the text of the file a link points at."""

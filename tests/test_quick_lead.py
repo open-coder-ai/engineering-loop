@@ -206,6 +206,7 @@ class Walk(RepoCase):
             pieces.folder_with(spec)
 
         self.agent(out, "writer-agent", "written: spec.md, plan.md", writer)
+        self.assertIn('"writer-agent"', read(spec, ".run", "run-log.jsonl"))  # recorded though spec.md came after
         out = self.q("brief")
         self.agent(out, "critic-agent", json.dumps({"stage": "quick", "tasks": [{"id": "T01"}], "findings": [],
                                                      "verdict": "ok"}))

@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.129.
+Version 0.3.130.
 
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
   lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
@@ -20,6 +20,22 @@ Version 0.3.129.
   it again; a refused or missing reply is never read as a clean result.
 - Fix: `check_backlog.py approve` refused every quick brief in a reserved feature folder, because the folder holds
   `feature.md`. A folder that `quick_record.py start` recorded is now taken as a brief.
+- Fix: on a quick run the writer agent's start was not recorded or budget-checked: it runs before `spec.md`, in a
+  feature folder named for the feature. The run-log hook now takes a folder with `feature.md` as a spec folder.
+
+Version 0.3.129.
+
+- RUNLOG-TRACE-FIX: only the run-log hook writes `.run/run-log.jsonl`: a shell append is now refused in any spec folder,
+  not only one inside a configured specs repo. The post hook retries a busy lock four times (0.5 s apart) before it
+  says the return is not recorded. `spec=` on the RUN-LOG line must name a folder with a `spec.md` or `item.json`, or a numbered feature folder. A log
+  over 2 MB is refused with its size and the person's step, not with a `repair` that cannot help. A failure line says
+  its reason, and a failed lead note no longer says the start was not recorded. The run trace report writes the home
+  folder as `~`, counts every tool call past the row cap, counts the tokens of messages that have no id, and takes a
+  recorded 0 for a command of several lines as unknown. `plugin_skew.py` ignores `.DS_Store`, `Thumbs.db` and tool
+  cache folders. `--log` must sit in a spec folder's `.run/handoff`; a failed tail no longer hides the command's exit
+  code; a command killed by a signal exits 128 plus the signal.
+
+Version 0.3.128.
 
 - A standalone dry run no longer refuses the verifier's steps after `dry_run.py exec verify_checkout.py prepare`: the
   checkout is now recorded in the person's loop home, where the hand-driven session's gate hook and a direct

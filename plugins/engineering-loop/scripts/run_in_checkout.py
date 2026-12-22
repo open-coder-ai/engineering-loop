@@ -132,7 +132,8 @@ def wait_for(process, command, seconds):
         project_run.end_group(process)
         raise
     project_run.end_group(process, grace=False)
-    return process.returncode
+    code = process.returncode
+    return 128 - code if code < 0 else code  # killed by signal N: the shell's 128+N, not a wrapped -N
 
 
 def run_bounded(words, checkout, seconds, log=None):
@@ -153,7 +154,10 @@ def run_bounded(words, checkout, seconds, log=None):
         return run_group(words, checkout, seconds, {"stdout": handle, "stderr": subprocess.STDOUT})
     finally:
         handle.close()
-        print(command_log.tail(log), flush=True)
+        try:
+            print(command_log.tail(log), flush=True)
+        except (OSError, ValueError) as error:  # never let a failed tail replace the command's exit code
+            print(f"[the output file {log} cannot be read back: {error}]", flush=True)
 
 
 def run_group(words, checkout, seconds, streams):
