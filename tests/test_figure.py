@@ -23,8 +23,7 @@ def load(*parts):
 LIBRARIES = (
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
-    # loads the project-mode modules only for a repo with a project; imported by the gate, no CLI
-    "gate_has_project.py",
+    "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; imported, no CLI
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
