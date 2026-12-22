@@ -183,3 +183,159 @@ committed.
 
 A decision on the sizing rule first: as written, a task that adds a command-line option is never small. A re-run of the
 same case then measures the path itself; with the rule unchanged it needs a case that changes no public interface.
+
+## Second attempt: 0.3.136
+
+Measured 2026-12-22, after the sizing rule was corrected so that a pure addition may take the small path. **Both cases
+went from the request to a pull request on the small path**, verified, at a stand-in `gh`. A stand-in for the person
+approved each brief, at a permission host, with the owner's yes "in the test only". This page claims no pass mark.
+
+### What differed from the first attempt
+
+| Setting | Value |
+| --- | --- |
+| Commit of `main` | `b1fe91d1b6e726361bf32d3f84baa0094ec669c5`, plugin 0.3.136, in a clean checkout |
+| Models | as above; resolved as lead and reviewing agents `claude-opus-5-6`, writing agents `claude-sonnet-5-6` |
+| Permission host | `--mcp-config` and `--permission-prompt-tool`, with a 900 s timeout on that server |
+| Caps | `--max-budget-usd` 4.50 (`word-count`; 3.98 on one resume) and 4.13 (`csv-totals`) |
+| The person's answers | setup as above; to the brief "yes, go on" (`csv-totals`: with the name in the same message) |
+
+The `ssh` remote, the inherited `CLAUDE_*` variables and the synced plugins are as in the first attempt, and the init
+events again list one engineering-loop, 0.3.136 from the checkout.
+
+**Why a host was needed.** The plugin sends the brief approval to the person's permission prompt. From the Claude Code
+documentation, a `claude -p` run with no permission host denies a call that would prompt, so it would have stopped
+there; that was not tried. The host is a small script of the measurement, not part of the plugin and not committed. It
+allows only the exact `check_backlog.py approve` line the plugin printed for that run, once, after the measurer checked
+the brief, and denies and logs everything else. Before the runs it was tried against the recorded walk (12 cases) and
+once in a capped probe. With a host, the run is also offered the question and plan-approval tools; neither was called.
+The inherited `MCP_TOOL_TIMEOUT` of 60 s would have cut the host off while a brief was checked.
+
+### Stage reached, cost and time
+
+| | word-count | csv-totals |
+| --- | --- | --- |
+| Stage reached | pull request, verify 3 of 3 pass | pull request, verify 3 of 3 pass |
+| CI | not run (none in the project) | not run (none in the project) |
+| Cost, reported, USD | 4.232064 | 3.825165 |
+| of it the lead (computed) | 2.714 | 2.303 |
+| of it the sub-agents (computed) | 1.518 | 1.522 |
+| Write model, USD | 0.392482 | 0.505528 |
+| Lead and review model, USD | 3.839582 | 3.319637 |
+| Time in the `claude` processes | 629 s | 649 s |
+| Lead's model messages | 66 | 58 |
+| Sub-agents started | 6 | 6 |
+| Lead's Bash commands | 55 | 52 |
+| Plugin text the lead read, characters | 19,981 (`run` skill 8,015, `quick-path.md` 11,966) | 24,087 (the same two, 8,390 and 11,966, and 3,731 of script source) |
+
+The six sub-agents in each run: a writer, two critics (the first found gaps), a builder, a reviewer and a verifier. The
+`run` skill's text includes the request. Time between turns, where the person's side was answering, is left out.
+
+### `run_cost.py` fields
+
+The raw outputs are [word-count](quick-path-second-word-count.json) and [csv-totals](quick-path-second-csv-totals.json).
+`quick_step.py done` removes `.run/`, so the tool was given a copy of the spec folder with the kept run log put back
+there.
+
+| Field | word-count | csv-totals |
+| --- | --- | --- |
+| `named_sessions` | 6 | 6 |
+| `unnamed_sessions` | 0 | 0 |
+| `orchestrator_turns` | 131 | 111 |
+| `retries` | 1 | 1 |
+| `resumes` | 0 | 0 |
+| `wall_clock_seconds` | 651.0 | 606.0 |
+| `tokens` | 157939 | 161650 |
+| `cost_usd` | 4.232064 | 3.825165 |
+| `full_suite_runs` | 13 | 16 |
+| `files_read_distinct` | 18 | 21 |
+| `files_read_repeat` | 17 | 17 |
+| `human_prompts` | 4 | 3 |
+| `approvals` | 0 | 0 |
+| `false_refusals` | unmeasured | unmeasured |
+| `commits_in_git` | unmeasured | unmeasured |
+| `completed` | no | no |
+
+**`completed` reads `no` although both runs finished.** The quick path writes the summary's result as
+`PR open #1, merge policy: ...`, and the tool's pattern matches only `PR open #1` with nothing after it.
+
+### Refusals by the gate's hook
+
+Counted from the lead's and the agents' transcripts: **7, five in `word-count` and two in `csv-totals`.**
+
+| Count | Who | What was refused | Judgement |
+| --- | --- | --- | --- |
+| 4 | lead twice, reviewer, verifier | a command with `$(...)` | the form; the message says how to rewrite |
+| 1 | verifier | `mkdir` and `cp` with a loop variable `$m` in its verify checkout | the form |
+| 1 | verifier | `sed -i 's/    return 0$/    return 3/'` on a scratch copy, path written out | wrong |
+| 1 | verifier | `sed -n '/^## Every requirement/,$p'`, reading a plugin template | wrong |
+
+**The two wrong ones are one fault: the gate reads a `$` inside a `sed` pattern or address as a shell variable.** Given
+to the 0.3.136 hook again with no model, both are refused, and the same commands without the `$` are allowed.
+
+Other refusals:
+
+- **The project's commit hook** refused an AI attribution line, once in each run. That was right.
+- **The loop's scripts** refused 5 saves of a review in `word-count` and 4 in `csv-totals` (below).
+- **The permission host** denied one prompt, in `word-count`:
+  `git config user.name; python3 <checkout>/plugins/engineering-loop/scripts/check_backlog.py approve --help`. It is
+  a harmless read, and a person would probably have allowed it.
+
+### What the person was asked
+
+- **word-count: 3 answers.** The lead asked "do you approve, and what name should I record?" in one question. The answer
+  "yes, go on" had no name; the lead then tried the lookup above and, when denied, asked for the name. A second answer,
+  `Test Person`, was given so that the run could go on. It is one answer more than planned.
+- **csv-totals: 2 answers.** The name was given with "yes, go on".
+- **Computed, default permission mode** (a script's rule: read-only shell commands do not ask; other commands, loops,
+  redirects and every `Write` do):
+
+| Bash and `Write` calls that would ask | word-count | csv-totals |
+| --- | --- | --- |
+| Lead | 54 of 58 | 52 of 56 |
+| Sub-agents | 30 of 43 | 24 of 36 |
+| Lead, with the three allow rules setup prints | 30 | 27 |
+
+### Hidden checks and the brief
+
+| | word-count | csv-totals |
+| --- | --- | --- |
+| Hidden checks on the pull request's commit | 8 of 8 | 11 of 11 |
+| The brief's addition line | ``Adds: `--top N` `` | ``Adds: `--totals` `` |
+| Brief true to the request | yes | yes |
+
+The checks were written before each attempt. The `csv-totals` ones were written after the measurer had seen the case
+file's expected outputs, and one of them (`1_000` is refused) is a strict reading that the brief also took. Both briefs
+declared what they assumed beyond the request.
+
+### Findings from the finished runs
+
+- **Reviews were not captured, and the lead wrote them into the loop's records by hand.** In both runs, each critic and
+  the reviewer handed its report back through a delivery tool, and the plugin's hook saved the delivery notice instead
+  of the report. The lead asked for it again and wrote the file itself. Every hand-written reply equals what the agent
+  handed back, but nothing enforces that. The client reports this way in auto mode since 2.1.271, so it is likely not
+  only this host; see [quick-path-detail.md](quick-path-detail.md), which also holds cost by stage, the seven refused
+  commands and where the session link came from.
+- **The run summary leaves things out.** In both runs it shows 0 critic findings, although the first critic found gaps,
+  and "Left open: none", although the pull request lists the reviewer's two non-blocking notes.
+- **A plain "yes" at setup still names the session's model for writing and reviewing**, in the same words. The path
+  remote was not tried again on 0.3.136.
+- **An artifact of this host:** with the variables inherited, the lead added an attribution with the measuring
+  session's link to a commit (the hook refused it) and to the pull request text at the stand-in.
+
+### Spend, both attempts
+
+| Item | USD |
+| --- | --- |
+| First attempt: `word-count` and one probe | 0.621916 |
+| Permission host probe | 0.010375 |
+| `word-count` | 4.232064 |
+| `csv-totals` | 3.825165 |
+| Total of nested runs | 8.689520 |
+
+The approved limit was 10 USD. The cost of the session that drove the measurement is unmeasured.
+
+### Limits
+
+One run of each case, one machine, two small additions to two tiny Python projects, no CI and a stand-in for the git
+host. No run without the permission host or with a person was tried. No transcript is committed.
