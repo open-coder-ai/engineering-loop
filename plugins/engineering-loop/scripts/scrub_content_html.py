@@ -1,13 +1,20 @@
-"""Hidden HTML elements and the attributes of the tags that stay (scrub_content.py)."""
+"""The HTML GitHub reads in a text: comments, hidden elements and tag attributes (scrub_content.py)."""
 import html
 import re
+from operator import itemgetter
 
+from scrub_content_chars import MARK
 from scrub_content_clock import CLOCK_STEPS, check_clock, clocked
-from scrub_content_md import INLINE_TAG, RECEIVED, inside, markdown_reading
+from scrub_content_inline import html_view, markdown_reading
+from scrub_content_md import inside
 
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 RAW_HIDDEN = frozenset(("script", "style", "template", "noscript"))
 KEPT_ATTRIBUTES = frozenset(("href", "src", "open"))
+# layout only: dropped with no mark when the value is one short word or number, so it can hold no sentence
+LAYOUT_ATTRIBUTES = frozenset(
+    "align valign width height class id dir lang colspan rowspan start rel target size aria-hidden".split())
+LAYOUT_VALUE = re.compile(r"[\"']?[A-Za-z0-9_#%.-]{0,24}[\"']?")
 ZERO = r"[-+]?(?:0+(?:\.0*)?|\.0+)(?![\d.])"  # 0, -0, 00, 0.0, .0, 0. with any unit after it; not 0.5 or 05
 ZERO_UNIT = ZERO + r"[a-z%]*"
 START = r"(?<![\w-])"  # a whole property name: color, not background-color
@@ -22,45 +29,73 @@ ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>
 TAG_BODY = re.compile(r"""(?:[^"'<>]+|"[^"]*(?:"|\Z)|'[^']*(?:'|\Z))*""")
 
 
-def tokenize(text):
-    """Return the text as ('text', s) and ('tag', closing, name, attributes, selfclosing, raw) pieces."""
-    pieces, position, length, mark = [], 0, len(text), 0
-    while position < length:
-        start = text.find("<", position)
-        while start != -1 and not (start + 1 < length and (text[start + 1].isalpha() or text[start + 1] == "/")):
-            if start >= mark:  # a position in the text only moves forward
-                check_clock()
-                mark = start + CLOCK_STEPS
-            start = text.find("<", start + 1)
-        if start == -1:
-            pieces.append(("text", text[position:]))
-            break
-        if start > position:
-            pieces.append(("text", text[position:start]))
-        index = TAG_BODY.match(text, start + 1).end()  # to the first < or > outside a quoted value
-        if index >= mark:  # one match is a linear scan in C; the check comes once per tag, not once per match step
-            check_clock()
-            mark = index + CLOCK_STEPS
-        if index >= length or text[index] == "<":
-            if index >= length:
-                pieces.append(("unterminated", text[start:]))
-                break
-            pieces.append(("broken", text[start:index]))
-            position = index
-            continue
-        raw = text[start:index + 1]
-        body = raw[1:-1]
-        closing = body.startswith("/")
-        body = body[1:] if closing else body
-        selfclosing = body.endswith("/")
-        body = body[:-1] if selfclosing else body
-        named = re.match(r"[A-Za-z][^\s/]*", body)
-        if named:
-            pieces.append(("tag", closing, named.group(0).lower(), body[named.end():], selfclosing, raw))
+def tag_parts(raw):
+    """Return (closing, name, attributes, selfclosing) of a tag written from < to >, or None."""
+    body = raw[1:-1]
+    closing = body.startswith("/")
+    body = body[1:] if closing else body
+    selfclosing = body.endswith("/")
+    body = body[:-1] if selfclosing else body
+    named = re.match(r"[A-Za-z][^\s/]*", body)
+    return (closing, named.group(0).lower(), body[named.end():], selfclosing) if named else None
+
+
+def raw_close(text, close, start, raw):
+    """Return where the next `close` GitHub sends as raw HTML starts, at or after start, or -1. One in Markdown's
+    own text reaches the browser escaped, or not at all, and closes nothing."""
+    found = text.find(close, start)
+    while raw is not None and found != -1 and not inside(raw, found):
+        check_clock()
+        found = text.find(close, found + 1)
+    return found
+
+
+def tokenize(text, start, end, raw=None):
+    """Return (start, end, source) of each comment, declaration and tag a browser reads in text[start:end], which is
+    part of an HTML block. A comment closes at the first `-->` inside the raw spans (default: any), else it reaches
+    the end of the text. A declaration ends at a `>`, which the tags after the block supply at the latest. A tag
+    that never closes has no source."""
+    found, position, closes, broken = [], start, {}, None
+    while True:
+        check_clock()
+        position = text.find("<", position, end)
+        if position == -1:
+            return found
+        after = text[position + 1:position + 2]
+        if text.startswith("<!--", position):
+            if "-->" not in closes or -1 != closes["-->"] < position + 2:
+                closes["-->"] = raw_close(text, "-->", position + 2, raw)  # found once, not once per opener
+            stop = len(text) if closes["-->"] == -1 else closes["-->"] + 3
+        elif after in ("!", "?") or after == "/" and not text[position + 2:position + 3].isalpha():
+            close = text.find(">", position + 2, end)
+            stop = end if close == -1 else close + 1
+        elif after.isalpha() or after == "/":
+            index = TAG_BODY.match(text, position + 1).end()  # to the first < or > outside a quoted value
+            if index >= len(text):  # it takes the openers run into it too: no later pass finds one new
+                found.append((position if broken is None else broken, len(text), None))
+                return found
+            if text[index] == "<":  # no tag: text
+                broken, position = position if broken is None else broken, index
+                continue
+            stop = index + 1
         else:
-            pieces.append(("bogus", raw))
-        position = index + 1
-    return pieces
+            position += 1
+            continue
+        found.append((position, stop, text[position:stop]))
+        position, broken = stop, None
+
+
+def constructs(text):
+    """Return (start, end, source) of every comment, declaration and tag GitHub reads in the text, in order."""
+    _, html_blocks, found = markdown_reading(text)
+    found, covered, view = list(found), 0, html_view(text)
+    raw = sorted(html_blocks + [(start, end) for start, end, _ in clocked(found)])
+    for start, end in clocked(html_blocks):
+        check_clock()
+        if end > covered:
+            found += tokenize(view, max(start, covered), end, raw)
+            covered = max(end, found[-1][1] if found else 0)
+    return sorted(found, key=itemgetter(0))
 
 
 def strip_css(text):
@@ -107,67 +142,104 @@ def is_hidden(name, attributes):
     return "hidden_block" if unopened else None
 
 
-def clean_tag(piece, found):
-    """Return the tag with every attribute but href and src removed."""
-    _, closing, name, attributes, selfclosing, raw = piece
+def clean_tag(raw, parts, found):
+    """Return the tag with every attribute but href, src and open removed, and a mark after it when one of those
+    removed could hold text. A tag that loses nothing stays exactly as written."""
+    closing, name, attributes, selfclosing = parts
     if closing:
-        return f"</{name}>"
-    kept = []
+        return raw
+    kept, removed, holds_text = [], 0, False
     for count, (attr, value) in enumerate(ATTRIBUTE.findall(attributes), 1):
         if not count % CLOCK_STEPS:  # one tag can hold the whole input
             check_clock()
         if attr.lower() in KEPT_ATTRIBUTES:
             kept.append(f" {attr}={value}" if value else f" {attr}")
         else:
-            found["html_attribute"] = found.get("html_attribute", 0) + 1
-    result = f"<{name}{''.join(kept)}{'/' if selfclosing else ''}>"
-    return raw if result == raw else result
+            removed += 1
+            holds_text = holds_text or attr.lower() != "style" and bool(value.strip("\"'")) and not (
+                attr.lower() in LAYOUT_ATTRIBUTES and LAYOUT_VALUE.fullmatch(value))
+    if not removed:
+        return raw
+    found["html_attribute"] = found.get("html_attribute", 0) + removed
+    return f"<{name}{''.join(kept)}{'/' if selfclosing else ''}>" + (MARK if holds_text else "")
+
+
+def kept_tag(text, tag, found):
+    """Return what stands for a tag that stays: the text as written when nothing of the tag is removed."""
+    start, stop, raw, parts = tag
+    shown = clean_tag(raw, parts, found)
+    return text[start:stop] if shown == raw else shown
+
+
+def element_end(tags, index, name):
+    """Return the position in tags of the tag that closes the element opened at index, or len(tags)."""
+    depth = 1
+    for at in clocked(range(index + 1, len(tags))):
+        check_clock()
+        parts = tags[at][3]
+        if parts and parts[1] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
+            depth += -1 if parts[0] else 1
+            if not depth:
+                return at
+    return len(tags)
+
+
+def collapsed(text, tags, index, close, found):
+    """Return (what stands for a <details> nobody has opened, how far it reaches): its summary is all that shows."""
+    start, stop, raw, parts = tags[index]
+    end = tags[close][1] if close < len(tags) else len(text)
+    first = index + 1
+    if first < close and tags[first][3] and tags[first][3][:2] == (False, "summary"):
+        last = element_end(tags, first, "summary")
+        if last < close and not text[stop:tags[first][0]].strip():
+            hidden = text[tags[last][1]:tags[close][0] if close < len(tags) else len(text)]
+            summary, _ = render(text, tags, first, last + 1, stop, tags[last][1], found)
+            if hidden.strip() not in ("", MARK):
+                found["hidden_block"] = found.get("hidden_block", 0) + 1
+                hidden = MARK
+            tail = text[tags[close][0]:end] if close < len(tags) else ""
+            return kept_tag(text, tags[index], found) + summary + hidden + tail, end
+    found["hidden_block"] = found.get("hidden_block", 0) + 1
+    return MARK, end
+
+
+def render(text, tags, index, last, position, end, found):
+    """Return (text[position:end] as a reader sees it, the position reached), reading tags[index:last]."""
+    out = []
+    while index < last:
+        check_clock()
+        start, stop, raw, parts = tags[index]
+        index += 1
+        if start < position:
+            continue
+        out.append(text[position:start])
+        position = stop
+        if raw is None:
+            found["hidden_block"] = found.get("hidden_block", 0) + 1
+            out.append(MARK)
+        elif parts is None:
+            found["html_comment"] = found.get("html_comment", 0) + 1
+            out.append(MARK)
+        elif parts[0] or not (reason := is_hidden(parts[1], parts[2])):
+            out.append(kept_tag(text, tags[index - 1], found))
+        else:
+            name = parts[1]
+            close = index - 1 if name in VOID else element_end(tags, index - 1, name)
+            if name == "details" and not is_hidden("", parts[2]):
+                shown, position = collapsed(text, tags, index - 1, close, found)
+                out.append(shown)
+            else:
+                found[reason] = found.get(reason, 0) + 1
+                out.append(MARK)
+                position = tags[close][1] if close < len(tags) else len(text)
+    out.append(text[position:end])
+    return "".join(out), max(position, end)
 
 
 def drop_hidden_blocks(text, found):
-    """Remove hidden HTML elements with their content, and every attribute but href and src from the rest."""
-    pieces, out, index, broken = tokenize(text), [], 0, 0
-    literal, raw_html = markdown_reading(text)
-    line_literal = markdown_reading(text, by_line=True)[0] if text == RECEIVED[0] else []
-    starts, offset = [], 0
-    for piece in clocked(pieces):
-        starts.append(offset)
-        offset += len(piece[5] if piece[0] == "tag" else piece[1])
-    while index < len(pieces):
-        check_clock()
-        piece, at = pieces[index], starts[index]
-        index += 1
-        if piece[0] == "unterminated":
-            found["hidden_block"] = found.get("hidden_block", 0) + 1
-            del out[len(out) - broken:]
-            break
-        if piece[0] in ("text", "broken"):
-            out.append(piece[1])
-            broken = broken + 1 if piece[0] == "broken" else 0
-            continue
-        broken = 0
-        if piece[0] == "bogus":
-            found["html_comment"] = found.get("html_comment", 0) + 1
-            continue
-        _, closing, name, attributes, selfclosing, _raw = piece
-        shows_tag = inside(literal, at) and inside(line_literal, at)  # code in both readings of the text as given
-        reason = None if closing or shows_tag else is_hidden(name, attributes)
-        if not reason:
-            shown = inside(literal, at) or not inside(raw_html, at) and not INLINE_TAG.fullmatch(_raw)
-            out.append(_raw if shown else clean_tag(piece, found))  # text Markdown shows as written stays
-            continue
-        found[reason] = found.get(reason, 0) + 1
-        if name in VOID:
-            continue
-        depth, steps = 1, 0
-        while index < len(pieces) and depth:
-            steps += 1
-            if not steps % CLOCK_STEPS:
-                check_clock()
-            nxt = pieces[index]
-            index += 1
-            if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
-                if inside(literal, starts[index - 1]) and (nxt[1] or inside(line_literal, starts[index - 1])):
-                    continue  # a tag Markdown shows as text (code, a backslash) does not open or close the element
-                depth += -1 if nxt[1] else 1
-    return "".join(out)
+    """Remove comments and hidden HTML elements with their content, and every attribute but href and src from the
+    rest, marking each place."""
+    literal = markdown_reading(text)[0]
+    tags = [(start, stop, raw, tag_parts(raw) if raw and raw[1:2] not in ("!", "?") else None)
+            for start, stop, raw in clocked(constructs(text)) if not inside(literal, start)]
+    return render(text, tags, 0, len(tags), 0, len(text), found)[0]

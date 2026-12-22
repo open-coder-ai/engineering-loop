@@ -1,31 +1,39 @@
-"""How Markdown reads a text: its lines, code spans and HTML blocks (scrub_content.py)."""
+"""How GitHub's Markdown reads a text's blocks: quotes, lists, code, HTML and paragraphs (scrub_content.py)."""
 import bisect
 import re
 
-from scrub_content_clock import CLOCK_STEPS, check_clock, clocked
+from scrub_content_clock import check_clock, clocked
 
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
                         r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
 AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]"
                       r"(?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>")
-CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*")
-HTML_START = re.compile(r"<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|/[A-Za-z]|[!?])")
-HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
-              re.compile(r"</(?:script|pre|style|textarea)>", re.I)),
+BLOCK_NAMES = ("address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|"
+               "div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|"
+               "legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|"
+               "tbody|td|tfoot|th|thead|title|tr|track|ul")
+RAW_NAMES = "script|pre|style|textarea"
+# (what starts an HTML block, what ends it): the end None is the next blank line
+HTML_ENDS = ((re.compile(rf"<(?:{RAW_NAMES})(?=[ \t>]|$)", re.I), re.compile(rf"</(?:{RAW_NAMES})>", re.I)),
              (re.compile(r"<!--"), re.compile(r"-->")), (re.compile(r"<\?"), re.compile(r"\?>")),
-             (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")))
-BACKTICKS = re.compile(r"`+")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
-                             r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
+             (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")),
+             (re.compile(rf"</?(?:{BLOCK_NAMES})(?=[ \t]|/?>|$)", re.I), None))
+LONE_TAG = re.compile(rf"(?!</?(?:{RAW_NAMES})(?![A-Za-z0-9-]))(?:{INLINE_TAG.pattern})[ \t]*$", re.I)
+LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")  # CRLF, a lone CR or LF end a line, and nothing else does
+FENCE = re.compile(r"(`{3,}|~{3,})(.*)$")
+LIST_MARKER = re.compile(r"(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)")
+THEMATIC = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
+SETEXT = re.compile(r"(?:=+|-+)[ \t]*$")
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
-
+TABLE_RULE = re.compile(r":?-+:?")  # one cell of the line under a table's header
+CELL_END = re.compile(r"(?<!\\)\|")
+MARKER_STARTS = frozenset(">-+*0123456789")  # what a quote or list marker begins with
+BLOCK_STARTS = frozenset("`~#<=-*_")  # what any other block begins with: a line of plain words is none of them
+MAX_DEPTH = 50  # quotes and lists inside one another; a marker deeper than this is read as text
 
 READINGS = {}  # block_lines and markdown_reading of the latest text read, by remembered()
-RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
-
 
 
 def remembered(text, key, read):
@@ -40,126 +48,198 @@ def remembered(text, key, read):
     return READINGS[key]
 
 
-def block_lines(text):
-    """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
-    return remembered(text, "lines", lambda: read_block_lines(text))
+class Blocks:
+    """The open quotes, list items and leaf block while the lines are read one by one."""
+
+    def __init__(self):
+        self.open, self.leaf, self.paragraph, self.chunks = [], None, [], []
+        self.content = 0  # where the current line's text starts, past its quote and list markers
+
+    def close(self, depth=None):
+        """End the leaf block, and every container past depth."""
+        if self.paragraph:
+            self.chunks.append((self.paragraph, self.leaf == "table"))
+            self.paragraph = []
+        self.leaf = None
+        if depth is not None:
+            del self.open[depth:]
 
 
-def read_block_lines(text):
-    """Return block_lines(text), read afresh."""
-    found, offset, html_end, fence, previous, listed = [], 0, None, None, "blank", False
-    for line in clocked(text.splitlines(keepends=True)):
-        bare = line.rstrip("\r\n")
-        kind = "text"
-        if html_end is not None:
-            kind = "html"
-            if html_end == "blank" and not bare.strip():
-                kind, html_end = "blank", None
-            elif html_end != "blank" and html_end.search(bare):
-                html_end = None
-        elif fence:
-            kind = "code"
-            close = FENCE.match(bare)
-            if close and close.group(1)[0] == fence[0] and len(close.group(1)) >= len(fence):
-                fence = None if not close.group(2).strip() else fence
-        elif not bare.strip():
-            kind = "blank"
-        elif (opening := FENCE.match(bare)) and not (opening.group(1)[0] == "`" and "`" in opening.group(2)):
-            kind, fence = "code", opening.group(1)
-        elif (bare.startswith(("    ", "\t")) and previous in ("blank", "code") and not listed
-              and not bare.lstrip().startswith(">")):
-            kind = "code"
+def indent(line, pos, column):
+    """Return (offset of the first character that is no space or tab, its column), from pos at column."""
+    while pos < len(line) and line[pos] in " \t":
+        column += 4 - column % 4 if line[pos] == "\t" else 1
+        pos += 1
+    return pos, column
+
+
+def continued(state, line):
+    """Return (count of open containers the line continues, offset, column) after their markers."""
+    pos, column = 0, 0
+    for count, width in enumerate(state.open):
+        first, at = indent(line, pos, column)
+        if width is None:  # a quote
+            if at - column > 3 or line[first:first + 1] != ">":
+                return count, pos, column
+            pos, column = first + 1, at + 1
+            if line[pos:pos + 1] in (" ", "\t"):
+                pos, column = pos + 1, column + 1
+        elif first >= len(line):
+            pos, column = first, at
+        elif at - column >= width:
+            while column < at and width > 0:
+                step = 4 - column % 4 if line[pos] == "\t" else 1
+                pos, column, width = pos + 1, column + step, width - step
         else:
-            rest = bare[CONTAINER.match(bare).end():]
-            if HTML_START.match(rest):
-                kind = "html"
-                html_end = next((end for start, end in HTML_ENDS if start.match(rest)), "blank")
-                if html_end != "blank" and html_end.search(rest[2:]):
-                    html_end = None
-            elif bare.lstrip().startswith(">"):
-                kind = "quote"
-        if kind not in ("blank", "html", "code") or kind == "html" and previous != "html":
-            listed = bool(LIST_ITEM.match(bare)) or (listed and bare[:1] in (" ", "\t"))
-        found.append((offset, line, kind))
-        previous = kind if kind != "quote" else "text"
-        offset += len(line)
+            return count, pos, column
+    return len(state.open), pos, column
+
+
+def opened(state, line, matched, pos, column):
+    """Open the quotes and list items the line starts; return (containers matched, offset, column)."""
+    while len(state.open) < MAX_DEPTH:
+        first, at = indent(line, pos, column)
+        if at - column > 3 or first >= len(line) or line[first] not in MARKER_STARTS:
+            break
+        if line[first] == ">":
+            state.close(matched)
+            state.open.append(None)
+            matched, pos, column = matched + 1, first + 1, at + 1
+            if line[pos:pos + 1] in (" ", "\t"):
+                pos, column = pos + 1, column + 1
+            continue
+        marker = LIST_MARKER.match(line, first)
+        if marker is None or THEMATIC.match(line, first):
+            break
+        after = marker.end()
+        rest, end = indent(line, after, at + after - first)
+        interrupts = state.paragraph and matched == len(state.open)
+        if interrupts and (rest >= len(line) or marker.group(1) not in (None, "1")):
+            break
+        gap = end - (at + after - first)
+        if rest >= len(line) or gap > 4:
+            rest, end = after + (line[after:after + 1] in (" ", "\t")), at + after - first + 1
+        state.close(matched)
+        state.open.append(end - column)
+        matched, pos, column = matched + 1, rest, end
+        check_clock()
+    return matched, pos, column
+
+
+def leaf_line(state, line, offset, matched, pos, column):
+    """Read the line past its containers and return its kind: html, code, quote, blank or text."""
+    first, at = indent(line, pos, column)
+    rest, deep = line[first:], at - column >= 4
+    if not rest:
+        state.close(matched)
+        return "blank"
+    if deep and not state.paragraph:
+        state.close(matched)
+        return "code"
+    if not deep and rest[0] in BLOCK_STARTS:
+        fence = FENCE.match(rest)
+        if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+            state.close(matched)
+            state.leaf = ("fence", fence.group(1))
+            return "code"
+        if HEADING.match(rest):
+            state.close(matched)
+            state.chunks.append(([(offset + first, rest)], False))
+            return "text"
+        starts = HTML_ENDS if rest[0] == "<" else ()
+        end = next((end or "blank" for start, end in starts if start.match(rest)), None)
+        if end is None and not state.paragraph and LONE_TAG.match(rest):
+            end = "blank"
+        if end is not None:
+            state.close(matched)
+            state.leaf = None if end != "blank" and end.search(rest, 2) else ("html", end)
+            return "html"
+        if state.paragraph and matched == len(state.open) and SETEXT.match(rest):
+            state.close()
+            return "text"
+        if THEMATIC.match(rest):
+            state.close(matched)
+            return "text"
+    if not state.paragraph:
+        state.close(matched)
+    elif state.leaf != "table" and starts_table(state.paragraph[-1][1], rest):
+        header = state.paragraph.pop()  # the lines above the header are a paragraph of their own
+        state.close()
+        state.leaf, state.paragraph = "table", [header]
+    state.paragraph.append((offset + first, line[first:]))
+    return "quote" if None in state.open else "text"
+
+
+def row_cells(row):
+    """Return the cells of one table line."""
+    found = [cell.strip(" \t\r\n") for cell in CELL_END.split(row.strip(" \t\r\n"))]
+    if len(found) > 1 and not found[0]:
+        del found[0]
+    if len(found) > 1 and not found[-1]:
+        del found[-1]
     return found
 
 
-def code_spans(chunk, base, spans, escaped):
-    """Add the code spans of a paragraph's text to spans, and the offset of each backslash-escaped < to escaped."""
-    if "`" not in chunk and "\\" not in chunk:
-        return  # only a backtick opens a code span and only a backslash escapes a <
-    runs, mark = {}, CLOCK_STEPS  # a shorter chunk is part of one step of the caller's clock checks
-    for run in re.finditer(r"`+", chunk):
-        if run.start() >= mark:
-            check_clock()
-            mark = run.start() + CLOCK_STEPS
-        runs.setdefault(len(run.group(0)), []).append(run.start())
-    index, length, mark = 0, len(chunk), CLOCK_STEPS
-    while index < length:
-        if index >= mark:  # the position only moves forward
-            check_clock()
-            mark = index + CLOCK_STEPS
-        char = chunk[index]
-        if char == "\\":
-            if chunk[index + 1:index + 2] == "<":
-                escaped.append(base + index + 1)
-            index += 2
-            continue
-        if char == "<":  # an autolink or a tag that starts first wins: a backtick in it opens no code span
-            found = AUTOLINK.match(chunk, index) or INLINE_TAG.match(chunk, index)
-            index = found.end() if found else index + 1
-            continue
-        if char != "`":
-            index += 1
-            continue
-        run = BACKTICKS.match(chunk, index).end()
-        closers = runs.get(run - index, [])
-        at = bisect.bisect_left(closers, run)
-        if at < len(closers):
-            end = closers[at] + run - index
-            spans.append((base + index, base + end))
-            index = end
-        else:
-            index = run
+def starts_table(header, rule):
+    """Say whether the two lines open a table: as many cells in each, and dashes in every one below."""
+    if "|" not in header or "-" not in rule:
+        return False
+    below = row_cells(rule)
+    return all(TABLE_RULE.fullmatch(cell) for cell in clocked(below)) and len(below) == len(row_cells(header))
 
 
-def markdown_reading(text, by_line=False):
-    """Return (sorted literal spans, sorted html spans): text Markdown shows as written, and raw HTML blocks.
+def read_line(state, line, offset):
+    """Return the kind of one line (without its ending) and move the open blocks past it."""
+    matched, pos, column = continued(state, line)
+    state.content = pos
+    if isinstance(state.leaf, tuple):
+        kind, end = state.leaf
+        if matched == len(state.open):
+            first, at = indent(line, pos, column)
+            if kind == "fence":
+                close = FENCE.match(line, first)
+                if (close and at - column <= 3 and close.group(1)[0] == end[0] and len(close.group(1)) >= len(end)
+                        and not close.group(2).strip(" \t")):
+                    state.leaf = None
+                return "code"
+            if end == "blank" and first >= len(line):
+                state.leaf = None
+                return "blank"
+            if end != "blank" and end.search(line, pos):
+                state.leaf = None
+            return "html"
+        state.close(matched)
+    matched, pos, column = opened(state, line, matched, pos, column)
+    state.content = pos
+    return leaf_line(state, line, offset, matched, pos, column)
 
-    A code span is looked for within a paragraph, ended at any line that starts another block; by_line looks within
-    each line only, a second reading a start tag must also be code in before it is taken as text."""
-    return remembered(text, ("markdown", by_line), lambda: read_markdown(text, by_line))
+
+def read_blocks(text):
+    """Return (lines, paragraphs, markers): (offset, line, kind) of each line, ([(offset, content)], is a table) of
+    each paragraph, and the (start, end) of the quote and list markers before the text of each HTML line."""
+    state, lines, markers = Blocks(), [], []
+    for found in clocked(LINE.finditer(text)):
+        check_clock()
+        line = found.group()
+        lines.append((found.start(), line, read_line(state, line.rstrip("\r\n"), found.start())))
+        if lines[-1][2] == "html" and state.content:
+            markers.append((found.start(), found.start() + state.content))
+        if state.paragraph:  # keep the line ending, so the lines of a paragraph stay apart
+            start, content = state.paragraph[-1]
+            if start >= found.start():
+                state.paragraph[-1] = (start, content + line[len(line.rstrip("\r\n")):])
+    state.close()
+    return lines, state.chunks, markers
 
 
-def read_markdown(text, by_line):
-    """Return markdown_reading(text, by_line), read afresh."""
-    literal, html_spans, escaped, chunk, start, mark = [], [], [], [], 0, 0
-    for offset, line, kind in block_lines(text) + [(len(text), "", "blank")]:
-        if offset >= mark:  # by position, so the paragraphs code_spans reads between two checks stay short
-            check_clock()
-            mark = offset + CLOCK_STEPS
-        if kind == "text":
-            if chunk and (by_line or LIST_ITEM.match(line) or PARAGRAPH_BREAK.match(line)):
-                code_spans("".join(chunk), start, literal, escaped)
-                chunk = []
-            if not chunk:
-                start = offset
-            chunk.append(line)
-            if HEADING.match(line):
-                code_spans("".join(chunk), start, literal, escaped)
-                chunk = []
-            continue
-        if chunk:
-            code_spans("".join(chunk), start, literal, escaped)
-            chunk = []
-        if kind == "code":
-            literal.append((offset, offset + len(line)))
-        elif kind == "html":
-            html_spans.append((offset, offset + len(line)))
-    literal += [(position, position + 1) for position in clocked(escaped)]
-    return sorted(set(literal)), html_spans
+def blocks(text):
+    """Return read_blocks(text), read once."""
+    return remembered(text, "blocks", lambda: read_blocks(text))
+
+
+def block_lines(text):
+    """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
+    return blocks(text)[0]
 
 
 def inside(spans, position):

@@ -159,7 +159,8 @@ def check(args):
         return fix_message(ctx, "fix-checks", said)
     if not args.tests:
         stop("--tests needs the real result line of your own run of the tests")
-    quick_prompt.agent(ctx, "review", args.tests)
+    unread = [line for line in said.splitlines() if line.startswith("new dependencies: NOT CHECKED")]
+    quick_prompt.agent(ctx, "review", "\n".join([args.tests, *unread]))
     paths = [ctx.spec, ".run", "prompts", "expected"]
     expected = ["review"]
     if "security reviewer agent: yes" in said:
