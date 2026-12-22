@@ -84,6 +84,28 @@ TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary
 STARTED = re.compile(r"· Started (.+?) · Finished")
 
 
+UNFINISHED_LINE = "- Unfinished:"
+
+
+def unfinished_words(count):
+    """Return the plain words for the agent runs that have a start and no return."""
+    runs = "agent run has" if count == 1 else "agent runs have"
+    return f"{count} {runs} no end: interrupted or still running"
+
+
+def with_unfinished(text, held):
+    """Return the summary with the open starts listed and the run not shown as finished; a line from an earlier write
+    goes when nothing is open."""
+    lines = [line for line in text.splitlines() if not line.startswith(UNFINISHED_LINE)]
+    if held:
+        at = next((number for number, line in enumerate(lines) if line.startswith("- Result:")), None)
+        if at is not None and "- Result: stopped:" not in lines[at]:
+            lines[at] = re.sub(r"· Finished .*$", "· Finished unmeasured", lines[at])
+        lines.insert(len(lines) if at is None else at + 1,
+                     f"{UNFINISHED_LINE} {unfinished_words(len(held))} ({', '.join(held)})")
+    return "\n".join(lines) + "\n"
+
+
 def with_tool_line(text, plugin_dir, extra=()):
     """Return the summary text with exactly one Tool line, the measured one, after the Result line, and the measured
     lines in extra (a Gate refusals or Spend line) after it, each replacing an earlier line of its own."""
@@ -122,7 +144,8 @@ def without_model(events):
 
 
 def write(args):
-    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's.
+    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's. A start with
+    no return is listed, not refused.
 
     With --failed or --parked REASON the run is over without a pull request: the summary is written all the same, its
     Result saying why, from whatever the log holds (even nothing) and with no spec.md needed."""
@@ -130,12 +153,9 @@ def write(args):
     events = load_or_empty(args.spec_dir) if kind else load(args.spec_dir)
     if not events and not kind:
         stop(f"{log_path(args.spec_dir)} has no events")
-    held = [f"{stage} {agent}{' ' + task if task else ''}" for (stage, agent), runs in open_runs(events).items()
+    open_now = open_runs(events)
+    held = [f"{stage} {agent}{' ' + task if task else ''}" for (stage, agent), runs in open_now.items()
             for task, _ in runs]
-    if held and not kind:
-        print(f"run summary: REFUSED, {len(held)} agent start(s) have no return: {', '.join(held)}; record each "
-              "with `end` (or `record ... cancelled` for one that did not run), then write again")
-        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     if not kind and not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
         print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
@@ -157,9 +177,14 @@ def write(args):
     spend = spend_line(args.session_result)
     extra = [gate_line(args.repo, events[0]["time"] if events else None)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
-    text = render_rest(text, events, args.spec_dir, getattr(args, "repo", "."))
+    text = render_rest(text, events, args.spec_dir, getattr(args, "repo", "."),
+                       open_agents={agent for (_, agent), runs in open_now.items() if runs},
+                       open_files={file for runs in open_now.values() for _, file in runs if file})
     text = with_left_open(with_tool_line(text, args.plugin_dir, extra), getattr(args, "left_open", None))
-    write_atomic(path, text)
+    write_atomic(path, with_unfinished(text, held))
+    if held:
+        print(f"run summary: {unfinished_words(len(held))} ({', '.join(held)}); listed in the file. Record `end`, or "
+              "`record ... cancelled` for one that did not run, and write again to close it")
     todo = unfilled(text, read_text(TEMPLATE))
     if todo:
         print(f"run summary: still to fill before the run ends: {', '.join(todo)}")
