@@ -169,20 +169,20 @@ def ship(args):
         return 0
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
-    body_path = pr_body(ctx, issue.group(1) if issue else None)
-    body = context.path_word(body_path)
+    body = context.path_word(body_path := pr_body(ctx, issue.group(1) if issue else None))
     number, title = existing_pr(ctx), scrub_paths(ctx, context.subject(ctx))
     held = gate_pr_text.findings(["--title", title, "--body-file", body_path], ctx.repo, "")
     if held:
         stop(held[0])
-    if number:
-        print(f"A pull request exists: gh pr edit {number} --title '{title}' --body-file {body}")
+    opening = f"gh pr edit {number}" if number else "gh pr create"
+    line, done = f"{opening} --title '{title}' --body-file {body}", context.stage_command("done", "--ci")
+    if context.setting(ctx.settings, "CI") in ("", "none") and not os.path.isdir(os.path.join(ctx.repo, ".github")):
+        print(f"{line} && {done} not-run")
     else:
-        print(f"gh pr create --title '{title}' --body-file {body}")
-    print("With a .github pull request template, put its headings first in that file (Edit), nothing that asks for "
-          "credentials.\nThen watch CI (lead text, Ship) and, when green or reported: "
-          + context.stage_command("done", "--pr", "[n]", "--ci", "[passed|failed|not-run|unknown]", "--ci-detail",
-                                  "'[runs, failures fixed]'"))
+        print(f"{line}\nthen, in the background (30 minutes): gh pr checks --watch --interval 60 && {done} passed\n"
+              "`no checks reported`: CI has not registered yet; wait a minute, run it once more.\n"
+              f"Failed: {context.stage_command('ci', '--run-id', '[id]')}. Else: {done} [unknown|not-run|failed]")
+    print("A .github pull request template: its headings go first in that file (Edit), nothing asking for secrets.")
     return 0
 
 
@@ -195,7 +195,7 @@ def ci(args):
     context.record(ctx, "fix-round", "--stage", "ship")
     quick_prompt.agent(ctx, "fix", args.run_id)
     print("Then run the affected tests yourself; loop_gate.py check commit; commit; "
-          f"{context.stage_command('verify')} (checks the new diff, fresh verifier), sealed, push, ship.")
+          f"{context.stage_command('verify')} (checks the new diff, fresh verifier), then what it prints.")
     return 0
 
 
@@ -203,17 +203,18 @@ def done(args):
     """Hand over: the gate's check once more, the summary, the kept log, and `.run/` removed."""
     ctx = context.load(args.repo)
     alone = local(ctx)
-    if not alone and not args.pr:
-        stop("done needs --pr [n], the number of the pull request")
+    number = args.pr or (None if alone else existing_pr(ctx))
+    if not alone and not number:
+        stop("done needs --pr [n]: gh shows no pull request of this branch")
     code, out = context.run("loop_gate.py", "check", "pr", "--repo", ctx.repo, repo=ctx.repo)
     print(out.strip())
     if code:
         stop("the pull request must carry a record for its current commit; fix that first")
     detail = ["--ci-detail", args.ci_detail] if args.ci_detail else []
-    result = f"no remote: stopped with the commits on {ctx.branch}" if alone else f"PR open #{args.pr}, {POLICY}"
+    result = f"no remote: stopped with the commits on {ctx.branch}" if alone else f"PR open #{number}, {POLICY}"
     summary(ctx, "--result", f"{result}, verified {context.head(ctx.repo)[:12]}", "--ci-state", args.ci, *detail,
             "--left-open", args.left_open or context.open_notes(ctx))
-    opened = [] if alone else ["--set-pull-request", str(args.pr), "--set-merge-policy", POLICY]
+    opened = [] if alone else ["--set-pull-request", str(number), "--set-merge-policy", POLICY]
     context.run("collect_run_summary.py", "progress", ctx.spec, "--repo", ctx.repo, "--render", "--stage", "ship",
                 *opened, repo=ctx.repo)
     code, out = context.run("keep_run_log.py", ctx.spec, repo=ctx.repo)
@@ -241,7 +242,7 @@ def status(args):
     elif not held["tests-lock.json"]:
         step = "build"
     elif not held["verify.md"]:
-        step = "check-task --tests [line]" if git(ctx.repo, "status", "--porcelain").strip() else "verify"
+        step = "check-task" if git(ctx.repo, "status", "--porcelain").strip() else "verify"
     else:
         step = "ship"
     print(f"quick run: {ctx.branch}, base {ctx.base[:12]}, head {context.head(ctx.repo)[:12]}, spec folder "

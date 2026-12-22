@@ -13,6 +13,7 @@ import check_coverage_quick as critic
 import quick_build
 import quick_context as context
 import quick_prompt
+import quick_runs
 import run_log_reply
 import quick_record
 from gate_base import git
@@ -144,42 +145,63 @@ def build(args):
     baseline = os.path.join(ctx.spec, ".run", "handoff", "baseline.md")
     if not os.path.exists(baseline):
         os.makedirs(os.path.dirname(baseline), exist_ok=True)
-        print(f"Baseline first: run the whole suite ({context.setting(ctx.settings, 'Unit tests')}, and the other test "
-              f"commands of the settings file). With the Write tool put each failing test's name and failing line, or "
-              f"`none`, in {context.shown_path(baseline)}. A test red there is pre-existing, never a task's fault.\n"
-              f"then: {context.stage_command('build')}")
-        return 0
+        results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS + quick_runs.LINT)
+        if not results or any(code is None for _, code, _ in results):
+            print("Baseline by hand: run the settings file's test and lint commands; with the Write tool put each "
+                  f"failing test's line, or `none`, in {context.shown_path(baseline)}.\n"
+                  f"then: {context.stage_command('build')}")
+            return 0
+        write_atomic(baseline, quick_runs.baseline_text(results))
     quick_prompt.agent(ctx, "tests")
-    print("Then run the new tests yourself: each must fail because the behaviour is missing, not from setup. Per "
-          "test:\n" + context.stage_command("red", "--test", "[file::name]", "--output", "'[its failing line]'")
-          + "\n(a new package: the builder writes stubs; add --stub [file] and commit them first, alone, "
-          "`stub: " + ctx.feature + " T01 stubs`. An `Unchanged:` pin test has no red run.)\n"
-          f"then commit the tests: {context.stage_command('lock')}")
+    print("Then, with every new test named, this runs them and records each failure:\n"
+          + context.stage_command("red", "--test", "[file::name]") + "   (--test again for each)\n"
+          "Read each recorded line: the test must fail because the behaviour is missing. A new package: the builder "
+          f"writes stubs; commit them alone, `stub: {ctx.feature} T01 stubs`, and add --stub [file]. An `Unchanged:` "
+          "pin test has no red run.")
     return 0
 
 
 def red(args):
-    """Record one red run."""
+    """Run the tests and record a red run for each named test; with --output, record that one line as given."""
     ctx = context.load(args.repo)
     stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
-    context.record(ctx, "red", "--task", "T01", "--test", args.test, "--output", args.output, *stubs,
-                   "--repo", ctx.repo)
-    print(f"red run recorded for {args.test}")
+    results, lines = [], {args.test[0]: args.output}
+    if args.output and len(args.test) != 1:
+        stop("--output goes with one --test")
+    if not args.output:
+        results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS)
+        found = {name: line for _, code, out in results if code for name, line in quick_runs.failures(out).items()}
+        lines = {test: quick_runs.line_for(test, found) for test in args.test}
+    for test, line in lines.items():
+        if line:
+            context.record(ctx, "red", "--task", "T01", "--test", test, "--output", line, *stubs, "--repo", ctx.repo)
+            print(f"red run recorded for {test}: {line}")
+    missing = [test for test, line in lines.items() if not line]
+    if missing:
+        print(*(quick_runs.end(out) for _, code, out in results if code), sep="\n")
+        print(f"NOT RECORDED: {', '.join(missing)}. A test that does not fail proves nothing: send it back. Where "
+              "it does fail and only its line was not found, record it with its failing line:\n"
+              + context.stage_command("red", "--test", "[file::name]", "--output", "'[its failing line]'"))
+        return 1
+    lock_line(ctx)
     return 0
 
 
+def lock_line(ctx):
+    """Print the one line that commits the tests and locks them."""
+    print("Commit the tests alone (no production code) and lock them, as one command:")
+    print(context.NO_ATTRIBUTION)
+    print(context.commit_line(ctx, context.words(context.pending(ctx)) or "[the test files]",
+                              f"test: {ctx.feature} T01 tests: {context.title(ctx)}", "lock"))
+    print("A fixture or runner config the lock must hold: add --also [file] (--pin [file]) to the end of the line.")
+
+
 def lock(args):
-    """Print the tests commit; once it is made, lock it and hand the builder part 2."""
+    """Once the tests are committed, lock them and hand the builder part 2."""
     ctx = context.load(args.repo)
     subject = git(ctx.repo, "log", "-1", "--format=%s", f"{ctx.base}..HEAD").strip()
-    pending = context.pending(ctx)
-    if pending or "T01 tests:" not in subject:
-        print("Commit the tests alone (no production code), each command on its own:")
-        print(context.command("loop_gate.py", "check", "commit"))
-        print("git add -- " + (context.words(pending) or "[the test files]"))
-        print(context.NO_ATTRIBUTION)
-        print(f"git commit -s -m 'test: {ctx.feature} T01 tests: {context.title(ctx)}'")
-        print(f"then: {context.stage_command('lock', '[--also fixture-or-runner-config]', '[--pin file]')}")
+    if context.pending(ctx) or "T01 tests:" not in subject:
+        lock_line(ctx)
         return 0
     words = [word for name in args.also or () for word in ("--also", name)]
     words += [word for name in args.pin or () for word in ("--pin", name)]
@@ -193,8 +215,8 @@ def lock(args):
     write_atomic(path, "\n".join([
         f"Your tests are committed and locked at {context.head(ctx.repo)}. Part 2: the code. Never touch the tests; "
         "say TEST DISPUTE if one is wrong, PLAN GAP (one question) if the plan is silent or wrong.",
+        quick_prompt.HOW,
         quick_prompt.plan_packs(ctx, ["Code"])]) + "\n")
     print(f"Send the same builder agent (SendMessage): Read {context.shown_path(path)} and do it.")
-    print("Then run the task's tests, the whole suite, lint and types yourself.\n"
-          f"then: {context.stage_command('check-task', '--tests', chr(39) + '[the run`s own result line]' + chr(39))}")
+    print(f"then (it runs the tests, lint and every check): {context.stage_command('check-task')}")
     return 0

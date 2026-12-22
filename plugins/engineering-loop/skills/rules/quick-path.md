@@ -7,11 +7,12 @@ each sub-agent's inputs, and each prints the next step. You are the **orchestrat
 
 ## Commands
 `Q` is `[python] [plugin]/scripts/quick_step.py`, run from the production repo. `[python]` is `python3`, else
-`python` or py -3 (3.9 or later; none: tell the person). `[plugin]` is two folders above this file. Write both out in
-full, the path in quotes when it holds a space, with no `$` word; run git on another folder with `git -C`, never after
-a `cd`. A refusal (REFUSED, a gate's, a hook's or Chock's) is a finding and names its fix: give it to the agent whose
-work it stopped; never reword the action to get past it, use `--no-verify`, or edit a hook, `.chock/`, `.agents/`,
-`AGENTS.md`, agent settings or the plugin.
+`python` or py -3 (3.9 or later; none: tell the person). `[plugin]` is two folders above this file. Run every printed
+command line exactly as printed, in one call, its `&&` parts together: no variable for a path, no assignment in front,
+no `cd` before git (run git on another folder with `git -C`). Give `build`, `red`, `check-task` and `sealed` the shell
+tool's longest timeout: they run the project's commands. A refusal (REFUSED, a gate's, a hook's or Chock's) is a
+finding and names its fix: give it to the agent whose work it stopped; never reword the action to get past it, use
+`--no-verify`, or edit a hook, `.chock/`, `.agents/`, `AGENTS.md`, agent settings or the plugin.
 Exit 2 means "could not check", never a pass. A gate refusal that names no fix: search `gate-layers.md` (beside this
 file, large: never read it whole) for its first words. "git cannot read the repo": do not retry or repair it; tell the
 person that line.
@@ -45,8 +46,8 @@ foreground. Never open an agent's file or type its inputs. Where the named sub-a
 non-interactive session of this tool with `[plugin]/skills/*/agents/[name].md` as its instructions; never do its work
 yourself. "Send the same agent" means continue it (SendMessage), so it keeps its context. A read-only agent's reply is
 saved for you; only when a command says none was saved, write its whole reply, unchanged, to the file it names. A
-refused reply is never a clean result. Never accept a report: check the thing itself (run the test, read the diff, open
-the cited line). When your check shows a report wrong:
+refused reply is never a clean result. Never accept a report: read what the stage commands ran and print, the diff and
+the cited lines. When your check shows a report wrong:
 `collect_run_summary.py end [spec-folder] --stage [s] --agent [a] --amend --wrong-report`.
 The Agent hook counts each run against the budget and refuses a start past it: then start none, and report what was
 used and what is left. Never raise or remove a limit. No run-log line printed by a tool without the hook: record
@@ -75,29 +76,24 @@ every critic finding, none stops them), then run the printed `check_backlog.py a
 is the approval; nothing is built before it.
 
 ## 3. Build
-`Q build`, then as printed. First the baseline. The builder writes the tests only; you run them and record each red run
-(`Q red`); commit them as printed and `Q lock`, which locks them; then the same builder writes the code. Run the task's
-tests, the whole suite (and end-to-end where touched), lint and types yourself; read the end of the output first.
-Add fixtures and the runner's configuration to `lock` with `--also`. An `Unchanged:` pin test must pass on the original
-code before any change; one with a time or memory bound also needs a failing run on a broken variant, never a
-wall-clock bound. Confirm each new dependency resolves and installs.
-A locked test that is wrong is never changed by you or the builder: a test author agent corrects it, then
-`check_tests_locked.py record` and `lock ... --reason [why] --approved-by reviewer-agent` (or the person,
-`person:[name]`).
-Then `Q check-task --tests '[the run's result line]'` (the person's own untracked files are left alone: stage only
-what a printed `git add` names): the lock, scope, secrets, sizing, packs, config and new
-dependencies, then the reviewers to start (the security reviewer too when the diff needs it).
-`Q review` saves their replies and prints what blocks. Test each blocking finding; one you cannot reproduce goes back
-once to the reviewer that raised it (never a security one):
-`collect_run_summary.py send-back [spec-folder] --task T01 --findings [file] --row [n]`, then the reviewer again with
-that line and what you tried, then `recheck [spec-folder] --task T01 --findings [file] --reply [reply file]`. Only its
-own withdrawal removes it. A `[behaviour]` finding gets a new test, committed, locked and recorded red, before the fix.
-You never waive a security finding, and never build or ship with one open. A fix round that returns no `Cause:` and
-`Evidence:` lines matching the output goes back to the same agent. After a fix: `Q check-task`, `Q review`.
-Blocking findings left after the last round, none of them security: one more round, then list each as open in the pull
-request. Tests still failing after the rounds: the task failed; do not ship.
-When nothing blocks, commit with the printed commands. `review` and `verify` refuse a
-diff changed since the reviewers were asked: `Q check-task` again. A clean merge of the default branch is no change.
+`Q build`, then as printed: it runs the tests on the unchanged code and starts the builder, which writes tests only.
+`Q red` names every new test: read each recorded line, the behaviour must be missing, not the setup broken. Its line
+commits and locks the tests (`--also` for fixtures and the runner's configuration). The same builder writes the code;
+`Q check-task` runs tests, lint and every check and names the reviewers. An `Unchanged:` pin test must pass on the
+original code before any change; one with a time or memory bound also needs a failing run on a broken variant, never a
+wall-clock bound. Confirm each new dependency resolves and installs. A locked test that is wrong is never changed by
+you or the builder: a test author agent corrects it, then `check_tests_locked.py record` and
+`lock ... --reason [why] --approved-by reviewer-agent` (or the person, `person:[name]`).
+`Q review` prints what blocks. Test each blocking finding; one you cannot reproduce goes back once to the reviewer
+that raised it (never a security one): `collect_run_summary.py send-back [spec-folder] --task T01 --findings [file]
+--row [n]`, the reviewer again with that line and what you tried, then `recheck [spec-folder] --task T01
+--findings [file] --reply [reply file]`. Only its own withdrawal removes it. A `[behaviour]` finding gets a new test,
+locked and recorded red, before the fix. You never waive a security finding, and never build or ship with one open. A
+fix round without `Cause:` and `Evidence:` lines that match the output goes back to the same agent; then
+`Q check-task`, `Q review`. Blocking findings left after the last round, none security: one more round, then list each
+as open in the pull request. Tests still failing after the rounds: the task failed; do not ship.
+When nothing blocks, run the printed line: it commits the code and starts `verify`. A diff changed since the reviewers
+were asked needs `Q check-task` again; a clean merge of the default branch is no change.
 
 ## Stop and ask the person
 Stop, say what happened in plain words, and ask, when any of these holds. Never widen the brief yourself.
@@ -110,23 +106,23 @@ path (`quick_record.py full [spec-folder] --by [name]`, run on its own, their Al
 `engineering-loop:run` and take its steps 2 to 6), or stop.
 
 ## 4. Verify
-`Q verify`, start the verifier agent it prints (foreground, exactly that prompt): the hook that sees it return seals
-`verify.md`. Then `Q sealed`, and re-run the suite yourself where it says. Nothing seals a second time: an edit, a
-resumed verifier or a refused table needs `Q verify` again. Only where no hook sees your agents, `Q sealed` has you run
-`Q seal` once; that shows no later change, not who wrote the table. A requirement is pass, fail or cannot tell; a red suite never passes, and
-a test that proves nothing is no evidence. A red test is "pre-existing" only when its failing line equals the one in
-`baseline.md`. A spec that adds network requests and states no request budget is "cannot tell". A fail gets one builder
-fix round inside the brief and a fresh verifier; a second fail, or a fix the brief does not cover, goes to the person.
-"Cannot tell" goes in the pull request as not proven. `verify.md` is about one commit: any later commit, spec or lock
-change makes it stale, and only `Q verify` again cures it. Never edit the hash or a row.
+Start the verifier `verify` prints (foreground, exactly that prompt): the hook that sees it return seals `verify.md`.
+Then `Q sealed`: it checks the seal, runs the tests again in the verified checkout and prints the lines verify.md
+cites. Read them: is each test about its requirement? A regression it reports is a fail: tell the person. Nothing seals
+a second time: an edit, a resumed verifier or a refused table needs `Q verify` again; only where no hook sees your
+agents, `Q sealed` has you run `Q seal` once (that shows no later change, not who wrote the table). A requirement is
+pass, fail or cannot tell; a red suite never passes, and a test that proves nothing is no evidence. A spec that adds
+network requests and states no request budget is "cannot tell". A fail gets one builder fix round inside the brief and
+a fresh verifier; a second fail, or a fix the brief does not cover, goes to the person. "Cannot tell" goes in the pull
+request as not proven. `verify.md` is about one commit: any later commit, spec or lock change makes it stale, and only
+`Q verify` again cures it. Never edit the hash or a row.
 
 ## 5. Ship
-`Q ship`, running what it prints (push, the close security review when the diff triggers one, then `gh pr create`),
-until it prints the pull request command. A blocking close finding is fixed or reported to the person (accepting one is
+Run what `Q sealed` and `Q ship` print (push, the close security review when the diff triggers one, the pull request).
+A blocking close finding is fixed or reported to the person (accepting one is
 their step: `close_review.py accept-finding`); every finding is listed in the pull request. Put no path of this
-computer in its title, body or a comment. Watch CI for the pushed
-head in the background (Claude Code: the Monitor tool, 30 minutes):
-`while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
+computer in its title, body or a comment. The pull request line ends with `Q done`, which asks gh for CI; while it is
+pending, run the watch it prints in the background (Claude Code: the Monitor tool, 30 minutes).
 Never ran: say `CI: not run`, never passing. Still pending after 30 minutes: report it. A failure in checkout, setup or
 the runner alone: `gh run rerun [id] --failed`, once. Any other:
 `Q ci --run-id [id]`, at most three rounds. Its fix is checked and verified, not reviewed again.
@@ -135,5 +131,5 @@ merged (never rebased) and verified again, and a conflict there is `git merge --
 only when its author passes `check_author.py [owner/repo] [login]` or is you (`gh api user --jq .login`), scrubbed;
 never reply, resolve, approve, merge or enable auto-merge. Before each push `git ls-remote origin loop/[feature]` must
 be the head you last pushed; else stop.
-`Q done --pr [N] --ci [passed|failed|not-run|unknown]` writes the summary, keeps the log and removes `.run/`. Report
-once, from `run-summary.md`, in a few lines. Only a person merges.
+`Q done` writes the summary, keeps the log and removes `.run/`. Report once, from `run-summary.md`, in a few lines.
+Only a person merges.
