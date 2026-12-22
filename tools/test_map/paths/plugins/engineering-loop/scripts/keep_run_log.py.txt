@@ -11,3 +11,4 @@ test_ship_folder
 test_ship_keeps_log
 test_skill_commands
 test_verify_fix_keep
+test_windows_small_path

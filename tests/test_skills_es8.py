@@ -186,7 +186,7 @@ class TheOfflinePath(unittest.TestCase):
             said = onboard_remote.fix("<specs>", address)
             self.assertIn("ssh remote", said, address)
             self.assertNotIn("--remote local", said, address)
-            self.assertIn("`onboard.py doctor --fix` does it at one Allow prompt", said, address)
+            self.assertIn("onboard.py doctor --fix` does it at one Allow prompt", said, address)
             self.assertNotRegex(said, r"(?i)\brun `gh auth setup-git`|in your own terminal", address)
 
 

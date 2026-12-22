@@ -1,5 +1,4 @@
 """The begin and end commands of collect_run_summary, and saving a findings reply or diff evidence."""
-import interpreter
 import json
 import os
 import re
@@ -88,9 +87,7 @@ def begin_locked(args):
             for task, file in runs:
                 if file == values["findings_file"]:
                     given_as = f"{args.findings_file} (recorded as {file})" if args.findings_file != file else file
-                    cancel = interpreter.script_command(
-                        os.path.join(os.path.dirname(os.path.abspath(__file__)), "collect_run_summary.py"), "record",
-                        interpreter.path_word(args.spec_dir), f"cancelled --stage {stage} --agent {agent}")
+                    cancel = f"collect_run_summary.py record {args.spec_dir} cancelled --stage {stage} --agent {agent}"
                     stop(f"begin: {given_as} is already named by an open start of {stage} {agent}"
                          f"{' ' + task if task else ''}; if that agent never returned, run: "
                          f"{cancel}{' --task ' + task if task else ''}")

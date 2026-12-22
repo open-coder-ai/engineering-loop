@@ -28,9 +28,9 @@ GROUPS = ("explore", "write", "review", "lead")
 TO_DETECT = "[to detect]"  # a command the session finds by reading the repo; setup writes it so
 
 
-def recheck():
-    """Return the command a person runs to check the settings file."""
-    return interpreter.script_command(os.path.abspath(__file__), "check")
+def edit_hint():
+    """Return what to say of a settings file that is there already: a person edits it, then checks it."""
+    return f"a person edits it (run `{interpreter.script_command(os.path.abspath(__file__), 'check')}`)"
 
 
 def undetected(text):

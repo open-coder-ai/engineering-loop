@@ -6,7 +6,7 @@ import re
 import sys
 from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
-from loop_paths_say import repair
+from loop_paths_say import Later, repair
 
 
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
@@ -205,6 +205,11 @@ def is_mine(paths, name, token):
     return bool(found) and found.group(1) == token
 
 
+def unreadable(what):
+    """Refuse unreadable links; the repair is written when read (it starts a process, and the gate reads them first)."""
+    return Unreadable(Later(lambda: f"{what}; {repair()}"))
+
+
 def read_links(home):
     """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
     path = os.path.join(home, "repos.json")
@@ -214,14 +219,14 @@ def read_links(home):
         with open(path, encoding="utf-8") as handle:
             saved = json.load(handle)
     except (OSError, ValueError) as error:
-        raise Unreadable(f"cannot read the saved links {path} ({error}); {repair()}") from error
+        raise unreadable(f"cannot read the saved links {path} ({error})") from error
     if not isinstance(saved, dict):
-        raise Unreadable(f"the saved links {path} hold no object; {repair()}")
+        raise unreadable(f"the saved links {path} hold no object")
     saved.setdefault("projects", {})
     entries = saved["projects"]
     if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
             or not isinstance(saved.get("default", ""), str):
-        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {repair()}")
+        raise unreadable(f"the saved links {path} are not the shape loop_paths.py writes")
     return saved
 
 

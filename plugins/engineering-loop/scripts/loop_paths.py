@@ -50,7 +50,9 @@ from loop_paths_snapfiles import (
 import loop_paths_restore as restore
 import loop_paths_keep as keep
 from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
-from loop_paths_say import CHANGED, PLANTED, Later, changed_message, folder_head, own_command, planted, repair  # noqa: F401
+from loop_paths_say import (  # noqa: F401
+    CHANGED, PLANTED, Later, changed_message, folder_head, own_command, planted, repair,
+)
 from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,

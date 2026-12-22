@@ -49,4 +49,5 @@ test_smallest_change_rule
 test_state_integrity
 test_verify_fix_close
 test_windows_audit
+test_windows_small_path
 test_yagni_sm2

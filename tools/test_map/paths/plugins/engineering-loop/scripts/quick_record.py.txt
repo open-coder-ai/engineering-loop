@@ -6,3 +6,4 @@ test_quick_lead
 test_quick_record
 test_quick_run
 test_skill_commands
+test_windows_small_path

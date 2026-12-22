@@ -4,3 +4,4 @@ test_ship_after_open
 test_untrusted_request
 test_windows_gh
 test_windows_portability
+test_windows_small_path
