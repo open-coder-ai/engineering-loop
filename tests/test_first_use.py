@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import helpers
 from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
@@ -92,6 +93,20 @@ class Machine(Walk):
         out = self.q("open", FEATURE, code=1)
         line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
         return out, line.replace("[model]", MODEL)
+
+
+class AnotherWriter(Machine):
+    """A plain "yes" keeps the session's model, so the message says how to name another one that writes."""
+
+    def test_under_claude_code_the_words_to_answer_name_its_mid_model(self):
+        out, line = self.offered()  # the walk's shell is marked as Claude Code's
+        self.assertIn('To let a cheaper model write, answer: "yes, but sonnet writes".', out)
+        self.assertIn(f"--model-write {MODEL}", line.replace("'", ""))  # the default is unchanged
+
+    def test_where_the_plugin_has_no_name_the_words_name_none(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
+            words = onboard_quick.other_writer()
+        self.assertEqual(words, 'To let a cheaper model write, answer: "yes, but NAME writes", NAME being that model.')
 
 
 class NoSetup(Machine):
