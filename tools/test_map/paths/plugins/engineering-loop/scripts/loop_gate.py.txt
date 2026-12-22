@@ -111,6 +111,10 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_quick_lead
+test_quick_lead_close
+test_quick_lead_moving
+test_quick_lead_paths
 test_quick_record
 test_quick_run
 test_readme_contracts

@@ -8,6 +8,10 @@ argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-spec
 
 Input: $ARGUMENTS
 
+**Quick path (opt-in).** With `--quick`, or a first message that asks for the quick path, do not load the rules skill
+or follow anything below: read `${CLAUDE_SKILL_DIR}/../rules/quick-path.md` and follow only it. Without that opt-in,
+never take it.
+
 You are the **orchestrator agent**. Load the `engineering-loop:rules` skill first and follow it throughout.
 
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
@@ -38,9 +42,6 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and write progress.md for stage spec (the rules' `.run/` entry).
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
    supported.
-**Quick path (opt-in).** With `--quick`, or a first message that asks for the quick path, read `quick-path.md`
-in the rules skill now and follow it in place of steps 2 to 6. Without that opt-in, never take it.
-
 2. **Spec**: follow the `engineering-loop:spec` skill.
 3. **Plan**: follow the `engineering-loop:plan` skill.
 4. **Build**: follow the `engineering-loop:build` skill.

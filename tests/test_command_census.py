@@ -76,15 +76,7 @@ DENIED_ON_PURPOSE = {
     "git switch": "names the alternative a project may list in its preflight, not a command",
     "git ls-remote": "names the command whose one allowed form is `git ls-remote origin loop/<branch>`",
     # rules/quick-path.md: a person's standalone run only (--quick does not go with --item), so no item session takes it
-    **{command: "the opt-in quick path: an item never takes it" for command in (
-        'python "<scripts>/quick_record.py" start <specs>/proj/001-export --repo . --base value',
-        'python "<scripts>/quick_record.py" trigger <specs>/proj/001-export --repo . --base value',
-        'python "<scripts>/check_size.py" <specs>/proj/001-export --stage plan --quick',
-        'python "<scripts>/check_sizing.py" <specs>/proj/001-export/plan.md T01 --quick --base value',
-        'python "<scripts>/check_new_dependencies.py" <specs>/proj/001-export/plan.md --task T01 --base value --repo .',
-        'python "<scripts>/quick_build.py" check <specs>/proj/001-export --repo . --base value',
-        "python value/quick_record.py full <specs>/proj/001-export --by value",
-        "python value/check_backlog.py approve <specs>/proj/001-export --by value")},
+    "gh run rerun value --failed": "the opt-in quick path: an item never takes it",
 }
 # Every skill folder, by who runs it: item stages run headless; these run in a person's own session.
 PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead"}
