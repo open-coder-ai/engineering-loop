@@ -31,7 +31,7 @@ def rules_paths(folder):
 
 def command(folder):
     """Return the command line that does this for a split folder."""
-    return f"{interpreter.command()} {os.path.abspath(__file__)} {folder}"
+    return interpreter.script_command(os.path.abspath(__file__), interpreter.path_word(folder))
 
 
 def main(argv=None):

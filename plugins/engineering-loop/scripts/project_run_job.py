@@ -3,6 +3,7 @@ import contextlib
 import ctypes
 import sys
 
+from loop_paths_wincalls import alive_windows  # noqa: F401  (project_run reads it from here)
 from project_run_session import JOB_EXTENDED_LIMITS, job_limits
 
 
@@ -42,19 +43,3 @@ def end_job(process):
         kernel.TerminateJobObject(ctypes.c_void_p(job), 1)
     with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
         kernel.CloseHandle(ctypes.c_void_p(job))
-
-
-def alive_windows(pid):
-    """Say whether a Windows process is still running: one that has exited can still be opened while anything holds a
-    handle to it (its parent's Popen, say), so its exit code must be STILL_ACTIVE (259) too."""
-    from ctypes import wintypes
-    kernel = ctypes.windll.kernel32
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    handle = kernel.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    try:
-        code = wintypes.DWORD()
-        return not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == 259
-    finally:
-        kernel.CloseHandle(handle)

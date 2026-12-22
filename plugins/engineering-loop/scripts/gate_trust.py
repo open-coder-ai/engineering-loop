@@ -228,7 +228,7 @@ def unreadable_links(paths, how, names):
         loop_paths.load()
     except loop_paths.Unreadable:
         return [f"loop state: {os.path.basename(hits[0])} is named like the loop's own state, and the saved links "
-                f"(repos.json) cannot be read, so the gate cannot tell whose it is ({how}). {loop_paths.REPAIR}."]
+                f"(repos.json) cannot be read, so the gate cannot tell whose it is ({how}). {loop_paths.repair()}."]
     except (OSError, ValueError):
         return []
     return []

@@ -139,3 +139,4 @@ test_step_ancestry
 test_tests_commit_message
 test_tests_commit_subject
 test_typed2
+test_windows_small_path

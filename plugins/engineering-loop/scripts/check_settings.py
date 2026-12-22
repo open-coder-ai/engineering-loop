@@ -19,6 +19,7 @@ import sys
 
 import collect_run_summary_budget
 import loop_paths
+import interpreter
 from loop_md import console_replace
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "rules", "templates",
@@ -27,6 +28,11 @@ REQUIRED = ("Production repo", "Default branch", "Merge policy", "Models", "Comm
 QUICK = ("Production repo", "Default branch", "Budget per run")  # the required lines a quick run reads
 GROUPS = ("explore", "write", "review", "lead")
 TO_DETECT = "[to detect]"  # a command the session finds by reading the repo; setup writes it so
+
+
+def edit_hint():
+    """Return what to say of a settings file that is there already: a person edits it, then checks it."""
+    return f"a person edits it (run `{interpreter.script_command(os.path.abspath(__file__), 'check')}`)"
 
 
 def undetected(text):

@@ -54,6 +54,8 @@ used and what is left. Never raise or remove a limit. No run-log line printed by
 one). When your own session passes 150,000 tokens (where reported), start no agent: commit the specs repo and report
 `handoff`. A resumed run starts with `quick_step.py status`.
 
+Run every command with the Bash tool (on Windows, Git Bash), never PowerShell.
+
 ## 1. Open
 `Q open [feature]`, adding `--model-write [m] --model-review [m]` only when the person named them; never pick one.
 `[feature]` is a short name they confirm (`--no-questions`: propose one and mark it assumed; an issue: `issue-[n]`);

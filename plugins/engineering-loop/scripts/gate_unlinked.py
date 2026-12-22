@@ -1,5 +1,6 @@
 """What the hook does where it cannot read a call as a person's shell command: a loop/ branch with no link record
 for the repo, and the paths a PowerShell call names (the gate reads only POSIX shell, so these are judged unread)."""
+import interpreter
 import os
 import re
 
@@ -11,7 +12,7 @@ UNLINKED_REFUSAL = ("Engineering loop: refused. This repo is on {branch}, a bran
                     "has no link record for it (the loop home's repos.json is missing or the loop home is not the one "
                     "`loop_paths.py set` wrote, for example ENGINEERING_LOOP_HOME is unset here). Until it is linked "
                     "git and gh commands here are refused, because the gate cannot tell which rules apply. A person "
-                    "runs `loop_paths.py set` for this repo from the terminal the loop runs in, or sets "
+                    "runs `{step}` for this repo from the terminal the loop runs in, or sets "
                     "ENGINEERING_LOOP_HOME as that terminal has it.")
 
 
@@ -34,11 +35,16 @@ def runs_git_or_gh(command, repo):
         return True
 
 
+def link_step():
+    """Return the command a person runs to link this repo to its specs repo."""
+    return interpreter.script_command(os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_paths.py"), "set")
+
+
 def unlinked_refusal(command, repo):
     """Return the refusal for a git or gh command in a repo on a loop/ branch that the gate does not know
     (no link record), else ''. Other commands, and any branch the loop does not make, pass untouched."""
     branch = on_loop_branch(repo)
-    return UNLINKED_REFUSAL.format(branch=branch) if branch and runs_git_or_gh(command, repo) else ""
+    return UNLINKED_REFUSAL.format(branch=branch, step=link_step()) if branch and runs_git_or_gh(command, repo) else ""
 
 
 POWERSHELL_WORD = re.compile(r"""'([^']*)'|"([^"]*)"|([^\s;|&(){}'",]+)""")

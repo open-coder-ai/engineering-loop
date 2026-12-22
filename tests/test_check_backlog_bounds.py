@@ -1,11 +1,9 @@
 """W2-01: check_backlog.py lists and reads the project folder bounded: tracked files, the mock folder, design/."""
 import contextlib
-import cProfile
 import hashlib
 import io
 import json
 import os
-import pstats
 import random
 import stat
 import subprocess
@@ -589,22 +587,12 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
         sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
-        profile = cProfile.Profile()
-        start = time.monotonic()
-        profile.enable()
-        inner = time.monotonic()
+        start = time.monotonic()  # the approve call alone: a profiler around it cost more than the call
         code, out = self.in_process("approve", folder, "--by", "Ann")
-        inner = time.monotonic() - inner
-        profile.disable()
         seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
-        if seconds >= QUICK:  # name where the time went: the calls that took the longest, not a guess
-            shown = io.StringIO()
-            pstats.Stats(profile, stream=shown).sort_stats("cumulative").print_stats(14)
-            lines = [line[:150] for line in shown.getvalue().splitlines() if line.strip()]
-            self.fail(f"{seconds:.1f} s in all, {inner:.1f} s in the approve call; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}\n" + "\n".join(lines))
-
+        self.assertLess(seconds, QUICK, self.sizes(os.path.join(folder, "notes"), "huge.bin"))
     def sizes(self, folder, name):
         """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
         entry = next(entry for entry in os.scandir(folder) if entry.name == name)

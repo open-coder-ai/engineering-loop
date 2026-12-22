@@ -6,6 +6,7 @@ process (or another listed agent) among its ancestors makes it an agent's shell.
 cleared environment under an agent ancestor is refused without a grant; the same step runs with one; a step in a plain
 terminal runs; and the read of the chain fails safe, so a process it cannot read is never a pass.
 """
+import contextlib
 import errno
 import json
 import os
@@ -292,7 +293,12 @@ class Namespaces(unittest.TestCase):
 
     def test_a_link_that_cannot_be_read_does_not_read_as_the_same_namespace(self):
         denied = OSError(errno.EACCES, "denied")
-        with mock.patch("os.readlink", side_effect=denied), self.assertRaises(process_ancestry.Unreadable):
+        import process_ancestry_ns as ns
+        absent = not os.path.isdir("/proc/self/ns")  # macOS, Windows: say there is one, so the read is reached
+        there = (mock.patch("os.path.isdir", return_value=True), mock.patch.object(ns, "procfs_is_real")) if absent \
+            else (contextlib.nullcontext(), contextlib.nullcontext())
+        with there[0], there[1], mock.patch("os.readlink", side_effect=denied), \
+                self.assertRaises(process_ancestry.Unreadable):
             process_ancestry.namespace_facts()
 
     def test_a_parent_that_cannot_be_read_says_why_and_the_way_out(self):
@@ -412,7 +418,9 @@ class Reads(unittest.TestCase):
             with broken, self.assertRaises(process_ancestry.Unreadable):
                 process_ancestry.ps_read(7)
         with ps(error=FileNotFoundError("ps")), mock.patch.object(process_ancestry, "proc_read", return_value=False):
-            self.assertIn("could not be read", process_ancestry.signal())
+            with mock.patch.object(os, "name", "posix"):  # on Windows the reader is the process table, not ps
+                read = process_ancestry.reader()
+            self.assertIn("could not be read", process_ancestry.signal(read=read))
 
     def test_windows_reads_the_script_of_a_node_run_agent_and_never_passes_one_it_cannot_read(self):
         lines = {301: '"C:\\Program Files\\nodejs\\node.exe" C:\\u\\@anthropic-ai\\claude-code\\cli.js --x',

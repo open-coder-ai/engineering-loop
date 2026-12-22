@@ -67,3 +67,4 @@ test_state_integrity
 test_suite_clone
 test_verify_checkout
 test_windows_portability
+test_windows_small_path

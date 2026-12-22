@@ -56,8 +56,9 @@ def accepted(folder, number):
 
 def hint(folder, number):
     """Return the line that tells a person how to accept a failed check."""
-    command = (f"{interpreter.command()} {os.path.join(HERE, 'preflight_accept.py')} accept-check {folder} "
-               f"--check {number} --by <name> --reason <why>")
+    script = os.path.join(HERE, "preflight_accept.py")
+    command = interpreter.script_command(script, "accept-check", interpreter.path_word(folder),
+                                         f"--check {number} --by <name> --reason <why>")
     return (f"hint: check {number} ({ACCEPTABLE[number]}) can be accepted for this split by a person, at the app's "
             f"permission prompt: {command}")
 

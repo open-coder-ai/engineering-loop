@@ -43,7 +43,7 @@ def keep_fresh(lock, stop):
 def alive(pid):
     """Say whether a process is running (a stopped one is)."""
     if os.name == "nt":
-        from project_run_job import alive_windows
+        from loop_paths_wincalls import alive_windows
         return alive_windows(pid)
     try:
         os.kill(pid, 0)

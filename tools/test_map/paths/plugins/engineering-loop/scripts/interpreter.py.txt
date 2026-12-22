@@ -2,6 +2,7 @@ test_agent_hooks
 test_check6_cause
 test_confirmation2_commands
 test_docs2
+test_dry_run_standalone
 test_figure
 test_gate_bootstrap
 test_gate_confread
@@ -26,3 +27,4 @@ test_skills_es8
 test_step_ancestry
 test_toolchain
 test_verify_fix2_tree
+test_windows_small_path

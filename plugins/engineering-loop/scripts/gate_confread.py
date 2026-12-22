@@ -39,6 +39,7 @@ from gate_base import CannotCheck, read, write_json_atomically
 from gate_confread_keys import BARE, BASELINE, GIT_SECONDS, INCLUDE_KEY, JUDGE_KEYS, SCOPES, is_true, watched
 from gate_confread_lock import StoreFailed, baseline_path, lock_taken, locked
 from gate_confread_read import (
+    accept_command,
     Unreadable, accept_advice, changes, environment, marker_path, shown, unreadable_finding, unsettled,
 )
 
@@ -159,7 +160,7 @@ def record(git_dir, reading, replace=False):
     repos, state = load_baseline()
     if state == "unreadable" and not replace:
         raise StoreFailed(baseline_path(), "cannot be read", "a person who has checked the repo's settings runs "
-                          "accept-config (loop_gate.py accept-config --repo <the repo>)")
+                          f"accept-config ({accept_command('<the repo>')})")
     repos[git_dir] = reading
     folder = os.path.dirname(marker_path(git_dir))
     try:

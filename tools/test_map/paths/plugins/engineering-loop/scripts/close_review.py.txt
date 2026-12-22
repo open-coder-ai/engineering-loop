@@ -9,3 +9,4 @@ test_gate_close_review
 test_headless_rules
 test_project_close_finish
 test_skill_commands
+test_windows_small_path

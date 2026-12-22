@@ -51,3 +51,4 @@ test_specs_routing
 test_suite_clone
 test_verify_folder
 test_windows_portability
+test_windows_small_path

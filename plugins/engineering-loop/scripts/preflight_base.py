@@ -96,4 +96,5 @@ def no_origin(repo):
 
 def approve_hint():
     """Return what a person runs to approve a project folder again."""
-    return f"{interpreter.command()} {os.path.join(HERE, 'check_backlog.py')} approve <project folder> --by <name>"
+    script = os.path.join(HERE, "check_backlog.py")
+    return interpreter.script_command(script, "approve <project folder> --by <name>")

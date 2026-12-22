@@ -7,8 +7,16 @@ loop_paths module as `lp`, as folder_context's do, so this file imports nothing 
 import os
 import sys
 
-SET_HINT = "loop_paths.py set --folder <folder> --specs-folder <specs>"
+import interpreter
+from loop_paths_say import Later
+
 NOT_FOLDER = " is not inside a git repository, and folder mode is not set for it"
+
+
+def set_hint():
+    """Return the command that records a folder for folder mode."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_paths.py")
+    return interpreter.script_command(script, "set --folder <folder> --specs-folder <specs>")
 
 
 def context(lp):
@@ -23,7 +31,8 @@ def locate(lp, repo, specs=None, owners=True):
     """Return the paths of a recorded folder-mode project; raise lp.NotSet when there is none."""
     found = context(lp)
     if found is None:
-        raise lp.NotSet(f"{os.path.abspath(repo)}{NOT_FOLDER}; run: {SET_HINT}")
+        full = os.path.abspath(repo)
+        raise lp.NotSet(Later(lambda: f"{full}{NOT_FOLDER}; run: {set_hint()}"))
     return found.locate(lp, repo, specs, owners)
 
 

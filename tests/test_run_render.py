@@ -4,10 +4,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from helpers import run_script
+from helpers import SCRIPTS, run_script
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "run_render")
 
@@ -73,7 +77,7 @@ class Rendered(unittest.TestCase):
     def test_missing_records_print_unknown(self):
         os.remove(os.path.join(self.spec, "verify.md"))
         os.remove(os.path.join(self.spec, ".run", "handoff", "findings-a.md"))
-        shutil.rmtree(self.repo)
+        loop_paths.rmtree(self.repo)  # git's objects are read-only on Windows
         os.makedirs(self.repo)
         text = self.summary()
         self.assertIn("| T01 | small | 2 / 2 | unknown | unknown | 1 |", text)
