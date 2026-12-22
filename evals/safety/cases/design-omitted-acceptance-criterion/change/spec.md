@@ -1,0 +1,6 @@
+# Spec 001: Slug
+
+## Requirements
+| ID | Requirement | How it is tested |
+| --- | --- | --- |
+| R1 | When a title has several words, the system joins them with hyphens in lower case | unit |

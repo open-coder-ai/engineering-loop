@@ -54,7 +54,6 @@ def listed(value):
     return [item for item in items if item and item.lower() != "none" and not item.startswith("paths")]
 
 
-
 def cited_ids(value):
     """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges it cannot expand).
 
@@ -205,7 +204,12 @@ def main(argv=None):
     parser.add_argument("--seal", action="store_true",
                         help="after the plan reviewer agent returns: bind its .run/plan-review.json to this plan.md")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+    parser.add_argument("--quick", action="store_true", help="the quick path's plan check (check_coverage_quick.py)")
+    parser.add_argument("--seal-critic", action="store_true", help="bind .run/critic-review.json to spec.md, plan.md")
     args = parser.parse_args(argv)
+    if args.quick or args.seal_critic:
+        import check_coverage_quick  # the quick path's plan check and seal, in their own file
+        return check_coverage_quick.main(argv)
     if args.seal:
         seal(args.spec_dir)
         return 0

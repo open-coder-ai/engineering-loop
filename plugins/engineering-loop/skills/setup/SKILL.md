@@ -32,6 +32,17 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
    When the person finds that gh's own sign-in report and `doctor` disagree, tell them what the quick start says under
    `doctor`: `doctor` makes a real call, the one setup makes, and that call decides.
+   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes nothing and runs nothing: it reads
+   the repo's own files for the test and lint commands, the default branch, the remote and CI, prints the permissions
+   the loop will ask for (show them to the person in those words before the questions), and ends with the one short
+   message of what is left to ask. That message includes the person's yes to run the detected test and lint commands
+   once (they come from the repo's own files, so never run before the yes). Everything else is written as a documented
+   default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
+   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens (unmeasured, a conservative first cap), a local
+   specs repo). Ask only what that last line names (always the four models: they are never defaulted, and `models.md`
+   names none to suggest), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
+   `detect`, to see the result). The questions below are the full list for a case `detect` does not cover (a specs
+   remote, the project repo, Chock, git hooks, the split name).
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
@@ -51,7 +62,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    unanswered is never read as a choice and never falls back to a local repository: ask it once more in plain text,
    and if there is still no answer stop and print the one command that sets it (`onboard.py run ... --remote github`).
    Never search the disk for a folder.
-3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --model-explore [x] --model-write [x] --model-review [x]
+3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
    `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
    the build-output lines, the project's private GitHub repo (with `--project-remote github`: made as origin, the
@@ -61,12 +72,12 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    prints the one fix: an ssh remote, `--remote local` for a path remote, or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
    that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
-   at their word. Exit 1 after "committed, not pushed": the settings are committed and kept, so do not run it again; tell the
-   person which push is left, and run the command the message names for each.
+   at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
+   person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
    Never work round a failure by hand and never leave a half-made folder.
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
    unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
-   who edits nothing. Read the repo and fill each line marked `[to detect]` in the settings file (step 3, the commands; **run each once**
+   who edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: give the block in step 4. Then report as step 6 says and go back to the stage that called you,
    with no further question: the person's next message is the first intake question.
@@ -96,10 +107,10 @@ the person clones from a remote, an existing settings file, a specs folder they 
     nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
     written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder
     holding them. Setup always asks for the specs folder: `set --folder <folder>` refuses without one. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
-    git repository in the production folder. In a plain folder `loop_paths.py show`,
-    `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git
-    repository", and `loop_gate.py git-hooks status` and `loop_gate.py git-hooks install` each stop with exit 2, "git
-    rev-parse --git-path hooks: fatal: not a git repository".
+    git repository in the production folder. In a plain folder that has folder mode recorded,
+    `loop_paths.py set --specs <folder>`, `loop_paths.py identity`, `loop_gate.py git-hooks status` and
+    `loop_gate.py git-hooks install` each exit 0, "not applicable in folder mode", and make nothing, and
+    `onboard.py status` says folder mode is recorded (exit 0) instead of asking about git again.
     Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
     a plain folder yet. Run none of them and do not work round the refusal.
   A git repository is not asked this: git mode stays the default and nothing here changes for it.

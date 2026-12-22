@@ -3,8 +3,8 @@
 Read this before you start the first agent of a session. The plugin dictates no model: every agent file says
 `model: inherit`. The person chooses a model for each of four groups: three groups of sub-agents, named by the kind of work, and the lead:
 - **explore**: explorer-agent (reads and describes).
-- **write**: planner-agent, test-author-agent, implementer-agent, builder-agent (produce the plan, tests and code).
-- **review**: spec-critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, close-security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent
+- **write**: planner-agent, test-author-agent, implementer-agent, builder-agent, writer-agent (produce the plan, tests, code and the quick path's brief).
+- **review**: spec-critic-agent, critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, close-security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent
   (judge work they did not produce).
 - **Sub-agents that carry no RUN-LOG line** (the hook records only the named agents above) take a group by what they
   do: naming, plan and progress agents and the run summary, finish-report and next-command agents are **explore**; the

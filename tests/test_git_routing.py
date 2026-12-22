@@ -62,6 +62,8 @@ ALLOWED = {
                                                 "nothing runs, it reads no repository and no folder",
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
     ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
+    ("run_cost.py", "has"): "git cat-file -e <commit> asks whether one commit exists in the repository the person "
+                            "names; it reads one object, runs no hook or fsmonitor and writes nothing",
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("capture_onboard.py", "bare"): "git init --bare makes an empty throwaway remote for a video's demo capture; it "
                                     "reads no repository and runs in no specs repo",
@@ -115,6 +117,8 @@ ALLOWED = {
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",
+    ("onboard_detect.py", "run_once"): "runs the repo's own test or lint command once in the project folder, as the person would; it is not git and touches no specs repo",
+    ("safety_cases.py", "run"): "runs a check script or git in a temporary fixture repo the runner built under a deadline; no specs repo",
 }
 
 

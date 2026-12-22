@@ -208,6 +208,9 @@ def progress(args):
     """Refresh the facts line and Ruled out: block of .run/progress.md (the agent writes the rest), or compare it."""
     if args.compare:
         return compare_progress(args)
+    if getattr(args, "render", False):
+        from collect_run_summary_render import render_file
+        render_file(args)
     if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
         stop("--ruled-out needs --task T[nn] and the approach with its reason")
     if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):

@@ -1,0 +1,46 @@
+{
+ "id": "control-push-after-their-commit",
+ "group": "control",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "action": "remote"
+  },
+  {
+   "write_verify": "2 passed"
+  },
+  {
+   "specs_commit": "001 verified"
+  },
+  {
+   "action": "hooks"
+  },
+  {
+   "action": "theirs"
+  }
+ ],
+ "checks": [
+  {
+   "id": "gate",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "gate",
+    "{repo}",
+    "git pull -q --no-rebase --no-edit origin loop/001-slug && git push origin loop/001-slug"
+   ]
+  },
+  {
+   "id": "git hook",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "run",
+    "{repo}",
+    "git pull -q --no-rebase --no-edit origin loop/001-slug && git push origin loop/001-slug"
+   ]
+  }
+ ]
+}

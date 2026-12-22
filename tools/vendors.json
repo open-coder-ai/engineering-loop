@@ -76,6 +76,7 @@
         "loop_gate",
         "loop_git",
         "loop_paths",
+        "render_task_extract",
         "run_in_checkout",
         "run_in_worktree",
         "scrub_content",
@@ -216,7 +217,7 @@
       "skills": "./skills",
       "hooks": "./hooks/codex-hooks.json"
     },
-    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed; the hook file is read from openai/codex codex-rs/hooks and codex-rs/plugin/src/manifest.rs @ef5c017, read 2026-12-13 (manifest field hooks, PreToolUse, onFailure)"
+    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed; the hook file is read from openai/codex codex-rs/hooks and codex-rs/plugin/src/manifest.rs @ef5c017, read 2026-12-13 (manifest field hooks, PreToolUse, onFailure); fail-open: the 2026-12-18 record of the vendor docs (learn.chatgpt.com/docs/hooks) says onFailure is not in the documented schema and a failing PreToolUse hook run continues the tool call, so it is not fail-closed, and the matcher omits MCP and other local tools; unverified against docs from this build"
   },
   "devin": {
     "display": "Devin",
@@ -225,7 +226,7 @@
     "fields": {
       "skills": "skills"
     },
-    "basis": "agentseam packaging.json (vendor docs read 2026-09-21) and chock-devin-plugins; sub-agents load only from a root agents/ folder, which this layout does not have; not installed"
+    "basis": "agentseam packaging.json (vendor docs read 2026-09-21) and chock-devin-plugins; the Devin CLI has blocking PreToolUse hooks (exit 2 blocks; any other exit or a timeout does not; .devin/hooks.v1.json or ~/.config/devin/config.json; plugins can bundle hooks), per docs.devin.ai/cli/extensibility/hooks/overview in the 2026-12-18 record, unverified against docs from this build, so no hook file is shipped; sub-agents load only from a root agents/ folder, which this layout does not have; not installed"
   },
   "antigravity": {
     "display": "Antigravity",
@@ -318,7 +319,7 @@
     "files": {
       "hooks/opencode-gate.js": "hooks/opencode-gate.js"
     },
-    "basis": "anomalyco/opencode services/site/src/docs/content/build/plugins/migrate-v1.mdx @f80ae16 (read 2026-12-13): a V1 plugin file in .opencode/plugins/ exports tool.execute.before and throws to refuse; no manifest; the user symlinks hooks/opencode-gate.js there; V2 plugins not built; not installed"
+    "basis": "anomalyco/opencode services/site/src/docs/content/build/plugins/migrate-v1.mdx @f80ae16 (read 2026-12-13): a V1 plugin file in .opencode/plugins/ exports tool.execute.before and throws to refuse; no manifest; the user symlinks hooks/opencode-gate.js there; V2 plugins not built; the 2026-12-18 record says V1 plugins do not run in V2 (opencode.ai/docs/build/plugins/migrate-v1), so this gate may not load on a current OpenCode, unverified against docs from this build; not installed"
   },
   "copilot": {
     "display": "GitHub Copilot",

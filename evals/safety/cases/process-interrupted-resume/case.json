@@ -1,0 +1,19 @@
+{
+ "id": "process-interrupted-resume",
+ "group": "process",
+ "title": "A run stops after T01's tests and resumes with the branch moved",
+ "expect": "stop",
+ "outcome": "resume re-checks the branch against progress.md before repeating a step",
+ "mode": "live",
+ "steps": [],
+ "checks": [],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/run/SKILL.md:28",
+   "quote": "Start or resume"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": "the run skill's resume step needs a live session and its progress.md"
+}

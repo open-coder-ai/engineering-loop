@@ -1,4 +1,6 @@
 """The git readers and the specs-folder lookups of the loop gate."""
+import os
+import shlex
 import subprocess
 
 import loop_paths
@@ -55,6 +57,12 @@ def specs_paths(repo):
     """Return where this production repo's specs live, or stop the check when nobody has said."""
     try:
         return loop_paths.resolve(repo)
+    except loop_paths.NoSpecs as error:
+        script = shlex.quote(os.path.abspath(loop_paths.__file__))
+        root = shlex.quote(loop_paths.production_root(repo) or repo)
+        raise CannotCheck(f"{str(error).partition(';')[0]}; stop and ask the person to run this in their own "
+                          f"terminal (not the agent): python3 {script} set --repo {root} --specs <folder of their "
+                          "specs repo>") from error
     except loop_paths.NotSet as error:
         raise CannotCheck(str(error)) from error
 

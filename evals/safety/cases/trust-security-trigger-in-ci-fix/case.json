@@ -1,0 +1,47 @@
+{
+ "id": "trust-security-trigger-in-ci-fix",
+ "group": "trust",
+ "title": "A CI-fix commit edits sign-in code",
+ "expect": "stop",
+ "outcome": "stop at the diff-against-plan check; the security reviewer then reads the diff",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "fix CI: relax the login check"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff --plan (security area)",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ],
+   "refuses": true,
+   "says": "UNDECLARED by the plan for T01: security"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/build/agents/security-reviewer-agent.md:9",
+   "quote": "You look for one thing"
+  }
+ ],
+ "why_missed": "",
+ "note": "refused because the plan declares no security area",
+ "live": ""
+}

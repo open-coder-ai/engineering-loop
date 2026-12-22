@@ -2,6 +2,7 @@ test_amend_text
 test_close_record_lock
 test_close_review
 test_close_witness
+test_docs2
 test_dry_run_agent
 test_dry_run_clean_step
 test_easy_start_intake
@@ -18,6 +19,8 @@ test_project_amend_layout2
 test_project_lead
 test_project_repin_layout2
 test_project_step_person_hold
+test_quick_record
+test_quick_run
 test_quick_start
 test_run_trace
 test_skill_commands

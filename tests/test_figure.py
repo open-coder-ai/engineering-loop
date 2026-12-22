@@ -23,8 +23,13 @@ def load(*parts):
 LIBRARIES = (
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
+    # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
+    "check_coverage_quick.py", "check_size_quick.py",
+    # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
+    "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by write, no CLI
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
@@ -47,7 +52,10 @@ LIBRARIES = (
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
     "specs_remote.py",  # SPECS-REMOTE-STEP: a person's step that gives the specs repo its remote; not a stage's check
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
-    "onboard_doctor.py", "onboard_project.py", "onboard_fix.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
+    "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
+    "onboard_detect.py", "onboard_first.py",
+    "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
+      # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
     # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
@@ -90,7 +98,7 @@ LIBRARIES = (
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
-    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py", "gate_rules_quick.py",
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
@@ -318,11 +326,12 @@ class ProjectFigure(unittest.TestCase):
         self.assertIn({"from": "delivery", "to": "lead"},
                       [{"from": arrow["from"], "to": arrow["to"]} for arrow in self.figure["arrows"]])
 
-    def test_the_persons_three_steps_are_drawn(self):
+    def test_the_persons_steps_are_drawn(self):
         text = {card["id"]: card["line"] for card in self.cards}
         self.assertIn("Your first step", text["folder"])
         self.assertIn("Your second step", text["parked"])
-        self.assertIn("Your third step", text["merge"])
+        self.assertIn("Your last step", text["merge"])
+        self.assertIn("steps are four", text["merge"])
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
@@ -425,9 +434,9 @@ class GuardrailsFigure(unittest.TestCase):
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
 
-    def test_the_run_step_and_the_persons_three_steps_are_drawn(self):
+    def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
         names = {box["id"]: box["name"] for box in self.figure["boxes"]}
-        self.assertEqual([names[one][0] for one in ("approve", "unpark", "merge")], ["1", "2", "3"])
+        self.assertEqual([names[one][0] for one in ("approve", "unpark", "allow", "merge")], ["1", "2", "3", "4"])
         self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
         gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
         self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])
@@ -469,7 +478,8 @@ class HeroFigure(unittest.TestCase):
         self.assertEqual((steps[0]["t"], steps[-1]["t"]), ("idea", "you merge"))
         for step in steps:
             self.assertEqual(bool(step.get("you")), step["t"].startswith("you "), step["t"])
-        self.assertIn("three", self.figure["aside"])
+        self.assertIn("four", self.figure["aside"])
+        self.assertIn("first push", self.figure["aside"])
 
     def test_the_ring_is_what_one_run_step_does_in_the_order_of_the_project_figure(self):
         ring = self.figure["ring"]

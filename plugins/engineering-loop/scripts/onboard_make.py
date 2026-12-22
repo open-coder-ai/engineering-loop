@@ -12,10 +12,11 @@ import gate_hooks
 import ignore_build_output
 import loop_gate
 import loop_paths
+import onboard_detect
 import onboard_remote
 from onboard_undo import first_missing_parent
 
-TO_DETECT = "[to detect]"  # the commands a run finds by reading the repo; the setup skill fills them in
+TO_DETECT = check_settings.TO_DETECT
 
 
 class StepFailed(Exception):
@@ -30,11 +31,12 @@ def quiet(function, *args):
     return code, (out.getvalue() + err.getvalue()).strip()
 
 
-def set_line(text, label, value):
-    """Return the settings text with the value of the `- Label:` line replaced and its comment kept."""
+def set_line(text, label, value, note=None):
+    """Return the settings text with the value of the `- Label:` line replaced; the template's comment is kept
+    unless a note (a first-run mark, as a comment) replaces it."""
     def swap(found):
-        """Rebuild the line: the label, the new value, the template's own comment."""
-        comment = found.group(1)
+        """Rebuild the line: the label, the new value, the template's own comment or the note."""
+        comment = f"<!-- {note} -->" if note else found.group(1)
         return f"- {label}: {value}" + (f"   {comment}" if comment else "")
     return re.sub(rf"^- {re.escape(label)}:(?:[^<\n]*)(<!--.*)?$", swap, text, count=1, flags=re.MULTILINE)
 
@@ -55,7 +57,34 @@ def settings_text(template, plan):
                                            "Lint / format / type check", "Run locally (for smoke checks)", "CI")),
     ):
         text = set_line(text, label, value)
-    return text
+    return first_run_lines(text, plan) if plan.get("detected") else text
+
+
+def first_run_lines(text, plan):
+    """Return the settings text with the detected commands filled and every default marked as one the person may
+    change. A command that failed is not written as working: it stays [to detect] with the reason beside it."""
+    found, facts = plan["detected"], onboard_detect.table()
+    for label in ("Merge policy", "Commit subjects", "Small-task line"):
+        text = set_line(text, label, re.search(rf"^- {label}: (.*?)(?: +<!--|$)", text, re.MULTILINE).group(1),
+                        onboard_detect.MARK_DEFAULT)
+    if (plan["runs"], plan["tokens"]) == (80, str(facts["first_run_tokens"])):
+        text = set_line(text, "Budget per run", f"80 agent runs · {plan['tokens']} tokens",
+                        onboard_detect.MARK_DEFAULT + ": a cap, so a first run cannot spend without limit")
+    for key, label in (("install", "Install"), ("unit", "Unit tests"), ("lint", "Lint / format / type check")):
+        one = found["commands"].get(key)
+        if one and one["state"] != "failed":
+            text = set_line(text, label, f"`{one['command']}`", f"detected from {one['source']}; {one['said']}")
+        elif one:
+            text = set_line(text, label, TO_DETECT, f"`{one['command']}` from {one['source']} {one['said']}: not "
+                            "recorded as working")
+        elif key == "install":  # nothing to install is a normal answer: a default, not a question
+            text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
+        else:
+            text = set_line(text, label, TO_DETECT, "no command found in the repo's own files")
+    for label in ("Integration tests", "End-to-end tests", "Run locally (for smoke checks)"):
+        text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
+    text = set_line(text, "CI", ", ".join(found["ci"]) or "none", "detected from the repo's CI files")
+    return set_line(text, "Default branch", found["branch"], "detected from git")
 
 
 def default_branch(root):
@@ -175,6 +204,8 @@ def commit(plan, paths, files):
         result[:] = [out, error]
         return code, error
     if loop_paths.waiting_out_index_lock(attempt)[0] != 0:
+        # the undo restores files, not the index
+        loop_paths.run_git(paths["specs"], "restore", "--staged", "--", *files)
         said = " ".join(text for text in result if text) or "git gave no reason"
         raise StepFailed(f"could not commit the settings file in {plan['specs']}: {said}")
 
@@ -200,7 +231,7 @@ def next_line(settings):
     """Return the closing line: how many commands the session fills in next (it is not the person's to edit)."""
     try:
         with open(settings, encoding="utf-8") as handle:
-            left = sum(TO_DETECT in row for row in handle.read().splitlines())
+            left = check_settings.undetected(handle.read())
     except OSError:
         left = 0
     if not left:

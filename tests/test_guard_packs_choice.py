@@ -230,6 +230,30 @@ class Prevent(unittest.TestCase):
         self.assertEqual(listing["refuses"], want)
         self.assertEqual(listing["source"], "scripts/never_rules.json")
 
+    def test_a_row_the_gate_refuses_only_in_some_places_says_where(self):
+        listing = load(PREVENT)
+        ids = {row["id"] for row in listing["refuses"]}
+        self.assertEqual(set(listing["scope"]), {"secret-file", "verify-no-proof"})
+        self.assertLessEqual(set(listing["scope"]), ids)
+        for words in ("on a commit in an item session (any repo, any branch)", "loop branch of a known project",
+                      "a commit, a push, check pr and check merge", "feature-x", "own terminal"):
+            self.assertIn(words, listing["scope"]["secret-file"])
+        self.assertIn("check pr", listing["scope"]["verify-no-proof"])
+        self.assertIn("check merge", listing["scope"]["verify-no-proof"])
+        self.assertIn("not refused when the pass row is written", listing["scope"]["verify-no-proof"])
+
+    def test_every_data_file_is_in_the_sources_table_or_its_written_for_the_loop_list(self):
+        data = os.path.join(PLUGIN, "guardrails", "data")
+        with open(os.path.join(data, "SOURCES.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        copied = set(re.findall(r"^\| `([\w.]+\.json)` \|", text, re.M))
+        written = set(re.findall(r"`([\w.]+\.json)`", text[text.index("Not copied, written for the loop"):].split("\n\n")[0]))
+        own = set(re.findall(r"^`([\w.]+\.json)` is the loop's own", text, re.M))
+        have = {name for name in os.listdir(data) if name.endswith(".json")}
+        self.assertEqual(copied, {"secret_patterns.json", "invisible_chars.json"})
+        self.assertEqual(have, copied | written | own)
+        self.assertLessEqual({"home_folder.json", "limits.json", "checks.json"}, written)
+
     def test_the_prevent_pack_is_not_a_scan_pack_and_a_preflight_cannot_choose_it(self):
         self.assertNotIn(load(PREVENT)["id"], PACKS)
         self.assertTrue(load(PREVENT)["propose_when"])

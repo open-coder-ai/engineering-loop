@@ -11,8 +11,8 @@ import sys
 
 import approval_chain
 import loop_paths
-import person_step
-from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
+import person_step, quick_record  # noqa: E401
+from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
 from check_backlog_text import (
     EMPTY, FIELDS, HIDDEN, ID_FORMS, after_of, budget_bad, budget_minus, folder_of, goals_of, is_empty, item_hours,
     link_findings, parse_feature, parse_items, preflight_field, preflight_value, read_features,
@@ -728,7 +728,8 @@ def main(argv=None):
         if names is not None and not all(names):
             print("REFUSED: --features names a feature as a,b,c; an empty name is not one")
             return 1
-        return approve(args.project, args.by, list(sys.argv[1:] if argv is None else argv), names)
+        return (quick_record.approve if quick_record.is_brief(args.project) else approve)(
+            args.project, args.by, list(sys.argv[1:] if argv is None else argv), names)
     return verify(args.project)
 
 
