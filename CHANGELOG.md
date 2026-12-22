@@ -9,13 +9,32 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-- The verifier's proof refuses fewer honest results. A file a test run writes that the commit's own `.gitignore` files
-  cover no longer discards the run; a file a tool loads by name (`.env`, `conftest.py` and the rest of
-  `checkout_ignored.json`), a link that leaves the folder and compiled code with no source still do. PHPUnit, CTest,
-  Minitest, XCTest, ExUnit and single `go test -v` and bats lines are read. A `command:` row proves a requirement the
-  plan gives no test, by exit status and exact output; an error printed with exit 0 is no proof unless required. A
-  pass may be written `**pass**` or `pass (see R1)`, and a Rust inline test names evidence. A repository with
-  submodules is told in one sentence that verify cannot check it out.
+Version 0.3.133.
+
+- Verify proof: a file a test run writes that your committed `.gitignore` covers no longer discards the run, more test
+  runners' summaries are read, and a `command:` row proves a requirement that has no test. Still refused: an edited
+  tracked file, a new file nothing ignores, an ignored file a tool loads by name (`.env`, `conftest.py`), and an error
+  printed with exit 0.
+- Replies and counters: a reviewer's reply in an ordinary shape is read, an agent run that never returned no longer
+  blocks the run summary, and a run with no token count only warns. Still refused: a count that does not match, a
+  hidden or withdrawn security row, and an empty reply.
+- Red record: a file no test can fail in is locked with no red run, dotted test ids match, and the runners' failing
+  lines are read. Still refused: a new test file with no red run, a run where nothing failed, and an import, syntax or
+  collection error.
+- Where the loop is not in use, `git -C` is no longer refused, and a script that only lists the marker names is not
+  taken for one that clears them. Still refused: a written script that does more to an environment than read it.
+- A repository with no project no longer loads the project-mode scripts. A repository with a project and a missing
+  script is refused with one sentence that says to install the full plugin.
+- On a quick run a security area the plan did not name starts the security reviewer and stops nothing, and fewer
+  look-alike lines select it. Only the loop's own files under `specs/NNN-name/` are loop files, and a person named
+  Claude can be a co-author. Still refused: the same secret file names (the refusal now says the way out), and an
+  undeclared area on the full path.
+- Quick path, brief and build: your own untracked files are left alone, a critic's finding is shown to you and no
+  longer stops your approval, and a repository with submodules is told so at `open`. Still refused: a missing or stale
+  review, an edit after the approval, and a staged or declared file that fails the build check.
+- Quick path, verify and ship: caches and notes do not stop `verify`, a push without `-u` counts, and no path of your
+  computer goes into the pull request. The results table is sealed when the verifier returns: any other text is
+  refused.
 
 Version 0.3.132.
 

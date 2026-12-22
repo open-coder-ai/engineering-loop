@@ -8,7 +8,6 @@ import os
 import tempfile
 
 import project_guard
-import quick_build
 import quick_context as context
 import quick_prompt
 import quick_record
