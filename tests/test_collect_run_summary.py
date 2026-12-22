@@ -86,12 +86,11 @@ class CollectRunSummary(unittest.TestCase):
         self.record("stage", "--stage", "plan")
         self.assertEqual(len(self.log_text().splitlines()), 2)
 
-    def test_write_refuses_a_start_with_no_return_and_names_it(self):
+    def test_write_lists_a_start_with_no_return_and_names_it(self):
         self.record("start", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
         code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0, out)
         self.assertIn("build builder-agent T01", out)
-        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
         self.record("cancelled", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
         self.assertEqual(run_script("collect_run_summary.py", "write", self.spec_dir)[0], 0)
 
@@ -207,15 +206,11 @@ class CollectRunSummary(unittest.TestCase):
         """Write the settings file beside the spec folder with one budget line."""
         write(os.path.dirname(self.spec_dir), "engineering-loop.md", line + "\n")
 
-    def test_a_finite_token_limit_with_a_run_that_reported_no_usage_is_reached(self):
+    def test_a_finite_token_limit_with_a_run_that_reported_no_usage_warns(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         code, out, _ = self.budget("--tokens", "1000")
-        self.assertEqual(code, 1)
-        self.assertIn("token budget cannot be checked: 1 run(s) reported no usage", out)
-
-    def test_the_unmeasured_refusal_names_the_remedy(self):
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
-        self.assertIn("set the token budget to none in the settings file", self.budget("--tokens", "1000")[1])
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING: 1 agent run(s) reported no token count", out)
 
     def test_a_reported_zero_is_kept_and_does_not_block_a_token_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "0")

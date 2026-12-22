@@ -39,6 +39,10 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 - Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
   word blocking, a `counted:` line (same rule), or the spec critic agent's one `planner:` line; any other line, a heading or a summary included, makes
   the command refuse the reply.
+  `save-findings` also reads a reply in another shape and saves it in this one: a heading or sentence before the first
+  row (a sentence only when the reply has its count line, and never one that names a problem), one pair of code fences,
+  a numbered or bulleted row, a bold count line and a row wrapped onto indented lines. Best effort: it reads words, not
+  meaning, so write findings only as rows.
 - Withdrawing (general reviewer agent only, and only when the orchestrator agent sends back a finding you raised): your
   reply is one row per finding sent back, in a recheck file, either `withdrawn: [the original blocking line, whole]`
   or the original blocking line, whole and unchanged, then ` || evidence: ` and the evidence you now give (a stood row

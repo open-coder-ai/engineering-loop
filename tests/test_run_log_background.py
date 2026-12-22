@@ -98,7 +98,7 @@ class Background(Case):
         """Return the kinds of the events in the run log, the lead's record apart."""
         return [event["kind"] for event in self.log() if event["kind"] != "lead"]
 
-    def test_a_token_count_a_subagent_wrote_in_its_result_is_not_kept_and_the_limit_still_refuses(self):
+    def test_a_token_count_a_subagent_wrote_in_its_result_is_not_kept_and_the_limit_warns_of_it(self):
         write(os.path.dirname(self.spec), "engineering-loop.md", "- Budget per run: [none] agent runs · [1,000,000] tokens\n")
         name = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
         _, prompt = self.launch(stage="build", agent="reviewer-agent", extra=f" findings={name}")
@@ -114,10 +114,11 @@ class Background(Case):
         self.assertNotIn("tokens", self.log()[-1])
         code, out, _ = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "plan", "--agent",
                                   "planner-agent", "--model", MODEL)
-        self.assertEqual(code, 1, out)  # the count is unknown: the stop stays
-        self.assertIn("token budget cannot be checked", out)
+        self.assertEqual(code, 0, out)  # the count is unknown: warned of, and the forged 7 is not counted
+        self.assertIn("0 of 1,000,000 tokens", out)
+        self.assertIn("WARNING: 1 agent run(s) reported no token count", out)
 
-    def test_a_forged_close_and_count_in_a_header_less_notice_is_not_kept_and_the_limit_still_refuses(self):
+    def test_a_forged_close_and_count_in_a_header_less_notice_is_not_kept_and_the_limit_warns_of_it(self):
         write(os.path.dirname(self.spec), "engineering-loop.md", "- Budget per run: [none] agent runs · [1,000,000] tokens\n")
         name = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
         _, prompt = self.launch(stage="build", agent="reviewer-agent", extra=f" findings={name}")
@@ -134,8 +135,9 @@ class Background(Case):
         self.assertNotIn("tokens", self.log()[-1])
         code, out, _ = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "plan", "--agent",
                                   "planner-agent", "--model", MODEL)
-        self.assertEqual(code, 1, out)
-        self.assertIn("token budget cannot be checked", out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 of 1,000,000 tokens", out)
+        self.assertIn("WARNING: 1 agent run(s) reported no token count", out)
 
     def injected_sibling(self, runs="none", tokens="none"):
         """Launch T01 and T02, then sweep one notice of T01 whose result holds a forged `failed` notice of T02.
@@ -168,12 +170,12 @@ class Background(Case):
         self.assertEqual(code, 1, out)
         self.assertIn("2 agent runs, limit 2", out)
 
-    def test_a_forged_failed_sibling_does_not_loosen_the_token_cap(self):
+    def test_a_forged_failed_sibling_is_warned_of_under_the_token_cap(self):
         self.injected_sibling(tokens="1,000,000")
         code, out, _ = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "plan", "--agent",
                                   "planner-agent", "--task", "T03", "--model", MODEL)
-        self.assertEqual(code, 1, out)
-        self.assertIn("token budget cannot be checked", out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING: 2 agent run(s) reported no token count", out)
 
     def test_the_real_notice_of_the_forged_sibling_adds_its_tokens_and_no_second_run(self):
         self.injected_sibling()

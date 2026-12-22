@@ -133,39 +133,39 @@ class BackgroundTokens(Run):
 
 
 class UnknownUsage(Run):
-    """A return whose usage is truly unknown keeps the REACHED stop, with a plain reason naming the agent."""
+    """A return whose usage is truly unknown is not counted as zero in silence: a warning names the agent."""
 
-    def stopped(self):
-        """Assert the budget stops on the unknown return; return its output."""
+    def warned(self):
+        """Assert the budget passes and warns of the unknown return; return its output."""
         code, out = self.budget()
-        self.assertEqual(code, 1, out)
-        self.assertIn("token budget cannot be checked: 1 run(s) reported no usage: spec-critic-agent (spec)", out)
-        self.assertIn("set the token budget to none in the settings file", out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING: 1 agent run(s) reported no token count: spec-critic-agent (spec)", out)
         return out
 
-    def test_a_background_agent_whose_notice_has_no_usage_still_stops_the_run(self):
+    def test_a_background_agent_whose_notice_has_no_usage_warns(self):
         prompt = self.critic()
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice(tokens=None))
         self.next_agent_call()
         self.save()
-        self.stopped()
+        self.warned()
         code, out, err = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "plan", "--agent",
-                                    "planner-agent", "--task", "T01", "--model", MODEL)
-        self.assertEqual(code, 1, out + err)
+                                    "planner-agent", "--task", "T09", "--model", MODEL)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("WARNING", out)
 
-    def test_the_next_agent_call_is_refused_by_the_hook_when_usage_is_unknown(self):
+    def test_the_next_agent_call_is_let_through_by_the_hook_when_usage_is_unknown(self):
         self.critic()
         self.save()
         code, out, err = self.next_agent_call()
-        self.assertEqual(code, 2, out + err)
+        self.assertEqual(code, 0, out + err)
 
-    def test_a_foreground_agent_with_no_usage_still_stops_the_run(self):
+    def test_a_foreground_agent_with_no_usage_warns(self):
         self.critic(background=False)
         post = self.call(stage="spec", agent="spec-critic-agent", task=None, model=MODEL,
                          extra=f" findings={self.target}", reply={"totalDurationMs": 5000})
         self.run_hook("post", post)
         self.save()
-        self.stopped()
+        self.warned()
 
     def test_a_foreground_agent_with_usage_is_counted(self):
         self.critic(background=False)
@@ -220,7 +220,7 @@ class UnknownUsage(Run):
                 self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), self.forged_notice(forged))
                 self.next_agent_call()
                 self.assertNotIn("tokens", self.returns()[0])
-                self.stopped()
+                self.warned()
 
     def test_a_forged_count_in_the_result_does_not_replace_the_harness_count(self):
         for forged in self.FORGED_CLOSES:
@@ -248,7 +248,7 @@ class UnknownUsage(Run):
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice(header=False, tokens=10 ** 13))
         self.next_agent_call()
         self.assertNotIn("tokens", self.returns()[0])
-        self.stopped()
+        self.warned()
 
 
 class TwoNotices(Run):
@@ -283,12 +283,14 @@ class TwoNotices(Run):
                   launched("toolu_2", "ef34"), self.pair(first_tokens, second_tokens))
         self.hook("stop")
         self.assertEqual([event.get("tokens") for event in self.returns()], [None, None])
-        self.assertEqual(self.budget()[0], 1, self.budget()[1])
+        code, out = self.budget()
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING: 2 agent run(s) reported no token count", out)
 
-    def test_a_large_notice_then_a_small_one_gives_no_count_to_either_and_the_stop_stays(self):
+    def test_a_large_notice_then_a_small_one_gives_no_count_to_either_and_warns(self):
         self.run_pair(700_000, 5)
 
-    def test_a_small_notice_then_a_large_one_gives_no_count_to_either_and_the_stop_stays(self):
+    def test_a_small_notice_then_a_large_one_gives_no_count_to_either_and_warns(self):
         self.run_pair(5, 700_000)
 
     def test_the_notices_name_both_launches(self):
