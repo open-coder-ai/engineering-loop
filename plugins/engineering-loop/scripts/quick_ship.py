@@ -3,7 +3,6 @@
 `ship` records the security trigger, asks for the close review when it says so, runs the gate's pull request check and
 writes the pull request body; the lead runs the push and `gh pr create` itself, where the gate reads them.
 """
-import glob
 import os
 import re
 import tempfile
@@ -134,6 +133,11 @@ def existing_pr(ctx):
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip().isdigit() else None
 
 
+def local(ctx):
+    """Say whether the production repo has no remote, so the run can only end with the commits on its branch."""
+    return not git(ctx.repo, "remote").strip()
+
+
 def ship(args):
     """Trigger record, close review, the gate's pull request check, the body; then the lead opens the pull request."""
     ctx = context.load(args.repo)
@@ -158,6 +162,11 @@ def ship(args):
         os.remove(quick_close.checkout_file(ctx))
     summary(ctx, "--ci-state", "unknown")
     context.commit_specs(ctx, "run summary", "run-summary.md")
+    if local(ctx):
+        print(f"No remote: the run stops with the commits on {ctx.branch}. There is no push, no pull request, and CI "
+              "and GitHub's branch rules were not run. To go on, add a remote, push the branch and open the pull "
+              "request, or merge the branch yourself.\nThen: " + context.stage_command("done", "--ci", "not-run"))
+        return 0
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
     body_path = pr_body(ctx, issue.group(1) if issue else None)
@@ -190,28 +199,23 @@ def ci(args):
     return 0
 
 
-def open_notes(ctx):
-    """Return the non-blocking notes of the saved reviews, for a `done` that names none, or `none`."""
-    notes = []
-    for found in sorted(glob.glob(os.path.join(glob.escape(ctx.spec), ".run", "handoff", "*", "findings-*.md"))):
-        notes += [line.strip().removeprefix("non-blocking:").strip() for line in read_text(found).splitlines()
-                  if line.strip().startswith("non-blocking:")]
-    notes = list(dict.fromkeys(notes))
-    return f"{len(notes)}: " + "; ".join(notes) if notes else "none"
-
-
 def done(args):
     """Hand over: the gate's check once more, the summary, the kept log, and `.run/` removed."""
     ctx = context.load(args.repo)
+    alone = local(ctx)
+    if not alone and not args.pr:
+        stop("done needs --pr [n], the number of the pull request")
     code, out = context.run("loop_gate.py", "check", "pr", "--repo", ctx.repo, repo=ctx.repo)
     print(out.strip())
     if code:
         stop("the pull request must carry a record for its current commit; fix that first")
     detail = ["--ci-detail", args.ci_detail] if args.ci_detail else []
-    summary(ctx, "--result", f"PR open #{args.pr}, {POLICY}, verified {context.head(ctx.repo)[:12]}", "--ci-state",
-            args.ci, *detail, "--left-open", args.left_open or open_notes(ctx))
+    result = f"no remote: stopped with the commits on {ctx.branch}" if alone else f"PR open #{args.pr}, {POLICY}"
+    summary(ctx, "--result", f"{result}, verified {context.head(ctx.repo)[:12]}", "--ci-state", args.ci, *detail,
+            "--left-open", args.left_open or context.open_notes(ctx))
+    opened = [] if alone else ["--set-pull-request", str(args.pr), "--set-merge-policy", POLICY]
     context.run("collect_run_summary.py", "progress", ctx.spec, "--repo", ctx.repo, "--render", "--stage", "ship",
-                "--set-pull-request", str(args.pr), "--set-merge-policy", POLICY, repo=ctx.repo)
+                *opened, repo=ctx.repo)
     code, out = context.run("keep_run_log.py", ctx.spec, repo=ctx.repo)
     print(out.strip())
     if code:
@@ -220,9 +224,10 @@ def done(args):
     context.commit_specs(ctx, "run summary", "run-summary.md", "run-log.jsonl")
     code, out = context.run("keep_run_log.py", ctx.spec, "--remove-run", repo=ctx.repo)
     print(out.strip())
+    where = (f"that the commits are on {ctx.branch} with no pull request and how to go on" if alone else
+             "the pull request link, that a person merges it")
     print(f"Done. {context.shown_path(ctx.spec, 'run-summary.md')} holds the counts. Report once, from it: what was "
-          "built, the pull request link, that a person merges it, that the run took the quick path, what was assumed "
-          "and anything left open. Never merge it.")
+          f"built, {where}, that the run took the quick path, what was assumed and anything left open. Never merge it.")
     return code
 
 

@@ -3,6 +3,7 @@
 The stage commands (quick_step.py) take no paths: the branch `loop/[feature]` names the spec folder, and the record
 `quick_record.py start` made names the base.
 """
+import glob
 import os
 import re
 import shlex
@@ -155,6 +156,16 @@ def subject(ctx, what=""):
     """Return `[type]: [feature] [what][title]`, the type from the plan's task."""
     found = re.search(r"(?m)^\s*-\s*Type:\s*(\w+)", read_text(ctx.plan))
     return f"{found.group(1) if found else 'feat'}: {ctx.feature} {what}{title(ctx)}"
+
+
+def open_notes(ctx):
+    """Return the non-blocking notes of the saved reviews, for a `done` that names none, or `none`."""
+    notes = []
+    for found in sorted(glob.glob(os.path.join(glob.escape(ctx.spec), ".run", "handoff", "*", "findings-*.md"))):
+        notes += [line.strip().removeprefix("non-blocking:").strip() for line in read_text(found).splitlines()
+                  if line.strip().startswith("non-blocking:")]
+    notes = list(dict.fromkeys(notes))
+    return f"{len(notes)}: " + "; ".join(notes) if notes else "none"
 
 
 def commit_specs(ctx, word, *names):

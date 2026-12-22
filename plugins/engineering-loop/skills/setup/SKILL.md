@@ -69,7 +69,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    first commit when the folder has none, and the push; a file that looks like a secret stops it before anything is
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
-   prints the one fix: an ssh remote, `--remote local` for a path remote, or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
+   prints the one fix: an ssh remote, for a path remote `--remote local` (the specs repo's) or another origin (the project's), or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
    that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the

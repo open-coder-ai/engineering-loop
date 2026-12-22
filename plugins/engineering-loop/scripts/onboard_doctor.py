@@ -147,7 +147,7 @@ def remotes_read(repo):
         seen.append(what)
         if not remote.readable(folder, "origin"):
             bad.append(f"{what}'s remote {address}")
-            fixes.append(remote.fix("<specs folder>", address))
+            fixes.append(remote.fix("<specs folder>", address, project=what == "the project"))
     if bad:
         return line("fetch", "fix", "the loop's own git cannot read " + "; ".join(bad) + ": "
                     + "; ".join(dict.fromkeys(fixes)), ALWAYS)

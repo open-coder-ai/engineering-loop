@@ -4,9 +4,11 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import helpers
 from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
@@ -92,6 +94,20 @@ class Machine(Walk):
         out = self.q("open", FEATURE, code=1)
         line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
         return out, line.replace("[model]", MODEL)
+
+
+class AnotherWriter(Machine):
+    """A plain "yes" keeps the session's model, so the message says how to name another one that writes."""
+
+    def test_under_claude_code_the_words_to_answer_name_its_mid_model(self):
+        out, line = self.offered()  # the walk's shell is marked as Claude Code's
+        self.assertIn('To let a cheaper model write, answer: "yes, but sonnet writes".', out)
+        self.assertIn(f"--model-write {MODEL}", line.replace("'", ""))  # the default is unchanged
+
+    def test_where_the_plugin_has_no_name_the_words_name_none(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
+            words = onboard_quick.other_writer()
+        self.assertEqual(words, 'To let a cheaper model write, answer: "yes, but NAME writes", NAME being that model.')
 
 
 class NoSetup(Machine):
@@ -236,6 +252,72 @@ class NoSetup(Machine):
         import glob
         (found,) = glob.glob(os.path.join(self.specs, os.path.basename(self.repo), "*", FEATURE))
         return found
+
+
+class NoRemote(Machine):
+    """A project that was never pushed anywhere: said at open, and the run ends with the commits on its branch."""
+
+    SAID = (f"This project has no remote, so the run ends with the commits on the branch loop/{FEATURE}, without a "
+            "pull request.")
+
+    def built(self):
+        out = self.q("open", FEATURE, code=1)
+        self.assertIn(self.SAID, out)  # before anything is set up or started
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.verified(spec)
+        return spec
+
+    def spec_folder(self):
+        import glob
+        (found,) = glob.glob(os.path.join(self.specs, os.path.basename(self.repo), "*", FEATURE))
+        return found
+
+    def test_the_run_ends_with_the_commits_on_the_branch_and_says_how_to_go_on(self):
+        spec = self.built()
+        out = self.q("ship")
+        for words in (f"No remote: the run stops with the commits on loop/{FEATURE}", "no push", "no pull request",
+                      "were not run", "add a remote", "merge the branch yourself"):
+            self.assertIn(words, out)
+        self.assertNotIn("gh pr create", out)
+        self.assertIn("quick_step.py done --ci not-run", out)
+        out = self.q("done", "--ci", "not-run")
+        self.assertNotIn("pull request link", out)
+        summary = read(spec, "run-summary.md")
+        self.assertIn(f"no remote: stopped with the commits on loop/{FEATURE}", summary)
+        self.assertNotIn("PR open", summary)
+        self.assertEqual(self.git("branch", "--show-current").strip(), f"loop/{FEATURE}")
+        self.assertIn("feat:", self.git("log", "--oneline", "main..HEAD"))
+
+    def test_the_persons_own_merge_of_the_branch_is_not_refused(self):
+        self.built()
+        self.q("ship")
+        self.q("done", "--ci", "not-run")
+        branch = self.git("branch", "--show-current").strip()
+        self.git("checkout", "-q", "main")
+        done = subprocess.run(["git", "-C", self.repo, "merge", "--no-ff", "--no-edit", branch], capture_output=True,
+                              text=True, env={**os.environ, **self.env, "CLAUDECODE": ""}, check=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class WithARemote(Walk):
+    def test_done_still_needs_the_pull_request(self):
+        self.approved()
+        out = self.q("done", "--ci", "not-run", code=2)
+        self.assertIn("done needs --pr [n]", out)
+
+    def test_a_missing_upstream_is_still_refused_at_ship(self):
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.verified(spec)
+        self.assertIn("git push -u origin", self.q("ship"))
+        code, out, _ = run_script("loop_gate.py", "check", "pr", "--repo", self.repo, env=self.env, cwd=self.repo)
+        self.assertEqual(code, 1, out)
+        self.assertIn("the branch has no upstream", out)
 
 
 class Prompts(Walk):
