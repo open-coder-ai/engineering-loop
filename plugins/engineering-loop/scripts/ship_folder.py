@@ -9,6 +9,7 @@ line is kept clear of it: less context, or none (the file goes to change-zero.di
 --unidiff-zero, and a note names), or the new file whole under files/.
 """
 import difflib
+import gate_has_project
 import glob
 import os
 import re
@@ -16,11 +17,11 @@ import sys
 import tempfile
 import time
 
-import folder_backend
 import loop_folder
 import loop_paths
 import ship_scrub
-import verify_folder
+
+on_store, on_verify_folder = gate_has_project.parts("folder_backend", "verify_folder")
 
 NAME = "handoff"
 DIFF = "change.diff"
@@ -37,7 +38,7 @@ LIVE = 3600  # seconds a staging folder's marker counts as a running ship's
 
 def refuse(message):
     """Refuse with one line."""
-    raise verify_folder.Cannot(message)
+    raise on_verify_folder.Cannot(message)
 
 
 def quoted(name, spaces=False):
@@ -360,10 +361,10 @@ def handoff(spec_dir, folder, anchor, base):
         refuse("cannot hand over: the spec folder is the project folder itself, which folder mode does not support "
                "(a spec folder is a subfolder of it)")
     clean(spec_dir)
-    found = verify_folder.findings(spec_dir, real, False, anchor, skipped(spec_dir, real))
+    found = on_verify_folder.findings(spec_dir, real, False, anchor, skipped(spec_dir, real))
     if found:
         refuse("cannot hand over: the verify record does not stand: " + found[0])
-    number = verify_folder.covered(state, anchor)[1]
+    number = on_verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
     diff, pairs, notes, before, copies = diff_of(real, base, number)
     scrub(pairs, copied, before, spec_rel(spec_dir, real), baseline_reader(real, base, number, before))
@@ -374,7 +375,7 @@ def run(spec_dir, folder, anchor, base):
     """Run handoff; a refusal is one line on stderr, exit 2; success prints the folder and any notes."""
     try:
         path, notes = handoff(spec_dir, folder, anchor, base)
-    except (verify_folder.Cannot, loop_paths.CannotCheck, folder_backend.Stop) as error:
+    except (on_verify_folder.Cannot, loop_paths.CannotCheck, on_store.Stop) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"handoff: {path}")

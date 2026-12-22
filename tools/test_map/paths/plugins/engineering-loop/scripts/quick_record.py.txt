@@ -1,6 +1,7 @@
 test_command_census
 test_dry_run_standalone
 test_figure
+test_first_use
 test_headless_rules
 test_quick_brief_build
 test_quick_lead
@@ -8,3 +9,4 @@ test_quick_record
 test_quick_run
 test_select_checks
 test_skill_commands
+test_windows_small_path

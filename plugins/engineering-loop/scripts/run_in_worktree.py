@@ -1,5 +1,6 @@
 """Run one command the preflight allows in the item session's own work checkout, in the verify box."""
 import argparse
+import gate_has_project
 import json
 import os
 import sys
@@ -8,8 +9,9 @@ import gate_unread
 import loop_paths
 import run_in_checkout
 import verify_checkout
-import verify_folder
 from loop_md import console_replace, stop
+
+on_verify_folder = gate_has_project.Part("verify_folder")
 
 FEATURE = "ENGINEERING_LOOP_FEATURE"  # the feature an item session is run for (set with CLAUDE_PROJECT_DIR in layout 2)
 
@@ -71,7 +73,7 @@ def main(argv=None):
         stop(f"the working folder {os.getcwd()} is not the session's work checkout {checkout}")
     if os.path.isfile(verify_checkout.marker_path(checkout)):
         stop(f"{checkout} is a recorded verify checkout: run its commands through run_in_checkout.py")
-    if verify_folder.registered(checkout):
+    if on_verify_folder.registered(checkout):
         stop(f"{checkout} is a folder-mode verify copy: run its commands through run_in_checkout.py")
     if not words:
         parser.error("name the command to run")

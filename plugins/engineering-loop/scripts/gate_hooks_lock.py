@@ -16,9 +16,18 @@ def not_a_file(path):
 
 def holder_gone(holder):
     """Say whether the call that wrote a lock (its text starts with the process number, a colon) is a process that no
-    longer exists. Only where a signal 0 is a question (POSIX): elsewhere, and for any text without a number, no."""
+    longer exists. Windows is asked for the process (a signal 0 there is not a question); POSIX is sent signal 0; for
+    any other system, and for any text without a number, no."""
     pid = holder.partition(":")[0] if ":" in holder else ""
-    if os.name != "posix" or not pid.isdigit() or int(pid) in (0, os.getpid()):
+    if not pid.isdigit() or int(pid) in (0, os.getpid()) or int(pid) > 0xFFFFFFFF:
+        return False
+    if os.name == "nt":
+        from loop_paths_lock import alive
+        try:
+            return not alive(int(pid))
+        except (OSError, AttributeError, TypeError, ValueError):
+            return False
+    if os.name != "posix":
         return False
     try:
         os.kill(int(pid), 0)

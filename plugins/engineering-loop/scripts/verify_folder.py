@@ -22,7 +22,7 @@ import loop_paths
 import verify_folder_scan
 
 REGISTRY = "folder-checkouts.json"
-MARKER = ".engineering-loop-verify-folder"  # in the copy: the token prepare recorded; status ignores it
+MARKER = gate_has_project.FOLDER_MARKER  # status ignores it
 PREFIX = "engineering-loop-verify-"
 NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 SNAPSHOT_LINE = re.compile(r"Snapshot verified:\s*(\d+)\s*·\s*Manifest:\s*sha256\s*([0-9a-f]{64})")
@@ -58,12 +58,7 @@ def read_registry():
     return found
 
 
-def registered(checkout):
-    """Say whether a folder claims to be a folder-mode copy: it holds prepare's marker and no .git entry (prepare
-    refuses a snapshot that holds one). A git checkout, even one that commits a file of the marker's name, is decided
-    here without reading the folder-mode record, so a corrupt record cannot reach git mode."""
-    marker = os.path.join(checkout, MARKER)
-    return os.path.isfile(marker) and not os.path.islink(marker) and not os.path.lexists(os.path.join(checkout, ".git"))
+registered = gate_has_project.folder_copy
 
 
 def covered(state, anchor):

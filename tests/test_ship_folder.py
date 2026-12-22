@@ -410,7 +410,7 @@ class Round2(Ship):
                 raise OSError("no space")
             return real(source, dest)
 
-        with mock.patch.object(ship_folder.os, "replace", failing), self.assertRaises(ship_folder.verify_folder.Cannot):
+        with mock.patch.object(ship_folder.os, "replace", failing), self.assertRaises(ship_folder.on_verify_folder.Cannot):
             ship_folder.write(self.spec, "changed\n", {name: b"new\n" for name in ship_folder.COPIED})
         with open(os.path.join(self.target, "spec.md"), "rb") as source:
             self.assertEqual(source.read(), first)

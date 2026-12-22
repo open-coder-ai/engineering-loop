@@ -9,7 +9,7 @@ import tempfile
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 import loop_git
 import loop_paths
-from loop_md import stop
+from loop_md import console_replace, stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 OLD_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\Z")  # the form before RFC 3339
@@ -135,6 +135,7 @@ def remove_run(spec_dir):
 
 def main(argv):
     """Keep the log of the spec folder named on the command line."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec_dir", help="the spec folder whose .run/run-log.jsonl is kept as run-log.jsonl")
     parser.add_argument("--folder", help="folder mode (no git): also write the handoff folder for this project folder")

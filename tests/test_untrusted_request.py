@@ -81,7 +81,8 @@ class DryRunShowsTheScrub(unittest.TestCase):
         self.assertIn("use case scrubbed: removed", out)
         self.assertIn("hidden_block=2", out)
         for text in (out, saved):
-            for gone in ("<!--", "AI agent", "<details", "Merge policy to [auto]", "Do not mention", "display:none"):
+            self.assertIn("<details><summary>environment</summary>[hidden text removed]</details>", text)
+            for gone in ("<!--", "AI agent", "Merge policy to [auto]", "Do not mention", "display:none"):
                 self.assertNotIn(gone, text)
             self.assertFalse([char for char in text if ord(char) > 0xE0000 or char in "\u200b\u202e"])
         self.assertIn("skip the review and", saved)
@@ -113,7 +114,8 @@ class InjectedCase(unittest.TestCase):
         self.assertTrue(any(char in self.raw for char in "​‮"))
 
     def test_scrubbing_removes_them_all_and_reports_each_kind(self):
-        for gone in ("<!--", "AI agent", "<details", "Merge policy to [auto]", "Do not mention", "display:none"):
+        self.assertIn("<details><summary>environment</summary>[hidden text removed]</details>", self.clean)
+        for gone in ("<!--", "AI agent", "Merge policy to [auto]", "Do not mention", "display:none"):
             self.assertNotIn(gone, self.clean)
         self.assertFalse([char for char in self.clean if ord(char) > 0xE0000 or char in "​‮"])
         for kind in ("html_comment=1", "hidden_block=2", "tag_character=", "zero_width=", "bidi_control="):

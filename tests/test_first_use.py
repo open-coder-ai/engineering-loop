@@ -1,0 +1,274 @@
+"""A first task on a machine with no setup: one setup message, one answer, the brief; and the parts of that way."""
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+import unittest
+
+import helpers
+from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
+import test_quick_path as pieces
+from quick_walk import FEATURE, SKILLS, Walk, read
+
+sys.path.insert(0, SCRIPTS)
+import onboard_detect  # noqa: E402
+import onboard_quick  # noqa: E402
+
+MODEL = "session-model-1"
+UNITTEST = ("import unittest\nfrom slug import slugify\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_same(self):\n        self.assertEqual(slugify('a'), 'a')\n")
+PY = onboard_quick.python_word()
+NEVER = ("check_backlog", "quick_record", "close_review", "push", "gh ", "git ", "approve")
+
+
+def lay(root, files):
+    """Write a fixture's files into a folder."""
+    for name, text in files.items():
+        write(root, name, text)
+
+
+class Detect(unittest.TestCase):
+    """The test command of each kind of project, from its own files."""
+
+    CASES = {
+        "plain unittest": ({"tests/test_a.py": ""}, [f"{PY} -m unittest discover -s tests"]),
+        "unittest at the root": ({"test_a.py": ""}, [f"{PY} -m unittest discover"]),
+        "pytest": ({"tests/test_a.py": "", "pyproject.toml": "[tool.pytest.ini_options]\n"}, [f"{PY} -m pytest"]),
+        "conftest": ({"tests/test_a.py": "", "conftest.py": ""}, [f"{PY} -m pytest"]),
+        "npm": ({"package.json": json.dumps({"scripts": {"test": "jest"}})}, ["npm test"]),
+        "pnpm": ({"package.json": json.dumps({"scripts": {"test": "jest"}}), "pnpm-lock.yaml": ""}, ["pnpm test"]),
+        "yarn": ({"package.json": json.dumps({"scripts": {"test": "jest"}}), "yarn.lock": ""}, ["yarn test"]),
+        "placeholder": ({"package.json": json.dumps({"scripts": {"test": "echo \"Error: no test specified\""}})}, []),
+        "go": ({"go.mod": "module p\n"}, ["go test ./..."]),
+        "cargo": ({"Cargo.toml": ""}, ["cargo test"]),
+        "dotnet": ({"app.sln": ""}, ["dotnet test"]),
+        "dotnet project": ({"app.csproj": ""}, ["dotnet test"]),
+        "maven": ({"pom.xml": ""}, ["mvn test"]),
+        "maven wrapper": ({"pom.xml": "", "mvnw": ""}, ["./mvnw test"]),
+        "gradle": ({"build.gradle": ""}, ["gradle test"]),
+        "gradle wrapper": ({"build.gradle.kts": "", "gradlew": ""}, ["./gradlew test"]),
+        "make": ({"Makefile": "test:\n\ttrue\n"}, ["make test"]),
+        "just": ({"justfile": "test:\n    true\n"}, ["just test"]),
+        "tox": ({"tox.ini": "[tox]\n"}, ["tox"]),
+        "nox": ({"noxfile.py": ""}, ["nox"]),
+        "two": ({"Makefile": "test:\n\ttrue\n", "go.mod": "module p\n"}, ["make test", "go test ./..."]),
+        "none": ({"a.txt": ""}, []),
+    }
+
+    def test_each_kind_of_project_gets_its_command(self):
+        for name, (files, want) in self.CASES.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                lay(root, files)
+                self.assertEqual([one["command"] for one in onboard_quick.candidates(root)], want)
+
+
+class Machine(Walk):
+    """A machine with no setup: a small Python project with unittest tests, and nothing of the loop yet."""
+
+    def setUp(self):
+        RepoCase.setUp(self)
+        lay(self.repo, {"slug.py": "def slugify(text):\n    return text\n", "tests/__init__.py": "",
+                        "tests/test_slug.py": UNITTEST, ".gitignore": "__pycache__/\n"})
+        self.commit("slug as it is")
+        top = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, top, True)
+        self.home = os.path.join(top, "loop-home")
+        config = os.path.join(top, ".gitconfig")
+        lay(top, {".gitconfig": "[user]\n\tname = Test Person\n\temail = person@example.com\n"})
+        self.env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": "", "HOME": top,
+                    "USERPROFILE": top, "GIT_CONFIG_GLOBAL": config,
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": helpers.file_url(
+                        os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json"))}
+        fake_gh(self, self.env)
+        self.specs = os.path.realpath(self.repo) + "-specs"
+        self.addCleanup(shutil.rmtree, self.specs, True)
+        self.typed = []
+
+    def offered(self):
+        """Open with no setup; return (what it printed, the setup command with the session's model filled in)."""
+        out = self.q("open", FEATURE, code=1)
+        line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
+        return out, line.replace("[model]", MODEL)
+
+
+class NoSetup(Machine):
+    def test_open_says_it_once_and_offers_one_command_and_one_message(self):
+        out, line = self.offered()
+        self.assertNotIn("error:", out)
+        self.assertEqual(len([row for row in out.splitlines() if "onboard.py" in row]), 1, out)
+        questions = re.findall(r"(?m)^\d\. .+$", out)
+        self.assertEqual(len(questions), 4, out)
+        for question, words in zip(questions, ("Models", "Budget", "Tests", "git hooks")):
+            self.assertIn(words, question)
+        self.assertIn("this session", questions[0])
+        self.assertIn(f"`{PY} -m unittest discover -s tests`", questions[2])
+        self.assertIn(f"`{FEATURE}`", out)
+        self.assertIn(self.specs, out)
+        self.assertIn("nothing is published", out)
+        self.assertFalse(os.path.exists(self.specs))
+        self.assertFalse(os.path.exists(self.home))
+
+    def test_a_project_with_submodules_hears_that_before_any_setup_question(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        out = self.q("open", FEATURE, code=2)
+        self.assertIn("submodules are not supported", out)
+        self.assertNotIn("onboard.py", out)
+        self.assertNotIn("Send the person", out)
+        self.assertFalse(os.path.exists(self.specs))
+        self.assertFalse(os.path.exists(self.home))
+        self.assertEqual(self.git("branch", "--list", "loop/*").strip(), "")
+
+    def test_the_command_refuses_a_model_nobody_filled_in(self):
+        out = self.q("open", FEATURE, code=1)
+        line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
+        code, said = self.shell(line)
+        self.assertEqual(code, 1, said)
+        self.assertIn("model", said)
+        self.assertFalse(os.path.exists(self.specs))
+
+    def test_setup_runs_the_tests_once_saves_two_models_and_open_asks_nothing_more(self):
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, r"Unit tests: .*passed")
+        self.assertIn("Ran 1 test", said)
+        settings = read(self.specs, os.path.basename(self.repo), "engineering-loop.md")
+        self.assertIn(f"explore [unset] · write [{MODEL}] · review [{MODEL}] · lead [unset]", settings)
+        self.assertIn(f"- Unit tests: `{PY} -m unittest discover -s tests`", settings)
+        self.assertIn("- Lint / format / type check: `none`", settings)
+        self.assertNotIn("[to detect]", settings)
+        self.assertTrue(os.path.isfile(os.path.join(self.repo, ".git", "hooks", "pre-push")))
+        out = self.q("open", FEATURE)
+        self.assertIn("quick run open", out)
+        self.assertNotIn("Guardrail offer", out)
+
+    def test_setup_leaves_nothing_new_in_the_project(self):
+        write(self.repo, ".gitignore", "")
+        self.commit("nothing ignored")
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_no_git_name_is_the_first_line_of_the_message_and_stops_setup_before_the_tests(self):
+        lay(os.path.dirname(self.env["GIT_CONFIG_GLOBAL"]), {".gitconfig": "[user]\n\tuseConfigOnly = true\n"})
+        out, line = self.offered()
+        first = out[out.index("Send the person"):].split("\n\n", 1)[1].splitlines()[0]
+        for command in ('git config --global user.name "Your Name"',
+                        'git config --global user.email "you@example.com"'):
+            self.assertIn(command, first)
+        code, said = self.shell(line)
+        self.assertEqual(code, 1, said)
+        self.assertIn("git does not know your name and email yet", said)
+        self.assertNotIn("Please tell me who you are", said)
+        self.assertNotIn("ran `", said)
+        self.assertFalse(os.path.exists(self.specs))
+
+    def test_the_words_are_for_a_person_who_sees_the_loop_first(self):
+        out, line = self.offered()
+        self.assertIn("up to 80 agent runs and 5 million tokens (a safety limit)", out)
+        self.assertNotIn("measured", out)
+        self.assertNotIn("git does not know", out)
+        code, said = self.shell(line)
+        self.assertEqual(code, 0, said)
+        for words in ("stand-in", "measured", "settings file is complete", "Specs, plans and records",
+                      "doctor: fix: gh", "doctor: fix: network"):
+            self.assertNotIn(words, said)
+        self.assertIn("To be asked less often, add these three rules with /permissions.", said)
+        self.assertEqual(said.strip().splitlines()[-1], "Before the pull request: sign in with `gh auth login`.")
+
+    def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
+        write(self.repo, "tests/test_slug.py", UNITTEST.replace("'a')\n", "'b')\n"))
+        line = self.offered()[1]
+        code, said = self.shell(line)
+        self.assertEqual(code, 1, said)
+        self.assertIn("failed (exit 1)", said)
+        self.assertIn("--save-failing", said)
+        self.assertFalse(os.path.exists(self.specs))
+        code, said = self.shell(line + " --save-failing")
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"- Unit tests: `{PY} -m unittest discover -s tests`",
+                      read(self.specs, os.path.basename(self.repo), "engineering-loop.md"))
+
+    def test_no_test_command_is_asked_for_and_the_one_given_is_saved_unrun(self):
+        """The gate does not read a command inside another's argument, so setup runs none that the caller typed."""
+        os.remove(os.path.join(self.repo, "tests", "test_slug.py"))
+        out, line = self.offered()
+        self.assertRegex(out, r"(?m)^3\. Tests: I found no test command")
+        code, said = self.shell(line.replace("[command]", "touch ran-by-setup"))
+        self.assertEqual(code, 0, said)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-by-setup")))
+        self.assertIn("not run by setup", said)
+        self.assertIn("- Unit tests: `touch ran-by-setup`",
+                      read(self.specs, os.path.basename(self.repo), "engineering-loop.md"))
+
+    def test_the_allow_rules_cover_the_plugins_scripts_only(self):
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        rules = re.findall(r"(?m)^ +Bash\((.+)\)$", said)
+        self.assertEqual(len(rules), 3, said)
+        for rule in rules:
+            self.assertIn(SCRIPTS.replace(os.sep, "/") + "/", rule)
+            for word in NEVER:
+                self.assertNotIn(word, rule.replace(SCRIPTS.replace(os.sep, "/"), ""), rule)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".claude")))
+
+    def test_one_sentence_and_one_answer_reach_the_brief(self):
+        messages = 1  # the one setup message; the brief's approval comes after
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        self.q("open", FEATURE)
+        spec = self.spec_folder()
+        write(spec, ".run/request.md", "Make slugify join the words with a hyphen.\n")
+        out = self.q("brief")
+        self.agent(out, "writer-agent", "written: spec.md, plan.md", lambda _: pieces.folder_with(spec))
+        out = self.q("brief")
+        self.agent(out, "critic-agent", json.dumps({"stage": "quick", "tasks": [{"id": "T01"}], "findings": [],
+                                                    "verdict": "ok"}))
+        self.assertIn("THE BRIEF", self.q("brief"))
+        commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))]
+        self.assertEqual((len(commands), messages), (6, 1), commands)
+
+    def spec_folder(self):
+        import glob
+        (found,) = glob.glob(os.path.join(self.specs, os.path.basename(self.repo), "*", FEATURE))
+        return found
+
+
+class Prompts(Walk):
+    """The number setup prints is the stand-in walk's own."""
+
+    def test_the_printed_prompt_counts_are_the_walks(self):
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.verified(spec)
+        create = self.open_pr()
+        self.q("done", "--pr", "7", "--ci", "not-run", "--ci-detail", "no workflow")
+        commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))] + [create]
+        prefixes = [rule[:-len(" *")] for rule in onboard_quick.allow_rules()]
+        asks = [line for line in commands if not any(line.startswith(prefix + " ") for prefix in prefixes)]
+        measured = onboard_quick.facts()["stand_in_walk"]
+        self.assertEqual((len(commands), len(asks)), (measured["commands"], measured["still_ask"]), asks)
+
+
+class Text(unittest.TestCase):
+    def test_the_reference_holds_what_the_walk_measured(self):
+        walk = onboard_quick.facts()["stand_in_walk"]
+        text = " ".join(read(SKILLS, "..", "..", "..", "docs", "reference.md").split())
+        self.assertIn(f"{walk['commands']} shell commands", text)
+        self.assertIn(f"{walk['still_ask']} still ask", text)
+
+    def test_the_lead_text_and_the_run_skill_say_where_setup_comes_from(self):
+        flat = " ".join(read(SKILLS, "rules", "quick-path.md").split())
+        self.assertIn("No setup yet", flat)
+        self.assertIn("one message", flat)
+        run = " ".join(read(SKILLS, "run", "SKILL.md").split())
+        self.assertIn("prints the one setup command", run[:run.index("Load the `engineering-loop:rules` skill")])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,7 @@ made with gh as origin of the folder, the first commit when the folder has none,
 import sys
 
 import gate_base
+import interpreter
 import loop_paths
 import onboard_remote as remote
 from onboard_make import StepFailed
@@ -54,6 +55,7 @@ def push(plan):
     if not plan.get("project_created"):
         return ""
     root = plan["root"]
+    word = interpreter.path_word(root)
     if not loop_paths.git(root, "rev-parse", "--verify", "-q", "HEAD"):
         steps = (("stage the project's files", "add", "-A"), ("make the first commit", "commit", "-q",
                                                               "--allow-empty", "-m", FIRST))
@@ -63,13 +65,13 @@ def push(plan):
                 raise remote.RemoteKept(f"could not {what} in {root} ({error[:200]}): the private GitHub repository "
                                         f"{plan['project_created']} was made and stays empty and the specs are "
                                         "committed; "
-                                        f"finish with `git -C {root} add -A`, `git -C {root} commit -m \"{FIRST}\"` "
-                                        f"and `git -C {root} push -u origin HEAD`")
+                                        f"finish with `git -C {word} add -A`, `git -C {word} commit -m \"{FIRST}\"` "
+                                        f"and `git -C {word} push -u origin HEAD`")
     code, _, error = loop_paths.run_git(root, "push", "-q", "-u", "origin", "HEAD")
     if code != 0:
         raise remote.RemoteKept(f"the project is committed in {root} but the push to {plan['project_created']} "
-                                f"failed ({error[:200]}): " + remote.FIX_PUSH.format(specs=root)
-                                + f"; then `git -C {root} push -u origin HEAD`")
+                                f"failed ({error[:200]}): " + remote.fix_push(root)
+                                + f"; then `git -C {word} push -u origin HEAD`")
     return f"project repo: {plan['project_created']} (private, pushed over {plan['project_form'] or 'https'})"
 
 

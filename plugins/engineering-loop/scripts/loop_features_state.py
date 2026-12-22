@@ -29,12 +29,14 @@ def status_of(split_folder):
 
 def live_claim(status, name):
     """Say whether the feature has a run claim whose process, or its session's, is still alive."""
-    import project_run
-    import project_trust
     one = (status.get("runs") or {}).get(name)
     one = one if isinstance(one, dict) else {}
-    return any(project_trust.same_process(proc.get("pid"), proc.get("start"), project_run.alive)
-               for proc in (one, one.get("session") or {}) if isinstance(proc, dict))
+    held = [proc for proc in (one, one.get("session") or {}) if isinstance(proc, dict) and proc]
+    if not held:
+        return False
+    import project_run
+    import project_trust
+    return any(project_trust.same_process(proc.get("pid"), proc.get("start"), project_run.alive) for proc in held)
 
 
 def is_dropped(folder):

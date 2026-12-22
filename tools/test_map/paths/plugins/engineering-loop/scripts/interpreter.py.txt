@@ -2,6 +2,7 @@ test_agent_hooks
 test_check6_cause
 test_confirmation2_commands
 test_docs2
+test_dry_run_standalone
 test_figure
 test_gate_bootstrap
 test_gate_confread
@@ -9,6 +10,7 @@ test_gate_plugin_script_run
 test_gate_positional_writes
 test_gate_step_env
 test_gate_trust
+test_gate_windows_forms
 test_git_hook_py_launcher
 test_git_routing
 test_interpreter
@@ -26,3 +28,4 @@ test_skills_es8
 test_step_ancestry
 test_toolchain
 test_verify_fix2_tree
+test_windows_small_path

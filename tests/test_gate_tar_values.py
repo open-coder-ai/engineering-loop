@@ -21,6 +21,11 @@ NO_VALUE = ("--anchored", "--wildcards", "--no-anchored", "--ignore-case", "--no
             "-i")
 
 
+def shell_path(*parts):
+    """Return a path as an agent's Bash tool takes it unquoted: Git Bash drops a backslash, so forward slashes."""
+    return os.path.join(*parts).replace(os.sep, "/")
+
+
 class TarValueOptions(OnItemBranch):
     """An option that takes no value is not allowed to eat the -C after it."""
 
@@ -47,12 +52,13 @@ class TarValueOptions(OnItemBranch):
             self.assertFalse(self.refused(command, scripts), command)
 
     def test_a_bundle_whose_value_holds_an_equals_sign_is_read(self):
-        scripts = os.path.join(self.root, "scripts")
+        outside = shell_path(self.outside)
+        scripts = shell_path(self.root, "scripts")
         for command in (f"tar -xfa=b.tar -C {scripts}", f"tar -xvfa=b.tar --directory={scripts}",
                         f"tar -xf a=b.tar -C {scripts}", f"tar -xfa=b.tar -C{scripts}"):
             self.assertTrue(self.refused(command, self.outside), command)
-        for command in (f"tar -xfa=b.tar -C {self.outside}", f"tar -xf a=b.tar -C {self.outside}"):
-            self.assertFalse(self.refused(command, os.path.join(self.root, "scripts")), command)
+        for command in (f"tar -xfa=b.tar -C {outside}", f"tar -xf a=b.tar -C {outside}"):
+            self.assertFalse(self.refused(command, shell_path(self.root, "scripts")), command)
 
 
 class TarChainedFolders(OnItemBranch):

@@ -7,9 +7,9 @@ import json
 import os
 import shutil
 import sys
-from types import SimpleNamespace
 
 import model_choice
+import onboard_quick
 import quick_context as context
 import quick_record
 import run_models
@@ -18,16 +18,23 @@ from gate_base import git
 from loop_md import stop, write_atomic
 
 
+QUICK_GROUPS = ("write", "review")  # a quick run starts no explore or lead agent
+
+
 def person_models(args, spec, settings):
-    """Return the four models: this call's flags, else the run's record, else the settings file's Models line."""
+    """Return the models of a quick run's two groups and any other named: this call's flags, else the run's record,
+    else the settings file's Models line."""
     named = model_choice.clean(model_choice.from_args(args))
     held = run_models.load(spec) if spec else {}
     models = {**context.settings_models(settings), **held, **named}
-    missing = [group for group in model_choice.ALL if group not in models]
+    missing = [group for group in QUICK_GROUPS if group not in models]
     if missing:
         stop(f"no model chosen for: {', '.join(missing)}. Ask the person once, in one batch, for each (never pick "
              "one yourself), then run open again with --model-[group]. --no-questions: stop and say so")
-    return model_choice.require(models, "this run")
+    for group, name in models.items():
+        if not model_choice.VALUE.fullmatch(name):
+            stop(f"the model {name!r} for the {group} group is not a model name")
+    return models
 
 
 def reserve(repo, feature):
@@ -111,13 +118,15 @@ def open_run(args):
     """Steps 0 to 1: settings, models, feature, branch, the quick record and the guardrails."""
     import loop_paths
     repo = git(args.repo, "rev-parse", "--show-toplevel").strip()
-    code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
-    if code:
-        stop(out.strip() + "\nThe settings file is the person's: tell them what it lacks (no settings file or specs "
-             "repo yet: they run /engineering-loop:setup first), then run open again")
     refused = verify_checkout.submodule_refusal(repo)
     if refused:
         stop(refused)
+    if not onboard_quick.set_up(repo):
+        return onboard_quick.offer(repo, args.feature)
+    code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
+    if code:
+        stop(out.strip().removeprefix("error: ") + "\nThe settings file is the person's: tell them what it lacks, "
+             "then run open again")
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, args.feature)
     models = person_models(args, spec, paths["settings"])
@@ -128,8 +137,7 @@ def open_run(args):
     base = quick_record.start(spec, repo, base)
     os.makedirs(os.path.join(spec, ".run"), exist_ok=True)
     context.note_untracked(spec, repo)
-    run_models.record(SimpleNamespace(spec_dir=spec, model_agents=None,
-                                      **{f"model_{group}": name for group, name in models.items()}))
+    write_atomic(run_models.path_of(spec), json.dumps(models, indent=2, sort_keys=True) + "\n")
     policies, said = guardrails(repo, paths["settings"])
     ctx = context.load(repo)
     if not context.events(ctx, "guardrails"):

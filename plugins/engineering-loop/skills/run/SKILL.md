@@ -10,7 +10,7 @@ Input: $ARGUMENTS
 
 **Quick path (opt-in).** With `--quick`, or a first message that asks for the quick path, do not load the rules skill
 or follow anything below: read `${CLAUDE_SKILL_DIR}/../rules/quick-path.md` and follow only it. Without that opt-in,
-never take it.
+never take it. With no setup, the quick path's `open` prints the one setup command and message: load no other skill.
 
 You are the **orchestrator agent**. Load the `engineering-loop:rules` skill first and follow it throughout.
 

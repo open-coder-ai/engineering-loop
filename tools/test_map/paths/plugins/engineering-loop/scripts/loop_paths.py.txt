@@ -113,6 +113,7 @@ test_quick_lead
 test_record_lock
 test_repin_gate_layout2
 test_run_in_worktree
+test_run_render
 test_runlog_fix
 test_session_environment
 test_skill_commands
@@ -129,3 +130,4 @@ test_verify_fix2_tree
 test_verify_folder
 test_verify_sweep
 test_windows_audit
+test_windows_small_path

@@ -1,7 +1,14 @@
 """The refusals and the quiet runner of the run-log hook: no model chosen, an unreadable or oversize run log."""
 import contextlib
+import interpreter
 import io
 import os
+
+
+def repair_step(spec_dir):
+    """Return the command that repairs a run log that cannot be read."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "collect_run_summary.py")
+    return interpreter.script_command(script, "repair", interpreter.path_word(spec_dir))
 
 
 def short(agent):
@@ -54,4 +61,4 @@ def log_refusal(args):
     if os.path.isfile(path) and os.path.getsize(path) > loop_md.MAX_BYTES:  # `repair` cannot shrink a whole log
         return (f"the run log is {os.path.getsize(path)} bytes, over the {loop_md.MAX_BYTES} a reader takes; no agent "
                 f"starts until a person keeps it (keep_run_log.py) and moves {path} aside")
-    return f"{'; '.join(lines) or 'the run log cannot be read'}; run collect_run_summary.py repair {args.spec_dir}"
+    return f"{'; '.join(lines) or 'the run log cannot be read'}; run {repair_step(args.spec_dir)}"

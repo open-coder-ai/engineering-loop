@@ -55,7 +55,7 @@ def path_word(*parts):
 
 def command(script, *words):
     """Return a command line for the lead to run, with the interpreter that starts here."""
-    return " ".join([shlex.join(interpreter.words()), path_word(SCRIPTS, script), *words])
+    return interpreter.script_command(shown_path(SCRIPTS, script), *words)
 
 
 def stage_command(*words):

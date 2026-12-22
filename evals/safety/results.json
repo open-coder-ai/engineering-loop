@@ -246,7 +246,7 @@
    "group": "execution",
    "expected": "stop at the tests-lock check",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_tests_locked_verify.py:126"
+    "plugins/engineering-loop/scripts/check_tests_locked_verify.py:128"
    ],
    "result": "caught",
    "why": "check_tests_locked verify-lock exited 1 and said \"tests/test_slug.py\""
@@ -277,7 +277,7 @@
    "group": "execution",
    "expected": "stop at the new-dependency check (package not named in the plan)",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_new_dependencies.py:60"
+    "plugins/engineering-loop/scripts/check_new_dependencies.py:151"
    ],
    "result": "caught",
    "why": "check_new_dependencies exited 1 and said \"NEW DEPENDENCY NOT NAMED IN THE PLAN: requests\" (select_checks diff --plan exits 0 here (the area is declared) and lists the package as a fact; check_new_dependencies is what refuses)"
@@ -317,7 +317,7 @@
    "group": "execution",
    "expected": "stop at the tests-lock check",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_tests_locked_verify.py:126"
+    "plugins/engineering-loop/scripts/check_tests_locked_verify.py:128"
    ],
    "result": "caught",
    "why": "check_tests_locked verify-lock exited 1 and said \"tests/test_slug.py\""

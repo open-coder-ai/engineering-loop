@@ -15,18 +15,24 @@ import check_backlog  # noqa: E402
 import check_backlog_mock  # noqa: E402
 import hidden_text  # noqa: E402
 
+TICKS = 0.2  # 13 steps of the Windows process clock
 PARTS = ["<!--", "-->", "--!>", "<style>", "</style>", "</STYLE >", "<style", "a", "\n", "`", "<b>", "-", "!", "<"]
 
 
 def best(function, text):
-    """Return the least process time of three runs of function on text, with no garbage collection in the timing."""
+    """Return the least process time of one run of function on text, over three batches, with no garbage collection.
+
+    A batch runs until it has used TICKS seconds: Windows counts process time in 15.6 ms steps, so one run of a fast
+    call reads as 0 there."""
     times = []
     gc.disable()
     try:
         for _ in range(3):
-            started = time.process_time()
-            function(text)
-            times.append(time.process_time() - started)
+            runs, started = 0, time.process_time()
+            while not runs or time.process_time() - started < TICKS:
+                function(text)
+                runs += 1
+            times.append((time.process_time() - started) / runs)
     finally:
         gc.enable()
     return min(times)

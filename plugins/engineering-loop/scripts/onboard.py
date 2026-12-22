@@ -5,7 +5,7 @@ Usage: onboard.py status [--repo REPO]
        onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
-                      [--runs N] [--tokens N|none]
+                      [--runs N] [--tokens N|none] [--quick [--test-command C] [--save-failing]]
                       [--chock repo|agent|both|none] [--git-hooks yes|no]
 
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
@@ -17,7 +17,7 @@ step records how to undo itself: when one fails, everything this run made is rem
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
 choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
-mandatory and never assumed.
+mandatory and never assumed; --quick (the quick path's setup) needs only write and review.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -44,6 +44,7 @@ import onboard_first
 import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
+import onboard_quick
 import onboard_remote as remote
 import onboard_resume
 import onboard_status
@@ -122,10 +123,10 @@ def diagnose(args):
 def checked(args):
     """Return the plan for a run, or raise StepFailed when an answer is missing or refused."""
     models = {group: getattr(args, f"model_{group}") for group in check_settings.GROUPS}
-    absent = [group for group, value in models.items() if (value or "").strip().lower() in ("", "inherit", "unset")]
+    needed, models, absent = onboard_quick.models_given(args, models, check_settings.GROUPS)
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
-                              "for each of explore, write, review and lead (never assumed, `inherit` is no answer)")
+                              f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
     if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
         args.remote = "local"  # the first-run default: a local specs repo, changeable later
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
@@ -143,14 +144,15 @@ def checked(args):
             raise make.StepFailed("gh is not signed in (a real call to the GitHub API failed): run `gh auth login` in "
                                   "your own terminal, or pass --specs <a clone with an ssh remote> and leave out "
                                   "--project-remote github")
+    onboard_quick.need_identity(plan, args.quick)
     plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
-                hooks=args.git_hooks == "yes", branch="main")
+                hooks=args.git_hooks == "yes", branch="main", quick=args.quick)
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
         return plan
     if os.path.exists(paths["settings"]):
-        raise make.StepFailed(f"{paths['settings']} already exists: a person edits it (run `check_settings.py check`)")
+        raise make.StepFailed(f"{paths['settings']} already exists: {check_settings.edit_hint()}")
     plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
 
@@ -165,7 +167,7 @@ def run(args):
         doctor.show(stopped, sys.stderr)
         print("onboard: failed: a check of this machine needs its fix first. Nothing was made.", file=sys.stderr)
         return 1
-    doctor.show([one for one in results if one["state"] == "fix"])  # a fix that stops nothing is still said once
+    later = onboard_quick.say_fixes(results, args.quick)
     if (code := onboard_resume.finish(args)) is not None:  # a rerun after "committed, not pushed"
         return code
     undo, plan = Undo(), {}
@@ -189,15 +191,7 @@ def run(args):
         pushed, project_line, kept = project_repo.pushes(plan)
     except Exception as error:  # noqa: BLE001 - whatever stops a step, what it made is taken back
         left = undo.rollback()
-        print(f"onboard: failed: {error}", file=sys.stderr)
-        if plan.get("created"):
-            print(f"the private GitHub repository {plan['created']} was made and stays empty: the next run reuses it",
-                  file=sys.stderr)
-        if plan.get("project_created"):
-            print(f"the private GitHub repository {plan['project_created']} was made and stays empty: the next run "
-                  "reuses it", file=sys.stderr)
-        print("nothing was kept: " + ("nothing was made, or all of it was removed" if not left else
-              "could not remove: " + "; ".join(left) + " (remove these by hand)"), file=sys.stderr)
+        onboard_status.failed(plan, error, left)
         return 1
     if kept:
         return project_repo.stopped(kept, project_line)
@@ -206,7 +200,7 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print(make.next_line(paths["settings"]))
+    print(onboard_quick.done_lines(later) if args.quick else make.next_line(paths["settings"]))
     return 0
 
 

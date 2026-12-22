@@ -25,6 +25,24 @@ def extended(path):
     return "\\\\?\\" + path
 
 
+def alive_windows(pid):
+    """Say whether a Windows process is still running. No handle means gone only for error 87 (no such process):
+    another user's or an administrator's process refuses one (5) and is there. One that has exited can still be opened
+    while anything holds a handle to it (its parent's Popen, say), so its exit code must be STILL_ACTIVE (259) too."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() != 87
+    try:
+        code = wintypes.DWORD()
+        return not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == 259
+    finally:
+        kernel.CloseHandle(handle)
+
+
 class Kernel:
     """The few Windows calls the loop needs, by name, so a test can replace them where there is no Windows."""
 

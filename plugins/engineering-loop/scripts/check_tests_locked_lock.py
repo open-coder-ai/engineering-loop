@@ -1,4 +1,5 @@
 """The record and lock commands of check_tests_locked.py (H5 split, moved unchanged)."""
+import gate_has_project
 import json
 import os
 import loop_paths
@@ -10,13 +11,16 @@ from check_tests_locked_git import REGULAR_MODES, digest_at, digests, git_run, m
 from check_tests_locked_red import refuse_missing_red
 from check_tests_locked_parse import (InvalidLock, approver, item_of, load_manifest, lock_path, locked_files, load_lock,
                                       names_a_person, parse_lock, plain_path, project_dir_of)
-from check_tests_locked_snapshot import folder_lock_path, folder_no_project, folder_setup, lock_snapshot, refuse_gone
+
+
+on_snapshot = gate_has_project.Part("check_tests_locked_snapshot")
+__getattr__ = gate_has_project.reexports(__name__)
 
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
     raw = bool(args.folder)
     if raw:
-        folder_setup(args)
+        on_snapshot.folder_setup(args)
     if raw and not args.files:
         raise loop_paths.CannotCheck("name the test files: folder mode has no HEAD to say which changed")
     refused = refuse_build_output(args.files, "the command", None if raw else args.repo)
@@ -105,10 +109,10 @@ def lock(args):
     import check_backlog
 
     if args.folder:
-        folder_setup(args)
-        folder_lock_path(args)
-        folder_no_project(args)
-        refuse_gone(args)
+        on_snapshot.folder_setup(args)
+        on_snapshot.folder_lock_path(args)
+        on_snapshot.folder_no_project(args)
+        on_snapshot.refuse_gone(args)
     signal = check_backlog.agent_signal()
     if signal and names_a_person(args.approved_by):
         print(f"tests locked: REFUSED ({args.approved_by} cannot approve from this shell: it names a person, and "
@@ -167,5 +171,5 @@ def lock(args):
     where = lock_path(args.spec_dir)
     print(f"tests locked: {args.task} holds {len(files)} file(s) in {where}{changed}{dropped}{left_out}")
     if args.folder:
-        lock_snapshot(args)
+        on_snapshot.lock_snapshot(args)
     return 0

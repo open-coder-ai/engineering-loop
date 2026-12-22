@@ -1,0 +1,27 @@
+{
+  "_about": "Facts for the quick path's setup (onboard_quick.py). `tests`: every rule whose conditions hold offers its command; of one group only the first. Conditions: file (exists), glob (a match), contains + in (text found in one of those files), npm_script and make_target (as detect_commands.json), recipe (a recipe of the justfile), with (a second file that must exist). {py} is the python command of this machine. `allow`: the plugin's own script calls a person may let Claude Code run without a prompt; never an approval, a person's step, or a script that pushes by its own command line. `stand_in_walk`: shell commands of one stand-in quick run, and how many of them the allow rules leave asking (tests/test_first_use.py measures both).",
+  "tests": [
+    {"group": "make", "make_target": "test", "command": "make test"},
+    {"group": "just", "recipe": "test", "command": "just test"},
+    {"group": "tox", "file": "tox.ini", "command": "tox"},
+    {"group": "nox", "file": "noxfile.py", "command": "nox"},
+    {"group": "node", "npm_script": "test", "with": "pnpm-lock.yaml", "command": "pnpm test"},
+    {"group": "node", "npm_script": "test", "with": "yarn.lock", "command": "yarn test"},
+    {"group": "node", "npm_script": "test", "command": "npm test"},
+    {"group": "python", "contains": "pytest", "in": ["pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "requirements.txt", "requirements-dev.txt"], "command": "{py} -m pytest"},
+    {"group": "python", "file": "conftest.py", "command": "{py} -m pytest"},
+    {"group": "python", "glob": "tests/conftest.py", "command": "{py} -m pytest"},
+    {"group": "python", "glob": "tests/test_*.py", "command": "{py} -m unittest discover -s tests"},
+    {"group": "python", "glob": "test_*.py", "command": "{py} -m unittest discover"},
+    {"group": "go", "file": "go.mod", "command": "go test ./..."},
+    {"group": "cargo", "file": "Cargo.toml", "command": "cargo test"},
+    {"group": "dotnet", "glob": "*.sln", "command": "dotnet test"},
+    {"group": "dotnet", "glob": "*.*proj", "command": "dotnet test"},
+    {"group": "maven", "file": "pom.xml", "with": "mvnw", "command": "./mvnw test"},
+    {"group": "maven", "file": "pom.xml", "command": "mvn test"},
+    {"group": "gradle", "glob": "build.gradle*", "with": "gradlew", "command": "./gradlew test"},
+    {"group": "gradle", "glob": "build.gradle*", "command": "gradle test"}
+  ],
+  "allow": [["quick_step.py"], ["loop_gate.py", "check"], ["collect_run_summary.py"]],
+  "stand_in_walk": {"commands": 25, "still_ask": 7}
+}

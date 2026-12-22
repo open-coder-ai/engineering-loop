@@ -5,13 +5,13 @@ import re
 import shutil
 import subprocess
 
+import interpreter
 import loop_paths
 import loop_paths_gh
 
 FIX_PUSH = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh "
-            "key added to GitHub), or give git gh's credential helper: `onboard.py doctor --fix` does it at one "
+            "key added to GitHub), or give git gh's credential helper: `{doctor}` does it at one "
             "Allow prompt (a person's step, which runs `gh auth setup-git` for a signed-in gh)")
-FIX = FIX_PUSH + "; then run this again"
 FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `file` transport is off): "
             "`--remote local` is the offline choice ({local}), or use an ssh remote")
 LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
@@ -34,7 +34,15 @@ def fix(specs, address="", pushed=False):
     never says to run this again."""
     if is_path(address):
         return FILE_FIX.format(local=LOCAL_NOTE)
-    return (FIX_PUSH if pushed else FIX).format(specs=specs)
+    text = fix_push(specs)
+    return text if pushed else text + "; then run this again"
+
+
+def fix_push(specs):
+    """Return the ssh-or-helper fix, its commands written for this machine; a `<placeholder>` stays as it is."""
+    onboard = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard.py")
+    word = specs if specs.startswith("<") else interpreter.path_word(specs)
+    return FIX_PUSH.format(specs=word, doctor=interpreter.script_command(onboard, "doctor --fix"))
 
 
 class RemoteKept(Exception):
@@ -173,5 +181,5 @@ def push(plan):
     if code != 0:
         raise RemoteKept(f"the settings are committed in {plan['specs']} but the push to {remote} failed "
                          f"({err[:200]}): " + fix(plan["specs"], remote, pushed=True)
-                         + f"; then `git -C {plan['specs']} push -u origin HEAD`")
+                         + f"; then `git -C {interpreter.path_word(plan['specs'])} push -u origin HEAD`")
     return True

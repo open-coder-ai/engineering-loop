@@ -18,9 +18,10 @@ import time
 import unicodedata
 import uuid
 
-import folder_context
+import gate_plain_folder as folder_context
 import loop_paths_below as below
 import loop_md
+import interpreter
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
@@ -49,11 +50,14 @@ from loop_paths_snapfiles import (
 import loop_paths_restore as restore
 import loop_paths_keep as keep
 from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
+from loop_paths_say import (  # noqa: F401
+    CHANGED, PLANTED, Later, changed_message, folder_head, own_command, planted, repair,
+)
 from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
     inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
-    DRY_RUN_RECORD, REPAIR, linked, read_links,
+    DRY_RUN_RECORD, linked, read_links,
 )
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -163,12 +167,6 @@ GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not c
 
 
 ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
-CHANGED = ("specs repo: .git/config or .git/hooks of {top} changed after this step began, so no git runs in it. "
-           "Something wrote a hook or a setting there (git runs them as you). To restore: look at `git -C {top} config "
-           "--local --list` and `ls -la {top}/.git/hooks`, remove what you did not put there, then run the step again. "
-           "Nothing is restored for you.")
-
-
 def specs_roots():
     """Return the real paths of the specs repos the environment and the person's settings name."""
     values = [os.environ.get(ENV_SPECS)]
@@ -273,11 +271,6 @@ CLEARED = ("GIT_ATTR_SOURCE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARA
            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "EDITOR",
            "VISUAL", "PAGER", "GIT_CONFIG_NOSYSTEM")
 CLEARED_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_SSH")
-PLANTED = ("specs repo: {config} of {top} sets {key}, which the loop does not write and git does not write by itself "
-           "(a setting can make git run a program or read another file), so no git command runs in it. To restore: "
-           "remove that setting (`git config --file {config} --unset {key}`, or edit the file), look at `ls -la "
-           "{hooks}`, then run the step again. If you need this setting, say so to whoever maintains the loop; "
-           "nothing is restored for you.")
 
 
 def specs_env(source=None):
@@ -310,10 +303,10 @@ def bytes_refusal(data, path, top, base):
     """Return the refusal text for config bytes (a key outside ALLOWED_KEYS, a helper address, unreadable), or None."""
     pairs = parsed_config(data)
     if pairs is None:
-        return PLANTED.format(config=path, top=top, key="(a setting it cannot read)", hooks=f"{base}/hooks")
+        return planted(config=path, top=top, key="(a setting it cannot read)", hooks=f"{base}/hooks")
     for key, value in pairs:
         if not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value)):
-            return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
+            return planted(config=path, top=top, key=key, hooks=f"{base}/hooks")
     return None
 
 
@@ -344,9 +337,9 @@ def config_refusal(top):
         return str(error)
     for path, base, key, value in entries:
         if not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value)):
-            return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
+            return planted(config=path, top=top, key=key, hooks=f"{base}/hooks")
     if unreadable:
-        return PLANTED.format(config=unreadable[0], top=top, key="(a setting it cannot read)",
+        return planted(config=unreadable[0], top=top, key="(a setting it cannot read)",
                               hooks=f"{unreadable[1]}/hooks")
     return None
 
@@ -445,9 +438,9 @@ def guard(top, nested=True):
         if place:
             raise NotSet(NESTED.format(place=place, top=top))
         if anchor_of(top) != first:
-            raise NotSet(CHANGED.format(top=top))
+            raise NotSet(changed_message(top))
     if keep.moved(top, first, ANCHORS):
-        raise NotSet(CHANGED.format(top=top))
+        raise NotSet(changed_message(top))
 
 
 def specs_git(repo, hooks=True, fresh=False):
@@ -1542,7 +1535,8 @@ def locate(repo, specs=None, owners=True):
     )
     path, source = next(((value, where) for value, where in choices if value), (None, None))
     if path is None:
-        raise NoSpecs(f"no specs repo is set for {key}; run: loop_paths.py set --specs <folder of the specs repo>")
+        raise NoSpecs(Later(lambda: f"no specs repo is set for {key}; run: "
+                                    f"{own_command('set --specs <folder of the specs repo>')}"))
     path = os.path.realpath(os.path.expanduser(path))
     if path == root or path.startswith(root + os.sep):
         raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
@@ -1556,7 +1550,7 @@ def locate(repo, specs=None, owners=True):
         if owner and not same_repo(owner, key) and owner.rstrip("/") != root.rstrip("/"):
             raise NotSet(
                 f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "
-                f"loop_paths.py set --specs {path} --name <name>"
+                + own_command("set --specs", interpreter.path_word(path), "--name <name>")
             )
     return {
         "production": root, "key": key, "project": name, "specs": path, "folder": folder,
@@ -1651,7 +1645,8 @@ def folder_state(folder):
     real = os.path.realpath(os.path.expanduser(folder))
     entry = folder_records().get(real)
     if entry is None:
-        raise CannotCheck(f"folder mode is not set for {real}: run loop_paths.py set --folder {real}")
+        raise CannotCheck(f"folder mode is not set for {real}: run "
+                          + own_command("set --folder", interpreter.path_word(real)))
     return real, entry["state"]
 
 
@@ -1680,7 +1675,7 @@ def save_folder(args):
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
     print(f"specs folder (the hook refuses a write to its state files): {entry['specs']}")
-    print(FOLDER_NOTICE.format(state=state, folder=folder))
+    print(FOLDER_NOTICE.format(state=state, folder=folder, head=folder_head(state)))
     return 0
 
 

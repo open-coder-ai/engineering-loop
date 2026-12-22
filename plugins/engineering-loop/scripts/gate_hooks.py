@@ -21,6 +21,9 @@ HOOK_VERSION_LINE = re.compile(r"^# engineering-loop git hook version: (\S+)$", 
 HOOK_BUDGET = HOOK_SECONDS - 20
 
 
+RELEASE_TRIES = 100
+
+
 def mark_hook_seen(repo, session=None, denied=None):
     """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
     environment had the item-session mark and the specs repo (hook_environment); never under .run/.
@@ -60,8 +63,8 @@ def mark_hook_seen(repo, session=None, denied=None):
                       file=sys.stderr)
                 return
             holder = lock_holder(lock)
-            if holder and holder_gone(holder) and break_stale_lock(lock, dead=holder):
-                continue
+            if holder and holder_gone(holder) and break_stale_lock(lock, dead=holder) and lock_holder(lock) != holder:
+                continue  # a lock that could not be moved waits its turn below, under the two time limits
             now = time.monotonic()
             if holder != last_holder or not holder:
                 last_holder, changed = holder, now
@@ -110,15 +113,25 @@ def mark_hook_seen(repo, session=None, denied=None):
             repos[root] = entry
             write_json_atomically(path, {"repos": repos})
         finally:
-            try:
-                with open(lock, encoding="ascii") as held:
-                    mine = held.read() == owner
-                if mine:
-                    os.remove(lock)
-            except (OSError, ValueError):
-                pass
+            release(lock, owner)
     except OSError:
         return
+
+
+def release(lock, owner):
+    """Remove this call's own lock. Windows refuses that while a waiter has the file open to read it, so a refusal is
+    tried again, for 2 seconds in all; a lock still there names this process, and is passed over once it has gone."""
+    for _ in range(RELEASE_TRIES):
+        try:
+            with open(lock, encoding="ascii") as held:
+                if held.read() != owner:
+                    return
+            os.remove(lock)
+            return
+        except PermissionError:
+            time.sleep(0.02)
+        except (OSError, ValueError):
+            return
 
 
 def hook_environment(root):

@@ -1,5 +1,5 @@
 {
- "source": "\"seconds\": per-module seconds from one run of the whole suite in 4 processes on 4 CPUs, engineering-loop main 50f27f7 (2026-12-15); a module not listed is given the median. \"tests\": seconds of each test (its key is its id; a repeat found through an import has #2), one run of the whole suite in 4 processes on 4 CPUs (2026-12-15). Refresh \"tests\": TEST_TIMES_OUT=file python3 tools/test_shards.py 0 1, then copy the file in as \"tests\"; \"seconds\": python3 tools/test_shards.py --times-from LOG [LOG ...] 2026-12-17: the tests that had no time were added, each measured by test_shards on the modules that hold it (4 processes, 4 CPUs). 2026-12-21: the tests that had no time, and the seconds of the modules named in the last change that had none, added the same way (4 processes, 4 CPUs). 2026-12-22: the modules that had no seconds were added, each summed over the 16 shard logs of the CI run on 9825b8d4.",
+ "source": "\"seconds\": per-module seconds from one run of the whole suite in 4 processes on 4 CPUs, engineering-loop main 50f27f7 (2026-12-15); a module not listed is given the median. \"tests\": seconds of each test (its key is its id; a repeat found through an import has #2), one run of the whole suite in 4 processes on 4 CPUs (2026-12-15). Refresh \"tests\": TEST_TIMES_OUT=file python3 tools/test_shards.py 0 1, then copy the file in as \"tests\"; \"seconds\": python3 tools/test_shards.py --times-from LOG [LOG ...] 2026-12-17: the tests that had no time were added, each measured by test_shards on the modules that hold it (4 processes, 4 CPUs). 2026-12-21: the tests that had no time, and the seconds of the modules named in the last change that had none, added the same way (4 processes, 4 CPUs). 2026-12-22: the modules that had no seconds were added, each summed over the 16 shard logs of the CI run on 9825b8d4. 2026-12-22: the four test modules of the second batch of that day, each summed over the 16 shard logs of the CI run on e54b8771.",
  "seconds": {
   "test_a2_fail_closed": 0.1,
   "test_agent_gate_donts": 0.0,
@@ -299,6 +299,7 @@
   "test_models": 0.0,
   "test_names_convention": 0.0,
   "test_never_rules": 4.4,
+  "test_new_dependencies_moves": 3.5,
   "test_no_git": 0.5,
   "test_on_demand_rules": 0.0,
   "test_onboard": 3.2,
@@ -326,7 +327,7 @@
   "test_preflight_token": 1.0,
   "test_process_ancestry_reuse": 0.1,
   "test_project_accept": 75.1,
-  "test_project_addon": 279.1,
+  "test_project_addon": 48.3,
   "test_project_amend_cancel_layout2": 189.4,
   "test_project_amend_layout2": 175.1,
   "test_project_base_moved": 39.1,
@@ -394,6 +395,8 @@
   "test_project_verify_layout2": 5.5,
   "test_python_boxed_only": 0.0,
   "test_python_version": 0.6,
+  "test_first_use": 35.2,
+  "test_project_addon": 48.3,
   "test_quick_brief_build": 72.9,
   "test_quick_gate": 21.0,
   "test_quick_lead": 24.4,
@@ -511,6 +514,7 @@
   "test_windows_audit": 0.9,
   "test_windows_gh": 0.0,
   "test_windows_portability": 0.2,
+  "test_windows_small_path": 1.7,
   "test_workflows": 0.0,
   "test_yagni_sm2": 24.5
  },

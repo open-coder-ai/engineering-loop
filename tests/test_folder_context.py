@@ -69,7 +69,7 @@ class SetupCommands(unittest.TestCase):
 
     def test_set_specs_says_it_saved_nothing(self):
         code, out, _ = run_script("loop_paths.py", "set", "--specs", self.specs, cwd=self.project, env=self.env)
-        self.assertEqual((code, out.strip()), (0, folder_context.NO_SPECS))
+        self.assertEqual((code, out.strip()), (0, folder_context.NO_SPECS.format(step=folder_context.set_hint())))
         self.assertNotIn("saved:", out)
 
     def test_set_specs_in_an_unrecorded_folder_is_refused(self):

@@ -17,6 +17,7 @@ import check_backlog
 import close_witness
 import collect_run_summary as crs
 import gate_records
+import interpreter
 import loop_paths
 import person_step
 from collect_run_summary_findings import round_family
@@ -139,10 +140,15 @@ def pr_findings(spec_dir, head):
             rows, why = open_rows(spec_dir, form)
             found += [f"close review: {why}."] * bool(why)
             found += [(f"close review: open blocking close finding {ident}: {shown(row)[:200]}. Fix it and review "
-                       "again, or a person runs close_review.py accept-finding for the row.") for ident, row in rows]
+                       f"again, or a person runs {accept_step()} for the row.") for ident, row in rows]
         return found
     except (OSError, ValueError, TypeError, SystemExit) as error:
         raise CannotCheck("the close security review could not be read (run log, findings or accept record)") from error
+
+
+def accept_step():
+    """Return the command a person runs to accept one blocking close finding."""
+    return interpreter.script_command(os.path.abspath(__file__), "accept-finding")
 
 
 def check(args):
@@ -155,7 +161,7 @@ def check(args):
         print(f"close_review: open blocking close finding {ident}: {shown(row)[:200]}")
     if rows:
         print(f"close_review: REFUSED, {len(rows)} open; fix them and review again, or a person runs "
-              "close_review.py accept-finding for one row at a time")
+              f"{accept_step()} for one row at a time")
         return 1
     print(f"close_review: pass, no open blocking close finding for head {args.head}")
     return 0

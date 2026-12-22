@@ -40,12 +40,15 @@ def gate_marked(clone, session):
     try:
         with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
             repos = json.load(handle)["repos"]
-        for root in {clone, os.path.realpath(clone)}:
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    for root in {clone, os.path.realpath(clone)}:
+        try:
             held = repos[root]["sessions"][session]
-            if isinstance(held, dict) and isinstance(held.get("denies"), dict) and held["denies"]:
-                return True
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
+        except (KeyError, TypeError):
+            continue  # nothing under this name of the clone: the other may hold it
+        if isinstance(held, dict) and isinstance(held.get("denies"), dict) and held["denies"]:
+            return True
     return False
 
 

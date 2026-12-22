@@ -65,7 +65,7 @@ def file_judged(tool, path, repo):
 
 POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bash commands, not PowerShell, so it "
                       "cannot judge a call that runs in, or names a path in, a repo it watches. Run it with the Bash "
-                      "tool.")
+                      "tool (on Windows that is Git Bash: install Git for Windows if it is missing).")
 
 
 # The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
