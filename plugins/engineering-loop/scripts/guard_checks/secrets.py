@@ -124,19 +124,15 @@ def secret_lines(file):
     return found
 
 
-def marker_hint():
-    """Return how a made-up value in a test file is cleared, naming the fixture markers."""
-    marks = data("fixtures.json")
-    return (f" (a made-up test value: put `{marks['line_marker']}` on its line, or `{marks['file_marker']}` in the "
-            f"file's first {marks['file_marker_lines']} lines)")
-
-
 def secret_pattern(change):
     """Report a secret-shaped value on a line, unless a fixture marker in a test file covers the line."""
     found = []
     for file in change:
         covered = marked_lines(file)[0]
-        said = "a secret-shaped value is added" + (marker_hint() if is_test_file(file.path) else "")
+        marks, said = data("fixtures.json"), "a secret-shaped value is added"
+        if is_test_file(file.path):
+            said += (f" (a made-up test value: put `{marks['line_marker']}` on its line, or `{marks['file_marker']}` "
+                     f"in the file's first {marks['file_marker_lines']} lines)")
         found += [finding("secrets/credential-pattern", file, number, said, line)
                   for number, line in secret_lines(file) if number not in covered]
     return found
@@ -163,27 +159,22 @@ def fixture_marker_used(change):
     return found
 
 
-def holds_secret_name(path, content):
-    """Say whether a path has a secret-like name that its content does not explain away."""
-    try:
-        return bool(loop_gate.secret_paths([path])) and not secret_content.harmless(path, content)
-    except loop_gate.CannotCheck as error:
-        stop(str(error))
-
-
 def secret_file_name(change):
-    """Report a file added, or renamed to a name, that secret_files.json lists (one list, the gate's), and a harmless
-    one (by_content) that the change turns into a secret."""
+    """Report a file added, or renamed to a name, that secret_files.json lists (one list, the gate's), and a public
+    .pem (secret_content) that the change stops being public."""
     found = []
     for file in change:
-        if file.kind == "deleted" or not holds_secret_name(file.path, None if file.skipped else file.new):
+        if file.kind == "deleted" or secret_content.public(file.path, None if file.skipped else file.new):
             continue
-        before = file.old_path or file.path
-        if file.kind in ("added", "renamed"):
-            named = not (file.old_path and holds_secret_name(before, file.old))
-        else:
-            named = file.old is not None and secret_content.harmless(before, file.old)
+        try:
+            named = loop_gate.secret_paths([file.path])
+            if file.kind not in ("added", "renamed"):
+                named = named and secret_content.public(file.path, file.old)
+            elif file.old_path and loop_gate.secret_paths([file.old_path]):
+                named = named and secret_content.public(file.old_path, file.old)
+        except loop_gate.CannotCheck as error:
+            stop(str(error))
         if named:
-            found.append(finding("secrets/secret-file-name", file, 0,
-                                 "a file with a secret-like name is added", file.path))
+            found.append(finding("secrets/secret-file-name", file, 0, "a file with a secret-like name is added: a "
+                                 "person may commit it themselves, or it gets a name not on the list", file.path))
     return found

@@ -1,4 +1,5 @@
-"""A secret-like name that is ambiguous (*.pem, a locale's *.key, .env.test) is judged by what the file holds."""
+"""A *.pem file of public blocks is no secret; every other secret-like name stays refused, saying the way out."""
+import base64
 import os
 import sys
 import unittest
@@ -6,6 +7,7 @@ import unittest
 from helpers import SCRIPTS, SYMLINKS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
+import gate_base  # noqa: E402
 import gate_gitrepo_paths  # noqa: E402
 import gate_rules_refs  # noqa: E402
 import loop_gate  # noqa: E402
@@ -14,33 +16,25 @@ from guard_checks.base import ChangedFile  # noqa: E402
 from guard_checks.secrets import secret_file_name, secret_pattern  # noqa: E402
 
 
-def block(kind, body="TWFkZSB1cCBib2R5IG9mIGEgdGVzdCBibG9jaw=="):
-    """Return a made-up PEM block of a kind, built at run time so no key header is written in this file."""
-    return f"-----BEGIN {kind}-----\n{body}\n-----END {kind}-----\n"
+def block(kind, der):
+    """Return a PEM block of a kind around made-up bytes, built at run time so no key is written in this file."""
+    return f"-----BEGIN {kind}-----\n{base64.b64encode(bytes(der)).decode()}\n-----END {kind}-----\n"
 
 
-RAW = "9f8e7d6c5b4a" * 3 + "\n"  # a bare hex blob, built at run time
-PUBLIC = block("CERTIFICATE") + block("PUBLIC KEY")
-PRIVATE = block("PRIVATE " + "KEY")
-STRINGS = "# greetings\nhello=Hello\npassword.label=Password\nwelcome: Welcome back, {name}!\n"
-TEST_ENV = ("# values the tests read\nAPP_ENV=test\nDEBUG=true\nPORT=8000\nAPI_KEY=test-key\nSECRET_TOKEN=\n"
-            "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app_test\n")
-ALLOWED = (("src/i18n/en.key", STRINGS), ("locales/pt-BR.key", "hello=Ola\n"), ("certs/public.pem", PUBLIC),
-           ("certs/chain.pem", "subject=CN=example\nissuer=CN=example\n" + block("CERTIFICATE")),
-           (".env.test", TEST_ENV), ("app/.env.test", "export LOG_LEVEL=debug\nAPI_URL=https://api.example.com/v1\n"))
+CERT_DER = [0x30, 0x08, 0x30, 0x06, 1, 2, 3, 4, 5, 6]  # a sequence opening with a sequence
+KEY_DER = [0x30, 0x2E, 0x02, 0x01, 0x00, *range(43)]  # a sequence opening with a version: a private key
+CERT = block("CERTIFICATE", CERT_DER)
+PUBLIC = CERT + block("PUBLIC KEY", CERT_DER)
+PRIVATE = block("PRIVATE " + "KEY", KEY_DER)
+ALLOWED = (("certs/public.pem", PUBLIC), ("certs/CA.PEM", CERT + "\n" + CERT), ("a.pem", CERT.replace("\n", "\r\n")))
 REFUSED = (
     ("certs/public.pem", PRIVATE), ("certs/public.pem", PUBLIC + PRIVATE), ("certs/key.pem", "not a certificate\n"),
-    ("certs/public.pem", block("CERTIFICATE") + "c2VjcmV0\n"), ("certs/public.pem", "\0\1\2"), ("certs/a.pem", ""),
-    ("src/i18n/en.key", PRIVATE), ("src/i18n/en.key", RAW),
-    ("src/i18n/en.key", "hello=Hello\ndb.password=hunter2\n"), ("src/i18n/en.key", "value=" + "a1B2" * 12 + "\n"),
-    ("src/i18n/en.key", "store=postgres://app:pa55word@db.internal/app\n"),
-    ("config/master.key", RAW), ("certs/server.key", "hello=Hello\n"),
-    (".env", "APP_ENV=test\n"), (".env.production", "APP_ENV=test\n"), (".env.test.local", "APP_ENV=test\n"),
-    (".env.test", "API_KEY=" + "9f8e7d6c5b4a" * 2 + "\n"), (".env.test", "DB_PASSWORD=hunter2\n"),
-    (".env.test", "STRIPE_KEY=sk_test_" + "4eC39HqLyjWZp7" + "dcBQwX\n"),
-    (".env.test", "DATABASE_URL=postgres://app:S3cr3t-pa55@db.internal/app\n"),
-    (".env.test", "SESSION=" + "Zm9vYmFyYmF6cXV4" + "MTIzNDU2Nzg5MA\n"), (".env.test", "just a line\n"),
-    (".env.test", "AWS_ID=" + "AK" + "IA" + "Q" * 16 + "\n"), (".env.test", PRIVATE),
+    ("certs/public.pem", "subject=CN=example\n" + CERT), ("certs/public.pem", CERT + "trailing text\n"),
+    ("certs/public.pem", block("CERTIFICATE", KEY_DER)), ("certs/public.pem", block("PUBLIC KEY", KEY_DER)),
+    ("certs/public.pem", block("CERTIFICATE", PRIVATE.encode())), ("certs/a.pem", ""), ("certs/a.pem", "\0\1\2"),
+    ("certs/a.pem", "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n"),
+    ("src/i18n/en.key", "hello=Hello\n"), (".env.test", "APP_ENV=test\n"), (".env", CERT),
+    (".env.production", "APP_ENV=test\n"), ("config/master.key", CERT),
 )
 
 
@@ -51,13 +45,13 @@ class ByContent(RepoCase):
         """Return the guard's secret-file findings for one added (or, with old, modified) file."""
         return secret_file_name([ChangedFile(path, old, text, "added" if old is None else "modified")])
 
-    def test_a_harmless_file_with_an_ambiguous_name_is_not_a_secret_file(self):
+    def test_a_pem_of_public_blocks_is_not_a_secret_file(self):
         for path, text in ALLOWED:
             with self.subTest(path=path, text=text):
-                self.assertFalse(secret_content.refused([path], lambda name, text=text: [text.encode()]))
+                self.assertEqual(secret_content.refused([path], lambda name, text=text: [text.encode()]), [])
                 self.assertEqual(self.change(path, text), [])
 
-    def test_a_secret_is_still_refused(self):
+    def test_everything_else_stays_refused(self):
         for path, text in REFUSED:
             with self.subTest(path=path, text=text):
                 self.assertEqual(secret_content.refused([path], lambda name, text=text: [text.encode()]), [path])
@@ -67,14 +61,18 @@ class ByContent(RepoCase):
         self.assertEqual(secret_content.refused(["a.pem"], lambda name: [None]), ["a.pem"])
         self.assertEqual(secret_content.refused(["a.pem"], lambda name: []), ["a.pem"])
 
-    def test_a_harmless_file_that_becomes_a_secret_is_reported_and_an_old_secret_edit_is_not(self):
+    def test_a_refusal_by_name_says_the_way_out(self):
+        for said in (gate_base.secret_refusal([".env.test"], "would be added")[0],
+                     self.change(".env.test", "A=1\n")[0].message):
+            self.assertRegex(said, "a person may commit (such a file|it) themselves, or it gets a name not on the list")
+
+    def test_a_public_pem_that_stops_being_public_is_reported_and_an_old_secret_edit_is_not(self):
         self.assertEqual(len(self.change("certs/public.pem", PRIVATE, old=PUBLIC)), 1)
         self.assertEqual(self.change("certs/public.pem", PRIVATE + "\n", old=PRIVATE), [])
-        self.assertEqual(self.change("certs/public.pem", PUBLIC + PUBLIC, old=PUBLIC), [])
+        self.assertEqual(self.change("certs/public.pem", PUBLIC + CERT, old=PUBLIC), [])
 
-    def test_the_gate_lets_the_harmless_ones_be_committed_and_refuses_the_rest(self):
-        for path, text in ALLOWED[:5]:
-            write(self.repo, path, text)
+    def test_the_gate_lets_a_public_pem_be_committed_and_refuses_the_rest(self):
+        write(self.repo, "certs/public.pem", PUBLIC)
         loop_gate.git(self.repo, "add", "-A", "-f")
         self.assertEqual(gate_rules_refs.rule_no_secret_files(self.repo), [])
         write(self.repo, ".env", "APP_ENV=test\n")
@@ -83,7 +81,6 @@ class ByContent(RepoCase):
         found = gate_rules_refs.rule_no_secret_files(self.repo)
         self.assertEqual(len(found), 1)
         self.assertIn(".env, certs/public.pem would be added", found[0])
-        self.assertNotIn(".env.test,", found[0])
 
     def test_the_staged_content_is_judged_as_well_as_the_work_tree(self):
         write(self.repo, "certs/public.pem", PRIVATE)
@@ -91,7 +88,7 @@ class ByContent(RepoCase):
         write(self.repo, "certs/public.pem", PUBLIC)
         self.assertEqual(len(gate_rules_refs.rule_no_secret_files(self.repo)), 1)
 
-    def test_a_committed_harmless_file_may_not_turn_into_a_private_key(self):
+    def test_a_committed_public_pem_may_not_turn_into_a_private_key(self):
         write(self.repo, "certs/public.pem", PUBLIC)
         base = self.commit("a public certificate")
         write(self.repo, "certs/public.pem", PRIVATE)
@@ -108,14 +105,14 @@ class ByContent(RepoCase):
         head = self.commit("replaced")
         self.assertEqual(len(gate_rules_refs.rule_no_secret_files(self.repo, base, head)), 1)
 
-    def test_a_harmless_file_passes_the_range_check(self):
+    def test_a_public_pem_passes_the_range_check(self):
         write(self.repo, "a.txt", "a\n")
         base = self.commit("start")
         write(self.repo, "certs/public.pem", PUBLIC)
         head = self.commit("a certificate")
         self.assertEqual(gate_rules_refs.rule_no_secret_files(self.repo, base, head), [])
 
-    def test_git_add_of_an_untracked_file_is_judged_by_its_content(self):
+    def test_git_add_of_an_untracked_pem_is_judged_by_its_content(self):
         write(self.repo, "certs/public.pem", PUBLIC)
         write(self.repo, "certs/other.pem", PRIVATE)
         self.assertEqual(gate_gitrepo_paths.sweep(["certs/public.pem"], self.repo), [])
@@ -123,7 +120,7 @@ class ByContent(RepoCase):
         self.assertEqual(gate_gitrepo_paths.sweep(["-A"], self.repo), ["certs/other.pem"])
 
     @unittest.skipUnless(SYMLINKS, "symbolic links are not available")
-    def test_a_link_with_an_ambiguous_name_is_refused(self):
+    def test_a_link_named_pem_is_refused(self):
         write(self.repo, "certs/real.txt", PUBLIC)
         os.symlink("real.txt", os.path.join(self.repo, "certs", "public.pem"))
         loop_gate.git(self.repo, "add", "-A")

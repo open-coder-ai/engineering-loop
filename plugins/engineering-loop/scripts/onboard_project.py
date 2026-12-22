@@ -5,7 +5,6 @@ import sys
 import loop_paths
 import onboard_remote as remote
 from guard_checks import secret_content
-from guard_checks import secret_content
 from onboard_make import StepFailed
 
 FIRST = "Initial commit"

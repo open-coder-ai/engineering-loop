@@ -1,140 +1,47 @@
-"""Judge by its content a file whose name alone does not show that it is a secret (secret_files.json, by_content)."""
-import fnmatch
-import json
+"""A *.pem file is judged by its content, not its name: public certificate and key blocks are no secret."""
+import base64
 import os
 import re
-import stat
 
-from gate_base import SECRET_FILES, git, names, secret_paths
-from guard_checks.base import ChangedFile
+from gate_base import git, names, secret_paths
 
-MAX_BYTES = 1024 * 1024
-PUBLIC_BLOCKS = ("CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CRL", "PUBLIC KEY", "RSA PUBLIC KEY",
-                 "CERTIFICATE REQUEST", "DH PARAMETERS")
-BEGIN = re.compile(r"^-----BEGIN ([A-Z0-9 ]+)-----$")
-BASE64 = re.compile(r"^[A-Za-z0-9+/=]+$")
-LOCALE = re.compile(r"^[a-z]{2}(?:[-_](?:[a-z]{2}|\d{3}))?\.[a-z]+$")  # en.key, pt-BR.key
-ENTRY = re.compile(r"""^\s*([A-Za-z_][\w.\-]*|"[^"]+")\s*[=:]\s*(\S.*?)\s*$""")
-ASSIGNMENT = re.compile(r"^(?:export\s+)?([A-Za-z_]\w*)=(.*)$")
-SECRET_NAME = re.compile(r"pass|pwd|secret|token|key|credential|auth|salt|private|cookie|session", re.IGNORECASE)
-PLACEHOLDER = re.compile(r"test|dummy|fake|example|sample|change[-_]?me|placeholder|mock|xxx|not[-_]a|localhost",
-                         re.IGNORECASE)
-HARMLESS_VALUE = re.compile(r"^(?:|true|false|yes|no|none|null|\d{1,6}|<[^<>]*>|\$\{?\w+\}?)$", re.IGNORECASE)
-URL_PASSWORD = re.compile(r"://[^/@\s]*:([^/@\s]+)@([^/:?#\s]+)")
-LOCAL_HOST = re.compile(r"^(?:[A-Za-z][\w-]*|127\.0\.0\.1|0\.0\.0\.0)$")  # localhost, or a name with no dot
-RUN = re.compile(r"[A-Za-z0-9+=]{16,}")
+PUBLIC = "CERTIFICATE|TRUSTED CERTIFICATE|X509 CRL|PUBLIC KEY|RSA PUBLIC KEY|CERTIFICATE REQUEST|DH PARAMETERS"
+BLOCK = re.compile(rf"-----BEGIN ({PUBLIC})-----\n([A-Za-z0-9+/=\n]+)-----END \1-----")
+PRIVATE_DER = re.compile(rb"0(?:\x81.|\x82..|.)\x02\x01", re.DOTALL)  # a sequence opening with a key's version
 
 
-def kind_of(path):
-    """Return how a path's content is judged (pem, strings or env), or None when the name alone decides."""
-    with open(SECRET_FILES, encoding="utf-8") as handle:
-        listed = json.load(handle).get("by_content", {})
-    name = path.rsplit("/", 1)[-1].lower()
-    for kind, patterns in listed.items():
-        if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
-            return None if kind == "strings" and not LOCALE.match(name) else kind
-    return None
-
-
-def opaque(value):
-    """Say whether a value holds a long run that reads as a key, not as words."""
-    return any(len(run) >= 32 or re.search(r"[A-Za-z]", run) and re.search(r"\d", run) for run in RUN.findall(value))
-
-
-def public_pem(lines):
-    """Say whether the text is public PEM blocks only, with nothing but openssl's header lines between them."""
-    inside, blocks = None, 0
-    for line in (line.strip() for line in lines):
-        if inside:
-            if line == f"-----END {inside}-----":
-                inside, blocks = None, blocks + 1
-            elif not BASE64.match(line):
-                return False
-        elif found := BEGIN.match(line):
-            inside = found.group(1)
-            if inside not in PUBLIC_BLOCKS:
-                return False
-        elif line and not line.startswith(("#", "subject=", "issuer=")):
-            return False
-    return blocks > 0 and inside is None
-
-
-def translations(lines):
-    """Say whether every line is a comment or a `name = words` entry, as in a locale's string table."""
-    entries = 0
-    for line in lines:
-        if not line.strip() or line.lstrip().startswith(("#", "!", ";")):
-            continue
-        found = ENTRY.match(line)
-        if not found or opaque(found.group(2)):
-            return False
-        if SECRET_NAME.search(found.group(1)) and re.search(r"\d", found.group(2)):
-            return False
-        entries += 1
-    return entries > 0
-
-
-def test_values(lines):
-    """Say whether a dotenv file holds only settings and made-up values."""
-    for line in (line.strip() for line in lines):
-        if not line or line.startswith("#"):
-            continue
-        found = ASSIGNMENT.match(line)
-        if not found:
-            return False
-        value = found.group(2).strip()
-        quoted = len(value) > 1 and value[0] == value[-1] and value[0] in "\"'"
-        value = value[1:-1] if quoted else re.split(r"\s+#", value)[0]
-        password = URL_PASSWORD.search(value)
-        if password and not (PLACEHOLDER.search(password.group(1)) or LOCAL_HOST.match(password.group(2))):
-            return False
-        if opaque(value):
-            return False
-        if SECRET_NAME.search(found.group(1)) and not (
-                HARMLESS_VALUE.match(value) or PLACEHOLDER.search(value) or "://" in value):
-            return False
-    return True
-
-
-JUDGES = {"pem": public_pem, "strings": translations, "env": test_values}
-
-
-def harmless(path, content):
-    """Say whether this content (bytes or text; None: not read) shows that the file at path holds no secret."""
-    from guard_checks.secrets import secret_lines  # here, not at the top: it imports this module
-
-    kind = kind_of(path)
-    if kind is None or content is None or len(content) > MAX_BYTES:
+def public(path, content):
+    """Say whether path is a .pem whose content (bytes or text; None: not read) is public blocks and nothing else."""
+    if not path.lower().endswith(".pem") or content is None:
+        return False
+    text = (content.decode("latin-1") if isinstance(content, bytes) else content).replace("\r\n", "\n")
+    blocks = BLOCK.findall(text)
+    if not blocks or BLOCK.sub("", text).strip():
         return False
     try:
-        text = content.decode("utf-8") if isinstance(content, bytes) else content
-    except UnicodeDecodeError:
+        ders = [base64.b64decode(body.replace("\n", ""), validate=True) for _, body in blocks]
+    except ValueError:
         return False
-    if "\0" in text or "\ufffd" in text or "PRIVATE KEY" in text or secret_lines(ChangedFile(path, None, text)):
-        return False
-    return JUDGES[kind](text.splitlines())
+    return all(der[:1] == b"0" and not PRIVATE_DER.match(der) for der in ders)
+
+
+def all_public(path, versions):
+    """Say whether a file has versions to judge and every one is public."""
+    return bool(versions) and all(public(path, content) for content in versions)
 
 
 def refused(paths, read):
-    """Return the secret-named paths that stay refused: every one whose versions (read(path)) are not all harmless."""
-    found = []
-    for path in secret_paths(paths):
-        versions = read(path) if kind_of(path) else []
-        if not versions or not all(harmless(path, content) for content in versions):
-            found.append(path)
-    return found
+    """Return the secret-named paths that stay refused: all but those whose versions (read(path)) are all public."""
+    return [path for path in secret_paths(paths) if not all_public(path, read(path))]
 
 
-def work_file(root, path):
+def work_file(root, name):
     """Return the bytes of a regular file in the work tree, or None (a link, a folder, nothing there)."""
-    full = os.path.join(root, path)
-    try:
-        if not stat.S_ISREG(os.lstat(full).st_mode):
-            return None
-        with open(full, "rb") as handle:
-            return handle.read(MAX_BYTES + 1)
-    except OSError:
+    path = os.path.join(root, name)
+    if os.path.islink(path) or not os.path.isfile(path):
         return None
+    with open(path, "rb") as handle:
+        return handle.read()
 
 
 def blob(repo, spec):
@@ -145,10 +52,10 @@ def blob(repo, spec):
     return done.stdout if done.returncode == 0 else None
 
 
-def turned_secret(edited, versions, before):
-    """Return the edited files whose content was harmless (by_content) and now is not."""
-    return [name for name in secret_paths(sorted(edited)) if harmless(name, before(name))
-            and not all(harmless(name, content) for content in versions(name))]
+def found_in(added, edited, versions, before):
+    """Return the refused files: the added secret-named ones, and each public .pem the change stops being public."""
+    return refused(added, versions) + [name for name in sorted(edited) if public(name, before(name))
+                                       and not all_public(name, versions(name))]
 
 
 def pending(repo):
@@ -168,15 +75,14 @@ def pending(repo):
         return found + ([work_file(repo, name)] if os.path.lexists(os.path.join(repo, name)) else [])
 
     added = changed("AR")
-    return refused(sorted(added), held) + turned_secret(changed("M") - added, held,
-                                                        lambda name: blob(repo, f"{tip}:{name}"))
+    return found_in(sorted(added), changed("M") - added, held, lambda name: blob(repo, f"{tip}:{name}"))
 
 
 def ranged(repo, base, head):
     """Return the secret files the commits of base..head added, judging every version they committed."""
-    log = git(repo, "log", "--format=", "--raw", "--no-abbrev", "--diff-filter=AMR", "-M", "-m", "-z",
-              f"{base}..{head}")
-    added, versions, words = [], {}, names(log)
+    words = names(git(repo, "log", "--format=", "--raw", "--no-abbrev", "--diff-filter=AMR", "-M", "-m", "-z",
+                      f"{base}..{head}"))
+    added, versions = [], {}
     while words:
         _, mode, _, new, kind = words.pop(0).lstrip("\n:").split(" ")
         name = words.pop(0)
@@ -187,6 +93,5 @@ def ranged(repo, base, head):
         if not kind.startswith("M"):
             added.append(name)
         versions.setdefault(name, []).append(blob(repo, new) if mode.startswith("100") else None)
-    added = list(dict.fromkeys(added))
-    return refused(added, lambda name: versions.get(name, [])) + turned_secret(
-        set(versions) - set(added), versions.get, lambda name: blob(repo, f"{base}:{name}"))
+    return found_in(list(dict.fromkeys(added)), set(versions) - set(added), lambda name: versions.get(name, []),
+                    lambda name: blob(repo, f"{base}:{name}"))
