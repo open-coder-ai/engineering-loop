@@ -59,8 +59,8 @@ class NoKeptFileNeedsOne(unittest.TestCase):
         found = []
         for path in glob.glob(os.path.join(ROOT, PLUGIN, "scripts", "**", "*.py"), recursive=True):
             stem = os.path.basename(path)[:-3]
-            if stem in gone or stem.startswith(("project_", "folder_", "dry_run")):
-                continue  # the project driver and the folder store, not part of this list yet, and the dry run
+            if stem in gone or stem.startswith("dry_run"):
+                continue  # the dry run plays a whole project, so it is the add-on's to take later
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read())
             for node in tree.body:

@@ -1,4 +1,5 @@
 """The verify-lock command of check_tests_locked.py and the project lock's checks (H5 split, moved unchanged)."""
+import gate_has_project
 import os
 import re
 import loop_paths
@@ -8,15 +9,16 @@ from check_tests_locked_git import digest_at, digests
 from check_tests_locked_lockread import (DIFFERS, committed_lock, dropped_from_lock, lock_problems, project_lock)
 from check_tests_locked_history import history_of
 from check_tests_locked_parse import feature_of, item_of, lock_path, locked_files, project_dir_of, split_of
-from check_tests_locked_project import driver_entries, earlier_items
 from check_tests_locked_reach import held_content, not_yet_here, reached, tips_of
-from check_tests_locked_snapshot import folder_history, folder_no_project, folder_setup
 from loop_md import stop
+
+on_project, on_snapshot = gate_has_project.parts("check_tests_locked_project", "check_tests_locked_snapshot")
+__getattr__ = gate_has_project.reexports(__name__)
 
 def verify_spec_lock(args):
     """Compare every file the spec folder's lock holds with the working tree or a commit; exit 1 when any differs."""
     if args.folder:
-        dropped = dropped_from_lock(args.spec_dir, history=folder_history(args), repo=None,
+        dropped = dropped_from_lock(args.spec_dir, history=on_snapshot.folder_history(args), repo=None,
                                     kept="in an earlier snapshot")
     else:
         dropped = dropped_from_lock(args.spec_dir, repo=args.repo)
@@ -56,8 +58,8 @@ def unlocked_merged_items(repo, project_dir, head, before):
     """Return finding lines for earlier items that are merged into head but whose tests are not in the project lock."""
     folder = os.path.abspath(project_dir)
     folder = folder if split_of(project_dir) else os.path.dirname(folder)
-    data, found, entries = project_lock(project_dir)[0], [], driver_entries(project_dir)
-    for name, item_id in earlier_items(project_dir, before):
+    data, found, entries = project_lock(project_dir)[0], [], on_project.driver_entries(project_dir)
+    for name, item_id in on_project.earlier_items(project_dir, before):
         try:
             kept = committed_lock(folder, name, strict=True)
         except UnreadableLock:
@@ -92,7 +94,7 @@ def project_lock_problems(repo, project_dir, head=None, before=None):
     found = dropped_from_lock(project_dir, history=history, repo=repo)
     files, corrections = locked_files(data), approved_corrections(project_dir)
     current = {} if head else digests(repo, files)
-    owners, entries = {}, driver_entries(project_dir)
+    owners, entries = {}, on_project.driver_entries(project_dir)
     for key, body in data["tasks"].items():
         for name, value in body["files"].items():
             owners.setdefault(name, []).append((key.split(":", 1)[0], value))
@@ -126,8 +128,8 @@ def excused_absences(repo, head, absent, owners, entries):
 def verify_lock(args):
     """Verify the spec folder's lock and, for an item of a project, the project lock; exit 1 when any differs."""
     if args.folder:
-        folder_setup(args)
-        folder_no_project(args)
+        on_snapshot.folder_setup(args)
+        on_snapshot.folder_no_project(args)
         if args.head:
             raise loop_paths.CannotCheck("--head names a git commit and this folder has no git: the folder is "
                                          "checked as it is now")

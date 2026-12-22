@@ -6,12 +6,14 @@ means the live folder, read now and never stored. Git mode never reaches this fi
 was chosen with loop_paths.py set --folder.
 """
 import difflib
+import gate_has_project
 import os
 import time
 
-import folder_backend
 import loop_paths
 from loop_md import stop
+
+on_store = gate_has_project.Part("folder_backend")
 
 EMPTY = "0"
 UNREAD_NOTE = "unreadable file: its content was not read"
@@ -48,19 +50,19 @@ def stored(state, ref):
     try:
         if ref == EMPTY:
             return 0, {}, []
-        entry = folder_backend.pick(folder_backend.chain(state), str(ref))
-        return entry["n"], folder_backend.manifest_of(state, entry), folder_backend.unreadable_of(entry)
-    except folder_backend.Stop as error:
+        entry = on_store.pick(on_store.chain(state), str(ref))
+        return entry["n"], on_store.manifest_of(state, entry), on_store.unreadable_of(entry)
+    except on_store.Stop as error:
         stop(str(error) if str(error).startswith("cannot") else f"cannot check: {error}")
 
 
 def live(root, state):
     """Return (manifest, unreadable paths) of the folder as it is now, read-only: nothing is copied or logged."""
-    limits = {"file": folder_backend.MAX_FILE_BYTES, "entries": folder_backend.MAX_ENTRIES,
-              "deadline": time.monotonic() + folder_backend.DEADLINE_SECONDS}
+    limits = {"file": on_store.MAX_FILE_BYTES, "entries": on_store.MAX_ENTRIES,
+              "deadline": time.monotonic() + on_store.DEADLINE_SECONDS}
     try:
-        files, _, unreadable = folder_backend.scan(root, state, limits)
-    except (folder_backend.Stop, OSError) as error:
+        files, _, unreadable = on_store.scan(root, state, limits)
+    except (on_store.Stop, OSError) as error:
         stop(str(error) if str(error).startswith("cannot") else f"cannot check: {error}")
     return files, unreadable
 
@@ -82,7 +84,7 @@ def sides(repo, base, head):
 def changed(repo, base, head):
     """Return (added, removed, modified, unreadable) path lists between a snapshot and another or the live folder."""
     _, _, _, (old, new), unreadable = sides(repo, base, head)
-    added, removed, modified = folder_backend.compare(old, new)
+    added, removed, modified = on_store.compare(old, new)
     return added, removed, modified, unreadable
 
 
@@ -99,29 +101,29 @@ def text_of_side(root, state, numbers, info, rel, newer):
     if newer and numbers[1] is None:
         try:
             with open(os.path.join(root, rel), "rb") as source:
-                return source.read(folder_backend.MAX_DIFF_BYTES + 1)
+                return source.read(on_store.MAX_DIFF_BYTES + 1)
         except OSError:
             return None
-    return folder_backend.blob_bytes(state, rel, info, numbers[1] if newer else numbers[0])
+    return on_store.blob_bytes(state, rel, info, numbers[1] if newer else numbers[0])
 
 
 def diff_pairs(repo, base, head):
     """Yield (path, old text, new text) per changed text file; (path, None, why) for one whose text is not read."""
     root, state, numbers, (old, new), unreadable = sides(repo, base, head)
-    added, removed, modified = folder_backend.compare(old, new)
+    added, removed, modified = on_store.compare(old, new)
     for rel in sorted(set(added + removed + modified) - set(unreadable)):
         before, after = old.get(rel), new.get(rel)
         if before and after and before["sha256"] == after["sha256"]:
             continue  # a mode change only: no text changed
-        if max((side["size"] for side in (before, after) if side), default=0) > folder_backend.MAX_DIFF_BYTES:
+        if max((side["size"] for side in (before, after) if side), default=0) > on_store.MAX_DIFF_BYTES:
             yield rel, None, BINARY
             continue
         try:
             first = text_of_side(root, state, numbers, before, rel, False)
             second = text_of_side(root, state, numbers, after, rel, True)
-        except folder_backend.Stop as error:
+        except on_store.Stop as error:
             stop(f"cannot check: {error}")
-        left, right = (None if data is None else folder_backend.text_of(data) for data in (first, second))
+        left, right = (None if data is None else on_store.text_of(data) for data in (first, second))
         yield (rel, None, BINARY) if left is None or right is None else (rel, left, right)
     for rel in unreadable:
         yield rel, None, UNREAD_NOTE
@@ -170,8 +172,8 @@ def facts(repo):
     """Return the production key, branch, short head and pushed state progress.md shows, from the snapshot log."""
     root, state = mode(repo)
     try:
-        entries = folder_backend.chain(state) if os.path.exists(os.path.join(state, "log.jsonl")) else []
-    except folder_backend.Stop as error:
+        entries = on_store.chain(state) if os.path.exists(os.path.join(state, "log.jsonl")) else []
+    except on_store.Stop as error:
         stop(f"cannot check: {error}")
     return {"Production repo": root, "Branch": "none (no git)",
             "Head commit": entries[-1][0][:7] if entries else "none", "Pushed": "n/a (no git)"}

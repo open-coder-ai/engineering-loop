@@ -7,6 +7,7 @@ do not know is printed, and so is any other text in the first 120 characters of 
 """
 import argparse
 import contextlib
+import gate_has_project
 import json
 import os
 import re
@@ -14,13 +15,14 @@ import sys
 import time
 from collections import deque
 
-import project_run
 from loop_md import console_replace
 from run_trace_agents import reader_of
 from run_trace_labels import GATE  # noqa: F401
 from run_trace_read import MAX_SECONDS, Cannot, Notes, agent_of, rows_of  # noqa: F401
 from run_trace_text import clean, stripped  # noqa: F401
 from run_trace_trace import Trace, report
+
+on_run = gate_has_project.Part("project_run")
 
 MAX_FILES = 200
 SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -33,7 +35,7 @@ def item_sessions(project, item):
     path = os.path.join(project, "status.json")
     try:
         with open(path, "rb") as handle:
-            status = json.loads(handle.read(project_run.MAX_OUTPUT + 1)[:project_run.MAX_OUTPUT])
+            status = json.loads(handle.read(on_run.MAX_OUTPUT + 1)[:on_run.MAX_OUTPUT])
     except (OSError, ValueError, RecursionError) as error:
         raise Cannot(f"cannot read {path}") from error
     entry = status.get("items", {}).get(item) if isinstance(status, dict) and isinstance(status.get("items"),
@@ -54,10 +56,10 @@ def collect(ids):
     bad = [value for value in ids if not SESSION.match(value)]
     if bad:
         raise Cannot("a session id is not a plain id: " + clean(bad[0], 40))
-    root = project_run.projects_root()
+    root = on_run.projects_root()
     found, missing = {}, Notes()
     for session in dict.fromkeys(ids):
-        paths = project_run.transcripts_of(session)
+        paths = on_run.transcripts_of(session)
         if not paths:
             missing.append(session)
         for path in paths:
@@ -90,7 +92,7 @@ def write_report(spec, session, text):
     try:
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, f"run-trace-{session}.txt")
-        project_run.write_atomic(path, text)
+        on_run.write_atomic(path, text)
     except OSError as error:
         raise Cannot(f"cannot write under {spec}: {error.strerror}") from error
     return path

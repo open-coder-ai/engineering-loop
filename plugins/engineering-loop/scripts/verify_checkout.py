@@ -1,4 +1,5 @@
 """Give the verifier a fresh checkout of exactly the stamped commit, and prove the run left its files alone."""
+import gate_has_project
 import argparse
 import json
 import os
@@ -302,11 +303,12 @@ def main(argv=None):
     cln = commands.add_parser("clean", help="remove a checkout prepare made, and only that")
     cln.add_argument("folder", help="the checkout printed by prepare")
     args = parser.parse_args(argv)
-    import verify_folder
-    if args.command == "prepare" and args.folder:
-        return verify_folder.run_folder(verify_folder.prepare, args.folder, args.snapshot, args.into,
-                                        args.anchor)
-    if args.command != "prepare" and verify_folder.registered(args.folder):
+    prepared = args.command == "prepare"
+    if prepared and args.folder or not prepared and gate_has_project.folder_copy(args.folder):
+        verify_folder = gate_has_project.load("verify_folder")
+        if prepared:
+            return verify_folder.run_folder(verify_folder.prepare, args.folder, args.snapshot, args.into,
+                                            args.anchor)
         return verify_folder.run_folder(getattr(verify_folder, args.command), args.folder)
     if args.command == "prepare":
         return prepare(args.repo, args.commit, args.into)

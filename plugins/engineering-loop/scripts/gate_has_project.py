@@ -1,4 +1,4 @@
-"""Whether a repo has a project, and loading the code that judges one: the project add-on.
+"""Whether a repo has a project, and loading the code only the project add-on needs.
 
 The gate asks this on every call, so it needs none of the add-on. Where a repo has a project and the add-on's files are
 not installed, the call is refused (AddOnMissing): a missing module never lets a call through.
@@ -11,8 +11,67 @@ import gate_layout2
 import gate_records
 import loop_paths
 
-MISSING = ("This repo has a project, and the project add-on of engineering-loop is not installed ({name}.py is "
-           "missing): install the full engineering-loop plugin, or ask a person.")
+MISSING = ("{need}, and the project add-on of engineering-loop is not installed ({name}.py is missing): install the "
+           "full engineering-loop plugin, or ask a person.")
+FOLDER_PARTS = ("folder_", "verify_folder", "gate_snapshot")
+
+
+# What each script took from an add-on module and still answers to by name (tests and add-on scripts ask).
+REEXPORTS = {
+    "check_backlog": {
+        "check_backlog_text": (
+            "EMPTY FIELDS HIDDEN ID_FORMS after_of budget_bad budget_minus folder_of goals_of is_empty item_hours "
+            "link_findings parse_feature parse_items preflight_field preflight_value read_features repeat_count shown "
+            "words "
+        ),
+        "check_backlog_command": (
+            "BARE COMMAND_FORMAT COMMAND_PREFIX INTERPRETER LAUNCHER OTHER_INTERPRETERS SHELLS TOOL_NAMES WRAPPERS "
+            "command_findings prefix_problem "
+        ),
+        "check_backlog_mock": (
+            "DESIGN_DIR MOCK_ADDRESS MOCK_BARRED MOCK_COMMENT MOCK_IMAGE_ATTRS MOCK_IMAGE_TAGS MockScan css_problems "
+            "design_text mock_problems screen_sections through_link "
+        ),
+        "check_backlog_amend": (
+            "AMENDMENTS AMEND_BLOCK AMEND_FIELDS AMEND_PLACEHOLDERS AMEND_RULE amendment_findings block_findings "
+        ),
+        "check_backlog_budget": (
+            "UNSAFE budget_count budget_findings budget_named budget_note budget_problems budget_runs budget_tokens "
+            "settings_lines "
+        ),
+        "check_backlog_consistency": (
+            "consistency_findings "
+        ),
+    },
+    "check_backlog_scope": {
+        "check_backlog_text": (
+            "folder_of shown "
+        ),
+    },
+    "check_tests_locked": {
+        "check_tests_locked_project": (
+            "ITEM STATUS driver_entries earlier_items merge_item merged_specs project_add project_sync record_lock "
+            "save_project_lock "
+        ),
+        "check_tests_locked_snapshot": (
+            "FolderHistory LOCK_LABEL folder_history folder_lock_path folder_no_project folder_setup lock_snapshot "
+            "locks_gone refuse_gone "
+        ),
+    },
+    "check_tests_locked_lock": {
+        "check_tests_locked_snapshot": (
+            "folder_lock_path folder_no_project folder_setup lock_snapshot refuse_gone "
+        ),
+    },
+    "check_tests_locked_verify": {
+        "check_tests_locked_project": (
+            "driver_entries earlier_items "
+        ),
+        "check_tests_locked_snapshot": (
+            "folder_history folder_no_project folder_setup "
+        ),
+    },
+}
 
 
 class AddOnMissing(Exception):
@@ -24,7 +83,45 @@ def load(name):
     try:
         return importlib.import_module(name)
     except ModuleNotFoundError as error:
-        raise AddOnMissing(MISSING.format(name=error.name)) from error
+        folder = error.name.startswith(FOLDER_PARTS)
+        need = "This folder is in folder mode" if folder else "This repo has a project"
+        raise AddOnMissing(MISSING.format(need=need, name=error.name)) from error
+
+
+FOLDER_MARKER = ".engineering-loop-verify-folder"  # in a folder-mode copy: the token prepare recorded
+
+
+def folder_copy(checkout):
+    """Say whether a folder claims to be a folder-mode copy: it holds prepare's marker and no .git entry (prepare
+    refuses a snapshot that holds one). A git checkout, even one that commits a file of the marker's name, is decided
+    here without reading the folder-mode record, so a corrupt record cannot reach git mode."""
+    marker = os.path.join(checkout, FOLDER_MARKER)
+    return os.path.isfile(marker) and not os.path.islink(marker) and not os.path.lexists(os.path.join(checkout, ".git"))
+
+
+class Part:
+    """A module of the add-on, imported when something first reads from it."""
+
+    def __init__(self, module):
+        self.module = module
+
+    def __getattr__(self, name):
+        return getattr(load(self.module), name)
+
+
+def parts(*modules):
+    """Return a Part for each module."""
+    return tuple(Part(module) for module in modules)
+
+
+def reexports(script):
+    """Return a module's __getattr__ for the names it took from the add-on."""
+    def answer(name):
+        for module, held in REEXPORTS.get(script, {}).items():
+            if name in held.split():
+                return getattr(load(module), name)
+        raise AttributeError(f"module {script!r} has no attribute {name!r}")
+    return answer
 
 
 def project_mode(where, git):

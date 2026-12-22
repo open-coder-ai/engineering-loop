@@ -5,13 +5,10 @@ import re
 
 import loop_paths
 import project_trust
+from model_choice import Refused  # noqa: F401
 
 
 FULL = re.compile(r"^[0-9a-f]{40}$")
-
-
-class Refused(Exception):
-    """The driver could not run or could not tell: exit 2."""
 
 
 class Stopped(Exception):

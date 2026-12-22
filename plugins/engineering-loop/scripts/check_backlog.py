@@ -1,6 +1,7 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
 import errno
+import gate_has_project
 import hashlib
 import json
 import os
@@ -9,37 +10,20 @@ import re
 import stat
 import sys
 
-import approval_chain
 import loop_paths
 import person_step, quick_record  # noqa: E401
 from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
-from check_backlog_text import (
-    EMPTY, FIELDS, HIDDEN, ID_FORMS, after_of, budget_bad, budget_minus, folder_of, goals_of, is_empty, item_hours,
-    link_findings, parse_feature, parse_items, preflight_field, preflight_value, read_features,
-    repeat_count, shown, words,
-)
-from check_backlog_command import (
-    BARE, COMMAND_FORMAT, COMMAND_PREFIX, INTERPRETER, LAUNCHER, OTHER_INTERPRETERS, SHELLS, TOOL_NAMES, WRAPPERS,
-    command_findings, prefix_problem,
-)
-from check_backlog_mock import (
-    DESIGN_DIR, MOCK_ADDRESS, MOCK_BARRED, MOCK_COMMENT, MOCK_IMAGE_ATTRS, MOCK_IMAGE_TAGS, MockScan, css_problems,
-    design_text, mock_problems, screen_sections, through_link,
-)
-import check_backlog_links as links
-from check_backlog_amend import (
-    AMENDMENTS, AMEND_BLOCK, AMEND_FIELDS, AMEND_PLACEHOLDERS, AMEND_RULE, amendment_findings, block_findings,
-)
 from check_backlog_scope import (
     Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature,
     guard_scan_findings, legacy_refusal, open_amendment, refused_approval, report, report_layout2, scope_of,
     settings_text, spec_findings, split_documents, split_refusal, stamp, write_record,
 )
-from check_backlog_budget import (
-    UNSAFE, budget_count, budget_findings, budget_named, budget_note, budget_problems, budget_runs, budget_tokens,
-    settings_lines,
-)
-from check_backlog_consistency import consistency_findings
+
+
+on_chain, on_text, on_command, on_mock, on_links, on_amend, on_budget, on_consistency = gate_has_project.parts(
+    "approval_chain", "check_backlog_text", "check_backlog_command", "check_backlog_mock", "check_backlog_links",
+    "check_backlog_amend", "check_backlog_budget", "check_backlog_consistency")
+__getattr__ = gate_has_project.reexports(__name__)
 
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
@@ -69,33 +53,33 @@ def opened(path, entry=None, dir_fd=None, root=None):
     entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
     file swapped for another file in between is refused (st_dev and st_ino both compared).
     """
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | links.NOFOLLOW
-    links.under(path, root, dir_fd)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | on_links.NOFOLLOW
+    on_links.under(path, root, dir_fd)
     try:
         descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
         info = os.fstat(descriptor)
     except OSError as error:
-        stop(links.open_refusal(path, error, shown))
+        stop(on_links.open_refusal(path, error, on_text.shown))
     if not stat.S_ISREG(info.st_mode):
         os.close(descriptor)
-        stop(f"cannot check {shown(path)}: not a regular file")
+        stop(f"cannot check {on_text.shown(path)}: not a regular file")
     try:
         listed = entry.stat(follow_symlinks=False) if entry is not None else None
         listed_inode = (listed.st_ino or entry.inode()) if listed is not None else 0
     except OSError:
         os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
+        stop(f"cannot check {on_text.shown(path)}: it changed while it was read")
     different_device = listed is not None and listed.st_dev and info.st_dev and listed.st_dev != info.st_dev
     if different_device or (listed_inode and info.st_ino and listed_inode != info.st_ino):  # lstat's, as fstat's
         os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
+        stop(f"cannot check {on_text.shown(path)}: it changed while it was read")
     return descriptor, info
 
 
 def over_hash_cap(budget, path):
     """Stop (cannot check) naming the folder, the cap, the file the walk was at and what to move out."""
-    stop(f"cannot check {shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB (the walk was at "
-         f"{shown(path)}); {MOVE_OUT}")
+    stop(f"cannot check {on_text.shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB (the walk was at "
+         f"{on_text.shown(path)}); {MOVE_OUT}")
 
 
 def sha256(path, entry=None, budget=None, dir_fd=None):
@@ -104,7 +88,7 @@ def sha256(path, entry=None, budget=None, dir_fd=None):
     Read in 1 MB pieces. budget, {"left": bytes, "root": folder}, holds the bytes one walk may still hash; past it the
     walk stops (cannot check), before the file is opened when its listed size passes it (a terabyte file is never read).
     """
-    links.listed_size(entry, budget, over_hash_cap, path)
+    on_links.listed_size(entry, budget, over_hash_cap, path)
     descriptor, info = opened(path, entry, dir_fd, budget and budget["root"])
     digest, carry = hashlib.sha256(), b""
     try:
@@ -119,7 +103,7 @@ def sha256(path, entry=None, budget=None, dir_fd=None):
             carry = b"\r" if chunk.endswith(b"\r") else b""
             digest.update(chunk[:len(chunk) - len(carry)].replace(b"\r\n", b"\n"))
     except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
+        stop(f"cannot read {on_text.shown(path)}: {error.strerror}")
     finally:
         os.close(descriptor)
     digest.update(carry)
@@ -136,11 +120,11 @@ def read_bytes(path, cap=None, what="a mock"):
             chunks.append(chunk)
             size += len(chunk)
     except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
+        stop(f"cannot read {on_text.shown(path)}: {error.strerror}")
     finally:
         os.close(descriptor)
     if size > cap:
-        stop(f"cannot check {shown(path)}: {what} is parsed whole, and this one is over "
+        stop(f"cannot check {on_text.shown(path)}: {what} is parsed whole, and this one is over "
              f"{cap // 2 ** 20} MB; cut it down or split it")
     return b"".join(chunks)
 
@@ -159,10 +143,10 @@ def tracked_files(folder):
         for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
             rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
             if entry.is_symlink():
-                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
+                print(f"not read: {on_text.shown(rel)}: a symbolic link", file=sys.stderr)
                 links.append(rel)
             elif other and not entry.is_file(follow_symlinks=False):
-                stop(f"cannot check {shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
+                stop(f"cannot check {on_text.shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
             elif other and rel not in skip:
                 found[rel] = sha256(entry.path, entry, budget, pinned)
     return dict(sorted(found.items())), sorted(links)
@@ -178,7 +162,7 @@ def feature_files(folder):
     for name in FEATURE_FILES:
         full = os.path.join(folder, name)
         if os.path.islink(full):
-            print(f"not read: {shown(name)}: a symbolic link", file=sys.stderr)
+            print(f"not read: {on_text.shown(name)}: a symbolic link", file=sys.stderr)
             links.append(name)
         elif os.path.isfile(full):
             found[name] = sha256(full, None, budget)
@@ -190,10 +174,10 @@ def feature_files(folder):
         for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
             rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
             if entry.is_symlink():
-                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
+                print(f"not read: {on_text.shown(rel)}: a symbolic link", file=sys.stderr)
                 links.append(rel)
             elif other and not entry.is_file(follow_symlinks=False):
-                stop(f"cannot check {shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
+                stop(f"cannot check {on_text.shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
             elif other:
                 found[rel] = sha256(entry.path, entry, budget, pinned)
     return dict(sorted(found.items())), sorted(links)
@@ -205,7 +189,7 @@ def pack_entries(pack_dir):
         project = os.path.dirname(pack_dir)
         target, root = os.path.realpath(pack_dir), os.path.realpath(project)
         if target != root and not target.startswith(root + os.sep):
-            stop(f"cannot check {shown(pack_dir)}: it is a link out of {shown(project)}")
+            stop(f"cannot check {on_text.shown(pack_dir)}: it is a link out of {on_text.shown(project)}")
     return sorted((entry for entry in listed(pack_dir) if entry.name.endswith(".md")), key=lambda entry: entry.name)
 
 
@@ -223,12 +207,13 @@ def listed(directory, count=None, root=None, skip=(), label=None):
             for entry in entries:
                 count[0] += entry.name not in skip
                 if count[0] > cap:
-                    where = f"{shown(root)}: more than {cap} entries in it and its folders; {MOVE_OUT}" if root else \
-                        f"{shown(directory)}: more than {cap} entries; a pack folder holds one .md file per pack"
+                    shown = on_text.shown(root or directory)
+                    where = f"{shown}: more than {cap} entries in it and its folders; {MOVE_OUT}" if root else \
+                        f"{shown}: more than {cap} entries; a pack folder holds one .md file per pack"
                     stop(f"cannot check {where}")
                 kept.append(entry)
     except OSError as error:
-        stop(f"cannot check {shown(label or directory)}: {error.strerror}")
+        stop(f"cannot check {on_text.shown(label or directory)}: {error.strerror}")
     return kept
 
 
@@ -247,7 +232,7 @@ def walk_pinned(top, skip=(), leave=()):
             frames.append([top, os.open(top, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
                            if FD_WALK else None, None])
         except OSError as error:
-            stop(f"cannot check {shown(top)}: {error.strerror}")
+            stop(f"cannot check {on_text.shown(top)}: {error.strerror}")
         while frames:
             frame = frames[-1]
             if frame[2] is None:
@@ -270,7 +255,7 @@ def walk_pinned(top, skip=(), leave=()):
                 if frame[1] is not None:
                     os.close(frame[1])
                 continue
-            below = links.descended(frame[1], entry) if FD_WALK else links.real_folder(entry)
+            below = on_links.descended(frame[1], entry) if FD_WALK else on_links.real_folder(entry)
             frames.append([entry.path, below, None])
     finally:
         for frame in frames:
@@ -291,11 +276,11 @@ def pack_findings(folder):
     for entry in pack_entries(pack_dir) if os.path.isdir(pack_dir) else []:
         name = entry.name
         if not entry.is_file(follow_symlinks=False):
-            print(f"not read: checks/{shown(name)}: not a regular file", file=sys.stderr)
+            print(f"not read: checks/{on_text.shown(name)}: not a regular file", file=sys.stderr)
             what = ("symbolic links are not allowed in the project folder" if entry.is_symlink() else
                     "is a directory, not a pack file" if entry.is_dir(follow_symlinks=False) else
                     "is not a regular file (a pipe or a device), so it was not read")
-            findings.append(f"checks/{shown(name)}: {what}")
+            findings.append(f"checks/{on_text.shown(name)}: {what}")
             continue
         names.add(name[: -len(".md")])
     return findings, names
@@ -306,15 +291,16 @@ def mock_findings(folder, screen, mock):
     path = posixpath.normpath(mock.replace("\\", "/"))
     full = os.path.join(folder, *path.split("/"))
     parts = path.split("/")
-    if not path.startswith(DESIGN_DIR + "/") or ".." in parts or not MOCK_NAME.fullmatch(parts[-1]):
-        return [f"{DESIGN}: {screen} Mock '{shown(mock)}' is not an .html file under {DESIGN_DIR}/"]
-    if through_link(folder, path) or not os.path.isfile(full):
-        return [f"{DESIGN}: {screen} Mock '{shown(mock)}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
-    inner = os.path.join(folder, DESIGN_DIR)
+    if not path.startswith(on_mock.DESIGN_DIR + "/") or ".." in parts or not MOCK_NAME.fullmatch(parts[-1]):
+        return [f"{DESIGN}: {screen} Mock '{on_text.shown(mock)}' is not an .html file under {on_mock.DESIGN_DIR}/"]
+    if on_mock.through_link(folder, path) or not os.path.isfile(full):
+        return [f"{DESIGN}: {screen} Mock '{on_text.shown(mock)}' is not a file "
+                f"({on_mock.DESIGN_DIR}/ holds no such regular file)"]
+    inner = os.path.join(folder, on_mock.DESIGN_DIR)
     siblings = {entry.name for entry in listed(inner, [0], inner)
                 if MOCK_NAME.fullmatch(entry.name) and os.path.isfile(entry.path)}
     text = read_bytes(full).decode("utf-8", errors="replace")
-    return [f"{shown(path)}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
+    return [f"{on_text.shown(path)}: the mock of {screen} {why}" for why in on_mock.mock_problems(text, siblings)]
 
 
 def token_findings(folder):
@@ -325,7 +311,7 @@ def token_findings(folder):
     except OSError as error:
         if error.errno in (errno.ENOENT, errno.ENOTDIR):
             return []
-        stop(f"cannot check {shown(path)}: {error.strerror}")
+        stop(f"cannot check {on_text.shown(path)}: {error.strerror}")
     if stat.S_ISLNK(kind):
         print(f"not read: {TOKENS}: a symbolic link", file=sys.stderr)
         return [f"{TOKENS}: symbolic links are not allowed in the project folder"]
@@ -337,31 +323,32 @@ def design_findings(folder):
     """Return the findings for the mocks and files in design/ and design.tokens.json, or for them with no design.md."""
     path = os.path.join(folder, DESIGN)
     if not os.path.isfile(path):
-        found = [f"{DESIGN_DIR}/ is there but {DESIGN} is not: write {DESIGN} or remove the folder"] \
-            if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
+        found = [f"{on_mock.DESIGN_DIR}/ is there but {DESIGN} is not: write {DESIGN} or remove the folder"] \
+            if os.path.lexists(os.path.join(folder, on_mock.DESIGN_DIR)) else []
         return found + ([f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"]
                         if os.path.lexists(os.path.join(folder, TOKENS)) else [])
-    text, found = design_text(read_text(path), DESIGN)
+    text, found = on_mock.design_text(read_text(path), DESIGN)
     named = set()
-    for token, parts in screen_sections(text.splitlines()):
+    for token, parts in on_mock.screen_sections(text.splitlines()):
         mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts.get("mock", []) if line.strip()), "")
         if mock and mock.lower() != "none":
             found += mock_findings(folder, token, mock)
             named.add(posixpath.normpath(mock.replace("\\", "/")))
-    inner = os.path.join(folder, DESIGN_DIR)
+    inner = os.path.join(folder, on_mock.DESIGN_DIR)
     if os.path.islink(inner):
-        found.append(f"{DESIGN_DIR}: symbolic links are not allowed in the project folder")
+        found.append(f"{on_mock.DESIGN_DIR}: symbolic links are not allowed in the project folder")
     for root, dirs, names in [] if os.path.islink(inner) or not os.path.isdir(inner) else walked(inner):
         for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
             rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
             if entry.is_symlink():
-                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
-                found.append(f"{shown(rel)}: symbolic links are not allowed in the project folder")
+                print(f"not read: {on_text.shown(rel)}: a symbolic link", file=sys.stderr)
+                found.append(f"{on_text.shown(rel)}: symbolic links are not allowed in the project folder")
             elif other and not entry.is_file(follow_symlinks=False):
-                print(f"not read: {shown(rel)}: not a regular file", file=sys.stderr)
-                found.append(f"{shown(rel)}: is not a regular file (a pipe, a socket or a device), so it was not read")
+                print(f"not read: {on_text.shown(rel)}: not a regular file", file=sys.stderr)
+                found.append(f"{on_text.shown(rel)}: is not a regular file (a pipe, a socket or a device), "
+                             "so it was not read")
             elif other and rel not in named:
-                found.append(f"{shown(rel)}: named by the Mock of no screen")
+                found.append(f"{on_text.shown(rel)}: named by the Mock of no screen")
     return found + token_findings(folder)
 
 
@@ -376,7 +363,7 @@ def check_folder(folder, settings):
     if missing:
         return 0, [f"{name}: the file is missing" for name in missing]
     text = {name: read_text(os.path.join(folder, name)) for name in FILES}
-    return len(parse_items(text["backlog.md"])), document_findings(folder, text) + design_findings(folder)
+    return len(on_text.parse_items(text["backlog.md"])), document_findings(folder, text) + design_findings(folder)
 
 
 def check_split(folder):
@@ -388,8 +375,8 @@ def check_split(folder):
     if missing:
         return 0, [f"{name}: the file is missing" for name in missing]
     features = loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
-    return len(features), document_findings(folder, text) + design_findings(folder) + amendment_findings(
-        folder, features) + consistency_findings(folder)
+    return len(features), document_findings(folder, text) + design_findings(folder) + on_amend.amendment_findings(
+        folder, features) + on_consistency.consistency_findings(folder)
 
 
 def run_check(path):
@@ -423,9 +410,9 @@ def approve_split(path, who, names):
     seen = {name: feature_files(features[name]) for name in names}
     links += [f"{name}/{link}" for name in names for link in seen[name][1]]
     if links:
-        print("REFUSED: " + "; ".join(link_findings(links)))
+        print("REFUSED: " + "; ".join(on_text.link_findings(links)))
         return 1
-    lines, problems = settings_lines(read_text(os.path.join(folder, "preflight.md")))
+    lines, problems = on_budget.settings_lines(read_text(os.path.join(folder, "preflight.md")))
     if problems:
         print("REFUSED: " + "; ".join(problems))
         return 1
@@ -438,7 +425,7 @@ def approve_split(path, who, names):
         record = {"approved_by": who.strip(), "approved_at": stamp(),
                   "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files}
         write_record(staged, record)
-        shown_hash = approval_chain.content_of(json.dumps(record, indent=2) + "\n")[:12]  # the text just written
+        shown_hash = on_chain.content_of(json.dumps(record, indent=2) + "\n")[:12]  # the text just written
         content = loop_paths.approved_content(staged)
         for name in names:
             write_record(os.path.join(features[name], APPROVAL), {
@@ -482,7 +469,7 @@ def approve_feature(path, who):
         return 1
     files, links = feature_files(folder)
     if links:
-        print("REFUSED: " + "; ".join(link_findings(links)))
+        print("REFUSED: " + "; ".join(on_text.link_findings(links)))
         return 1
     write_record(os.path.join(folder, APPROVAL), {
         "feature": name, "files": files, "split_content": loop_paths.approved_content(os.path.join(split, APPROVAL)),
@@ -524,9 +511,9 @@ def approve(path, who, words=None, names=None):
         return 1
     files, links = tracked_files(folder)
     if links:
-        print("REFUSED: " + "; ".join(link_findings(links)))
+        print("REFUSED: " + "; ".join(on_text.link_findings(links)))
         return 1
-    lines, problems = settings_lines(read_text(os.path.join(folder, "preflight.md")))
+    lines, problems = on_budget.settings_lines(read_text(os.path.join(folder, "preflight.md")))
     if problems:
         print("REFUSED: " + "; ".join(problems))
         return 1
@@ -538,7 +525,7 @@ def approve(path, who, words=None, names=None):
               "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files}
     target, content = os.path.join(folder, APPROVAL), json.dumps(record, indent=2) + "\n"
     if len(content.encode("utf-8")) > MAX_BYTES:  # verify-approval reads the record whole: never write one it refuses
-        stop(f"cannot approve {shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
+        stop(f"cannot approve {on_text.shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
              f"({len(files)} files), more than verify-approval reads; {MOVE_OUT}")
     if not os.path.exists(target):
         open(target, "a", encoding="utf-8").close()
@@ -557,8 +544,8 @@ def coverage_findings(folder, approving=None):
     `approving` is empty or None for the first set only; else the names of the features approved in this step,
     counted with the ones already approved, so a goal covered only by a draft cannot be approved around.
     """
-    goals = goals_of(read_text(os.path.join(folder, "brief.md")))
-    features = {name: parse_feature(name, body)[2] for name, _, body in read_features(folder)}
+    goals = on_text.goals_of(read_text(os.path.join(folder, "brief.md")))
+    features = {name: on_text.parse_feature(name, body)[2] for name, _, body in on_text.read_features(folder)}
     if not features:
         return []
     def named(names):
@@ -580,10 +567,10 @@ def approved_feature(folder):
 
     A feature merged under an earlier approval of an amended run is judged against the approval chain.
     """
-    allowed = approval_chain.allowed_for(folder)
+    allowed = on_chain.allowed_for(folder)
     try:
         found = feature_approval_findings(folder, allowed)
-        return not [one for one in found if not (allowed is not None and approval_chain.own_spec(folder)
+        return not [one for one in found if not (allowed is not None and on_chain.own_spec(folder)
                                                  and one == "spec.md was added after approval")]
     except (ValueError, OSError):
         return False
@@ -599,9 +586,9 @@ def approve_refusals(scope, folder, approving=None):
     found = [f"{name}: the file is empty: write it before it is approved" for name in (SPLIT_FILES if scope == "split"
              else FILES) if not read_text(os.path.join(folder, name)).strip()]
     found += [f"preflight.md: the line '{label}:' is missing" for label in ("Budget", "Time limit per item")
-              if preflight_value(text, label) is None]
-    found += budget_findings(text) + command_findings(text)
-    if not goals_of(read_text(os.path.join(folder, "brief.md"))):
+              if on_text.preflight_value(text, label) is None]
+    found += on_budget.budget_findings(text) + on_command.command_findings(text)
+    if not on_text.goals_of(read_text(os.path.join(folder, "brief.md"))):
         found.append("brief.md: no goal rows (G1, G2, ...) under '## Goals'")
     if scope == "split":
         found += [f"feature {name}: the name is not one the layout accepts (3 to 48 lowercase letters, digits and "
@@ -611,8 +598,8 @@ def approve_refusals(scope, folder, approving=None):
         for name in sorted(approving or ()):
             found += check_feature(os.path.join(folder, name))
     else:
-        goals = goals_of(read_text(os.path.join(folder, "brief.md")))
-        named = {ref for _, _, fields, _ in parse_items(read_text(os.path.join(folder, "backlog.md")))
+        goals = on_text.goals_of(read_text(os.path.join(folder, "brief.md")))
+        named = {ref for _, _, fields, _ in on_text.parse_items(read_text(os.path.join(folder, "backlog.md")))
                  for ref in re.findall(r"G\d+", fields.get("Goals", ""))}
         found += [f"brief.md: goal {goal} is named by no item" for goal in goals if goal not in named]
     return found
@@ -631,11 +618,11 @@ def approval_findings(folder, files_read=None):
         raise ValueError(f"{target} is not an approval record (no 'files' hashes)") from None
     now, links = tracked_files(folder)
     files_read is None or files_read.append(len(now))  # verify counts a pass from this walk, not from another
-    findings = link_findings(links)
-    findings += [f"{shown(name)} was approved and is now missing" for name in approved if name not in now]
-    findings += [f"{shown(name)} was changed after approval" for name in approved
+    findings = on_text.link_findings(links)
+    findings += [f"{on_text.shown(name)} was approved and is now missing" for name in approved if name not in now]
+    findings += [f"{on_text.shown(name)} was changed after approval" for name in approved
                  if name in now and now[name] != approved[name]]
-    findings += [f"{shown(name)} was added after approval" for name in now if name not in approved]
+    findings += [f"{on_text.shown(name)} was added after approval" for name in now if name not in approved]
     return findings
 
 
@@ -658,7 +645,7 @@ def feature_approval_findings(folder, allowed=None, files_read=None):
         raise ValueError(f"{target} is not a feature approval record (no 'files' hashes and 'split_content')") from None
     now, links = feature_files(folder)
     files_read is None or files_read.append(len(now))
-    findings = link_findings(links)
+    findings = on_text.link_findings(links)
     if record.get("feature") != os.path.basename(folder):
         findings.append(f"the approval is of feature {record.get('feature')!r}, not {os.path.basename(folder)!r}: a "
                         "copied folder is not approved")

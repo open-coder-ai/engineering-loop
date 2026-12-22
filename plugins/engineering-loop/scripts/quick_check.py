@@ -3,11 +3,11 @@
 `check` runs every script check of the task's diff in one call and, when they hold, asks for the reviewers. `review`
 saves their replies (run-log hook's copy), lists what blocks and, when nothing does, prints the commit commands.
 """
+import gate_has_project
 import json
 import os
 import tempfile
 
-import project_guard
 import quick_context as context
 import quick_prompt
 import quick_record
@@ -15,6 +15,8 @@ from check_sizing import changed_files, is_test
 from collect_run_summary_findings import blocking_lines
 from gate_base import git
 from loop_md import clean_text, is_build_output, read_text, stop, tracked_at, write_atomic
+
+on_guard = gate_has_project.Part("project_guard")
 
 ROUNDS = 3
 
@@ -30,9 +32,9 @@ def guard_scan(ctx, repo):
     path = os.path.join(ctx.spec, "preflight.md")
     if not os.path.exists(path) or "Guard scan: off" in read_text(path):
         return []
-    chosen = project_guard.read_packs(read_text(path))
+    chosen = on_guard.read_packs(read_text(path))
     if chosen is None:
-        with open(project_guard.INDEX, encoding="utf-8") as handle:
+        with open(on_guard.INDEX, encoding="utf-8") as handle:
             chosen = [pack["id"] for pack in json.load(handle)["packs"]]
     scan = ("guard_scan.py", "scan", "--repo", repo, "--base", ctx.base, "--head", "HEAD", "--packs", ",".join(chosen))
     return [scan] if chosen else []

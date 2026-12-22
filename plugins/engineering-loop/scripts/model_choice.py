@@ -1,7 +1,11 @@
 """The person's model for each group of agents: mandatory, never defaulted, recorded, and carried into every session."""
 import re
 
-from project_run_base import Refused
+
+
+class Refused(Exception):
+    """The driver could not run or could not tell: exit 2."""
+
 
 GROUPS = ("explore", "write", "review")  # the agent groups; --model-agents sets these three and never lead
 ALL = GROUPS + ("lead",)  # lead: every item or feature session, the orchestrator agent and the lead

@@ -6,16 +6,19 @@ not: it names them and stops, because a person set them; add them to rules.md (t
 Exit 0: the line matches; 1: it stopped; 2: a file could not be read.
 """
 import argparse
+import gate_has_project
 import os
 import re
 import sys
 
 import interpreter
-import preflight_files
-from check_backlog_budget import UNSAFE
 from check_backlog_scope import settings_text
 from loop_md import console_replace, read_text, write_atomic
 from select_checks_areas import sensitive_paths
+
+on_preflight = gate_has_project.Part("preflight_files")
+on_budget = gate_has_project.Part("check_backlog_budget")
+__getattr__ = gate_has_project.reexports(__name__)
 
 SETTINGS = "engineering-loop.md"
 LABEL = "Sensitive paths"
@@ -23,7 +26,7 @@ LABEL = "Sensitive paths"
 
 def rules_paths(folder):
     """Return the Sensitive paths written in the split's rules.md, in order."""
-    return preflight_files.rules_sensitive_list(read_text(os.path.join(folder, "rules.md")))
+    return on_preflight.rules_sensitive_list(read_text(os.path.join(folder, "rules.md")))
 
 
 def command(folder):
@@ -52,7 +55,7 @@ def main(argv=None):
         print(f"sync_settings: cannot read rules.md or the settings file ({error})", file=sys.stderr)
         return 2
     value = ", ".join(want) if want else "none"
-    if UNSAFE.search(value) or re.search(r"[\r\n]", value):
+    if on_budget.UNSAFE.search(value) or re.search(r"[\r\n]", value):
         print("sync_settings: a sensitive path holds a control character; fix rules.md", file=sys.stderr)
         return 1
     extra = [path for path in have if path not in want]

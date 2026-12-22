@@ -1,5 +1,6 @@
 """Record test files, lock them in the spec folder, and check the lock until the merge."""
 import argparse
+import gate_has_project
 import sys
 
 import loop_paths
@@ -16,14 +17,6 @@ from check_tests_locked_approved import (  # noqa: F401
 from check_tests_locked_files import (  # noqa: F401
     GitFailed, HistoryUnreadable, UnreadableLock, handed_over, present, raw_digest, refuse_build_output,
     regular_in_tree,
-)
-from check_tests_locked_project import (  # noqa: F401
-    ITEM, STATUS, driver_entries, earlier_items, merge_item, merged_specs, project_add, project_sync, record_lock,
-    save_project_lock,
-)
-from check_tests_locked_snapshot import (  # noqa: F401
-    FolderHistory, LOCK_LABEL, folder_history, folder_lock_path, folder_no_project, folder_setup, lock_snapshot,
-    locks_gone, refuse_gone,
 )
 
 from check_tests_locked_git import (  # noqa: F401
@@ -46,6 +39,8 @@ from check_tests_locked_verify import (  # noqa: F401
 )
 from check_tests_locked_lock import files_to_lock, lock, record  # noqa: F401
 
+on_project, on_snapshot = gate_has_project.parts("check_tests_locked_project", "check_tests_locked_snapshot")
+__getattr__ = gate_has_project.reexports(__name__)
 
 def main(argv=None):
     """Run one of the commands; exit 0 when unchanged, 1 when changed, 2 when it could not check."""
@@ -77,10 +72,10 @@ def main(argv=None):
     ver.set_defaults(run=verify_lock)
     add = commands.add_parser("project-add", help="project mode: copy a merged item's lock into the project lock")
     add.add_argument("spec_dir", help="the item's spec folder in the specs repo")
-    add.set_defaults(run=project_add)
+    add.set_defaults(run=lambda args: on_project.project_add(args))
     syn = commands.add_parser("project-sync", help="project mode: add every merged item the project lock is missing")
     syn.add_argument("project_dir", help="the 'project' folder in the project's folder of the specs repo")
-    syn.set_defaults(run=project_sync)
+    syn.set_defaults(run=lambda args: on_project.project_sync(args))
     for sub in (rec, lck, ver):
         sub.add_argument("--repo", default=".", help="the repository (default: current directory)")
         sub.add_argument("--folder", help="folder mode, no git: the plain folder chosen with loop_paths.py set "
