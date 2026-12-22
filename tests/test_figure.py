@@ -555,6 +555,13 @@ class Palette(unittest.TestCase):
         for text, fill, what in text_pairs(self.palette):
             self.assertGreaterEqual(contrast(text, fill), 4.5, what)
 
+    def test_the_banners_words_read_on_its_night_sky(self):
+        sky = load(ASSETS, "palette-banner.json")
+        for name in ("top", "middle", "node"):
+            for text, what in ((self.palette["ink"], "ink"), (self.palette["soft"], "soft"), (sky["gold"], "gold"), (sky["star"], "star")):
+                self.assertGreaterEqual(contrast(text, sky[name]), 4.5, f"{what} on the sky's {name}")
+        self.assertGreaterEqual(contrast(sky["mark_ink"], sky["mark"]), 4.5, "the words on the mark")
+
     def test_the_renderer_has_no_colour_of_its_own(self):
         with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
             code = handle.read()
