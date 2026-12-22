@@ -541,7 +541,7 @@ def text_pairs(palette):
     pairs += [(palette[text], palette["raised"], f"{text} on the banner's lightest corner")
               for text in ("ink", "soft", "muted", "highlight")]
     pairs += [(palette["soft"], palette["band"], "soft on a band")]
-    pairs += [(palette["on_accent"], palette[fill], f"icon glyph on {fill}") for fill in ("accent", "ok")]
+    pairs += [(palette["on_accent"], palette[fill], f"icon glyph on {fill}") for fill in ("accent", "ok", "unsure")]
     return pairs
 
 
@@ -552,18 +552,18 @@ class Palette(unittest.TestCase):
         """Read the palette."""
         self.palette = load(ASSETS, "palette.json")
 
-    def test_it_is_chocks_palette(self):
-        chock = {"paper": "#0B1B33", "deep": "#081326", "raised": "#10254A", "panel": "#16284A", "line": "#2A3D63",
-                 "ink": "#FFFFFF", "soft": "#C7D2E3", "muted": "#94A3B8", "accent": "#38BDF8", "accent2": "#0EA5E9",
-                 "highlight": "#7DD3FC", "ok": "#5EEAD4", "warm": "#E8C77A", "warm2": "#F4A261", "on_accent": "#06182F"}
-        self.assertEqual({name: self.palette[name] for name in chock}, chock)
+    def test_it_is_the_horizon_palette(self):
+        horizon = {"paper": "#0B1220", "deep": "#0B1220", "raised": "#1D2944", "panel": "#141E33", "line": "#2C3A57",
+                   "ink": "#FFFFFF", "soft": "#D0DCF2", "muted": "#B3C0DA", "accent": "#FFDF99", "accent2": "#8A7440",
+                   "highlight": "#FFDF99", "ok": "#9FE3C4", "warm": "#F1CF9B", "unsure": "#C9C5FF", "on_accent": "#0B1220"}
+        self.assertEqual({name: self.palette[name] for name in horizon}, horizon)
 
     def test_every_text_colour_reads_on_every_fill_it_is_drawn_on(self):
         for text, fill, what in text_pairs(self.palette):
             self.assertGreaterEqual(contrast(text, fill), 4.5, what)
 
     def test_the_banners_words_read_on_its_night_sky(self):
-        sky = load(ASSETS, "palette-banner.json")
+        sky = dict(self.palette["sky"], gold=self.palette["accent"])
         for name in ("top", "middle", "node"):
             for text, what in ((self.palette["ink"], "ink"), (self.palette["soft"], "soft"), (sky["gold"], "gold"), (sky["star"], "star")):
                 self.assertGreaterEqual(contrast(text, sky[name]), 4.5, f"{what} on the sky's {name}")
@@ -575,6 +575,13 @@ class Palette(unittest.TestCase):
         self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b|rgba?\(", code), [])
         for name in ("overview", "project-loop", "guardrails", "engineering-loop", "hero"):
             self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b", json.dumps(load(ASSETS, name + ".json"))), [], name)
+
+    def test_the_renderer_refuses_a_line_outside_its_box_and_boxes_that_lie_on_each_other(self):
+        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
+            code = handle.read()
+        self.assertIn("await page.evaluate(FITS)", code)
+        self.assertIn("outside its box: ", code)
+        self.assertIn("overlap: ", code)
 
     def test_every_fill_a_figure_names_is_in_the_palette(self):
         named = {card["fill"] for card in load(ASSETS, "project-loop.json")["cards"]}

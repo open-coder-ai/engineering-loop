@@ -2,7 +2,7 @@
   "_": "Every word of the README project figure (project-loop.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs project-loop); tests/test_figure.py checks that the agents, scripts and files named here and in engineering-loop.json are, together, exactly the ones the plugin ships.",
   "layout": "project",
   "title": "The whole flow, from idea to one pull request: intake with you, an approved plan, a lead agent in your session, one checked run step and one fresh session for each item, each delivered by fast-forward, and one pull request that a person merges.",
-  "intake_band": {"tag": "with you", "skill": "/engineering-loop:idea-to-pr, in your own session", "from": "intake", "to": "rules"},
+  "intake_band": {"tag": "with you", "skill": "/engineering-loop:idea-to-pr", "from": "intake", "to": "rules"},
   "band": {"tag": "each item", "skill": "project_step.py run --item", "from": "step", "to": "delivery"},
   "cards": [
     {"id": "you", "col": 1, "row": 1, "fill": "you", "name": "You", "line": "an idea or your own documents: /engineering-loop:idea-to-pr"},
@@ -53,7 +53,7 @@
     {"id": "final", "col": 1, "row": 13, "fill": "production", "name": "One pull request to the default branch",
      "line": "finish prints the gh pr create command and opens nothing. The gate refuses that pull request without a current, judged record.",
      "checks": [{"label": "gate: before the final pull request", "script": "loop_gate.py", "gate": true}], "where": "production repo"},
-    {"id": "merge", "col": 1, "row": 14, "fill": "you", "name": "You open and merge it", "line": "Your last step. Your steps are four: approve the folder, lift a tests-lock park, Allow a new project's first push, and open and merge this pull request."}
+    {"id": "merge", "col": 1, "row": 14, "fill": "you", "name": "You open and merge it", "line": "Your last step. Your steps are four: approve the folder, lift a tests-lock park (let a stopped item go on), Allow a new project's first push, and open and merge this pull request."}
   ],
   "arrows": [
     {"from": "you", "to": "intake", "dir": "down", "label": "asks", "strong": true},

@@ -4,15 +4,26 @@
 // first frame (no fade from black: a still GIF or poster must show the title). Used by tools/make_videos.mjs.
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+const sky = (C) => {
+  const S = C.sky, stop = (o, c, a = 1) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`;
+  const radial = (id, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(640 541) scale(${rx} ${ry})">${inner}</radialGradient>`;
+  const stars = [[30, 40], [180, 18], [470, 26], [760, 12], [1010, 34], [1228, 22], [52, 250], [1236, 210], [40, 420], [1200, 390]]
+    .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="1.3" fill="${i % 2 ? S.star : C.ink}"/>`).join('');
+  return `<svg class="sky" width="1280" height="541" viewBox="0 0 1280 541"><defs>${radial('sun', 420, 34, stop(0.04, S.sun[0]) + stop(0.16, S.sun[1]) + stop(0.4, S.sun[2], 0.4) + stop(0.8, S.sun[2], 0))}`
+    + `${radial('rim', 560, 24, stop(0, C.ink) + stop(0.45, S.rim) + stop(1, S.rim, 0))}</defs><g opacity=".55">${stars}</g>`
+    + '<rect y="500" width="1280" height="41" fill="url(#sun)"/><path d="M80 541 Q640 527 1200 541" fill="none" stroke="url(#rim)" stroke-width="2.5"/></svg>';
+};
+
 const css = (C) => `
 *{box-sizing:border-box;margin:0}
-html,body{width:1280px;height:541px;overflow:hidden;background:${C.paper};color:${C.ink};
+html,body{width:1280px;height:541px;overflow:hidden;background:linear-gradient(180deg,${C.sky.top},${C.sky.middle} 68%,${C.sky.low} 135%);color:${C.ink};
  font-family:"Instrument Sans","DejaVu Sans",system-ui,sans-serif;font-weight:600}
 .mono{font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;font-weight:500}
-.scene{display:none;position:absolute;inset:0;padding:28px 96px;align-items:center;justify-content:center}
+.sky{position:absolute;left:0;top:0}
+.scene{display:none;position:absolute;z-index:1;inset:0;padding:8px 96px 34px;align-items:center;justify-content:center}
 .scene.on{display:flex}
 .block{width:100%;max-width:1088px;text-align:left}
-.eyebrow{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
+.eyebrow{font-weight:700;font-size:21px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
 .head{font-size:32px;line-height:1.2;margin-top:12px;max-width:1080px}
 .fade{opacity:0;animation:in .6s ease forwards}
 .still .fade{opacity:1;animation:none}
@@ -23,15 +34,15 @@ html,body{width:1280px;height:541px;overflow:hidden;background:${C.paper};color:
 .rule{width:80px;height:5px;border-radius:3px;background:${C.accent};margin-top:24px}
 .card{margin-top:26px;width:100%;border:2px solid ${C.edge};border-radius:14px;
  background:${C.panel};padding:22px 36px 26px}
-.card .label{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:10px}
-.card .line{font-size:22px;line-height:1.6;color:${C.ink}}
+.card .label{font-size:20px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:10px}
+.card .line{font-size:22px;line-height:1.42;color:${C.ink}}
 .flow{display:flex;align-items:center;gap:14px;margin-top:32px}
 .node{flex:1;text-align:center;padding:30px 18px;border:2px solid ${C.edge};border-radius:14px;font-size:22px;white-space:nowrap}
 .arrow{font-size:28px;color:${C.accent}}
 .term{margin-top:24px;width:100%;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
-.bar{display:flex;align-items:center;gap:12px;padding:9px 18px;background:${C.raised};color:${C.soft};font-size:14px}
+.bar{display:flex;align-items:center;gap:12px;padding:9px 18px;background:${C.raised};color:${C.soft};font-size:20px}
 .bar i{width:11px;height:11px;border-radius:50%;background:${C.muted};display:inline-block}
-.body{padding:22px 32px 26px;font-size:21px;line-height:1.6;white-space:pre-wrap;word-break:break-word;min-height:150px}
+.body{padding:18px 32px 20px;font-size:21px;line-height:1.5;white-space:pre-wrap;word-break:break-word;min-height:150px}
 .cmd{color:${C.ink}}.cmd b{color:${C.ok}}.out{color:${C.warm};margin-top:10px}
 .note{font-size:21px;color:${C.soft};margin-top:16px;font-weight:500}
 .list{margin-top:28px;display:flex;flex-direction:column;gap:20px}
@@ -77,6 +88,6 @@ export function buildHtml(scenes, C) {
     s.flow ? { ...s, flow: s.flow.map((f) => ({ ...f, color: C.fill[f.fill] || C.panel })) } : s)}</div></section>`).join('');
   const script = `window.show=(i)=>{document.querySelectorAll('.scene').forEach((e,k)=>{e.classList.remove('on');` +
     `if(k===i){void e.offsetWidth;e.classList.add('on');if(i===0)e.classList.add('still')}})}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${css(C)}</style></head><body>${html}` +
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${css(C)}</style></head><body>${sky(C)}${html}` +
     `<script>${script}</script></body></html>`;
 }
