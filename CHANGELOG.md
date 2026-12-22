@@ -9,6 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.145.
+
+- In Claude Code's auto mode you are not asked for each step: setup and "show me the rules" now say so, and name two
+  rules if you want to be asked before a push or a pull request.
+- A changed locked test now says what to do: put it back, or, when a review finding asks for it, how to approve it.
+
 Version 0.3.144.
 
 - The last quick-path check no longer stops on a table cell that names no file, such as a dash.
