@@ -1,5 +1,4 @@
 """A quick run whose diff triggers the close security review: a blocking reply stops it, a clean one does not."""
-import os
 import unittest
 
 from helpers import write
@@ -31,7 +30,7 @@ class Close(Walk):
         self.agent(out, "security-reviewer-agent", CLEAN)
         out = self.q("review")
         for start in ("python3", "git add", "git commit"):
-            self.run_printed(out, start if start != "python3" else "python3 " + self.gate_script())
+            self.run_printed(out, start if start != "python3" else self.gate_script())
         self.verified(spec)
         self.run_printed(self.q("ship"), "git push")
         return spec, self.q("ship", code=1)
@@ -49,8 +48,7 @@ class Close(Walk):
         create = self.printed(self.q("ship"), "gh pr create")[0]
         self.assertIn("--body-file", create)
         self.assertIn("## Close security review", read(spec, ".run", "pr-body.md"))
-        code, said = self.shell("python3 " + os.path.join(os.path.dirname(self.gate_script()), "loop_gate.py")
-                                + " check pr")
+        code, said = self.shell(self.gate_script() + " check pr")
         self.assertEqual(code, 0, said)
 
 

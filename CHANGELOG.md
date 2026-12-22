@@ -27,6 +27,8 @@ Version 0.3.132.
   quick rules take the merge base with origin's default branch once it holds the recorded base.
 - `review` and `verify` refuse a diff changed since the reviewers were asked to read it; a clean merge of the default
   branch is no change, and a CI fix is checked and verified without a new task review.
+- The quick path's printed commands quote every path and use the python that starts here (`py -3` too), and the pull
+  request body names the spec folder inside the specs repo, never a path of this computer.
 
 Version 0.3.131.
 

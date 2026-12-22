@@ -5,6 +5,7 @@ writes the pull request body; the lead runs the push and `gh pr create` itself, 
 """
 import os
 import re
+import tempfile
 
 import quick_check
 import quick_context as context
@@ -14,6 +15,7 @@ from gate_base import git
 from loop_md import read_text, section, stop, table_rows, write_atomic
 
 CI_ROUNDS = 3
+HOSTED = re.compile(r"(?:(?:https?|ssh)://(?:[^/@]*@)?|[\w.-]+@)(?P<host>[\w.-]+)(?::\d+/|[:/])(?P<rest>[^?#]+)")
 POLICY = "merge policy: pr-only (only a person merges into the default branch)"
 
 
@@ -54,6 +56,28 @@ def part(title, rows):
     return [f"## {title}", *held, ""] if held else []
 
 
+def spec_link(ctx):
+    """Return where the spec folder is, for a public text: its path inside the specs repo, with the repo's address only
+    when that is a hosted one, without a user or token. Never a path of this computer."""
+    inside = os.path.relpath(ctx.spec, ctx.specs).replace(os.sep, "/")
+    remote = git(ctx.specs, "remote", "-v").split()
+    hosted = HOSTED.match(remote[1]) if len(remote) > 1 else None
+    if not hosted:
+        return f"{inside}, in the specs folder on this machine, not published"
+    return f"{hosted.group('host')}/{hosted.group('rest')} (folder {inside})"
+
+
+def scrub_paths(ctx, text):
+    """Return the text with this computer's paths replaced: an agent's note or a command row may hold one."""
+    home, temp = os.path.expanduser("~"), tempfile.gettempdir()
+    named = [(ctx.spec, "[spec folder]"), (ctx.specs, "[specs]"), (ctx.repo, "[repo]"), (home, "~"),
+             (temp, "[temp]"), (os.path.realpath(temp), "[temp]")]
+    for path, name in sorted(named, key=lambda pair: -len(pair[0])):
+        for spelled in (path, path.replace("\\", "/")):
+            text = text.replace(spelled, name) if len(spelled) > 1 else text
+    return text
+
+
 def pr_body(ctx, issue):
     """Write the pull request body from the spec, plan, verify record and run files; return its path."""
     spec = read_text(os.path.join(ctx.spec, "spec.md"))
@@ -66,8 +90,7 @@ def pr_body(ctx, issue):
     decisions = decisions[:2] + sorted(decisions[2:], key=lambda line: "| low |" not in line)
     close = quick_prompt.findings_path(ctx, "close", fresh=False)
     findings = read_text(close).splitlines() if os.path.exists(close) else []
-    specs = git(ctx.specs, "remote", "-v").split()
-    link = f"{specs[1]} (folder {os.path.relpath(ctx.spec, ctx.specs)})" if len(specs) > 1 else ctx.spec
+    link = spec_link(ctx)
     body = [
         *part("Goal", section(spec, "Goal")),
         *part("Requirements and results",
@@ -80,11 +103,11 @@ def pr_body(ctx, issue):
         *part("Tests run", [f"- {' | '.join(cells[:2])}" for cells in
                             table_rows(section(verify, "Commands run (real output)"))]),
         *part("Close security review", findings),
-        f"Verified commit: {context.head(ctx.repo)}", f"Spec folder: {link.replace(os.sep, '/')}",
+        f"Verified commit: {context.head(ctx.repo)}", f"Spec folder: {link}",
         "Quick path run.", f"Closes #{issue}" if issue else "",
     ]
     path = os.path.join(ctx.spec, ".run", "pr-body.md")
-    write_atomic(path, "\n".join(body).rstrip() + "\n")
+    write_atomic(path, scrub_paths(ctx, "\n".join(body).rstrip()) + "\n")
     return path
 
 
@@ -125,7 +148,7 @@ def ship(args):
     context.commit_specs(ctx, "run summary", "run-summary.md")
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
-    body = context.shown_path(pr_body(ctx, issue.group(1) if issue else None))
+    body = context.path_word(pr_body(ctx, issue.group(1) if issue else None))
     number = existing_pr(ctx)
     if number:
         print(f"A pull request exists: gh pr edit {number} --title '{context.subject(ctx)}' --body-file {body}")

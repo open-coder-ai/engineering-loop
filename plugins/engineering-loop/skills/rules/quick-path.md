@@ -8,9 +8,10 @@ each sub-agent's inputs, and each prints the next step. You are the **orchestrat
 ## Commands
 `Q` is `[python] [plugin]/scripts/quick_step.py`, run from the production repo. `[python]` is `python3`, else
 `python` or py -3 (3.9 or later; none: tell the person). `[plugin]` is two folders above this file. Write both out in
-full, with no `$` word; run git on another folder with `git -C`, never after a `cd`. A refusal (REFUSED, a gate's, a
-hook's or Chock's) is a finding and names its fix: give it to the agent whose work it stopped; never reword the action
-to get past it, use `--no-verify`, or edit a hook, `.chock/`, `.agents/`, `AGENTS.md`, agent settings or the plugin.
+full, the path in quotes when it holds a space, with no `$` word; run git on another folder with `git -C`, never after
+a `cd`. A refusal (REFUSED, a gate's, a hook's or Chock's) is a finding and names its fix: give it to the agent whose
+work it stopped; never reword the action to get past it, use `--no-verify`, or edit a hook, `.chock/`, `.agents/`,
+`AGENTS.md`, agent settings or the plugin.
 Exit 2 means "could not check", never a pass. A gate refusal that names no fix: search `gate-layers.md` (beside this
 file, large: never read it whole) for its first words. "git cannot read the repo": do not retry or repair it; tell the
 person that line.

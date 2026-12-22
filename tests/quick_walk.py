@@ -51,6 +51,8 @@ def read(*parts):
 class Walk(RepoCase):
     """A run from open to the pull request. Stand-in agents do the writing; the lead's commands are the printed ones."""
 
+    scripts, python = SCRIPTS, ["python3"]  # where the stage commands run from, and how the interpreter is spelled
+
     def setUp(self):
         super().setUp()
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
@@ -86,7 +88,8 @@ class Walk(RepoCase):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
                    "cwd": self.repo, "session_id": SESSION}
         env = {**self.env, **AGENT, **(extra or {})}
-        code, out, err = run_script("loop_gate.py", "hook", env=env, cwd=self.repo, stdin=json.dumps(payload))
+        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=env, cwd=self.repo,
+                                    stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         if "check_backlog.py" not in line:
             self.assertNotIn('"deny"', out, line)
@@ -99,7 +102,7 @@ class Walk(RepoCase):
 
     def q(self, *words, code=0):
         """Run one stage command; assert its exit code; return the output."""
-        line = shlex.join(["python3", os.path.join(SCRIPTS, "quick_step.py"), *words])
+        line = shlex.join([*self.python, os.path.join(self.scripts, "quick_step.py"), *words])
         found, out = self.shell(line)
         self.assertEqual(found, code, f"{words}: {out}")
         return out
@@ -121,7 +124,7 @@ class Walk(RepoCase):
         lines = out.splitlines()
         at = next(i for i, line in enumerate(lines) if line.startswith(f"Start engineering-loop:{name},"))
         prompt = "\n".join(lines[at + 1:at + 3])
-        inputs = re.search(r"Your inputs are in (\S+?)\. Read", prompt).group(1)
+        (inputs,) = shlex.split(re.search(r"Your inputs are in (.+?)\. Read", prompt).group(1))
         self.typed.append(prompt)
         given = read(inputs)
         call = {"tool_name": "Agent", "tool_input": {"prompt": prompt, "model": "sonnet"}, "cwd": self.repo}
@@ -132,7 +135,8 @@ class Walk(RepoCase):
                 extra = {"tool_response": {"content": [{"type": "text", "text": reply}], "totalDurationMs": 1000,
                                            "totalTokens": 100}}
             name_of = "PreToolUse" if event == "pre" else "PostToolUse"
-            code, said, err = run_script("run_log_hook.py", event, env={**self.env, **AGENT}, cwd=self.repo,
+            code, said, err = run_script(os.path.join(self.scripts, "run_log_hook.py"), event,
+                                         env={**self.env, **AGENT}, cwd=self.repo,
                                          stdin=json.dumps({**call, **extra, "hook_event_name": name_of}))
             self.assertEqual(code, 0, said + err)
         return given
@@ -151,8 +155,8 @@ class Walk(RepoCase):
         write(self.repo, "slug.py", CODE)
 
     def gate_script(self):
-        """Return the gate's script path as the commands print it."""
-        return os.path.join(SCRIPTS, "loop_gate.py")
+        """Return how a printed gate command starts."""
+        return shlex.join([*self.python, os.path.join(self.scripts, "loop_gate.py")])
 
     def rewrite(self, spec, name, text):
         """Write a file of the spec folder, as an agent does."""
@@ -177,8 +181,10 @@ class Walk(RepoCase):
                                                      "verdict": "ok"}))
         out = self.q("brief")
         self.assertIn("THE BRIEF", out)
-        approve = self.printed(out, "python3")[0].replace("'[name]'", "Pat").replace("[name]", "Pat")
-        words = shlex.split(approve)[2:]
+        approve = self.printed(out, shlex.join(self.python))[0].replace("'[name]'", "Pat").replace("[name]", "Pat")
+        split = shlex.split(approve)
+        words = split[next(i for i, word in enumerate(split) if word.endswith("check_backlog.py")) + 1:]
+        self.approval = approve
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
             person_step.write_grant("check_backlog.py", words, self.repo, "x", "toolu_1", SESSION)
         code, said = self.shell(approve)
@@ -199,7 +205,7 @@ class Walk(RepoCase):
         self.assertNotEqual(done.returncode, 0)
         self.q("red", "--test", "tests/test_slug.py::test_words", "--output", "FAIL: test_words AssertionError")
         out = self.q("lock")
-        self.run_printed(out, "python3 " + os.path.join(SCRIPTS, "loop_gate.py"))
+        self.run_printed(out, self.gate_script())
         self.run_printed(out, "git add")
         self.run_printed(out, "git commit")
         out = self.q("lock")
@@ -228,7 +234,7 @@ class Walk(RepoCase):
         given = self.agent(out, "reviewer-agent", reply)
         self.assertIn("git diff", given)
         out = self.q("review")
-        self.run_printed(out, "python3 " + os.path.join(SCRIPTS, "loop_gate.py"))
+        self.run_printed(out, self.gate_script())
         self.run_printed(out, "git add")
         self.run_printed(out, "git commit")
 

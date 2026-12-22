@@ -60,7 +60,7 @@ def brief(args):
     code, out = context.run("check_size.py", ctx.spec, "--stage", "plan", "--quick", repo=ctx.repo)
     if code:
         print(out.strip())
-        full = context.command("quick_record.py", "full", context.shown_path(ctx.spec), "--by", "[name]")
+        full = context.command("quick_record.py", "full", context.path_word(ctx.spec), "--by", "[name]")
         print("NOT SMALL. Tell the person these reasons in plain words, offer the full path and wait. Never switch "
               "silently, never trim the request. Only on their 'full path', run on its own (their Allow): " + full
               + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
@@ -108,7 +108,7 @@ def show(ctx):
     files = sorted(set().union(*(quick_build.listed(plan_text, task) for task in quick_build.plan_tasks(plan_text))))
     print("## Files declared", *files, sep="\n")
     print("Then run on its own, as one command and with their name (the permission prompt is their approval):")
-    print(context.command("check_backlog.py", "approve", context.shown_path(ctx.spec), "--by", "[name]"))
+    print(context.command("check_backlog.py", "approve", context.path_word(ctx.spec), "--by", "[name]"))
     print(f"Nothing is built before it. An edit of spec.md or plan.md voids it: run brief again.\n"
           f"after their Allow: {context.stage_command('build')}")
 

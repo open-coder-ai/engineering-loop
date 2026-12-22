@@ -20,6 +20,7 @@ test_project_lead
 test_project_repin_layout2
 test_project_step_person_hold
 test_quick_lead
+test_quick_lead_paths
 test_quick_record
 test_quick_run
 test_quick_start

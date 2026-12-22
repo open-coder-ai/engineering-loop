@@ -161,9 +161,9 @@ def later(ctx, role, note, where, spec, plan):
         return lines(where, f"Spec: {spec}", f"Branch: {ctx.branch}", f"Checkout folder: {ctx.checkout}",
                      f"Stamp line: {note}", "Coverage table from the plan (a pointer only):", coverage,
                      f"Template: {template('verify.md')}", f"Evidence: {rules_file('evidence.md')}",
-                     f"Status and diffs of another folder: python "
-                     f"{context.shown_path(context.SCRIPTS, 'loop_git.py')} status|diff-stat|diff [folder] [base] "
-                     "[head]", baseline, "Recorded red runs:", red, repeat.group(0) if repeat else "",
+                     "Status and diffs of another folder: "
+                     + context.command("loop_git.py", "status|diff-stat|diff", "[folder]", "[base]", "[head]"),
+                     baseline, "Recorded red runs:", red, repeat.group(0) if repeat else "",
                      pack_text(ctx, ["Verify"]))
     if role == "evidence":
         return lines(f"Evidence listing. Base commit: {ctx.base}", f"Head commit: {note}",
@@ -201,5 +201,5 @@ def agent(ctx, role, note=""):
     print(f"Start engineering-loop:{spec.agent}, model {ctx.models.get(spec.group, '[the ' + spec.group + ' model]')}, "
           "in the foreground, with exactly this prompt:")
     print(" ".join(log))
-    print(f"Your inputs are in {context.shown_path(path)}. Read that file first, then do what your instructions say.")
+    print(f"Your inputs are in {context.path_word(path)}. Read that file first, then do what your instructions say.")
     return path

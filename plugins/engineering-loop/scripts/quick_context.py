@@ -10,6 +10,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import interpreter
 import loop_paths
 import model_choice
 import quick_build
@@ -46,10 +47,14 @@ def run(script, *args, repo, stdin=None):
     return done.returncode, done.stdout + done.stderr
 
 
+def path_word(*parts):
+    """Return a path as one shell word, quoted when it holds a space or anything a shell reads."""
+    return shlex.quote(shown_path(*parts))
+
+
 def command(script, *words):
-    """Return a command line for the lead to run."""
-    python = "python" if os.name == "nt" else "python3"
-    return " ".join([python, shown_path(SCRIPTS, script), *words])
+    """Return a command line for the lead to run, with the interpreter that starts here."""
+    return " ".join([shlex.join(interpreter.words()), path_word(SCRIPTS, script), *words])
 
 
 def stage_command(*words):
