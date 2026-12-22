@@ -16,6 +16,7 @@ OPENERS = frozenset(("then", "do", "else", "elif", "if", "while", "until", "time
 PLAIN_COMMAND = re.compile(r"[\w./:+-]+|\[\[?|\}|\)|\{")
 ASSIGNED = re.compile(r"""[A-Za-z_]\w*(?:\[\w*\])?\+?=""")
 CALLS = 16
+WRITTEN = 200_000  # characters of bodies written again at their calls, at most: functions that call each other
 
 
 def segments(text):
@@ -191,25 +192,34 @@ def filled(script, args, placed=None):
     return "".join(pieces)
 
 
-def at_calls(text, bodies, depth=0):
-    """Return the text with each function's body, filled, written again after each call of it."""
+def at_calls(text, bodies, depth=0, spent=None):
+    """Return the text with each function's body, filled, written again after each call of it; LookupError when the
+    bodies so written pass WRITTEN characters."""
+    spent = [0] if spent is None else spent
     for name, body in bodies.items():
         call = rf"""(?<![\w$./-]){name}(?![\w-])(?![ \t]*\()((?:[ \t]+(?:{SAFE}|"{SAFE}"|'{SAFE}'))*)"""
 
         def copy(found, body=body):
             words = [word.strip("\"'") for word in found.group(1).split()]
             again = put(body, words) or body
-            return found.group(0) + "\n" + (at_calls(again, bodies, depth + 1) if depth < 2 else again) + "\n"
+            spent[0] += len(again)
+            if spent[0] > WRITTEN:
+                raise LookupError(name)
+            return found.group(0) + "\n" + (at_calls(again, bodies, depth + 1, spent) if depth < 2 else again) + "\n"
         text = re.sub(call, copy, text)
     return text
 
 
 def readings(script, args):
     """Return the texts the gate judges for a script: filled where it is defined, and again with each function's body
-    at the place of its calls, so that a cd before a call, or in another function, counts."""
+    at the place of its calls, so that a cd before a call, or in another function, counts. A script whose calls would
+    write more than WRITTEN characters is judged as it is, nothing filled."""
     bodies = {}
     text = filled(script, args, bodies)
-    again = at_calls(text, bodies)
+    try:
+        again = at_calls(text, bodies)
+    except LookupError:
+        return [script]
     return [text] if again == text else [text, again]
 
 

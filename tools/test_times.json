@@ -525,7 +525,7 @@
   "test_pr_text_gate": 4.0,
   "test_gate_braces": 2.9,
   "test_gate_separators": 10.3,
-  "test_gate_script_words": 11.9
+  "test_gate_script_words": 6.2
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -9488,7 +9488,7 @@
   "test_gate_separators.Separators.test_a_slash_as_a_file_or_to_another_program_is_still_the_root": 5.446,
   "test_quick_runs.Runs.test_a_cell_that_cites_no_file_is_passed_over": 0.352,
   "test_gate_plugin_root.PluginRoot.test_a_subcommand_from_the_stages_table_is_no_file_when_run_from_the_plugin_folder": 0.374,
-  "test_gate_script_words.Approval.test_a_script_given_the_grant_file_is_refused": 0.806,
+  "test_gate_script_words.Approval.test_a_script_given_the_grant_file_is_refused": 0.364,
   "test_gate_script_words.Filled.test_a_function_that_moves_folder_is_read_as_written": 0.0,
   "test_gate_script_words.Filled.test_a_positional_in_single_quotes_is_left_to_the_gate": 0.0,
   "test_gate_script_words.Filled.test_a_word_that_is_not_plain_is_not_read": 0.0,
@@ -9496,11 +9496,12 @@
   "test_gate_script_words.Filled.test_set_with_flags_only_leaves_the_words": 0.0,
   "test_gate_script_words.Filled.test_the_words_after_the_script_are_read": 0.0,
   "test_gate_script_words.Filled.test_the_words_of_each_call_are_read_into_the_function": 0.0,
-  "test_gate_script_words.Judged.test_a_fetch_of_an_address_handed_as_a_word_is_refused": 0.828,
-  "test_gate_script_words.Judged.test_a_filled_body_is_judged_where_it_is_called_too": 1.956,
-  "test_gate_script_words.Judged.test_the_live_scratch_script_passes": 3.383,
-  "test_gate_script_words.Judged.test_the_plugin_as_a_word_is_still_refused": 0.925,
-  "test_gate_script_words.Judged.test_the_specs_repos_git_lock_as_a_word_is_still_refused": 3.203,
-  "test_gate_script_words.Judged.test_words_added_by_the_runner_are_not_read": 0.603
+  "test_gate_script_words.Judged.test_a_fetch_of_an_address_handed_as_a_word_is_refused": 0.431,
+  "test_gate_script_words.Judged.test_a_filled_body_is_judged_where_it_is_called_too": 0.942,
+  "test_gate_script_words.Judged.test_the_live_scratch_script_passes": 2.12,
+  "test_gate_script_words.Judged.test_the_plugin_as_a_word_is_still_refused": 0.462,
+  "test_gate_script_words.Judged.test_the_specs_repos_git_lock_as_a_word_is_still_refused": 1.34,
+  "test_gate_script_words.Judged.test_words_added_by_the_runner_are_not_read": 0.361,
+  "test_gate_script_words.CallPlaces.test_functions_that_call_each_other_are_judged_as_written": 0.037
  }
 }

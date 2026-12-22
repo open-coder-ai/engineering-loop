@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -17,7 +18,7 @@ from test_gate_plugin_script_run import PluginBase
 
 sys.path.insert(0, SCRIPTS)
 import person_step
-from gate_script_words import filled
+from gate_script_words import filled, readings
 
 SCRATCH = """set -u
 cd "$1" || exit 9
@@ -74,6 +75,18 @@ class Filled(unittest.TestCase):
     def test_a_positional_in_single_quotes_is_left_to_the_gate(self):
         body = "f() { bash -c 'rm \"$1\"' _ \"$1\"; }\nf x\n"
         self.assertEqual(filled(body, []), body)
+
+
+class CallPlaces(unittest.TestCase):
+    """The second reading, with each body at its calls, stays small."""
+
+    def test_functions_that_call_each_other_are_judged_as_written(self):
+        names = [f"f{number}" for number in range(4)]
+        script = "".join(f'{name}() {{ rm "$1"; ' + "".join(f"{other} a; " for other in names if other != name) + "}\n"
+                         for name in names) + "f0 a\n"
+        began = time.process_time()
+        self.assertEqual(readings(script, []), [script])
+        self.assertLess(time.process_time() - began, 5)
 
 
 class Judged(PluginBase):
