@@ -67,8 +67,9 @@ plugin your tool lists; never install Chock. Specs, settings and working files l
 the critic agent reads them cold, and its sealed review is checked, with one fix round.
 **Not small**: tell the person the reasons, offer the full path and wait. Never switch silently and never trim the
 request to fit.
-**The person approves**: show the brief in plain words (goal, requirements, the files declared, assumed items), then
-run the printed `check_backlog.py approve` command on its own. Their Allow is the approval; nothing is built before it.
+**The person approves**: show the brief in plain words (goal, requirements, the files declared, assumed items, every
+critic finding, none stops them), then run the printed `check_backlog.py approve` command on its own. Their Allow is the
+approval; nothing is built before it.
 
 ## 3. Build
 `Q build`, then as printed. First the baseline. The builder writes the tests only; you run them and record each red run
@@ -80,7 +81,8 @@ wall-clock bound. Confirm each new dependency resolves and installs.
 A locked test that is wrong is never changed by you or the builder: a test author agent corrects it, then
 `check_tests_locked.py record` and `lock ... --reason [why] --approved-by reviewer-agent` (or the person,
 `person:[name]`).
-Then `Q check-task --tests '[the run's result line]'`: the lock, scope, secrets, sizing, packs, config and new
+Then `Q check-task --tests '[the run's result line]'` (the person's own untracked files are left alone: stage only
+what a printed `git add` names): the lock, scope, secrets, sizing, packs, config and new
 dependencies, then the reviewers to start (the security reviewer too when the diff needs it).
 `Q review` saves their replies and prints what blocks. Test each blocking finding; one you cannot reproduce goes back
 once to the reviewer that raised it (never a security one):

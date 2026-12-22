@@ -5,8 +5,8 @@ Usage: check_settings.py check [--repo REPO] [--specs SPECS] [--file FILE]
 
 `check` is run by setup after it writes the file and by the run skill at step 0, before anything is written. Required
 lines: Production repo, Default branch, Merge policy, Models (all four groups named; a group may still be unset, the run
-asks for it at step 0b), Commit subjects and Budget per run. Exit 0: the file has them all. Exit 1: a line is missing
-or reads wrong; each is printed with the template's own line for it. Exit 2: the file or the specs repo cannot be
+asks for it at step 0b), Commit subjects and Budget per run (--quick: only the lines a quick run reads). Exit 0: the file has them all. Exit 1:
+a line is missing or reads wrong; each is printed with the template's own line for it. Exit 2: the file or the specs repo cannot be
 found. `template` prints the settings template, for a session that cannot read the plugin folder.
 """
 import argparse
@@ -23,6 +23,7 @@ from loop_md import console_replace
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "rules", "templates",
                         "config.md")
 REQUIRED = ("Production repo", "Default branch", "Merge policy", "Models", "Commit subjects", "Budget per run")
+QUICK = ("Production repo", "Default branch", "Budget per run")  # the required lines a quick run reads
 GROUPS = ("explore", "write", "review", "lead")
 TO_DETECT = "[to detect]"  # a command the session finds by reading the repo; setup writes it so
 
@@ -60,12 +61,12 @@ def unnamed_groups(value):
     return [g for g in GROUPS if not re.search(rf"\b{g}\b\s*[:=]?\s*\[?[A-Za-z0-9]", value or "", re.IGNORECASE)]
 
 
-def problems(text, path):
+def problems(text, path, labels=REQUIRED):
     """Return a list of (label, what is wrong) for the required lines of a settings file's text."""
     found = []
-    for label in REQUIRED:
+    for label in labels:
         value = line_of(text, label)
-        word = (value or "").strip("[] ").lower()
+        word = re.split(r"[,;(]|\s[-–—]\s", value or "")[0].strip("[] ").lower()  # a remark may follow the word
         if value is None:
             found.append((label, "the line is missing"))
         elif label == "Production repo" and (not value or value.startswith('[the "production key"')):
@@ -96,7 +97,7 @@ def check(args):
     if not text:
         print(f"error: the settings file {path} is missing or empty: run the setup skill", file=sys.stderr)
         return 2
-    wrong = problems(text, path)
+    wrong = problems(text, path, QUICK if args.quick else REQUIRED)
     if not wrong:
         print(f"settings: pass ({path} has every line a run needs)")
         left = undetected(text)
@@ -131,6 +132,7 @@ def main(argv=None):
     chk.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     chk.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
     chk.add_argument("--file", help="check this settings file instead of the project's")
+    chk.add_argument("--quick", action="store_true", help="check only the lines a quick run reads")
     chk.set_defaults(run=check)
     tpl = commands.add_parser("template", help="print the settings template")
     tpl.set_defaults(run=template)

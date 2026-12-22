@@ -63,9 +63,12 @@ def sweep(args, where):
         return []
     listed = []
     if specs:
-        listed = names(git(where, "ls-files", "--others", "--exclude-standard", "-z", "--", *specs, check=False))
+        listed = names(git(where, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", *specs,
+                           check=False))
         listed += [spec for spec in specs if not spec.startswith(":")]
     elif everything:
         listed = names(git(loop_paths.production_root(where) or where, "ls-files", "--others", "--exclude-standard",
                            "-z", check=False))
+    import quick_build  # here, not at the top: quick_build's checks import the gate, which imports this module
+    quick_build.ADDING.update(listed)
     return secret_paths(listed)

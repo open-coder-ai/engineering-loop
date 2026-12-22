@@ -43,10 +43,8 @@ def checks(ctx):
     calls = [
         ("check_task.py", ctx.spec, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
         ("quick_build.py", "check", ctx.spec, "--repo", ctx.repo, "--base", ctx.base),
-        ("check_sizing.py", ctx.plan, "T01", "--quick", "--base", ctx.base, "--repo", ctx.repo),
         ("check_new_dependencies.py", ctx.plan, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
     ]
-    calls += guard_scan(ctx, ctx.repo)
     failed, said = False, []
     for script, *words in calls:
         code, out = context.run(script, *words, repo=ctx.repo)

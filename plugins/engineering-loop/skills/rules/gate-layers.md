@@ -180,7 +180,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
   An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
   also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
-  and a secret-shaped value. Best effort: the red record is what the orchestrator agent recorded (the script runs no
+  and a secret-shaped value. Before a commit it judges what is staged, what is changed and tracked, what the plan
+  declares and what a `git add` of the same command names: any other untracked file is taken for the person's own and is
+  not read. One a later command or another program stages is judged then, or at the push. Best effort: the red record is what the orchestrator agent recorded (the script runs no
   test), a document or test file counts as no code, a plan whose every coverage row is a `pin:` needs no red run, the
   secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
   commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the

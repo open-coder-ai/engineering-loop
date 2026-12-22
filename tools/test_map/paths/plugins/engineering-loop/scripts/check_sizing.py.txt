@@ -7,6 +7,7 @@ test_folder_scripts
 test_headless_rules
 test_loop_md_bounded
 test_project_review_at_merge
+test_quick_brief_build
 test_quick_path
 test_quick_run
 test_skill_commands

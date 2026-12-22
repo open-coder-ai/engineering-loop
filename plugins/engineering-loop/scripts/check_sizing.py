@@ -1,6 +1,7 @@
 """Print a task's declared and actual file counts: the sizing block in plan.md against its real diff."""
 import argparse
 import fnmatch
+import os
 import posixpath
 import re
 import sys
@@ -14,6 +15,7 @@ FLAGS = (
     ("config or CI", "config_or_ci"),
 )
 PATH = re.compile(r"\s*(?:\[\s*(small|full)\s*\]|(small|full))\s*", re.IGNORECASE)  # one bracket pair at most
+QUICK_PLAN = "LOOP_QUICK_PLAN"  # the plan of the quick run whose stage command this is (quick_context.load sets it)
 TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T[0-9]+)(?![0-9A-Za-z_])", re.IGNORECASE)
 
 
@@ -72,6 +74,12 @@ def changed_files(repo, base, head):
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
+        plan = os.environ.get(QUICK_PLAN)
+        if plan:  # here, not at the top: both import this module
+            import quick_build
+            import quick_record
+            if quick_record.is_quick(os.path.dirname(plan)):
+                files = quick_build.own_files(repo, base, files, os.path.dirname(plan))
     return sorted(files)
 
 
@@ -125,8 +133,6 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
-    parser.add_argument("--quick", action="store_true",
-                        help="the quick path: exit 1 when the task is not small or the diff is more than declared")
     args = parser.parse_args(argv)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     files = changed_files(args.repo, args.base, args.head)
@@ -134,15 +140,7 @@ def main(argv=None):
     notes = notes_for(block, files)
     for note in notes:
         print(f"- note: {note}")
-    if not args.quick:
-        return 0
-    import check_size_quick  # lazily: it imports this module's parser
-    more = ([f"the diff has {len(files)} files, more than the {block['count']} declared"]
-            if len(files) > block["count"] else [])
-    refused = check_size_quick.block_findings(block) + more + notes
-    for why in refused:
-        print(f"- quick path refused: {why}")
-    return 1 if refused else 0
+    return 0
 
 
 if __name__ == "__main__":

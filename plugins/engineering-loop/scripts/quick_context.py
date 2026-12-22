@@ -16,8 +16,9 @@ import model_choice
 import quick_build
 import quick_record
 import run_models
+from check_sizing import QUICK_PLAN
 from gate_base import git
-from loop_md import is_build_output, read_text, stop, tracked_at
+from loop_md import read_text, stop
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(SCRIPTS)
@@ -103,19 +104,19 @@ def load(repo=".", feature=None):
     if not record:
         stop(f"no quick run for {feature}; start with: {stage_command('open', feature)}")
     default = setting(paths["settings"], "Default branch").strip("[]") or "main"
+    plan = os.environ[QUICK_PLAN] = os.path.join(spec, "plan.md")
     return SimpleNamespace(
-        repo=repo, branch=branch, feature=feature, spec=spec, plan=os.path.join(spec, "plan.md"),
+        repo=repo, branch=branch, feature=feature, spec=spec, plan=plan,
         base=quick_build.present_base(repo, record["base"]),
         settings=paths["settings"], specs=paths["specs"], project=paths["project"], default=default,
         models={**settings_models(paths["settings"]), **run_models.load(spec)}, checkout=None)
 
 
 def pending(ctx):
-    """Return the uncommitted files of the work tree, build output left out."""
-    held = tracked_at(ctx.repo)
+    """Return the uncommitted files of the work tree that the plan declares: what a printed `git add` names."""
+    declared = quick_build.declared_files(read_text(ctx.plan))
     out = git(ctx.repo, "status", "--porcelain", "-z", "--untracked-files=all")
-    return [name for name in (entry[3:] for entry in out.split("\0") if entry)
-            if not is_build_output(name, tracked=held)]
+    return [name for name in (entry[3:] for entry in out.split("\0") if entry) if name in declared]
 
 
 def words(names):
