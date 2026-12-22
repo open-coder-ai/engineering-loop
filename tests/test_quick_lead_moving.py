@@ -34,6 +34,7 @@ class Moving(Walk):
         """Do what verify says when main moved."""
         out = self.q("verify", code=1)
         self.run_printed(out, "git merge")
+        self.asked = None  # the verify asked before the merge is not this commit's
 
     def test_an_unrelated_file_on_main_does_not_stop_the_run(self):
         spec = self.committed()

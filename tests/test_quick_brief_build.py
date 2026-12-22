@@ -57,8 +57,7 @@ class Untracked(Steps):
             texts += [walk.read(folder, name) for name in names if name != "untracked-at-open"]  # stays on disk
         for name in ("todo-notes", ".env", ENV_LINE.strip()):
             self.assertNotIn(name, "\n".join(texts), name)
-        self.run_printed(more, "git add")
-        self.run_printed(more, "git commit")
+        self.run_line(more, "git add")
         self.assertEqual(self.git("status", "--porcelain").split(), ["??", ".env", "??", "todo-notes.txt"])
 
     def test_a_file_new_since_the_run_began_is_named_and_not_refused(self):
@@ -91,7 +90,8 @@ class Untracked(Steps):
         write(self.repo, "todo-notes.txt", "mine\n")
         self.q("red", "--test", "tests/test_slug.py::test_words", "--output", "FAIL: test_words AssertionError")
         out = self.q("lock")
-        self.assertEqual(self.printed(out, "git add"), ["git add -- tests/test_slug.py"])
+        (line,) = self.printed(out, "git add")
+        self.assertEqual(line.split(" && ")[0], "git add -- tests/test_slug.py")
 
     def test_a_secret_in_a_staged_file_is_still_refused(self):
         self.built()

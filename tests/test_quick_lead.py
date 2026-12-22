@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, run_script, stand_in, write
-from quick_walk import AGENT, CODE, FEATURE, LIMIT, SKILLS, Walk, read
+from quick_walk import AGENT, CODE, FEATURE, LIMIT, SKILLS, Walk, body_file, read
 import test_quick_path as pieces
 
 sys.path.insert(0, SCRIPTS)
@@ -80,19 +80,28 @@ class Run(Walk):
         spec = self.approved()
         self.build(spec)
         self.commit_reviewed()
-        self.verified(spec)
-        create = self.open_pr()
-        self.assertIn("--body-file", create)
-        body = read(shlex.split(create)[-1])
+        create = self.open_pr(self.verified(spec))
+        body = read(body_file(create))
         self.assertIn("R1", body)
         self.assertIn("**pass**", body)
         code, said = self.shell("python3 " + os.path.join(SCRIPTS, "loop_gate.py") + " check pr")
         self.assertEqual(code, 0, said)
 
-        out = self.q("done", "--pr", "7", "--ci", "not-run", "--ci-detail", "no workflow")
+        out = self.run_line(create, "gh pr create")
         self.assertIn("Done.", out)
         self.assertFalse(os.path.exists(os.path.join(spec, ".run")))
         self.assertIn("PR open #7", read(spec, "run-summary.md"))
+
+    def test_the_walk_takes_this_many_commands_and_agent_calls(self):
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
+        commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))]
+        agents = [line for line in self.typed if line.startswith("RUN-LOG: ")]
+        # open, brief x3, approve, build, red, commit and lock, check-task, review, commit and verify, sealed,
+        # push and ship, pull request and done; writer, critic, builder, reviewer, verifier (no gap round)
+        self.assertEqual((len(commands), len(agents)), (14, 5), commands)
 
     def test_a_task_that_is_not_small_stops_at_the_brief(self):
         self.q("open", FEATURE, "--model-explore", "s", "--model-write", "s", "--model-review", "s", "--model-lead",

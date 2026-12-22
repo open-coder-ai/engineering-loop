@@ -30,9 +30,9 @@ def shown_path(*parts):
     return os.path.join(*parts).replace("\\", "/")
 
 
-def process(argv, cwd, timeout=600, stdin=None):
+def process(argv, cwd, timeout=600, stdin=None, env=None):
     """Start a program in a folder, hardened as every start of the loop is; return the finished process."""
-    argv, env = loop_paths.harden(argv, cwd)
+    argv, env = loop_paths.harden(argv, cwd, env)
     return subprocess.run(argv, executable=interpreter.started(argv), cwd=cwd, env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", input=stdin, check=False, timeout=timeout)
 
@@ -166,6 +166,12 @@ def open_notes(ctx):
                   if line.strip().startswith("non-blocking:")]
     notes = list(dict.fromkeys(notes))
     return f"{len(notes)}: " + "; ".join(notes) if notes else "none"
+
+
+def commit_line(ctx, names, message, then):
+    """Return the one line that stages, checks, commits and goes on; the gate's hook reads all of it."""
+    return " && ".join(["git add -- " + names, command("loop_gate.py", "check", "commit"),
+                        f"git commit -s -m '{message}'", stage_command(then)])
 
 
 def commit_specs(ctx, word, *names):

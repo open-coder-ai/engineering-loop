@@ -10,6 +10,7 @@ import tempfile
 
 import quick_context as context
 import quick_prompt
+import quick_runs
 import run_log_reply
 import quick_record
 from check_sizing import changed_files, is_test
@@ -115,7 +116,7 @@ def require_review_holds(ctx):
     changed = changed_since_review(ctx) if os.path.exists(snapshot_path(ctx)) else ["(no review was asked)"]
     if changed:
         stop(f"changed since the review was asked: check-task again ({', '.join(map(clean_text, changed))}): "
-             + context.stage_command("check-task", "--tests", "'[line]'"))
+             + context.stage_command("check-task"))
 
 
 def fix_message(ctx, name, text):
@@ -139,9 +140,16 @@ def fix_message(ctx, name, text):
 
 
 def check(args):
-    """Run every check of the task's diff; on a pass, ask for the reviewers."""
+    """Run the tests, lint and every check of the task's diff; on a pass, ask for the reviewers."""
     ctx = context.load(args.repo)
+    results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS + quick_runs.LINT)
+    ran, red = quick_runs.judge_runs(results, os.path.join(ctx.spec, ".run", "handoff", "baseline.md"))
+    if not ran and not args.tests:
+        stop("not every command could run here: run it yourself, then add --tests '[its real result line]'")
+    note = [f"{command}: {quick_runs.end(out, 3, 120, ' · ')}" for command, code, out in results if code is not None]
+    note = " · ".join(note + [] if ran else note + [args.tests])
     failed, said = checks(ctx)
+    failed, said = failed or bool(red), "\n".join([said, *red])
     print(said)
     new = context.new_since_open(ctx)
     if new:
@@ -158,10 +166,8 @@ def check(args):
                   "approve again), take the full path, or stop. Never widen it yourself.")
             return 1
         return fix_message(ctx, "fix-checks", said)
-    if not args.tests:
-        stop("--tests needs the real result line of your own run of the tests")
     unread = [line for line in said.splitlines() if line.startswith("new dependencies: NOT CHECKED")]
-    quick_prompt.agent(ctx, "review", "\n".join([args.tests, *unread]))
+    quick_prompt.agent(ctx, "review", "\n".join([note, *unread]))
     paths = [ctx.spec, ".run", "prompts", "expected"]
     expected = ["review"]
     if "security reviewer agent: yes" in said:
@@ -199,11 +205,11 @@ def save_reply(ctx, role):
 
 
 def commit_commands(ctx):
-    """Print the code commit, one command per line."""
+    """Print the one line that commits the code and starts verify."""
     print(context.NO_ATTRIBUTION)
-    print(context.command("loop_gate.py", "check", "commit"))
-    print("git add -- " + context.words(name for name in context.pending(ctx) if not is_test(name)))
-    print(f"git commit -s -m '{context.subject(ctx, 'T01 ')}'")
+    print("Commit and start verify, as one command:")
+    print(context.commit_line(ctx, context.words(name for name in context.pending(ctx) if not is_test(name)),
+                              context.subject(ctx, "T01 "), "verify"))
 
 
 def review(args):
@@ -240,6 +246,5 @@ def review(args):
     areas = quick_record.triggered(ctx.repo, ctx.base, "HEAD")
     print("review: nothing blocking" + (f" (security areas: {', '.join(areas)})" if areas else ""))
     commit_commands(ctx)
-    print(f"then: {context.stage_command('verify')}")
     return 0
 
