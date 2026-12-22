@@ -38,7 +38,6 @@ import sys
 
 import check_settings
 import loop_paths
-import model_choice
 import loop_paths_notice
 import onboard_detect
 import onboard_doctor as doctor
@@ -125,13 +124,7 @@ def diagnose(args):
 def checked(args):
     """Return the plan for a run, or raise StepFailed when an answer is missing or refused."""
     models = {group: getattr(args, f"model_{group}") for group in check_settings.GROUPS}
-    needed = ("write", "review") if args.quick else check_settings.GROUPS
-    absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
-    absent += [group for group in needed if args.quick and group not in absent
-               and not model_choice.VALUE.fullmatch(models[group])]
-    if args.quick:
-        args.first_run = True
-        models = {group: value or onboard_quick.UNSET for group, value in models.items()}
+    needed, models, absent = onboard_quick.models_given(args, models, check_settings.GROUPS)
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
@@ -198,15 +191,7 @@ def run(args):
         pushed, project_line, kept = project_repo.pushes(plan)
     except Exception as error:  # noqa: BLE001 - whatever stops a step, what it made is taken back
         left = undo.rollback()
-        print(f"onboard: failed: {error}", file=sys.stderr)
-        if plan.get("created"):
-            print(f"the private GitHub repository {plan['created']} was made and stays empty: the next run reuses it",
-                  file=sys.stderr)
-        if plan.get("project_created"):
-            print(f"the private GitHub repository {plan['project_created']} was made and stays empty: the next run "
-                  "reuses it", file=sys.stderr)
-        print("nothing was kept: " + ("nothing was made, or all of it was removed" if not left else
-              "could not remove: " + "; ".join(left) + " (remove these by hand)"), file=sys.stderr)
+        onboard_status.failed(plan, error, left)
         return 1
     if kept:
         return project_repo.stopped(kept, project_line)
@@ -217,9 +202,7 @@ def run(args):
         print("onboard: " + project_line)
     print(make.next_line(paths["settings"]))
     if args.quick:
-        if plan["remote"] != "github":
-            print("onboard: " + onboard_quick.specs_line(plan["specs"], plan["remote"] == "saved"))
-        onboard_quick.say_allow_rules()
+        onboard_quick.say_done(plan)
     return 0
 
 

@@ -9,6 +9,7 @@ import re
 import shutil
 
 import loop_paths
+import model_choice
 import onboard_detect
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
@@ -20,6 +21,25 @@ def facts():
     """Return the facts file of the quick path's setup."""
     with open(DATA, encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def models_given(args, models, groups):
+    """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
+    needs write and review only, implies --first-run, and writes the other groups as unset."""
+    needed = ("write", "review") if args.quick else groups
+    absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
+    if args.quick:
+        absent += [group for group in needed if group not in absent and not model_choice.VALUE.fullmatch(models[group])]
+        args.first_run = True
+        models = {group: value or UNSET for group, value in models.items()}
+    return needed, models, absent
+
+
+def say_done(plan):
+    """Print what follows a quick setup: where the specs are and the allow rules a person may add."""
+    if plan["remote"] != "github":
+        print("onboard: " + specs_line(plan["specs"], plan["remote"] == "saved"))
+    say_allow_rules()
 
 
 def python_word():
