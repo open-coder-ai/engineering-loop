@@ -31,7 +31,7 @@ def script_texts(args):
     """Return sed's script texts, or None when together they are longer than the gate follows."""
     import gate_programtext  # here: it imports the modules that import this one
     texts = gate_programtext.program_text("sed", args)
-    return None if sum(len(word) for word in args if word in texts) > LONGEST else texts  # texts also holds their pieces
+    return None if sum(len(word) for word in args if word in texts) > LONGEST else texts  # texts holds pieces too
 
 
 def acts(args):
