@@ -118,15 +118,15 @@ def open_run(args):
     """Steps 0 to 1: settings, models, feature, branch, the quick record and the guardrails."""
     import loop_paths
     repo = git(args.repo, "rev-parse", "--show-toplevel").strip()
+    refused = verify_checkout.submodule_refusal(repo)
+    if refused:
+        stop(refused)
     if not onboard_quick.set_up(repo):
         return onboard_quick.offer(repo, args.feature)
     code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
     if code:
         stop(out.strip().removeprefix("error: ") + "\nThe settings file is the person's: tell them what it lacks, "
              "then run open again")
-    refused = verify_checkout.submodule_refusal(repo)
-    if refused:
-        stop(refused)
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, args.feature)
     models = person_models(args, spec, paths["settings"])

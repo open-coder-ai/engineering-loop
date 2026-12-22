@@ -111,6 +111,18 @@ class NoSetup(Machine):
         self.assertFalse(os.path.exists(self.specs))
         self.assertFalse(os.path.exists(self.home))
 
+    def test_a_project_with_submodules_hears_that_before_any_setup_question(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        out = self.q("open", FEATURE, code=2)
+        self.assertIn("submodules are not supported", out)
+        self.assertNotIn("onboard.py", out)
+        self.assertNotIn("Send the person", out)
+        self.assertFalse(os.path.exists(self.specs))
+        self.assertFalse(os.path.exists(self.home))
+        self.assertEqual(self.git("branch", "--list", "loop/*").strip(), "")
+
     def test_the_command_refuses_a_model_nobody_filled_in(self):
         out = self.q("open", FEATURE, code=1)
         line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
