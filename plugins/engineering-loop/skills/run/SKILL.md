@@ -11,6 +11,8 @@ Input: $ARGUMENTS
 **Quick path (opt-in).** With `--quick`, or a first message that asks for the quick path, do not load the rules skill
 or follow anything below: read `${CLAUDE_SKILL_DIR}/../rules/quick-path.md` and follow only it. Without that opt-in,
 never take it.
+A project with no setup needs no other skill there: the quick path's `open` prints the one setup command and the one
+message to send first.
 
 You are the **orchestrator agent**. Load the `engineering-loop:rules` skill first and follow it throughout.
 

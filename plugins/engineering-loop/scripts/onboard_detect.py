@@ -42,8 +42,8 @@ def holds(root, rule):
     return rule["file"] if os.path.exists(os.path.join(root, rule["file"])) else None
 
 
-def run_once(command, root, seconds):
-    """Run a command once in the repo; return (passed, one line saying how it ended)."""
+def run_once(command, root, seconds, tail=None):
+    """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:
         done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False)
@@ -51,6 +51,8 @@ def run_once(command, root, seconds):
         return False, f"did not finish in {seconds} seconds"
     except OSError as error:
         return False, f"could not start: {error}"
+    if tail is not None:
+        tail += [line[:160] for line in (done.stdout + done.stderr).strip().splitlines()[-5:]]
     if done.returncode == 0:
         return True, "passed"
     last = ((done.stderr or done.stdout).strip().splitlines() or [""])[-1][:120]

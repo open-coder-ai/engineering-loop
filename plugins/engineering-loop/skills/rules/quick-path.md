@@ -55,12 +55,13 @@ one). When your own session passes 150,000 tokens (where reported), start no age
 `handoff`. A resumed run starts with `quick_step.py status`.
 
 ## 1. Open
-`Q open [feature] --model-explore [m] --model-write [m] --model-review [m] --model-lead [m]`
-The person names every model; never pick one (a flag or the settings file's Models line counts as their answer). Ask
-once for the missing ones. `[feature]` is a short name they confirm (`--no-questions`: propose one and mark it assumed;
-an issue: `issue-[n]`); never add a suffix to a taken name. For an issue add `--issue [n]`: it checks the author and
-scrubs the text; do not read the issue yourself. Tell the person what the guardrails lines say, and name any Chock
-plugin your tool lists; never install Chock. Specs, settings and working files live in the specs repo only.
+`Q open [feature]`, adding `--model-write [m] --model-review [m]` only when the person named them; never pick one.
+`[feature]` is a short name they confirm (`--no-questions`: propose one and mark it assumed; an issue: `issue-[n]`);
+never add a suffix to a taken name. No setup yet: it prints one message for the person and one command; send that
+message as your only question, then run the command with their answer and open again (`--no-questions`: stop).
+For an issue add `--issue [n]`: it checks the author and scrubs the text; do not read the issue yourself. Tell the
+person what the guardrails lines say, and name any Chock plugin your tool lists; never install Chock. Specs, settings
+and working files live in the specs repo only.
 
 ## 2. Brief
 `Q brief`, again after each step it prints: the writer agent writes `spec.md` and `plan.md`, the size rule is enforced,

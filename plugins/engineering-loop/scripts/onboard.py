@@ -6,6 +6,7 @@ Usage: onboard.py status [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
                       [--runs N] [--tokens N|none]
+                      [--quick [--test-command C] [--save-failing]]
                       [--chock repo|agent|both|none] [--git-hooks yes|no]
 
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
@@ -17,7 +18,7 @@ step records how to undo itself: when one fails, everything this run made is rem
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
 choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
-mandatory and never assumed.
+mandatory and never assumed; --quick (the quick path's setup, after its one message) needs only write and review.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -37,6 +38,7 @@ import sys
 
 import check_settings
 import loop_paths
+import model_choice
 import loop_paths_notice
 import onboard_detect
 import onboard_doctor as doctor
@@ -44,6 +46,7 @@ import onboard_first
 import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
+import onboard_quick
 import onboard_remote as remote
 import onboard_resume
 import onboard_status
@@ -122,10 +125,16 @@ def diagnose(args):
 def checked(args):
     """Return the plan for a run, or raise StepFailed when an answer is missing or refused."""
     models = {group: getattr(args, f"model_{group}") for group in check_settings.GROUPS}
-    absent = [group for group, value in models.items() if (value or "").strip().lower() in ("", "inherit", "unset")]
+    needed = ("write", "review") if args.quick else check_settings.GROUPS
+    absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
+    absent += [group for group in needed if args.quick and group not in absent
+               and not model_choice.VALUE.fullmatch(models[group])]
+    if args.quick:
+        args.first_run = True
+        models = {group: value or onboard_quick.UNSET for group, value in models.items()}
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
-                              "for each of explore, write, review and lead (never assumed, `inherit` is no answer)")
+                              f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
     if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
         args.remote = "local"  # the first-run default: a local specs repo, changeable later
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
@@ -144,7 +153,7 @@ def checked(args):
                                   "your own terminal, or pass --specs <a clone with an ssh remote> and leave out "
                                   "--project-remote github")
     plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
-                hooks=args.git_hooks == "yes", branch="main")
+                hooks=args.git_hooks == "yes", branch="main", quick=args.quick)
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
@@ -207,6 +216,10 @@ def run(args):
     if project_line:
         print("onboard: " + project_line)
     print(make.next_line(paths["settings"]))
+    if args.quick:
+        if plan["remote"] != "github":
+            print("onboard: " + onboard_quick.specs_line(plan["specs"], plan["remote"] == "saved"))
+        onboard_quick.say_allow_rules()
     return 0
 
 

@@ -3,6 +3,7 @@ import sys
 
 import onboard_detect
 import onboard_make as make
+import onboard_quick
 
 
 def tokens(args):
@@ -11,7 +12,10 @@ def tokens(args):
 
 
 def detected(plan, args):
-    """Return what --first-run found (the commands run only with --try-commands), printed; None without --first-run."""
+    """Return what --first-run found (the commands run only with --try-commands), printed; None without --first-run.
+    With --quick the test and lint commands run once, the yes to the setup message being the yes to run them."""
+    if args.quick:
+        return onboard_quick.detected(plan, args)
     return onboard_detect.detect_and_say(plan["root"], plan["branch"], args.try_commands) if args.first_run else None
 
 
@@ -36,4 +40,9 @@ def add(commands, run_parser, project):
                             "command is run once), mark each default as changeable, default the specs to a local repo")
     run_parser.add_argument("--try-commands", action="store_true", help="with --first-run, run each detected test and "
                             "lint command once (only after the person said yes)")
+    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: only --model-write and "
+                            "--model-review are needed; implies --first-run; the test command runs once")
+    run_parser.add_argument("--test-command", help="with --quick: the command that runs the tests")
+    run_parser.add_argument("--save-failing", action="store_true", help="with --quick: save the test command though "
+                            "it fails today (the person saw the result and said so)")
     return det
