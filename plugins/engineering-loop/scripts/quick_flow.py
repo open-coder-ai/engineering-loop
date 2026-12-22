@@ -1,0 +1,181 @@
+"""The quick path's stage commands up to the build: brief, build, red, lock (reached through quick_step.py).
+
+Each works out paths and flags from the record, does the loop's own bookkeeping and prints what the lead does next.
+None commits or pushes in the production repo and none takes a person's step: the lead runs those commands, where the
+gate reads them.
+"""
+import json
+import os
+import re
+
+import check_coverage_quick as critic
+import quick_build
+import quick_context as context
+import quick_prompt
+import quick_record
+from gate_base import git
+from loop_md import read_text, section, stop, write_atomic
+
+
+def critic_reply(ctx):
+    """Save the critic's reply as critic-review.json and seal it; a reply that is not its JSON is never saved."""
+    path = quick_prompt.reply_path(ctx, "critic")
+    text = read_text(path).strip()
+    found = re.search(r"\{.*\}", text, re.DOTALL)
+    try:
+        review = json.loads(found.group(0) if found else "")
+        critic.parse(review)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
+             "Send the same critic agent this line (SendMessage), write its new reply to that file, run brief again")
+    write_atomic(critic.review_path(ctx.spec), json.dumps(review) + "\n")
+    os.remove(path)
+    code, out = context.run("check_coverage.py", ctx.spec, "--seal-critic", repo=ctx.repo)
+    if code:
+        stop(out.strip())
+
+
+def current_review(ctx):
+    """Say whether critic-review.json is sealed to the spec and plan as they are now."""
+    path = critic.review_path(ctx.spec)
+    if not os.path.exists(path):
+        return False
+    try:
+        held = json.loads(read_text(path))
+        return all(held.get(key) == value for key, value in critic.hashes(ctx.spec).items())
+    except (ValueError, AttributeError):
+        return False
+
+
+def brief(args):
+    """Writer, enforced size, critic (sealed), one fix round, then what the person approves."""
+    ctx = context.load(args.repo)
+    request = os.path.join(ctx.spec, ".run", "request.md")
+    if not all(os.path.exists(os.path.join(ctx.spec, name)) for name in ("spec.md", "plan.md")):
+        if not os.path.exists(request):
+            stop(f"write the request to {context.shown_path(request)} first")
+        quick_prompt.agent(ctx, "writer")
+        print(f"If it replies `not quick: [reason]`, tell the person as below. Else: {context.stage_command('brief')}")
+        return 0
+    code, out = context.run("check_size.py", ctx.spec, "--stage", "plan", "--quick", repo=ctx.repo)
+    if code:
+        print(out.strip())
+        full = context.command("quick_record.py", "full", context.shown_path(ctx.spec), "--by", "[name]")
+        print("NOT SMALL. Tell the person these reasons in plain words, offer the full path and wait. Never switch "
+              "silently, never trim the request. Only on their 'full path', run on its own (their Allow): " + full
+              + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
+        return 1
+    if not current_review(ctx):
+        if not os.path.exists(quick_prompt.reply_path(ctx, "critic")):
+            quick_prompt.agent(ctx, "critic")
+            print(f"then: {context.stage_command('brief')}")
+            return 0
+        critic_reply(ctx)
+    code, out = context.run("check_coverage.py", ctx.spec, "--quick", repo=ctx.repo)
+    if code:
+        return brief_findings(ctx, out)
+    context.commit_specs(ctx, "plan", "spec.md", "plan.md")
+    context.progress(ctx, "plan")
+    show(ctx)
+    return 0
+
+
+def brief_findings(ctx, out):
+    """Send the findings back to the writer once; what is left goes to the person."""
+    print(out.strip())
+    if context.events(ctx, "fix-round", stage="spec"):
+        print("The one fix round is used. Show the person these findings with the brief and ask: they change the "
+              "brief, take the full path, or stop. Approval is refused while a finding holds.")
+        return 1
+    context.record(ctx, "fix-round", "--stage", "spec")
+    path = os.path.join(ctx.spec, ".run", "prompts", "writer-fix.md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, f"The checks found this in your spec.md and plan.md. Fix only these, inside the request:\n{out}")
+    print(f"Send the same writer agent (SendMessage): Read {context.shown_path(path)} and do it.\n"
+          f"then: {context.stage_command('brief')}")
+    return 1
+
+
+def show(ctx):
+    """Print what the person approves, and the one command that records it."""
+    spec_text = read_text(os.path.join(ctx.spec, "spec.md"))
+    plan_text = read_text(ctx.plan)
+    print("THE BRIEF. Show the person all of it, in plain words:")
+    for title in ("Goal", "Requirements", "Not doing", "Assumed"):
+        held = [line for line in section(spec_text, title) if line.strip()]
+        if held:
+            print(f"## {title}", *held, sep="\n")
+    files = sorted(set().union(*(quick_build.listed(plan_text, task) for task in quick_build.plan_tasks(plan_text))))
+    print("## Files declared", *files, sep="\n")
+    print("Then run on its own, as one command and with their name (the permission prompt is their approval):")
+    print(context.command("check_backlog.py", "approve", context.shown_path(ctx.spec), "--by", "[name]"))
+    print(f"Nothing is built before it. An edit of spec.md or plan.md voids it: run brief again.\n"
+          f"after their Allow: {context.stage_command('build')}")
+
+
+def build(args):
+    """The approved brief to the builder's tests: extract, baseline, prompt."""
+    ctx = context.load(args.repo)
+    refused = quick_record.approval_findings(ctx.spec)
+    if refused:
+        stop("REFUSED: " + "; ".join(refused))
+    code, out = context.run("render_task_extract.py", ctx.spec, "--task", "T01", repo=ctx.repo)
+    if code:
+        stop(out.strip())
+    context.progress(ctx, "build")
+    baseline = os.path.join(ctx.spec, ".run", "handoff", "baseline.md")
+    if not os.path.exists(baseline):
+        os.makedirs(os.path.dirname(baseline), exist_ok=True)
+        print(f"Baseline first: run the whole suite ({context.setting(ctx.settings, 'Unit tests')}, and the other test "
+              f"commands of the settings file). With the Write tool put each failing test's name and failing line, or "
+              f"`none`, in {context.shown_path(baseline)}. A test red there is pre-existing, never a task's fault.\n"
+              f"then: {context.stage_command('build')}")
+        return 0
+    quick_prompt.agent(ctx, "tests")
+    print("Then run the new tests yourself: each must fail because the behaviour is missing, not from setup. Per "
+          "test:\n" + context.stage_command("red", "--test", "[file::name]", "--output", "'[its failing line]'")
+          + "\n(a new package: the builder writes stubs; add --stub [file] and commit them first, alone, "
+          "`stub: " + ctx.feature + " T01 stubs`. An `Unchanged:` pin test has no red run.)\n"
+          f"then commit the tests: {context.stage_command('lock')}")
+    return 0
+
+
+def red(args):
+    """Record one red run."""
+    ctx = context.load(args.repo)
+    stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
+    context.record(ctx, "red", "--task", "T01", "--test", args.test, "--output", args.output, *stubs,
+                   "--repo", ctx.repo)
+    print(f"red run recorded for {args.test}")
+    return 0
+
+
+def lock(args):
+    """Print the tests commit; once it is made, lock it and hand the builder part 2."""
+    ctx = context.load(args.repo)
+    subject = git(ctx.repo, "log", "-1", "--format=%s", f"{ctx.base}..HEAD").strip()
+    pending = context.pending(ctx)
+    if pending or "T01 tests:" not in subject:
+        print("Commit the tests alone (no production code), each command on its own:")
+        print(context.command("loop_gate.py", "check", "commit"))
+        print("git add -- " + (context.words(pending) or "[the test files]"))
+        print(f"git commit -s -m 'test: {ctx.feature} T01 tests: {context.title(ctx)}'")
+        print(f"then: {context.stage_command('lock', '[--also fixture-or-runner-config]', '[--pin file]')}")
+        return 0
+    words = [word for name in args.also or () for word in ("--also", name)]
+    words += [word for name in args.pin or () for word in ("--pin", name)]
+    code, out = context.run("check_tests_locked.py", "lock", ctx.spec, "--task", "T01", "--commit",
+                            context.head(ctx.repo), *words, repo=ctx.repo)
+    print(out.strip())
+    if code:
+        return code
+    context.commit_specs(ctx, "T01 tests locked", "tests-lock.json")
+    path = os.path.join(ctx.spec, ".run", "prompts", "code.md")
+    write_atomic(path, "\n".join([
+        f"Your tests are committed and locked at {context.head(ctx.repo)}. Part 2: the code. Never touch the tests; "
+        "say TEST DISPUTE if one is wrong, PLAN GAP (one question) if the plan is silent or wrong.",
+        quick_prompt.plan_packs(ctx, ["Code"])]) + "\n")
+    print(f"Send the same builder agent (SendMessage): Read {context.shown_path(path)} and do it.")
+    print("Then run the task's tests, the whole suite, lint and types yourself.\n"
+          f"then: {context.stage_command('check-task', '--tests', chr(39) + '[the run`s own result line]' + chr(39))}")
+    return 0

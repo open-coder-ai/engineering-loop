@@ -36,9 +36,11 @@ LEFT = "critic-review.left.json"  # where `full` sets the critic's review aside
 
 
 def is_brief(path):
-    """Say whether a folder is a quick brief: spec.md, plan.md and a critic review, and no split or project files."""
+    """Say whether a folder is a quick brief: spec.md, plan.md and a critic review, and no split or project files.
+    A reserved feature folder (feature.md) is one only when `start` recorded it."""
     return all(os.path.isfile(os.path.join(path, name)) for name in ("spec.md", "plan.md", ".run/critic-review.json")) \
-        and not any(os.path.exists(os.path.join(path, name)) for name in ("split.md", "feature.md", "brief.md"))
+        and not any(os.path.exists(os.path.join(path, name)) for name in ("split.md", "brief.md")) \
+        and (not os.path.exists(os.path.join(path, "feature.md")) or bool(entry(path, STARTED)))
 
 
 def entry(spec_dir, key):

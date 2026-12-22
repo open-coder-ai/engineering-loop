@@ -1,0 +1,169 @@
+"""The quick path's build checks and task review: check, review (reached through quick_step.py).
+
+`check` runs every script check of the task's diff in one call and, when they hold, asks for the reviewers. `review`
+saves their replies (run-log hook's copy), lists what blocks and, when nothing does, prints the commit commands.
+"""
+import json
+import os
+
+import project_guard
+import quick_context as context
+import quick_prompt
+import quick_record
+from check_sizing import changed_files, is_test
+from collect_run_summary_findings import blocking_lines
+from loop_md import clean_text, is_build_output, read_text, stop, tracked_at, write_atomic
+
+ROUNDS = 3
+
+
+def diff_files(ctx):
+    """Return the run's changed files, build output left out."""
+    held = tracked_at(ctx.repo)
+    return sorted(name for name in changed_files(ctx.repo, ctx.base, None) if not is_build_output(name, tracked=held))
+
+
+def guard_scan(ctx, repo):
+    """Return the guard scan call the preflight's Packs segment asks for, as build step 5a does; none without one."""
+    path = os.path.join(ctx.spec, "preflight.md")
+    if not os.path.exists(path) or "Guard scan: off" in read_text(path):
+        return []
+    chosen = project_guard.read_packs(read_text(path))
+    if chosen is None:
+        with open(project_guard.INDEX, encoding="utf-8") as handle:
+            chosen = [pack["id"] for pack in json.load(handle)["packs"]]
+    scan = ("guard_scan.py", "scan", "--repo", repo, "--base", ctx.base, "--head", "HEAD", "--packs", ",".join(chosen))
+    return [scan] if chosen else []
+
+
+def checks(ctx):
+    """Return (failed, the text of every check): the four task checks, the quick path's own, sizing, new packages."""
+    calls = [
+        ("check_task.py", ctx.spec, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
+        ("quick_build.py", "check", ctx.spec, "--repo", ctx.repo, "--base", ctx.base),
+        ("check_sizing.py", ctx.plan, "T01", "--quick", "--base", ctx.base, "--repo", ctx.repo),
+        ("check_new_dependencies.py", ctx.plan, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
+    ]
+    calls += guard_scan(ctx, ctx.repo)
+    failed, said = False, []
+    for script, *words in calls:
+        code, out = context.run(script, *words, repo=ctx.repo)
+        failed = failed or bool(code)
+        said.append(out.strip())
+    return failed, "\n".join(said)
+
+
+def fix_message(ctx, name, text):
+    """Write a fix round's inputs and print whom to send it to; return 1. After ROUNDS rounds, stop and ask."""
+    done = len(context.events(ctx, "fix-round", stage="build", task="T01"))
+    if done >= ROUNDS:
+        print(f"{ROUNDS} fix rounds are used. Stop and ask the person in plain words (what failed, what was tried).")
+        return 1
+    context.record(ctx, "fix-round", "--stage", "build", "--task", "T01")
+    path = os.path.join(ctx.spec, ".run", "prompts", f"{name}.md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, "Fix only this. Run the failing check first; write Cause:, Evidence: and Not the cause: lines "
+                       "in impl-notes.md. Never touch a locked test; add nothing the plan does not have.\n"
+                       f"A blocking [behaviour] finding gets its new test first (tests only, then stop).\n{text}\n")
+    if done == ROUNDS - 1:
+        quick_prompt.agent(ctx, "tests", context.shown_path(path))
+        print("This is the last round: a new builder, not the earlier one.")
+    else:
+        print(f"Send the same builder agent (SendMessage): Read {context.shown_path(path)} and do it.")
+    return 1
+
+
+def check(args):
+    """Run every check of the task's diff; on a pass, ask for the reviewers."""
+    ctx = context.load(args.repo)
+    failed, said = checks(ctx)
+    print(said)
+    if failed:
+        code, out = context.run("collect_run_summary.py", "fingerprint", ctx.spec, "--task", "T01", repo=ctx.repo,
+                                stdin=said)
+        if code == 1:
+            print("Same failure as the last round: stop and ask the person.")
+            return 1
+        if "UNDECLARED" in said or "does not declare" in said:
+            print("More than the brief: stop and ask the person. They change the brief (writer edits; critic, seal, "
+                  "approve again), take the full path, or stop. Never widen it yourself.")
+            return 1
+        return fix_message(ctx, "fix-checks", said)
+    if not args.tests:
+        stop("--tests needs the real result line of your own run of the tests")
+    quick_prompt.agent(ctx, "review", args.tests)
+    paths = [ctx.spec, ".run", "prompts", "expected"]
+    expected = ["review"]
+    if "security reviewer agent: yes" in said:
+        quick_prompt.agent(ctx, "security")
+        print("Start both in one message; give neither the other's findings.")
+        expected.append("security")
+    write_atomic(os.path.join(*paths), " ".join(expected) + "\n")
+    print(f"then: {context.stage_command('review')}")
+    return 0
+
+
+def save_reply(ctx, role):
+    """Save a reviewer's reply as its findings file; return the file. A refused or missing reply stops here, and
+    nothing is saved: the reply file stays to be read and the same agent answers again."""
+    path = quick_prompt.target_path(ctx, role)
+    reply = quick_prompt.reply_path(ctx, role)
+    if os.path.exists(path) and not os.path.exists(reply):
+        return path
+    if not os.path.exists(reply):
+        stop(f"no reply of the {role} agent is saved ({context.shown_path(reply)}): it ran in the background or this "
+             "tool has no run-log hook. Ask the same agent for its whole reply again (SendMessage), write it there "
+             "unchanged, and run this command again")
+    code, out = context.run("collect_run_summary.py", "save-findings", ctx.spec, path, "--file", reply,
+                            repo=ctx.repo)
+    print(out.strip())
+    if code:
+        stop(f"REFUSED: nothing saved. The reply is {context.shown_path(reply)}; send the same {role} agent the "
+             "refusal above (SendMessage), write its corrected reply to that file, run this command again")
+    os.remove(reply)
+    return path
+
+
+def commit_commands(ctx):
+    """Print the code commit, one command per line."""
+    print(context.command("loop_gate.py", "check", "commit"))
+    print("git add -- " + context.words(name for name in context.pending(ctx) if not is_test(name)))
+    print(f"git commit -s -m '{context.subject(ctx, 'T01 ')}'")
+
+
+def review(args):
+    """Save the reviewers' replies; route what blocks, or print the commit commands."""
+    ctx = context.load(args.repo)
+    if args.reproduced is not None:
+        context.record(ctx, "finding-check", "--task", "T01", "--reproduced", str(args.reproduced),
+                       "--security-routed", str(args.security_routed or 0), "--sent-back", str(args.sent_back or 0))
+        return 0
+    roles = read_text(os.path.join(ctx.spec, ".run", "prompts", "expected")).split()
+    files = [save_reply(ctx, role) for role in roles]
+    blocking = [(path, row) for path in files for row in blocking_lines(read_text(path))]
+    if args.fix:
+        if not blocking:
+            stop("nothing blocks")
+        return fix_message(ctx, "fix-review", "Findings files:\n" + "\n".join(
+            sorted({context.shown_path(path) for path, _ in blocking})))
+    if blocking:
+        for path, row in blocking:
+            print(f"{os.path.basename(path)}: {clean_text(row)}")
+        seen = os.path.join(ctx.spec, ".run", "prompts", "blocking")
+        earlier = [line.split("\t", 1) for line in read_text(seen).splitlines()] if os.path.exists(seen) else []
+        now = [(os.path.basename(path), row) for path, row in blocking]
+        if any(row == was and name != file for name, row in now for file, was in earlier):
+            print("The same blocking finding came back: stop and ask the person.")
+            return 1
+        write_atomic(seen, "".join(f"{name}\t{row}\n" for name, row in now))
+        print("Test each: run what it cites, or read the cited line. A security finding is routed either way and never "
+              "sent back. Record the batch, then route:")
+        print(context.stage_command("review", "--reproduced", "[n]", "--security-routed", "[n]", "--sent-back", "[n]"))
+        print(f"{context.stage_command('review', '--fix')}   then, once fixed: check-task, review again")
+        return 1
+    areas = quick_record.triggered(ctx.repo, ctx.base, "HEAD")
+    print("review: nothing blocking" + (f" (security areas: {', '.join(areas)})" if areas else ""))
+    commit_commands(ctx)
+    print(f"then: {context.stage_command('verify')}")
+    return 0
+

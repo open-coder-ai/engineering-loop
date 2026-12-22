@@ -9,7 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.128.
+Version 0.3.129.
+
+- A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
+  lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
+  loads. `quick_step.py` has one command per stage (`open`, `brief`, `build`, `red`, `lock`, `check-task`, `review`,
+  `verify`, `sealed`, `evidence`, `ship`, `ci`, `done`, `status`): each works out paths and flags from the record,
+  writes the sub-agent's inputs to a file and prints the next step. None commits or pushes in the production repo or
+  takes a person's step. On a quick run the Agent hook saves what a read-only agent returns, so the lead does not type
+  it again; a refused or missing reply is never read as a clean result.
+- Fix: `check_backlog.py approve` refused every quick brief in a reserved feature folder, because the folder holds
+  `feature.md`. A folder that `quick_record.py start` recorded is now taken as a brief.
 
 - A standalone dry run no longer refuses the verifier's steps after `dry_run.py exec verify_checkout.py prepare`: the
   checkout is now recorded in the person's loop home, where the hand-driven session's gate hook and a direct
