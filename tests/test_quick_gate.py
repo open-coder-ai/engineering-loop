@@ -33,6 +33,10 @@ class Gate(Walk):
         self.build(spec)
         write(self.repo, "specs/001-login/spec.md", "# Login\n")
         code, out = self.check()
+        self.assertNotIn("specs/001-login/spec.md", out)  # untracked: the person's own
+        self.assertEqual(code, 0, out)
+        self.git("add", "specs/001-login/spec.md")
+        code, out = self.check()
         self.assertEqual(code, 1, out)
         self.assertIn("specs/001-login/spec.md", out)
         self.assertNotIn("loop files", out)
