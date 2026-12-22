@@ -72,7 +72,7 @@ def sealed_now(spec_dir, by):
     try:
         seal(spec_dir)
     except CannotJudge as error:
-        if by == "stop":
+        if by == "late":
             note(spec_dir, late=f"table not sealed: {error}")
         return f"table not sealed: {error}"
     note(spec_dir, sealed=text_sha256(os.path.join(spec_dir, "verify.md")), by=by, armed=None)
@@ -103,7 +103,7 @@ def findings(spec_dir, commit):
                 f"{AGAIN}."]
     if not record.get("sealed"):
         if record.get("awaiting"):
-            return ["no seal yet: the verifier was moved to the background. Wait for its completion notice, then run "
+            return ["no seal yet: the verifier still runs in the background. Wait for its completion notice, then run "
                     "`sealed` again; do not start another verifier. Only if the notice has come and this still says "
                     f"so, {AGAIN}."]
         if record.get("late"):

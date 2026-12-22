@@ -1,7 +1,8 @@
-"""A quick run's sub-agent that the client moved to the background: what its end still does, heard on `SubagentStop`.
+"""A quick run's sub-agent that the client moved to the background: what its end still does.
 
-The Agent hook's `post` sees only the move, with the agent's id; that id is kept in the loop's home. Its stop then
-seals the verifier's table, or saves a read-only agent's report, once, and only for the latest agent of its kind.
+The Agent hook's `post` sees only the move, with the agent's id, which is noted for the repository. When the lead next
+runs a stage command, the gate's `PreToolUse` hook calls at_stage(): an agent the client has reported as completed has
+its verifier's table sealed, or its report saved, once, and only the latest agent of its kind.
 """
 import os
 
@@ -10,19 +11,15 @@ import quick_record
 import quick_seal
 import run_log_background as back
 import run_log_reply
-from run_log_notice import blocks
+from onboard_rules import facts
+from run_log_notice import blocks, notices
 
-KEY = "quick_late"
+KEY, HERE = "quick_late", "quick_late_run"
 VERIFIER = "verifier-agent"
 
 
-def slot(agent):
-    """Return the name a background agent is kept under in the loop's home."""
-    return os.path.join(loop_paths.home(), "late", agent)
-
-
 def latest(spec_dir):
-    """Return {reply file: [agent id, said]} of the read-only agents now in the background."""
+    """Return {reply file: [agent id, said, RUN-LOG fields]} of the read-only agents now in the background."""
     return quick_record.entry(spec_dir, KEY) or {}
 
 
@@ -43,12 +40,17 @@ def running(spec_dir, name):
     held = latest(spec_dir)
     if name not in held or held[name][1]:
         return False
-    quick_record.save(spec_dir, KEY, {**held, name: [held[name][0], True]})
+    quick_record.save(spec_dir, KEY, {**held, name: [held[name][0], True, held[name][2]]})
     return True
 
 
+def top(folder):
+    """Return the repository a folder is in, or the folder."""
+    return loop_paths.git(folder, "rev-parse", "--show-toplevel") or folder
+
+
 def awaited(call, spec_dir, agent):
-    """Say whether the call is the verifier the last `verify` printed, and if so wait for that agent's stop."""
+    """Say whether the call is the verifier the last `verify` printed, and if so wait for that agent's end."""
     record = quick_seal.held(spec_dir)
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     if record.get("sealed") or record.get("armed") != str(call.get("tool_use_id") or "") \
@@ -67,14 +69,27 @@ def moved(call, spec_dir, fields):
     if fields.get("agent") == VERIFIER:
         if not agent or not awaited(call, spec_dir, agent):
             return "verifier launched in the background, so its table is not sealed"
+        said = "the verifier is in the background; `sealed` seals its table once it has ended"
     elif agent and fields.get("agent") in run_log_reply.REPLIES:
-        quick_record.save(spec_dir, KEY, {**latest(spec_dir), name_of(fields): [agent, False]})
+        quick_record.save(spec_dir, KEY, {**latest(spec_dir), name_of(fields): [agent, False, fields]})
+        said = "its report is taken up by the next stage command after it ends"
     else:
         return ""
-    quick_record.save(slot(agent), KEY, {"spec": spec_dir, "fields": fields})
-    if fields["agent"] == VERIFIER:
-        return "the verifier is in the background; its table is sealed when it stops"
-    return "its end is taken up when it stops"
+    quick_record.save(top(call.get("cwd") or "."), HERE, {"spec": spec_dir})
+    return said
+
+
+def ending(path, agent):
+    """Return the status of the client's own completion notice of an agent, or '' while there is none."""
+    lines = back.read_transcript(path)[0]
+    return next((one["status"] for one in reversed(notices(lines)) if one["task"] == agent), "")
+
+
+def messaged(path, agent):
+    """Say whether the lead sent the agent a message, read from the session transcript."""
+    return any(block.get("type") == "tool_use" and block.get("name") == "SendMessage"
+               and isinstance(block.get("input"), dict) and str(block["input"].get("to", "")).endswith(agent)
+               for row in run_log_reply.rows(path) for block in blocks(row))
 
 
 def written(transcript, path):
@@ -89,54 +104,64 @@ def written(transcript, path):
     return found
 
 
-def seal_late(spec_dir, agent, transcript, wrote):
-    """The verifier that was moved to the background stopped: seal the table it wrote, once; return the words.
+def said_last(transcript):
+    """Return the last text a sub-agent wrote, for a client with no hand-back call."""
+    found = ""
+    for row in run_log_reply.rows(transcript):
+        if row.get("type") == "assistant":
+            found = "\n".join(str(block.get("text")) for block in blocks(row) if block.get("type") == "text") or found
+    return found.strip()
+
+
+def seal_late(spec_dir, path):
+    """The verifier that was moved to the background has ended: seal the table it wrote, once; return the words.
 
     Meanwhile the lead was free to write, so the table is sealed only as the verifier's own transcript last wrote it,
-    and not when the lead sent it a message (wrote)."""
+    byte for byte, and not when the lead sent it a message."""
     record = quick_seal.held(spec_dir)
-    if record.get("sealed") or record.get("awaiting") != agent:
+    agent = record.get("awaiting")
+    status = ending(path, agent) if agent and not record.get("sealed") else ""
+    if not status:
         return ""
-    quick_seal.note(spec_dir, awaiting=None)
+    quick_seal.note(spec_dir, awaiting=None)  # one look: what it finds stands until a new `verify`
     table = os.path.join(spec_dir, "verify.md")
-    why = "the verifier was sent a message while it ran" if wrote else ""
+    why = f"the verifier ended as {status}" if status not in back.COMPLETED else \
+        "the verifier was sent a message" if messaged(path, agent) else ""
     if not why:
+        wrote = written(run_log_reply.agent_transcript(path, agent), table)
         try:
-            with open(table, encoding="utf-8") as handle:
-                same = handle.read() == written(transcript, table)
+            with open(table, "rb") as handle:
+                same = isinstance(wrote, str) and handle.read() == wrote.encode("utf-8")
         except OSError:
             same = False
         why = "" if same else "verify.md is not the file the verifier wrote with the Write tool"
     if why:
         quick_seal.note(spec_dir, late=why)
         return f"table not sealed: {why}"
-    return quick_seal.sealed_now(spec_dir, "stop")
+    return quick_seal.sealed_now(spec_dir, "late")
 
 
-def messaged(path, agent):
-    """Say whether the lead sent the agent a message, read from the session transcript."""
-    return any(block.get("type") == "tool_use" and block.get("name") == "SendMessage"
-               and isinstance(block.get("input"), dict) and str(block["input"].get("to", "")).endswith(agent)
-               for row in run_log_reply.rows(path) for block in blocks(row))
+def save_late(spec_dir, path):
+    """Save the report of each background reviewer or critic that has ended; return the lines."""
+    said = []
+    for name, (agent, _, fields) in latest(spec_dir).items():
+        status = ending(path, agent)
+        if not status:
+            continue
+        forget(spec_dir, name)
+        transcript = run_log_reply.agent_transcript(path, agent)
+        if status in back.COMPLETED:
+            text = run_log_reply.handed_back(transcript) or said_last(transcript)
+            said += run_log_reply.save(fields, text, transcript)
+    return said
 
 
-def stop(call):
-    """A sub-agent stopped: seal or save for it when it is one this run waits for; return the lines to show."""
-    agent = call.get("agent_id")
-    if not isinstance(agent, str) or not run_log_reply.SAFE_ID.fullmatch(agent):
-        return []
-    held = quick_record.entry(slot(agent), KEY)
-    if not held or str(call.get("agent_type", "")).split(":")[-1] != held["fields"]["agent"]:
-        return []
-    quick_record.save(slot(agent), KEY, None)  # once: a second stop, or the agent resumed, finds nothing
-    spec, fields = held["spec"], held["fields"]
-    transcript = run_log_reply.agent_transcript(call.get("transcript_path"), agent)
-    if fields["agent"] == VERIFIER:
-        said = seal_late(spec, agent, transcript, messaged(call.get("transcript_path"), agent))
-        return [said] if said else []
-    name = name_of(fields)
-    if latest(spec).get(name, [None])[0] != agent:
-        return []
-    forget(spec, name)
-    text = run_log_reply.handed_back(transcript) or str(call.get("last_assistant_message") or "").strip()
-    return run_log_reply.save(fields, text, transcript)
+def at_stage(payload, command, repo):
+    """The gate's hook lets a command through that names the stage commands: take up what has ended meanwhile."""
+    path = payload.get("transcript_path")
+    if not isinstance(path, str) or facts()["stages"] not in command:
+        return
+    held = quick_record.entry(top(repo), HERE)
+    if held:
+        seal_late(held["spec"], path)
+        save_late(held["spec"], path)

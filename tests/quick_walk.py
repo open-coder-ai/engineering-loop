@@ -76,6 +76,7 @@ class Walk(RepoCase):
 
     scripts, python = SCRIPTS, ["python3"]  # where the stage commands run from, and how the interpreter is spelled
     asked = None  # what the commit line's `verify` printed, until the verifier is started
+    transcript = None  # the session transcript the app names in a hook's input, where a test keeps one
 
     def setUp(self):
         super().setUp()
@@ -146,6 +147,8 @@ class Walk(RepoCase):
         """Return what the gate's hook answers to one command line of the lead."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
                    "cwd": self.repo, "session_id": SESSION}
+        if self.transcript:
+            payload["transcript_path"] = self.transcript
         code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook",
                                     env={**self.env, **AGENT, **(extra or {})}, cwd=self.repo, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
