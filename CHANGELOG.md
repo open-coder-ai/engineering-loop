@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.142.
+
+- A long command with many braces in one word is judged in under a second, where it could be refused for time.
+- Words bash makes from braces that were not read are now read, so a path written that way is seen.
+- A `/` that only separates fields (`cut -d/`, `sort -t/`, `paste -d`, `column -s`, `join -t`, `tr`) is no longer
+  taken for the root folder.
+
 Version 0.3.141.
 
 - Say "show me the rules" to get allow rules you can add yourself, so you are asked less: tests, `git add` and

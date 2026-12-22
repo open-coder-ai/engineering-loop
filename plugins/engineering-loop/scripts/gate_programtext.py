@@ -79,3 +79,41 @@ def data_reaching(word, folder, wanted, contains, names_of):
         return [word]
     parts = [part for part in word.split() if not re.search(r"[*?\[]", part) and not re.fullmatch(r"[/\\]+", part)]
     return [word] if any(wanted(path) for part in parts for path in names_of(part, folder)) else []
+
+
+# the separator option of the plain text tools: (flags without a value that may stand before it, flags that take one,
+# the separator's letter, its long name); tr has no option of this kind, its operands are sets
+SEPARATORS = {"cut": ("nsz", "bcdf", "d", "--delimiter"), "sort": ("bdfghiMmnrRsuVz", "koSTt", "t",
+              "--field-separator"),
+              "paste": ("sz", "d", "d", "--delimiters"), "column": ("tnexJ", "scoNHRlOE", "s", "--separator"),
+              "join": ("iz", "t12jeoav", "t", "")}
+TO_A_FILE = re.compile(r"\d*[<>]+&?")
+
+
+def separated(program, args):
+    """Return a text tool's words without a lone slash that only separates fields: the value of its separator option, or
+    a set of tr, which opens no file. A slash in any other place stays, a file named or redirected among them."""
+    if program == "tr":
+        return [word for at, word in enumerate(args) if word != "/" or at and TO_A_FILE.fullmatch(args[at - 1])]
+    if program not in SEPARATORS:
+        return list(args)
+    plain, valued, letter, long = SEPARATORS[program]
+    dropped, at = set(), 0
+    while at < len(args) and args[at] != "--":
+        word = args[at]
+        short = re.fullmatch(rf"-[{plain}]*?([{valued}])(.*)", word)
+        if long and word == long:
+            short_value, separates = "", True
+        elif long and word == long + "=/":
+            short_value, separates = "/", True
+        elif short:
+            short_value, separates = short[2], short[1] == letter
+        else:
+            at += 1
+            continue
+        if separates and short_value == "/":
+            dropped.add(at)
+        elif separates and not short_value and args[at + 1:at + 2] == ["/"]:
+            dropped.add(at + 1)
+        at += 1 if short_value else 2
+    return [word for at, word in enumerate(args) if at not in dropped]

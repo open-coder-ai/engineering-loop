@@ -5,12 +5,12 @@ import os
 import re
 
 import loop_paths
+from gate_braces import braces, sequence  # noqa: F401  (callers and tests read them here)
 
 STATE_NAMES = ("status.json", "status.md", "approval.json", "tests-lock.json")
 SETTINGS_NAMES = ("engineering-loop.md", ".production-key")
 GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a))
 BUILT = re.compile(r"\$|`")
-SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?")
 GLOB_LIMIT = 1000
 UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
 LOOP_FILE = re.compile(
@@ -52,47 +52,6 @@ def loop_file(name, projects=(), splits=(), features=()):
         return True
     pattern = layout2_pattern(projects, splits, features)
     return pattern is not None and pattern.fullmatch(plain) is not None
-
-
-def sequence(inner):
-    """Return the words a bash {a..b[..step]} sequence of numbers or letters makes, else None."""
-    found = SEQUENCE.fullmatch(inner)
-    if not found:
-        return None
-    numbers = found.group(1) is not None
-    first, last = (int(found.group(1)), int(found.group(2))) if numbers else (ord(found.group(4)), ord(found.group(5)))
-    step = abs(int(found.group(3) or found.group(6) or 1)) or 1
-    values = range(first, last + 1, step) if first <= last else range(first, last - 1, -step)
-    ends = (found.group(1), found.group(2))
-    padded = numbers and any(re.match(r"-?0\d", end) for end in ends)  # {001..003} is 001 002 003, as bash writes it
-    width = max(len(end) for end in ends) if padded else 0
-    return [f"{value:0{width}d}" if numbers else chr(value) for value in values[:GLOB_LIMIT]]
-
-
-def braces(word):
-    """Return the words bash brace expansion makes of a word (comma lists and sequences, nested), at most GLOB_LIMIT."""
-    for start, char in enumerate(word):
-        if char != "{" or word[start - 1:start] == "$":
-            continue
-        depth, commas, end = 0, [], None
-        for index in range(start, len(word)):
-            depth += {"{": 1, "}": -1}.get(word[index], 0)
-            if word[index] == "," and depth == 1:
-                commas.append(index)
-            if depth == 0:
-                end = index
-                break
-        inner = word[start + 1:end] if end else ""
-        parts = [word[a + 1:b] for a, b in zip([start, *commas], [*commas, end])] if end and commas else sequence(inner)
-        if not end or parts is None:
-            continue
-        found = []
-        for part in parts:
-            found += braces(word[:start] + part + word[end + 1:])
-            if len(found) >= GLOB_LIMIT:
-                break
-        return found[:GLOB_LIMIT]
-    return [word]
 
 
 def known_specs():
