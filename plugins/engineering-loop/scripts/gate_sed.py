@@ -5,8 +5,6 @@ QUIET = ("-n", "--quiet", "--silent", "-E", "-nE", "-En")  # quiet, or extended 
 LINES = r"(?:\d+|\$)(?:,(?:\d+|\$))?p"  # 1,40p  5p  10,$p  $p: a line range printed
 _ADDRESS = r"(?:\d+|\$|/(?:[^/\\\n]|\\.)*/)"  # a line number, the last line, or a /regex/ closed by its first slash
 PRINT = re.compile(_ADDRESS + r"(?:," + _ADDRESS + r")?p")  # those lines printed, nothing else
-# a script that may write or run something: a w, W or e command, or the w or e flag of s
-ACTS = re.compile(r"(?:^|[;{}\n\d$/])\s*[wWe](?:\s|$)|/[gpiImM\d]*[we](?:\s|$)")
 
 
 def prints_only(args):
@@ -49,60 +47,18 @@ def unread_operand(args, source):
     return any(not name or not re.search(rf"(?:^|[;&\n])\s*{name}=[\w./+:-]+\s*(?=[;&\n])", source) for name in used)
 
 
-def shell_words(source):
-    """Return (word, live) for each word of a command text, `live` when a $ of it is one the shell may expand: any
-    unquoted one, or one in double quotes before something other than /, a quote, a blank or the closing quote.
-    None when the quoting cannot be told for certain (a heredoc, a comment, $'...', an open quote)."""
-    if "<<" in source:
-        return None
-    found, word, live, quote, index = [], None, False, None, 0
-    while index < len(source):
-        char, following = source[index], source[index + 1:index + 2]
-        if quote == "'":
-            if char == "'":
-                quote = None
-            else:
-                word += char
-        elif char == "\\":
-            if following != "\n":
-                word = (word or "") + ("" if not quote or following in '$`"\\' else char) + following
-            index += 1
-        elif quote == '"':
-            if char == '"':
-                quote = None
-            else:
-                live = live or char == "$" and following not in ('', '/', '"', "'", " ", "\t")
-                word += char
-        elif char in "'\"":
-            quote, word = char, word or ""
-        elif char in " \t\n;&|<>()":
-            if word is not None:
-                found.append((word, live))
-            word, live = None, False
-        elif char == "#" and word is None or char == "$" and following == "'":
-            return None
-        else:
-            live = live or char == "$"
-            word = (word or "") + char
-        index += 1
-    if quote:
-        return None
-    return found + ([(word, live)] if word is not None else [])
-
-
 def literal_dollars(args, source):
-    """Return sed's words with each $ of a script that the shell cannot expand written as %, so the script is not
-    taken for a path built from a variable; every other word, and a script that may write or run, is left as it is."""
-    words = shell_words(source)
-    if words is None:
-        return list(args)
+    """Return sed's words with each $ of a single-quoted script written as %, so the script is not taken for a path
+    built from a variable: a script every mention of which in the line is one whole single-quoted word."""
     import gate_programtext  # here: it imports the modules that import this one
     scripts = gate_programtext.program_text("sed", args)
+    spans = r"'[^']*'" + "|" + r'"(?:\\.|[^"\\])*"'  # what double quotes hold is the shell's: left out
+    single = re.sub(spans, lambda found: found[0] if found[0][0] == "'" else '""', source)
 
     def literal(word):
-        """Say whether every place the text holds this word keeps its $ from the shell."""
-        lives = [live for found, live in words if found == word]
-        return word in scripts and "$" in word and bool(lives) and not any(lives) and not ACTS.search(word)
+        """Say whether the shell can expand nothing in any mention of this script."""
+        quoted = re.findall(rf"(?<![^\s;&|(])'{re.escape(word)}'(?![^\s;&|)])", single)
+        return word in scripts and "$" in word and "'" not in word and len(quoted) == source.count(word) > 0
 
     return [word.replace("$", "%") if literal(word) else word for word in args]
 

@@ -21,15 +21,18 @@ class Sed(PluginRoot):
 
     def test_a_dollar_that_is_text_does_not_refuse_an_edit_of_a_written_out_path(self):
         path = self.scratch()
-        for script in ("'s/    return 0$/    return 3/'", '"s/0$/3/"', "'$d'", "'s/a$b/c/'"):
+        for script in ("'s/    return 0$/    return 3/'", "'$d'", "'s/a$b/c/'"):
             self.assertEqual(self.bash(f"sed -i {script} {path}"), "", script)
         self.assertEqual(self.bash(f"cd {os.path.dirname(path)} && sed -i 's/0$/3/' app.py && cat app.py"), "")
+        self.assertEqual(self.bash(f"# it's a scratch copy\nsed -i 's/0$/3/' {path}"), "")
 
     def test_a_dollar_the_shell_may_expand_is_judged_as_before(self):
         path = self.scratch()
-        for command in (f'sed -i "s/0/$v/" {path}', f"sed -i s/0$/3/ {path}", f'sed -i "$x" {path}',
+        for command in (f'sed -i "s/0/$v/" {path}', f'sed -i "s/0$/3/" {path}', f"sed -i ''s/0/$v/'' {path}",
+                        f"echo \"x 's/0/$v/' y\"; sed -i s/0/$v/ {path}",
+                        f"sed -i s/0$/3/ {path}", f'sed -i "$x" {path}',
                         f"sed -i 's/0$/3/' {os.path.dirname(path)}/$f", f"echo 's/0/$v/'; sed -i \"s/0/$v/\" {path}",
-                        f"sed -i 's/a$/b/w $x' {path}", f"# it's\nsed -i 's/0$/3/' {path}"):
+                        f"sed -i 's/a$/b/w $x' {path}", f"bash -c \"sed -i 's/0/$v/' {path}\""):
             self.assertIn(UNRESOLVED, self.bash(command), command)
 
     def test_a_printed_match_range_of_a_plugin_file_is_a_read(self):
