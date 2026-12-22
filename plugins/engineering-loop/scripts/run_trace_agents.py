@@ -33,7 +33,7 @@ def exit_of(command, recorded, guarded=False):
         return None
     if recorded == 0:
         text = GUARD.sub(" ", command) if guarded and isinstance(command, str) else command
-        if not isinstance(text, str) or ";" in text:
+        if not isinstance(text, str) or ";" in text or "\n" in text:
             return None
     return recorded
 
