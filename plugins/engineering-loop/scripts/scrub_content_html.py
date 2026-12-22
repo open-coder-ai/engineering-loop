@@ -5,7 +5,7 @@ from operator import itemgetter
 
 from scrub_content_chars import MARK
 from scrub_content_clock import CLOCK_STEPS, check_clock, clocked
-from scrub_content_inline import markdown_reading
+from scrub_content_inline import html_view, markdown_reading
 from scrub_content_md import inside
 
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -40,9 +40,21 @@ def tag_parts(raw):
     return (closing, named.group(0).lower(), body[named.end():], selfclosing) if named else None
 
 
-def tokenize(text, start, end):
+def raw_close(text, close, start, raw):
+    """Return where the next `close` GitHub sends as raw HTML starts, at or after start, or -1. One in Markdown's
+    own text reaches the browser escaped, or not at all, and closes nothing."""
+    found = text.find(close, start)
+    while raw is not None and found != -1 and not inside(raw, found):
+        check_clock()
+        found = text.find(close, found + 1)
+    return found
+
+
+def tokenize(text, start, end, raw=None):
     """Return (start, end, source) of each comment, declaration and tag a browser reads in text[start:end], which is
-    part of an HTML block; one that opens there may close further on. A tag that never closes has no source."""
+    part of an HTML block. A comment closes at the first `-->` inside the raw spans (default: any), else it reaches
+    the end of the text. A declaration ends at a `>`, which the tags after the block supply at the latest. A tag
+    that never closes has no source."""
     found, position, closes, broken = [], start, {}, None
     while True:
         check_clock()
@@ -50,12 +62,13 @@ def tokenize(text, start, end):
         if position == -1:
             return found
         after = text[position + 1:position + 2]
-        if text.startswith("<!--", position) or after in ("!", "?") or after == "/" \
-                and not text[position + 2:position + 3].isalpha():
-            close = "-->" if text.startswith("<!--", position) else ">"
-            if close not in closes or -1 != closes[close] < position + 2:
-                closes[close] = text.find(close, position + 2)  # found once, not once per opener
-            stop = len(text) if closes[close] == -1 else closes[close] + len(close)
+        if text.startswith("<!--", position):
+            if "-->" not in closes or -1 != closes["-->"] < position + 2:
+                closes["-->"] = raw_close(text, "-->", position + 2, raw)  # found once, not once per opener
+            stop = len(text) if closes["-->"] == -1 else closes["-->"] + 3
+        elif after in ("!", "?") or after == "/" and not text[position + 2:position + 3].isalpha():
+            close = text.find(">", position + 2, end)
+            stop = end if close == -1 else close + 1
         elif after.isalpha() or after == "/":
             index = TAG_BODY.match(text, position + 1).end()  # to the first < or > outside a quoted value
             if index >= len(text):  # it takes the openers run into it too: no later pass finds one new
@@ -75,11 +88,12 @@ def tokenize(text, start, end):
 def constructs(text):
     """Return (start, end, source) of every comment, declaration and tag GitHub reads in the text, in order."""
     _, html_blocks, found = markdown_reading(text)
-    found, covered = list(found), 0
+    found, covered, view = list(found), 0, html_view(text)
+    raw = sorted(html_blocks + [(start, end) for start, end, _ in clocked(found)])
     for start, end in clocked(html_blocks):
         check_clock()
         if end > covered:
-            found += tokenize(text, max(start, covered), end)
+            found += tokenize(view, max(start, covered), end, raw)
             covered = max(end, found[-1][1] if found else 0)
     return sorted(found, key=itemgetter(0))
 
@@ -150,6 +164,13 @@ def clean_tag(raw, parts, found):
     return f"<{name}{''.join(kept)}{'/' if selfclosing else ''}>" + (MARK if holds_text else "")
 
 
+def kept_tag(text, tag, found):
+    """Return what stands for a tag that stays: the text as written when nothing of the tag is removed."""
+    start, stop, raw, parts = tag
+    shown = clean_tag(raw, parts, found)
+    return text[start:stop] if shown == raw else shown
+
+
 def element_end(tags, index, name):
     """Return the position in tags of the tag that closes the element opened at index, or len(tags)."""
     depth = 1
@@ -177,7 +198,7 @@ def collapsed(text, tags, index, close, found):
                 found["hidden_block"] = found.get("hidden_block", 0) + 1
                 hidden = MARK
             tail = text[tags[close][0]:end] if close < len(tags) else ""
-            return clean_tag(raw, parts, found) + summary + hidden + tail, end
+            return kept_tag(text, tags[index], found) + summary + hidden + tail, end
     found["hidden_block"] = found.get("hidden_block", 0) + 1
     return MARK, end
 
@@ -200,7 +221,7 @@ def render(text, tags, index, last, position, end, found):
             found["html_comment"] = found.get("html_comment", 0) + 1
             out.append(MARK)
         elif parts[0] or not (reason := is_hidden(parts[1], parts[2])):
-            out.append(clean_tag(raw, parts, found))
+            out.append(kept_tag(text, tags[index - 1], found))
         else:
             name = parts[1]
             close = index - 1 if name in VOID else element_end(tags, index - 1, name)

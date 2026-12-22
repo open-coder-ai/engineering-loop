@@ -8,7 +8,8 @@ from scrub_content_md import HEADING, LIST_ITEM, block_lines, inside
 
 BRACKET = re.compile(rf"\\.|\[|\]|{BREAK}[ \t]*[\r\n]", re.DOTALL)
 BRACKET_RUN = re.compile(r"\[(?:[^\[\]\\]|\\.)*")  # a [ and the text a link label may hold after it
-FOOTNOTE = re.compile(r"[ \t]{0,3}\[\^([^\]\s]{1,999})\]:")
+# a footnote definition, after its quote and list markers (one reading of them)
+FOOTNOTE = re.compile(r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]{0,3}\[\^([^\]\s]{1,999})\]:")
 FOOTNOTE_USE = re.compile(r"\[\^([^\]\s]{1,999})\](?!:)")
 COMMENT_LINE = re.compile(LINE_START + r"[ \t]{0,3}\[[^\]\r\n]*\]:[ \t]*(?:#|<>)"
                           r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=[\r\n]|\Z)",
@@ -144,7 +145,7 @@ def drop_footnotes(text):
         while not lines[end - 1][1].strip():
             end -= 1
         stop = lines[end - 1][0] + len(lines[end - 1][1].rstrip("\r\n"))
-        parts += [text[last:offset], MARK]
+        parts += [text[last:offset + note.start(1) - 2], MARK]  # the markers before it stay
         last, count, position = stop, count + 1, end
     return "".join(parts) + text[last:], count
 

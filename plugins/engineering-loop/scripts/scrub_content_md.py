@@ -53,6 +53,7 @@ class Blocks:
 
     def __init__(self):
         self.open, self.leaf, self.paragraph, self.chunks = [], None, [], []
+        self.content = 0  # where the current line's text starts, past its quote and list markers
 
     def close(self, depth=None):
         """End the leaf block, and every container past depth."""
@@ -190,6 +191,7 @@ def starts_table(header, rule):
 def read_line(state, line, offset):
     """Return the kind of one line (without its ending) and move the open blocks past it."""
     matched, pos, column = continued(state, line)
+    state.content = pos
     if isinstance(state.leaf, tuple):
         kind, end = state.leaf
         if matched == len(state.open):
@@ -208,22 +210,26 @@ def read_line(state, line, offset):
             return "html"
         state.close(matched)
     matched, pos, column = opened(state, line, matched, pos, column)
+    state.content = pos
     return leaf_line(state, line, offset, matched, pos, column)
 
 
 def read_blocks(text):
-    """Return (lines, paragraphs): (offset, line, kind) of each line, and ([(offset, content)], is a table) of each."""
-    state, lines = Blocks(), []
+    """Return (lines, paragraphs, markers): (offset, line, kind) of each line, ([(offset, content)], is a table) of
+    each paragraph, and the (start, end) of the quote and list markers before the text of each HTML line."""
+    state, lines, markers = Blocks(), [], []
     for found in clocked(LINE.finditer(text)):
         check_clock()
         line = found.group()
         lines.append((found.start(), line, read_line(state, line.rstrip("\r\n"), found.start())))
+        if lines[-1][2] == "html" and state.content:
+            markers.append((found.start(), found.start() + state.content))
         if state.paragraph:  # keep the line ending, so the lines of a paragraph stay apart
             start, content = state.paragraph[-1]
             if start >= found.start():
                 state.paragraph[-1] = (start, content + line[len(line.rstrip("\r\n")):])
     state.close()
-    return lines, state.chunks
+    return lines, state.chunks, markers
 
 
 def blocks(text):

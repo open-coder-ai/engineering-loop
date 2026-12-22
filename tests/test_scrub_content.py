@@ -679,6 +679,8 @@ class HiddenTextGoesAndIsMarked(unittest.TestCase):
             ("a" + tags("push") + "b", f"a{M}b"),
             ("<details><summary>log</summary>\n\nhid\n\n</details>\n", f"<details><summary>log</summary>{M}</details>\n"),
             ("<details>hid</details>", M),
+            ("- [^n]: hid\n", f"- {M}\n"),
+            ("> [^n]: hid\n", f"> {M}\n"),
             ("<details>\n<summary>log</summary>\nhid\n</details>\n", f"<details>\n<summary>log</summary>{M}</details>\n"),
             ("a\n\n[^n]: hid\n    more\n\nshown\n", f"a\n\n{M}\n\nshown\n"),
         ):
@@ -688,6 +690,34 @@ class HiddenTextGoesAndIsMarked(unittest.TestCase):
 
     def test_layout_attributes_are_dropped_without_a_mark(self):
         self.assertEqual(cleaned('<p align="center"><img width="80" src="a.png"></p>'), '<p><img src="a.png"></p>')
+
+
+class CommentLeftOpenByItsContainer(unittest.TestCase):
+    """A comment whose `-->` is not raw HTML on GitHub is never closed there: what follows cannot be seen."""
+
+    def test_it_is_removed_to_the_end_and_marked(self):
+        for text, out in (
+            ("> <!--\n --> SECRET\n\nSECRET\n", f"> {M}"),
+            ("- <!--\n\n --> SECRET\n", f"- {M}"),
+            ("* <!--\n*  --> SECRET\n", f"* {M}"),
+            ("- a\n  - <!--\n  --> SECRET\n", f"- a\n  - {M}"),
+            ("<div>\n<!-- x\n\n--> SECRET\n", f"<div>\n{M}"),
+            ("> <?\n > SECRET\n", f"> {M}"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(cleaned(text), out)
+
+    def test_a_comment_closed_in_raw_html_ends_there(self):
+        for text, out in (
+            ("> <!--\n> x\n> -->\n\nshown\n", f"> {M}\n\nshown\n"),
+            ("- <!--\n\n  -->\n\nshown\n", f"- {M}\n\nshown\n"),
+            ("> <!--\n<!-- y -->\n\nshown\n", f"> {M}\n\nshown\n"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(cleaned(text), out)
+
+    def test_a_quote_marker_does_not_close_a_tag(self):
+        self.assertNotIn("SECRET", cleaned("> <div\n> hidden>SECRET</div>\n"))
 
 
 class Dodges(unittest.TestCase):

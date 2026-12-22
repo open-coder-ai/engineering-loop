@@ -183,7 +183,7 @@ def markdown_reading(text):
 
 def read_markdown(text):
     """Return markdown_reading(text), read afresh."""
-    lines, paragraphs = blocks(text)
+    lines, paragraphs, _ = blocks(text)
     literal, html_blocks, raw = [], [], []
     for offset, line, kind in clocked(lines):
         check_clock()
@@ -199,3 +199,13 @@ def read_markdown(text):
             check_clock()
             read_inline(run, literal, raw)
     return sorted(set(literal)), html_blocks, sorted(raw)
+
+
+def html_view(text):
+    """Return the text as a browser gets its HTML lines: the quote and list markers before them blanked, so a `>`
+    that only marks a quote closes nothing. Every offset stays where it was."""
+    parts, last = [], 0
+    for start, end in clocked(blocks(text)[2]):
+        parts += [text[last:start], " " * (end - start)]
+        last = end
+    return "".join(parts) + text[last:]
