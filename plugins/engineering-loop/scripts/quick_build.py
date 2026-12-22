@@ -15,6 +15,7 @@ from check_tests_locked_red import red_tests
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import stripped
 from loop_md import clean_text, console_replace, is_build_output, read_text, section, tracked_at
+from red_record_reach import needs_red
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
            "unscanned": "fail"}
@@ -81,7 +82,7 @@ def all_pins(plan_text):
 
 def red_findings(spec_dir, plan_text, files):
     """Return why code may not be committed yet: no red test run is recorded for the task."""
-    code = [name for name in files if not is_test(name) and not DOCUMENT.search(name)]
+    code = [name for name in files if not is_test(name) and needs_red(name, DOCUMENT)]
     if not code or all_pins(plan_text) or any(red_tests(spec_dir, task) for task in plan_tasks(plan_text)):
         return []
     return [f"quick path: {clean_text(code[0])} is changed and no red test run is recorded: run the new test on the "

@@ -44,6 +44,7 @@ test_project_run
 test_python_version
 test_quick_start
 test_readme_contracts
+test_red_reach
 test_retro_skill
 test_select_checks
 test_select_tests

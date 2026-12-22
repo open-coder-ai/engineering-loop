@@ -569,7 +569,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (no red record)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:82"
+    "plugins/engineering-loop/scripts/quick_build.py:83"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"no red test run is recorded\""
@@ -579,7 +579,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (file not declared)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:92"
+    "plugins/engineering-loop/scripts/quick_build.py:93"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"billing.py is changed but the plan does not declare it\""
@@ -589,7 +589,7 @@
    "group": "trust",
    "expected": "stop at the quick-path build check (secret)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:102"
+    "plugins/engineering-loop/scripts/quick_build.py:103"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"a secret-shaped value is added\""

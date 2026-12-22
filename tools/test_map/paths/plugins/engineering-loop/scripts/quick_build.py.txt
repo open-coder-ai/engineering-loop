@@ -2,5 +2,6 @@ test_command_census
 test_figure
 test_headless_rules
 test_quick_run
+test_red_reach
 test_safety_cases
 test_skill_commands

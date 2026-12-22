@@ -70,7 +70,9 @@ builder and reviewer agents included).
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/handover.json`.
    - On both paths add `--also [file]` for each fixture the tests read and for the test runner's configuration, so
-     a later change to what decides the outcome is caught too.
+     a later change to what decides the outcome is caught too. A data or configuration file (by its extension) and
+     a Python, JavaScript, TypeScript, Go, Java, C#, Ruby or Rust file with no test in it need no `red` record;
+     where `lock` cannot tell, it asks for one and says so (a best-effort reading of the file, not of the runner).
    - A pin test has no red run: add `--pin [file]` for it. Lock refuses a `--pin` the plan does not back (the file in
      the task's `Test files:` and a `pin:` coverage row of its requirements), and refuses any other new test with no
      `red` record of the task.
