@@ -4,6 +4,7 @@ test_check_tests_locked
 test_ci_verify
 test_dry_run
 test_dry_run_layout2
+test_dry_run_walk
 test_e2e_run
 test_example_verify_record
 test_figure
