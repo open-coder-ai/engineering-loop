@@ -9,6 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.134.
+
+- A first quick task on a new project takes one message and one command, and a plain unittest project's test command
+  is found. Setup runs only commands it found in your project's files. Still refused: a run with no setup, incomplete
+  settings, and setup without a git name and email. A project with submodules is told so before any question.
+- A repository without a project loads less of the plugin on every call. Every install still ships all the files, and
+  where one the project needs is missing the call is refused with one sentence.
+- The text cleaner no longer cuts text you can see in an issue, and marks where it removed hidden text. A package that
+  only moved between manifests is not new. Still not checked by code, and now said so: a manifest with no reader, such
+  as `pom.xml`. Still kept: link titles, code fence info strings and some styling tricks.
+- Native Windows, small path: replies with curly quotes are saved, the hook's lock sees that its holder is gone, and
+  printed commands start a Python that runs there, with quoted paths. A Python in the current folder or a relative PATH
+  entry is never started. Tried with stand-ins only, not on Windows itself.
+
 Version 0.3.133.
 
 - Verify proof: a file a test run writes that your committed `.gitignore` covers no longer discards the run, more test
@@ -38,15 +52,6 @@ Version 0.3.133.
 
 Version 0.3.132.
 
-- A first quick task on a project with no setup takes one message. `quick_step.py open` says in one sentence that the
-  project is not set up and prints the message to send (the write and review models, the budget, the test command it
-  found, the git hooks; a "yes" takes every default) and the one command, `onboard.py run --quick`. That setup needs no
-  explore or lead model, offers no Chock guardrails, runs the found test and lint commands once, shows each result (a
-  command typed in their place is saved, not run), saves no failing test command unless the person says so, and prints
-  the allow rules a person may add for Claude Code. It never edits the agent's settings. Its test detection knows plain
-  unittest, pytest, npm, pnpm and yarn, Go, Cargo, dotnet, Maven, Gradle, make, just, tox and nox. The full path's setup
-  is not changed. The message starts with the two git commands when git has no name or email, and setup's test run
-  leaves no `__pycache__` in the project.
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
   lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
   loads. `quick_step.py` has one command per stage (`open`, `brief`, `build`, `red`, `lock`, `check-task`, `review`,
