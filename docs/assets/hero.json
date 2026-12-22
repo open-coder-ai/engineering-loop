@@ -1,5 +1,5 @@
 {
- "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and palette-banner.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
+ "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
  "layout": "hero",
  "width": 880,
  "height": 372,

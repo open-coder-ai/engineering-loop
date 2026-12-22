@@ -18,12 +18,13 @@ SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 ASSETS = os.path.join(ROOT, "docs", "assets")
 GUARDRAILS = os.path.join(ROOT, "plugins", "engineering-loop", "guardrails")
 GUARDS_H = 34
+SUNRISE_H = 84  # the strip under all words where the renderer draws the sunrise
 PACK = "loop-basics"  # the guard-scan pack whose checks are counted (the tests name it through this, not by id)
 NAME = "skills-and-agents"
-WIDTH, MARGIN, GAP, COLUMNS = 880, 24, 12, 5
-SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 15, 26, 6, 40
-LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 20, 17, 3, 126
-GROUPS = {"explore": "ok", "write": "accent", "review": "warm", "lead": "ink"}  # palette colour of each group
+WIDTH, MARGIN, GAP, COLUMNS = 880, 14, 8, 5
+SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 17, 26, 6, 42
+LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 20, 16, 3, 146
+GROUPS = {"explore": "ok", "write": "accent", "review": "unsure", "lead": "ink"}  # palette colour of each group
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
 ROWS = (("start here", ("setup", "idea-to-pr", "run", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
@@ -169,7 +170,7 @@ def build():
     return {"_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by "
                  "tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; "
                  "tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
-            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 20, "title": "Skills and agents",
+            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 8 + SUNRISE_H, "title": "Skills and agents",
             "counts": {"skills": len(skills), "agents": len(agents)}, "groups": GROUPS,
             "key": key, "legend": {"agents": "agent model group", "lead": "lead, runs skills"},
             "guards": band, "sections": sections, "skills": boxes, "agents": chips}
