@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.137.
+
+- The setup message says how to let a cheaper model write. A plain "yes" still uses your session's model.
+- A project whose origin is a folder path is told to use an https or ssh remote instead.
+- A project with no remote is told at the start of a quick run that it ends with the commits on its branch, without a
+  pull request, and it now ends there cleanly. CI and GitHub's branch rules are not run.
+
 Version 0.3.136.
 
 - Small path: a small addition (an option, a function, a new field in JSON output) may take it now, and so may the fix

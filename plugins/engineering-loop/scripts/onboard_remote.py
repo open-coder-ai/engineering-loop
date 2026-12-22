@@ -16,7 +16,7 @@ FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `fi
 PROJECT_FILE_FIX = ("the project's origin is a path, which the loop's own git never reads (its `file` transport is "
                     "off): point origin at an https or ssh remote (`git remote set-url origin <address>`), then run "
                     "this again")
-LOCAL_NOTE =("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
 NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 SCP = re.compile(r"^[\w.-]+@[\w.-]+:")
