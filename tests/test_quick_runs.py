@@ -64,6 +64,22 @@ class Lines(unittest.TestCase):
                      "tests/test_else.py::test_order"):
             self.assertIsNone(quick_runs.line_for(test, found), test)
 
+    def judged(self, baseline, out, code=1):
+        """Return what judge_runs makes of one command's output against a baseline.md."""
+        with tempfile.TemporaryDirectory() as folder:
+            return quick_runs.judge_runs([("t", code, out)], write(folder, "baseline.md", baseline))
+
+    def test_a_new_failure_whose_line_is_part_of_an_old_one_is_new(self):
+        old = "`t` exit 1\nFAILED tests/test_a.py::test_x2\n"
+        _, red = self.judged(old, "FAILED tests/test_a.py::test_x2\nFAILED tests/test_a.py::test_x\n")
+        self.assertIn("FAILED tests/test_a.py::test_x", red[0].splitlines())
+
+    def test_new_fail_lines_of_a_runner_not_read_are_named(self):
+        with mock.patch("builtins.print") as said:
+            _, red = self.judged("`t` exit 1\n--- FAIL: TestOld\n", "--- FAIL: TestOld\n--- FAIL: TestNew\nok\n")
+        self.assertEqual(red, [])
+        self.assertEqual(said.call_args.args[1:-1], ("--- FAIL: TestNew",))
+
     def test_long_input_is_read_in_little_time(self):
         long = 60_000
         outputs = ["FAIL: " + "a" * long, "FAIL: a (" + "a." * long, "FAILED " + "::" * long,
@@ -124,8 +140,16 @@ class Runs(Walk):
 
     def test_a_command_past_the_time_is_said_so(self):
         with mock.patch.object(quick_runs.loop_gate_hook, "judged", return_value=""):
-            code, why = quick_runs.one(f'"{sys.executable}" -c "import time; time.sleep(5)"', self.repo, 1)
+            code, why = quick_runs.one(f'"{sys.executable}" -c "import time; time.sleep(3)"', self.repo, 1)
         self.assertEqual((code, why), (None, "did not finish in 1 s"))
+
+    def test_a_tool_that_is_missing_could_not_run_and_is_never_a_red_suite(self):
+        spec = self.approved()
+        self.settings("Unit tests", "`no-such-runner-here test`")
+        out = self.q("build")
+        self.assertIn("COULD NOT RUN: not found or not runnable", out)
+        self.assertIn("Baseline by hand", out)
+        self.assertFalse(os.path.exists(os.path.join(spec, ".run", "handoff", "baseline.md")))
 
     def test_a_red_suite_goes_back_to_the_builder(self):
         spec = self.built()
@@ -148,7 +172,7 @@ class Runs(Walk):
         self.agent(out, "verifier-agent", "written", lambda _: write(spec, "verify.md", self.table(spec)))
         self.settings("Unit tests", "`python3 -m unittest discover -s nowhere`")
         out = self.q("sealed", code=1)
-        self.assertIn("REGRESSION", out)
+        self.assertIn("no failing test found", out)  # the folder is not there: nothing a runner names
         self.assertNotIn("git push", out)
 
     def test_cited_lines_come_from_tracked_files_of_the_checkout_only(self):

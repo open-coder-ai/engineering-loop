@@ -43,7 +43,8 @@ def one(command, cwd, seconds):
         return None, f"did not finish in {int(seconds)} s"
     except Exception as error:  # noqa: BLE001 - what cannot be judged or started is said, never passed
         return None, f"{type(error).__name__}: {error}"
-    return done.returncode, done.stdout + done.stderr
+    out = done.stdout + done.stderr
+    return (None, f"not found or not runnable: {end(out)}") if done.returncode in (126, 127) else (done.returncode, out)
 
 
 def run(ctx, cwd, labels):
@@ -90,25 +91,27 @@ def line_for(test, found):
     return lines[0] if len(lines) == 1 or lines and "[" in lines[0] else None
 
 
-def judge_runs(results, baseline_path):
+def judge_runs(results, baseline):
     """Return (whether every command ran, the newly red ones), against baseline.md."""
-    baseline, red = read_text(baseline_path) if os.path.exists(baseline_path) else "", []
+    red, seen = [], {row.strip() for row in (read_text(baseline).splitlines() if os.path.exists(baseline) else [])}
     for command, code, out in results:
         if not code:
             continue
         found = failures(out)
-        new = [line for line in found.values() if line not in baseline]
-        if new or not found and f"`{command}`" not in baseline:
+        new = [line for line in found.values() if line.strip() not in seen]
+        if new or not found and not any(row.startswith(f"`{command}` exit ") for row in seen):
             red.append(f"`{command}` is red:\n" + ("\n".join(new) or end(out)))
         else:
-            print(f"`{command}` was red before the task too: read it; a new failure in it is the task's\n{end(out)}")
+            fresh = [line for line in end(out, 200).splitlines() if "FAIL" in line and line not in seen]
+            print(f"`{command}` was red before the task too: a new failure in it is the task's. FAIL lines not in "
+                  "baseline.md, then its end:", *fresh, end(out), sep="\n")
     return bool(results) and all(code is not None for _, code, _ in results), red
 
 
 def baseline_text(results):
     """Return baseline.md from the runs on the code before the change."""
     rows = [row for command, code, out in results if code
-            for row in (f"`{command}` exit {code}", *(failures(out).values() or [end(out)]))]
+            for row in (f"`{command}` exit {code}", *(failures(out).values() or [end(out, 200)]))]
     return "\n".join(rows or ["none"]) + "\n"
 
 

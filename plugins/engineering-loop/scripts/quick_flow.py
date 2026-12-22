@@ -152,7 +152,6 @@ def build(args):
                   f"then: {context.stage_command('build')}")
             return 0
         write_atomic(baseline, quick_runs.baseline_text(results))
-        print(f"baseline (red here is pre-existing, never the task's):\n{read_text(baseline).strip()}")
     quick_prompt.agent(ctx, "tests")
     print("Then, with every new test named, this runs them and records each failure:\n"
           + context.stage_command("red", "--test", "[file::name]") + "   (--test again for each)\n"

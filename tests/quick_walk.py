@@ -241,7 +241,7 @@ class Walk(RepoCase):
     def build(self, spec):
         """Take the approved brief to code that passes, with a red run and locked tests."""
         out = self.q("build")
-        self.assertIn("baseline (", out)
+        self.assertIn("ran `", out)
         given = self.agent(out, "builder-agent", work=lambda _: write(self.repo, "tests/test_slug.py", TEST_FILE))
         self.assertIn("Part 1, tests only", given)
         out = self.q("red", "--test", "tests/test_slug.py::test_words")

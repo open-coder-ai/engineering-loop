@@ -152,10 +152,12 @@ def sealed(args):
     quick_check.take_snapshot(ctx)  # verified as it is: a later change needs a review or a CI round again
     context.commit_specs(ctx, "verify", "verify.md")
     results = quick_runs.run(ctx, ctx.checkout, quick_runs.TESTS)
-    baseline = os.path.join(ctx.spec, ".run", "handoff", "baseline.md")
-    ran, red = quick_runs.judge_runs(results, baseline)
+    ran, red = quick_runs.judge_runs(results, os.path.join(ctx.spec, ".run", "handoff", "baseline.md"))
     if red:
-        print(*red, "REGRESSION: not failing this way in baseline.md. Tell the person it is a fail.", sep="\n")
+        found = any(quick_runs.failures(out) for _, code, out in results if code)
+        print(*red, "REGRESSION: not failing this way in baseline.md. Tell the person it is a fail." if found else
+              "Red, and no failing test found in the output: a tool missing in the checkout is set up there and "
+              "`sealed` run again; anything else is a fail.", sep="\n")
         return 1
     if not ran:
         print(f"Run the full suite once yourself in {context.shown_path(ctx.checkout)}: a red test not failing the "

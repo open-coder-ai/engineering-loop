@@ -46,7 +46,8 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 The quick path's setup prints three Claude Code allow rules that a person may add with `/permissions`; the loop never
 edits your settings. They cover three of the plugin's own scripts, which make the loop branch and commit in the specs
 repository themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs
-the settings file's test and lint commands, so under that rule code the agent wrote runs without a question first. The
+the settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the
+gate judges each command, but another plugin's command hooks do not see it. The
 rules name the plugin version's folder, so add them again after an update. In one stand-in run of one small task the
 session typed 14 shell commands: without the rules each one asks, with them 5 still ask. Agents' test runs and file
 writes may ask too. A real session is not measured.

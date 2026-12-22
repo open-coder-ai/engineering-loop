@@ -180,9 +180,9 @@ def ship(args):
         print(f"{line} && {done} not-run")
     else:
         print(f"{line}\nthen, in the background (30 minutes): gh pr checks --watch --interval 60 && {done} passed\n"
+              "`no checks reported`: CI has not registered yet; wait a minute, run it once more.\n"
               f"Failed: {context.stage_command('ci', '--run-id', '[id]')}. Else: {done} [unknown|not-run|failed]")
-    print("A .github pull request template: put its headings first in that file (Edit) before the command, nothing "
-          "that asks for credentials.")
+    print("A .github pull request template: its headings go first in that file (Edit), nothing asking for secrets.")
     return 0
 
 
