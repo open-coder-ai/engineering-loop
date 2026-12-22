@@ -34,8 +34,9 @@ def digest(prompt):
 
 def cycle(spec_dir, commit, prompt, inputs):
     """Open the record of one `verify`: nothing is sealed until its verifier returns."""
+    hooked = bool(held(spec_dir).get("hooked"))
     quick_record.save(spec_dir, KEY, {"commit": commit, "prompt": digest(prompt), "inputs": inputs,
-                                      "inputs_sha256": text_sha256(inputs), "hooked": bool(held(spec_dir).get("hooked"))})
+                                      "inputs_sha256": text_sha256(inputs), "hooked": hooked})
 
 
 def theirs(record, tool):

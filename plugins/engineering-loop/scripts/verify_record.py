@@ -94,7 +94,7 @@ def main(argv=None):
         return verify_folder.run(args)
     try:
         if args.command == "seal":
-            import quick_record  # here, not at the top: the quick path's modules import the gate, which imports this one
+            import quick_record  # not at the top: the quick modules import the gate, which imports this
             if quick_record.is_quick(args.spec_dir):
                 import quick_seal
                 line, why = quick_seal.hand(args.spec_dir)

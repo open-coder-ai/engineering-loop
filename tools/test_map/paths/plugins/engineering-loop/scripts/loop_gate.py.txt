@@ -117,6 +117,7 @@ test_quick_lead_moving
 test_quick_lead_paths
 test_quick_record
 test_quick_run
+test_quick_seal
 test_readme_contracts
 test_repin_gate_layout2
 test_run_log_hook

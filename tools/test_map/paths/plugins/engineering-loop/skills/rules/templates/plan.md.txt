@@ -45,6 +45,7 @@ test_quick_lead_close
 test_quick_path
 test_quick_record
 test_quick_run
+test_quick_ship_honest
 test_readme_contracts
 test_run_log_background
 test_run_render

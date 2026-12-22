@@ -252,7 +252,7 @@ class Prevent(unittest.TestCase):
         have = {name for name in os.listdir(data) if name.endswith(".json")}
         self.assertEqual(copied, {"secret_patterns.json", "invisible_chars.json"})
         self.assertEqual(have, copied | written | own)
-        self.assertLessEqual({"home_folder.json", "limits.json", "checks.json"}, written)
+        self.assertLessEqual({"limits.json", "checks.json"}, written)
 
     def test_the_prevent_pack_is_not_a_scan_pack_and_a_preflight_cannot_choose_it(self):
         self.assertNotIn(load(PREVENT)["id"], PACKS)

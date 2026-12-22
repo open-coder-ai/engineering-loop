@@ -82,7 +82,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False, staged=staged)
-        elif not quick and message_known and not (tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])):
+        elif not (quick or tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])) and message_known:
             findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip), staged=staged)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))

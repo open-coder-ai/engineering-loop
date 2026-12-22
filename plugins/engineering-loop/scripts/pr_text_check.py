@@ -29,7 +29,7 @@ INVISIBLE = {"\u115f", "\u1160", "\u3164", "\uffa0"}  # Hangul fillers: letters 
 
 
 def visible(line):
-    """Return the line without format characters (zero-width and the like), which would hide a word from the patterns."""
+    """Return the line without format characters (zero-width and the like), which would hide a word from a pattern."""
     return line if line.isascii() else "".join(char for char in line if unicodedata.category(char) != "Cf")
 
 

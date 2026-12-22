@@ -178,8 +178,8 @@ def word(value):
 
 
 def agent(ctx, role, note=""):
-    """Write the role's prompt, print the Agent call and return (its prompt, the inputs file). A reply left from an earlier run of the role is removed, so
-    it is never read as this one's."""
+    """Write the role's prompt, print the Agent call and return (its prompt, the inputs file). A reply left from an
+    earlier run of the role is removed, so it is never read as this one's."""
     spec = ROLES[role]
     path = os.path.join(ctx.spec, ".run", "prompts", f"{role}.md")
     os.makedirs(os.path.dirname(path), exist_ok=True)
