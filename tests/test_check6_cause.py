@@ -227,10 +227,11 @@ class VenvRoot(unittest.TestCase):
 
     def test_a_root_that_holds_the_home_folder_is_not_a_venv_root(self):
         """A folder above the home folder, with a pyvenv.cfg and bin/, must not make the home folder readable."""
-        above = os.path.dirname(self.home)
+        above, home = self.home, os.path.join(self.home, "user")  # both inside the temp folder the case removes
+        os.makedirs(home)
         write(above, "pyvenv.cfg", "x")
         write(above, "bin/tool", "#!/bin/sh\n")
-        self.assertEqual(verify_box_scan.venv_root(os.path.join(above, "bin"), self.home, []), "")
+        self.assertEqual(verify_box_scan.venv_root(os.path.join(above, "bin"), home, []), "")
 
     def test_a_listed_secret_in_the_root_keeps_it_out(self):
         """A venv root that holds a listed secret folder is not granted."""
