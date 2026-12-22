@@ -1,2 +1,4 @@
+test_figure
+test_skill_commands
 test_verify_checkout
 test_verify_checkout_submodules
