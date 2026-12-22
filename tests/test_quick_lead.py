@@ -149,7 +149,8 @@ class Run(Walk):
         self.assertIn("Lower case too.", said)
         self.assertNotIn("hidden order", said)
         self.assertNotIn("STRANGER", said)
-        self.assertNotIn("removed", said)
+        self.assertNotIn("scrub: removed", said)  # the report line stays out of the request
+        self.assertIn("Join the words.[hidden text removed]", said)  # and the request says where text went
 
     def test_a_malformed_reply_is_kept_and_never_saved_as_a_clean_result(self):
         self.q("open", FEATURE, "--model-explore", "s", "--model-write", "s", "--model-review", "s", "--model-lead",
