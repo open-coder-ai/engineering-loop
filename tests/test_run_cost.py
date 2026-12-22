@@ -43,6 +43,16 @@ class FromLog(unittest.TestCase):
     def test_completed_yes_when_a_pr_is_open_and_verify_passed(self):
         self.assertEqual(run(DONE)["completed"], "yes")
 
+    def test_completed_yes_for_a_quick_runs_result_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = os.path.join(tmp, "s")
+            shutil.copytree(DONE, spec)
+            for result, wanted in (("PR open #4, merge policy: pr-only (only a person merges), verified abc123", "yes"),
+                                   ("PR open #4 was not made", "no"), ("stopped: PR open #4, later", "no")):
+                with open(os.path.join(spec, "run-summary.md"), "w", encoding="utf-8") as handle:
+                    handle.write(f"- Result: {result} · Started a · Finished b\n")
+                self.assertEqual(run(spec)["completed"], wanted, result)
+
     def test_completed_no_when_stopped_or_a_result_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             spec = os.path.join(tmp, "s")

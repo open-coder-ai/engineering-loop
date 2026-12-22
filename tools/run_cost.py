@@ -21,7 +21,7 @@ FIELDS = ("named_sessions", "unnamed_sessions", "orchestrator_turns", "retries",
           "approvals", "false_refusals", "commits_in_git", "completed")
 VERDICT = re.compile(r"\|\s*(pass|fail|cannot tell)\s*\|")
 RESULT = re.compile(r"^- Result: (.*?) · Started ", re.MULTILINE)
-PR = re.compile(r"^(?:merged|PR open) #\d+$")
+PR = re.compile(r"^(?:merged|PR open) #\d+(?:, .*)?$")  # the quick path adds its policy and the commit
 
 
 def events_of(spec):
