@@ -2,7 +2,6 @@
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 
@@ -13,12 +12,38 @@ FLOOR = (3, 9)
 CHECK = f"import sys; sys.exit(0 if sys.version_info >= {FLOOR} else 1)"
 
 
+def same_file(one, other):
+    """Say whether two paths name one file or folder."""
+    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
+
+
+def find(name):
+    """Return the full path of a program in an absolute folder of PATH, else None. Never the current folder or a
+    relative entry: Windows' own search looks in the current folder first, and a hook's is the person's project."""
+    suffixes = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if os.name == "nt" else [""]
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        folder = entry.strip('"') if os.name == "nt" else entry
+        rooted = os.path.isabs(folder) and (os.sep == "/" or os.path.splitdrive(folder)[0])  # not `\bin`, no drive
+        if not rooted or same_file(folder, os.getcwd()):
+            continue
+        for suffix in suffixes:
+            path = os.path.join(folder, name + suffix)
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+    return None
+
+
 def runs(words):
-    """Return True when the command words start an interpreter at the floor version or later."""
-    if not shutil.which(words[0]):
+    """Return True when the command words start an interpreter at the floor version or later. The program is the one
+    find() gives, started by that path; the interpreter already running answers for itself."""
+    found = find(words[0])
+    if not found:
         return False
+    if same_file(found, sys.executable):
+        return sys.version_info >= FLOOR
     try:
-        return subprocess.run([*words, "-c", CHECK], capture_output=True, timeout=20, check=False).returncode == 0
+        argv = [found, *words[1:], "-c", CHECK]
+        return subprocess.run(argv, capture_output=True, timeout=20, check=False).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 

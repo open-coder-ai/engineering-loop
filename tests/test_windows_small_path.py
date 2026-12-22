@@ -131,6 +131,70 @@ class Lock(StateGateBase):
         self.assertIn("hook call not counted", err.getvalue())
 
 
+class Lookup(unittest.TestCase):
+    """The python a message names is looked for in PATH's absolute folders only: Windows' own search, and
+    shutil.which there, look into the current folder first, and the gate's hook runs in the person's project."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.project, self.tools = (os.path.join(os.path.realpath(temp.name), name) for name in ("project", "tools"))
+        for folder in (self.project, self.tools):
+            os.makedirs(folder)
+        previous = os.getcwd()
+        os.chdir(self.project)
+        self.addCleanup(os.chdir, previous)
+
+    def plant(self, folder, *names):
+        for name in names:
+            write(folder, name, "#!/bin/sh\nexit 0\n")
+            os.chmod(os.path.join(folder, name), 0o700)
+
+    def started(self, path, windows=False):
+        """Return the programs runs() started for python3 with this PATH."""
+        env = {"PATH": path, "PATHEXT": ".exe;.bat;.cmd"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(interpreter.subprocess, "run") as run, \
+                mock.patch.object(interpreter.os, "name", "nt" if windows else os.name):
+            run.return_value.returncode = 0
+            interpreter.runs(("python3",))
+        return [call.args[0][0] for call in run.call_args_list]
+
+    def paths(self):
+        return ["", ".", "bin", self.project, os.pathsep.join(["", ".", "bin"])]
+
+    def test_a_python_planted_in_the_working_folder_is_not_started(self):
+        for folder in (self.project, os.path.join(self.project, "bin")):
+            self.plant(folder, "python3")
+        for path in self.paths():
+            self.assertEqual(self.started(path), [], repr(path))
+
+    def test_on_windows_no_planted_exe_bat_or_cmd_is_started(self):
+        for name in ("python3.exe", "python3.bat", "python3.cmd"):
+            for folder in (self.project, os.path.join(self.project, "bin")):
+                self.plant(folder, name)
+            for path in self.paths():
+                self.assertEqual(self.started(path, windows=True), [], f"{name} {path!r}")
+            self.plant(self.tools, name)
+            found = self.started(os.pathsep.join([".", self.tools]), windows=True)
+            self.assertEqual(found, [os.path.join(self.tools, name)])
+            os.remove(os.path.join(self.tools, name))
+
+    def test_the_one_found_is_started_by_its_full_path_and_named_by_its_word(self):
+        self.plant(self.project, "python3")
+        self.plant(self.tools, "python3")
+        path = os.pathsep.join([".", self.tools])
+        self.assertEqual(self.started(path), [os.path.join(self.tools, "python3")])
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            self.assertEqual(interpreter.command(), "python3")
+
+    def test_the_python_already_running_is_not_started_again(self):
+        os.symlink(sys.executable, os.path.join(self.tools, "python3"))
+        self.assertEqual(self.started(self.tools), [])
+        with mock.patch.dict(os.environ, {"PATH": self.tools}), \
+                mock.patch.object(interpreter.subprocess, "run", side_effect=AssertionError("started")):
+            self.assertTrue(interpreter.runs(("python3",)))
+
+
 class Holder(unittest.TestCase):
     """The process check behind the lock: kept in a default install, and gone only when Windows says so."""
 
