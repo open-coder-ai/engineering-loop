@@ -274,7 +274,7 @@ class GhLookup(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         launcher = helpers.answering_gh(folder, [("api user", "octo")])
-        with mock.patch.object(onboard_remote.shutil, "which", return_value=launcher):
+        with mock.patch.object(onboard_remote.interpreter, "tool", return_value=launcher):
             self.assertEqual(onboard_remote.gh("api", "user"), (0, "octo", ""))
             self.assertEqual(onboard_remote.gh("api", "other")[0], 1)
 

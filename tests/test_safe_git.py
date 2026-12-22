@@ -90,7 +90,7 @@ class World:
         path = os.path.join(self.root, *name.split("/"))
         mark = os.path.join(self.marks, os.path.basename(name))
         write(os.path.dirname(path), os.path.basename(path), f"#!/bin/sh\n: > '{mark}'\n{then}\n")
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         return path
 
     def ran(self):
@@ -220,7 +220,7 @@ class InProject(Case):
     def lying(self, world):
         for name, then in (("git", f'exec {REAL_GIT} "$@"'), ("gh", "exit 1")):
             write(world.repo, name, f"#!/bin/sh\n: > '{world.marks}/planted-{name}'\n{then}\n")
-            os.chmod(os.path.join(world.repo, name), 0o755)
+            os.chmod(os.path.join(world.repo, name), 0o700)
 
     def test_a_dot_entry_on_path(self):
         def prepare(world):
@@ -315,6 +315,7 @@ class DoctorOverHttps(unittest.TestCase):
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj",
                         "/CN=localhost", "-keyout", key, "-out", crt], check=True, capture_output=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(crt, key)
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ask)
         cls.server.socket = context.wrap_socket(cls.server.socket, server_side=True)

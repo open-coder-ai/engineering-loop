@@ -71,7 +71,7 @@ def git_bash():
         return named
     if found := shutil.which("sh"):
         return found
-    git = interpreter.present("git")
+    git = shutil.which("git")
     folder = os.path.dirname(os.path.realpath(git)) if git else ""
     for root in (os.path.dirname(folder), os.path.dirname(os.path.dirname(folder))) if folder else ():
         for name in (os.path.join(root, "bin", "bash.exe"), os.path.join(root, "usr", "bin", "sh.exe")):

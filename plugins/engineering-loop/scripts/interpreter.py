@@ -17,11 +17,17 @@ def same_file(one, other):
     return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
 
 
-def find(name, outside=()):
+IMAGES = (".com", ".exe")  # Windows: what subprocess starts as given; a .cmd or .bat goes to cmd.exe, by its own name
+
+
+def find(name, outside=(), images=False):
     """Return the full path of a program in an absolute folder of PATH, else None. Never the current folder or a
     relative entry: Windows' own search looks in the current folder first, and a hook's is the person's project. A
-    program in a folder of `outside`, or a link that leads into one, is passed over."""
+    program in a folder of `outside`, or a link that leads into one, is passed over. With `images`, on Windows only a
+    program of IMAGES counts."""
     suffixes = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if os.name == "nt" else [""]
+    if images and os.name == "nt":
+        suffixes = [suffix for suffix in suffixes if suffix.lower() in IMAGES]
     for folder in folders(os.environ.get("PATH", os.defpath)):
         if same_file(folder, os.getcwd()):
             continue
@@ -67,16 +73,16 @@ def project_roots(*named):
     return found
 
 
-FOUND = {}  # (name, PATH, the project's folders) -> the path, one process's answer
+FOUND = {}  # (name, PATH, the project's folders, images) -> the path, one process's answer
 
 
-def tool(name, *named):
+def tool(name, *named, images=False):
     """Return the full path of git or gh that is not the project's (project_roots, with any folder the command acts
     in), or raise FileNotFoundError with the one sentence that says so."""
     roots = tuple(project_roots(*named))
-    key = (name, os.environ.get("PATH"), os.environ.get("PATHEXT"), roots)
+    key = (name, os.environ.get("PATH"), os.environ.get("PATHEXT"), roots, images)
     if key not in FOUND or not os.path.isfile(FOUND[key]):
-        found = find(name, roots)
+        found = find(name, roots, images)
         if not found:
             raise FileNotFoundError(f"{name} was not found in an absolute folder of PATH outside this project: "
                                     f"install {name}, then open a new terminal")
@@ -94,12 +100,13 @@ def present(name):
 
 def started(argv):
     """Return what subprocess is to start for a command (its `executable`): the full path of git or gh when the first
-    word is that bare name, else None (the first word as written). The command itself stays as it is."""
+    word is that bare name, else None (the first word as written). The command itself stays as it is. On Windows only
+    git.exe or gh.exe, what a bare name reaches: a launcher is started by giving its full path as the first word."""
     word = argv[0] if argv and not isinstance(argv, str) else None
     if word not in ("git", "gh"):
         return None
     at = argv.index("-C") + 1 if "-C" in argv else 0
-    return tool(word, *([argv[at]] if 0 < at < len(argv) else []))
+    return tool(word, *([argv[at]] if 0 < at < len(argv) else []), images=True)
 
 
 def clean_path():

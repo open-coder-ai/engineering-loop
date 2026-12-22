@@ -170,7 +170,7 @@ class LatestRun(unittest.TestCase):
                 return {"protection": None}
             return jobs if path.endswith("/jobs") else runs
 
-        with mock.patch.object(preflight_ci.shutil, "which", return_value=gh), \
+        with mock.patch.object(preflight_ci.interpreter, "present", return_value=gh), \
                 mock.patch.object(preflight_ci, "gh_json", side_effect=answer):
             return preflight_ci.latest_run("github.com/o/demo", "main", ("ci",))
 
@@ -224,7 +224,7 @@ class WhichRunsCount(unittest.TestCase):
                 return {"jobs": [{"name": name, "steps": [{"name": "run"}]} for name in names]}
             return {"workflow_runs": runs}
 
-        with mock.patch.object(preflight_ci.shutil, "which", return_value="/usr/bin/gh"), \
+        with mock.patch.object(preflight_ci.interpreter, "present", return_value="/usr/bin/gh"), \
                 mock.patch.object(preflight_ci, "gh_json", side_effect=answer):
             return preflight_ci.latest_run("github.com/o/demo", "main", workflows)
 

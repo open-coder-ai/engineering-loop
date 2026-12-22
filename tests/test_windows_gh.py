@@ -16,11 +16,11 @@ LAUNCHER = os.path.join("C:\\", "tools", "gh.cmd")
 
 
 class CheckAuthorResolvesGh(unittest.TestCase):
-    """check_author.py runs the gh shutil.which finds, as Windows CreateProcess would not find gh.cmd itself."""
+    """check_author.py runs the gh interpreter.present finds, as Windows CreateProcess would not find gh.cmd itself."""
 
     def test_the_command_is_the_resolved_path_and_the_answer_is_read(self):
         done = mock.Mock(returncode=0, stdout="write\n", stderr="")
-        with mock.patch.object(check_author.shutil, "which", return_value=LAUNCHER) as which, mock.patch.object(
+        with mock.patch.object(check_author.interpreter, "present", return_value=LAUNCHER) as which, mock.patch.object(
                 check_author.subprocess, "run", return_value=done) as run, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check_author.main(["acme/app", "dana"]), 0)
         which.assert_called_once_with("gh")
@@ -29,7 +29,7 @@ class CheckAuthorResolvesGh(unittest.TestCase):
 
     def test_no_gh_on_path_is_not_trusted_and_nothing_runs(self):
         err = io.StringIO()
-        with mock.patch.object(check_author.shutil, "which", return_value=None), mock.patch.object(
+        with mock.patch.object(check_author.interpreter, "present", return_value=None), mock.patch.object(
                 check_author.subprocess, "run") as run, contextlib.redirect_stderr(err):
             self.assertEqual(check_author.main(["acme/app", "dana"]), 1)
         run.assert_not_called()

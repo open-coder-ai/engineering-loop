@@ -23,7 +23,7 @@ POINTER = ("version https://git-lfs.github.com/spec/v1\noid sha256:"
 def executable(folder, name):
     """Write a stand-in program in a folder; return its path."""
     path = write(folder, name, "#!/bin/sh\nexit 0\n")
-    os.chmod(path, 0o755)
+    os.chmod(path, 0o700)
     return path
 
 

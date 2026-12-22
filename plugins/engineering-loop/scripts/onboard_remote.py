@@ -54,9 +54,8 @@ def gh(*args):
     (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is interpreter.tool's:
     the first on an absolute folder of PATH outside the project."""
     try:
-        argv = ["gh", *args]
-        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=30, check=False)
+        done = subprocess.run([interpreter.tool("gh"), *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return 127, "", "gh did not answer"
     return done.returncode, done.stdout.strip(), done.stderr.strip()
