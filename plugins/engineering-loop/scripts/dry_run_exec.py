@@ -134,6 +134,9 @@ def refuse_unsafe(script, words, sandbox):
     if named:
         raise Stop(f"{script} {named[0]} is a person's step: exec never runs it (a person runs it at the app's "
                    "permission prompt)")
+    if script == "loop_gate.py" and next((word for word in words if not word.startswith("-")), "") == "hook":
+        raise Stop("loop_gate.py hook is run by the app only: a hook input piped into it would count a call that was "
+                   "never made (loop_gate.py check is the way to judge a command)")
     if not inside(os.getcwd(), sandbox):
         raise Stop(f"exec runs only in the sandbox: the current folder {os.getcwd()} is not in {sandbox}")
     for word in words:

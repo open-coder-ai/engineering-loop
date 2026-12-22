@@ -275,6 +275,15 @@ class Refused(Session):
             self.assertNotEqual(code, 0, said)
             self.assertIn(why, said)
 
+    def test_exec_refuses_the_gates_hook_itself_and_still_runs_its_check(self):
+        for words in (("hook",), ("--", "hook"), ("hook", "--agent", "codex")):
+            code, said = self.by_exec("loop_gate.py", *words)
+            self.assertNotEqual(code, 0, said)
+            self.assertIn("run by the app only", said)
+        direct, through = self.direct("loop_gate.py", "check", "pr"), self.by_exec("loop_gate.py", "check", "pr")
+        self.assertEqual(through, direct)  # check runs through exec and answers as a direct call does
+        self.assertNotIn("run by the app only", through[1])
+
     def test_a_run_log_deleted_before_the_close_review_check_is_refused(self):
         os.remove(self.begun(self.close))
         self.refused_both_ways("the close security review could not be read")

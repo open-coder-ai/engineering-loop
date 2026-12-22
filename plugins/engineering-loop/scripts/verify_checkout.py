@@ -78,6 +78,13 @@ def marker_path(checkout):
     return os.path.join(checkout, ".git", MARKER)
 
 
+def git_in_folder_copy(checkout):
+    """Stop with the real reason when a folder-mode copy holds a .git folder: a test ran git init in it."""
+    if os.path.isfile(os.path.join(checkout, ".engineering-loop-verify-folder")):
+        stop(f"{checkout} is a folder-mode copy that now holds a .git folder (git init after prepare?): it is not "
+             "the snapshot that was verified, and it is left alone")
+
+
 def recorded_commit(checkout):
     """Return (commit, token) a checkout was prepared with, or stop when the folder is not one of ours."""
     try:
@@ -85,6 +92,8 @@ def recorded_commit(checkout):
             lines = handle.read().split()
     except OSError:
         lines = []
+    if not lines:
+        git_in_folder_copy(checkout)
     if not lines:
         stop(f"{checkout} is not a verify checkout (no marker): left alone")
     return lines[0], lines[1] if len(lines) > 1 else ""
@@ -252,6 +261,7 @@ def clean_recorded(checkout, real):
     checkouts = read_record()
     entry = checkouts.get(real)
     if not isinstance(entry, dict) or not isinstance(entry.get("token"), str) or not isinstance(entry.get("repo"), str):
+        git_in_folder_copy(checkout)
         stop(f"{checkout} is not a checkout this machine's verify_checkout.py prepared: left alone")
     if not CHECKOUT_NAME.match(os.path.basename(checkout.rstrip(os.sep))) or not CHECKOUT_NAME.match(
             os.path.basename(real)):

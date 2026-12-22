@@ -133,6 +133,18 @@ class Checkout(unittest.TestCase):
         self.assertEqual(len(done.stderr.strip().splitlines()), 1, done.stderr)
         return done.stderr
 
+    def test_a_home_folder_inside_a_folder_the_box_grants_refuses_the_command_and_a_normal_home_runs_it(self):
+        if not verify_box.available()[0]:
+            self.skipTest("the box is not available here, so there is nothing it could refuse")
+        granted = os.path.join(os.path.realpath("/usr"), "share", "verify-box-test-home")  # /usr is granted to read
+        done = run(["--checkout", self.repo, *self.command], cwd=self.repo, env={**os.environ, "HOME": granted})
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertFalse(os.path.exists(self.marker), "the command ran without the box")
+        self.assertIn("cannot keep it out", done.stderr)
+        done = run(["--checkout", self.repo, *self.command], cwd=self.repo)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.exists(self.marker), "the command did not run in the box")
+
     def test_the_root_folder(self):
         self.assertIn("root folder", self.refused(os.sep))
 

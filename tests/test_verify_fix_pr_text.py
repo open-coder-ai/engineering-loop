@@ -70,6 +70,11 @@ class MarkedUpAttribution(unittest.TestCase):
         for link in links:
             self.assertTrue(pr_text_check.attribution_hit(link), link)
 
+    def test_a_code_link_with_a_long_page_name_is_clean_and_an_id_without_its_prefix_is_found(self):
+        slug = f"https://{HOST}/code/getting-started-with-claude-code"
+        self.assertFalse(pr_text_check.attribution_hit(f"See {slug} for the docs"))
+        self.assertTrue(pr_text_check.attribution_hit(f"https://{HOST}/code/" + "a1b2" * 6))  # a bare 24-character id
+
     def test_a_folded_trailer_is_found_after_a_lone_carriage_return(self):
         self.assertIn((2, pr_text_check.ATTRIBUTION_RULE), found(f"text\r{TRAILER}: {WHO}"))
 

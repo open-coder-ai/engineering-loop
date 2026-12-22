@@ -803,7 +803,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   home that a run started on the quick path, or that a close review was begun (both only add a rule), but no approval
   and no trigger record, so a hand-driven quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
-  never made (`loop_gate.py check` is the way to judge a command). These files, and the files git keeps refs in,
+  never made (`loop_gate.py check` is the way to judge a command); `dry_run.py exec` refuses it itself, for an agent
+  with no hook. These files, and the files git keeps refs in,
   are also refused when a glob in a redirect target or in a written path names them on disk, through `unlink` and
   `rmdir`, and by a delete or move of the loop's home or a folder above it. Not seen, for these files and for ref
   files alike: `find` with `-delete` or `-exec`, a name handed to xargs, an archive unpacked into the folder
@@ -1140,3 +1141,13 @@ proposal to add one (from a `retro` row or anywhere else) must:
 No new command-spelling parser is added to the pre-tool gate: a boundary goes outside the session.
 
 A proposal that cannot name a near-identical correct case is not ready: it is not built, and the `retro` skill says so.
+
+## Limit: `check pr` and a close review that was never begun
+
+`pr_findings` (in the close review script; the `check pr` rule for a standalone run's close security review) is silent for a head
+with no close review begun, no witness in the loop's home and no trace in the run folder. This is not closed on
+purpose: the ship skill runs `check pr` at step 3, before the close review of step 5, so the gate cannot tell that
+first call from the last one at step 6, and refusing at step 3 would stop every run (decision of the orchestrator,
+2026-12-17: refuse only where the flow requires it; it cannot be told apart reliably here). A review that was begun and
+not returned, or a trace of one without its begin, is refused. The ship skill's step 6 rerun of `check pr` is the
+agent's to make; no script enforces that it ran the review. The gate's close-review test pins the pass.

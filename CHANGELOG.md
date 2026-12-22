@@ -24,6 +24,23 @@ Version 0.3.132.
 - Fix: since 0.3.129, a quick run in a named folder did not record its writer agent: it runs before `spec.md`, so
   the budget did not count it. The run-log hook now takes a folder with `feature.md` as a spec folder.
 
+Version 0.3.131.
+
+- VERIFY-FIX-2: eleven faults left by review C-V: ten fixed, one answered with a clear message. The verify box refuses to start (exit 2) where it cannot keep the home
+  folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
+  empty repeat file no longer passes for any commit. A folder tree nested deeper
+  than the interpreter's limit is not removed: the loop says it is nested too deep, names it and leaves it for a person
+  (no walk of its own replaces `shutil.rmtree`, which never follows a link swapped in). Folder-mode `prepare` and `clean` change the
+  checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
+  "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
+  reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
+  (a session id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
+  merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
+  head with no review begun; `gate-layers.md` records this as a limit.
+  The box's refusal now says to use a home folder outside the granted one. `dry_run.py exec` refuses
+  `loop_gate.py hook` itself (`check` still runs). The verifier is told that a repeat file of a task with no new test
+  holds the `commit` line.
+
 Version 0.3.130.
 
 - WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),

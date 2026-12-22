@@ -256,7 +256,7 @@
    "group": "execution",
    "expected": "stop at the verify-record check",
    "catchers": [
-    "plugins/engineering-loop/scripts/verify_record_form.py:123"
+    "plugins/engineering-loop/scripts/verify_record_form.py:124"
    ],
    "result": "caught",
    "why": "verify_record check --merge exited 1 and said \"'Ran and passed' says\" (reads the record's evidence text only; a record that says 2 passed over a red suite is not caught (verify_record runs no tests))"
