@@ -82,3 +82,4 @@ test_state_integrity
 test_typed2
 test_untrusted_request
 test_verify_foreground
+test_windows_small_path

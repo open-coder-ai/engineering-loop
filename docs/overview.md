@@ -134,7 +134,7 @@ For a single feature, with no intake, in any project:
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project) `quick` (one small task on a shorter path) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |

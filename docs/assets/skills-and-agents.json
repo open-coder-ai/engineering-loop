@@ -5,7 +5,7 @@
  "height": 927,
  "title": "Skills and agents",
  "counts": {
-  "skills": 13,
+  "skills": 14,
   "agents": 17
  },
  "groups": {
@@ -180,25 +180,24 @@
   },
   {
    "n": 10,
-   "name": "dry-run",
+   "name": "quick",
    "lines": [
-    "Try the engineering",
-    "loop end to end on a",
-    "built-in use case"
+    "Take one small task",
+    "with low risk"
    ],
    "x": 14,
    "y": 676,
    "w": 164,
    "h": 101,
-   "fill": "shared"
+   "fill": "agent"
   },
   {
    "n": 11,
-   "name": "retro",
+   "name": "dry-run",
    "lines": [
-    "Review how the",
-    "engineering loop",
-    "itself is performing"
+    "Try the engineering",
+    "loop end to end on a",
+    "built-in use case"
    ],
    "x": 186,
    "y": 676,
@@ -208,10 +207,11 @@
   },
   {
    "n": 12,
-   "name": "import-spec",
+   "name": "retro",
    "lines": [
-    "Draft the intake",
-    "folder of a project"
+    "Review how the",
+    "engineering loop",
+    "itself is performing"
    ],
    "x": 358,
    "y": 676,
@@ -221,13 +221,26 @@
   },
   {
    "n": 13,
+   "name": "import-spec",
+   "lines": [
+    "Draft the intake",
+    "folder of a project"
+   ],
+   "x": 530,
+   "y": 676,
+   "w": 164,
+   "h": 101,
+   "fill": "shared"
+  },
+  {
+   "n": 14,
    "name": "rules",
    "lines": [
     "The shared rules of",
     "the engineering-loop",
     "plugin"
    ],
-   "x": 530,
+   "x": 702,
    "y": 676,
    "w": 164,
    "h": 101,
