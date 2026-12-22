@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # the findings line shapes, imported by collect_run_summary_findings.py
+    "collect_run_summary_shapes.py",
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
