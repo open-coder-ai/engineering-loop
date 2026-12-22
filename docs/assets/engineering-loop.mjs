@@ -16,8 +16,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NAME = process.argv[2] || 'engineering-loop';
 if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
-// Every colour comes from palette.json, the one palette of all the figures.
+// Every colour comes from palette.json, the one palette of all the figures; the banner adds palette-banner.json.
 const C = JSON.parse(readFileSync(path.join(HERE, 'palette.json'), 'utf8'));
+const SKY = JSON.parse(readFileSync(path.join(HERE, 'palette-banner.json'), 'utf8'));
 const P = { paper: C.paper, ink: C.ink, soft: C.soft, line: C.muted, border: C.edge, accent: C.accent, grey: C.muted, chip: C.deep, band: C.band, fill: C.fill };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -278,7 +279,7 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
 // eyebrow, the headline, a description and the project's path; right, a dotted ring of what one run step does for one
 // item. Fonts are the machine's own; nothing is fetched.
 const heroBanner = () => {
-  const W = F.width, H = F.height, R = F.ring, S = C.sky, cx = 690, cy = 158, r = 84, n = R.nodes.length, half = W / 2, rim = H - 26;
+  const W = F.width, H = F.height, R = F.ring, S = SKY, cx = 690, cy = 158, r = 84, n = R.nodes.length, half = W / 2, rim = H - 26;
   const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif', MONO = 'ui-monospace,SFMono-Regular,DejaVu Sans Mono,Menlo,Consolas,monospace';
   const at = (deg, rad = r) => [cx + rad * Math.cos(deg * Math.PI / 180), cy + rad * Math.sin(deg * Math.PI / 180)];
   const angle = (i) => -90 + i * 360 / n;
@@ -287,11 +288,11 @@ const heroBanner = () => {
   const nodes = R.nodes.map((label, i) => {
     const [x, y] = at(angle(i)), lit = i < R.lit, side = i === 0 ? 0 : x > cx ? 1 : -1;
     const text = side === 0 ? `x="${x}" y="${y - 20}" text-anchor="middle"` : `x="${x + side * 20}" y="${y + 4}" text-anchor="${side > 0 ? 'start' : 'end'}"`;
-    return `<circle cx="${x}" cy="${y}" r="12" fill="${S.node}" stroke="${lit ? C.gold : C.muted}" stroke-width="${lit ? 2 : 1.5}"/>`
-      + `<text x="${x}" y="${y + 4}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${lit ? C.gold : C.soft}">${i + 1}</text>`
+    return `<circle cx="${x}" cy="${y}" r="12" fill="${S.node}" stroke="${lit ? S.gold : C.muted}" stroke-width="${lit ? 2 : 1.5}"/>`
+      + `<text x="${x}" y="${y + 4}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${lit ? S.gold : C.soft}">${i + 1}</text>`
       + `<text ${text} font-family="${SANS}" font-size="12.5" font-weight="700" fill="${lit ? C.ink : C.soft}">${esc(label)}</text>`;
   }).join('');
-  const steps = F.steps.map((s) => `<tspan fill="${s.you ? C.gold : C.ink}"${s.you ? ' font-weight="700"' : ''}>${esc(s.t)}</tspan>`).join(`<tspan fill="${S.star}"> → </tspan>`);
+  const steps = F.steps.map((s) => `<tspan fill="${s.you ? S.gold : C.ink}"${s.you ? ' font-weight="700"' : ''}>${esc(s.t)}</tspan>`).join(`<tspan fill="${S.star}"> → </tspan>`);
   const stop = (at_, colour, seen = 1) => `<stop offset="${at_}" stop-color="${colour}" stop-opacity="${seen}"/>`;
   const radial = (id, y, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${y}) scale(${rx} ${ry})">${inner}</radialGradient>`;
   const stars = [[2, 60], [9, 20], [22, 24], [38, 14], [47, 70], [53, 26], [58, 118], [55, 190], [61, 44], [97, 30], [98, 210], [94, 96], [51, 246], [1, 260], [60, 252]]
@@ -314,11 +315,11 @@ ${radial('earth', rim, W * 0.51, 28, S.earth.map((c, i) => stop([0, 0.1, 0.27, 0
 <circle cx="54" cy="42" r="7" fill="none" stroke="${S.mark_ink}" stroke-width="2.4" stroke-dasharray="33 11" stroke-linecap="round" transform="rotate(-60 54 42)"/>
 <circle cx="54" cy="42" r="2" fill="${S.mark_ink}"/>
 <text x="78" y="47.5" font-family="${SANS}" font-size="16" font-weight="700" fill="${C.ink}">${esc(F.name)}</text>
-<text x="40" y="86" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="1.6" fill="${C.gold}">${esc(F.eyebrow)}</text>
-${F.headline.map((line, i) => `<text x="40" y="${127 + i * 41}" font-family="${SANS}" font-size="38" font-weight="700" letter-spacing="-1.1" fill="${C.ink}">${spans(line, (s) => (s.accent ? ` fill="${C.gold}"` : ''))}</text>`).join('')}
+<text x="40" y="86" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="1.6" fill="${S.gold}">${esc(F.eyebrow)}</text>
+${F.headline.map((line, i) => `<text x="40" y="${127 + i * 41}" font-family="${SANS}" font-size="38" font-weight="700" letter-spacing="-1.1" fill="${C.ink}">${spans(line, (s) => (s.accent ? ` fill="${S.gold}"` : ''))}</text>`).join('')}
 ${F.description.map((line, i) => `<text x="40" y="${200 + i * 21}" font-family="${SANS}" font-size="14.5" fill="${C.soft}">${spans(line, (s) => (s.em ? ` fill="${C.ink}" font-weight="700"` : ''))}</text>`).join('')}
 <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.muted}" stroke-width="1.6" stroke-dasharray="1 7" stroke-linecap="round"/>
-<path d="M${a0} A${r} ${r} 0 ${end + 90 > 180 ? 1 : 0} 1 ${a1}" fill="none" stroke="${C.gold}" stroke-width="3.4" stroke-linecap="round" filter="url(#soft)"/>
+<path d="M${a0} A${r} ${r} 0 ${end + 90 > 180 ? 1 : 0} 1 ${a1}" fill="none" stroke="${S.gold}" stroke-width="3.4" stroke-linecap="round" filter="url(#soft)"/>
 <circle cx="${a1[0]}" cy="${a1[1]}" r="5" fill="${S.sun[0]}" filter="url(#glow)"/>
 ${nodes}
 <text x="${cx + 2}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
