@@ -11,6 +11,7 @@
   "scripts/check_tests_locked_project.py",
   "scripts/check_tests_locked_snapshot.py",
   "scripts/folder_backend.py",
+  "scripts/folder_context.py",
   "scripts/folder_lock.py",
   "scripts/folder_lock_check.py",
   "scripts/folder_specs.py",

@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",

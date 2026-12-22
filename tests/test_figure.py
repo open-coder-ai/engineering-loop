@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
