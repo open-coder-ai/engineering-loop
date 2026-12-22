@@ -8,8 +8,7 @@ lines: Production repo, Default branch, Merge policy, Models (all four groups na
 asks for it at step 0b), Commit subjects and Budget per run (--quick: only the lines a quick run reads). Exit 0: the
 file has them all. Exit 1: a line is missing or reads wrong; each is printed with the template's own line for it. Exit
 2: the file or the specs repo cannot be found. `template` prints the settings template, for a session that cannot
-read the
-plugin folder.
+read the plugin folder.
 """
 import argparse
 import contextlib
