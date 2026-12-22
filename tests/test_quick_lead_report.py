@@ -75,6 +75,19 @@ class Told(Walk):
         self.assertEqual((critic["blocking"], critic["non_blocking"]), (1, 1))
 
 
+    def test_ship_refuses_a_pull_request_text_that_links_a_session(self):
+        link = "https://claude." + "ai/code/" + "session_" + "0123456789ABCDEFGHJKLMNP"
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.verified(spec)
+        write(spec, ".run/assumed.md", f"- ship: which footer? -> {link}\n")
+        self.run_printed(self.q("ship"), "git push")
+        out = self.q("ship", code=2)
+        self.assertIn("pull request text line", out)
+        self.assertNotIn("gh pr create --title", out)
+
+
 del Walk  # not this module's tests
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 
+import gate_pr_text
 import quick_check
 import quick_close
 import quick_context as context
@@ -159,8 +160,12 @@ def ship(args):
     context.commit_specs(ctx, "run summary", "run-summary.md")
     request = os.path.join(ctx.spec, ".run", "request.md")
     issue = re.match(r"Issue #(\d+)", read_text(request)) if os.path.exists(request) else None
-    body = context.path_word(pr_body(ctx, issue.group(1) if issue else None))
+    body_path = pr_body(ctx, issue.group(1) if issue else None)
+    body = context.path_word(body_path)
     number, title = existing_pr(ctx), scrub_paths(ctx, context.subject(ctx))
+    held = gate_pr_text.findings(["--title", title, "--body-file", body_path], ctx.repo, "")
+    if held:
+        stop(held[0])
     if number:
         print(f"A pull request exists: gh pr edit {number} --title '{title}' --body-file {body}")
     else:
