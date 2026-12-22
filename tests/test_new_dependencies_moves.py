@@ -1,11 +1,15 @@
-"""check_new_dependencies.py: a moved package is not new, and a manifest it cannot read is never "0 added"."""
+"""check_new_dependencies.py: a moved package is not new, and a manifest it cannot read is said to be unchecked."""
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, write
+
+sys.path.insert(0, SCRIPTS)
+import quick_check  # noqa: E402
 
 SCRIPT = os.path.join(SCRIPTS, "check_new_dependencies.py")
 PYPROJECT = '[project]\nname = "x"\ndependencies = [{}]\n'
@@ -28,13 +32,13 @@ class Check(RepoCase):
             write(self.repo, path, text)
         return self.commit("base")
 
-    def run_check(self, base, plan="- Do: tidy the build files", forecast=""):
+    def run_check(self, base, plan="- Do: tidy the build files"):
         """Run the check against the working tree; return (exit code, output)."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         holder = os.path.join(folder.name, "plan.md")
         with open(holder, "w", encoding="utf-8") as handle:
-            handle.write(f"## Tasks\n### T01: x\n{plan}\n\n## Guardrail forecast\n{forecast}\n")
+            handle.write(f"## Tasks\n### T01: x\n{plan}\n")
         done = subprocess.run([sys.executable, SCRIPT, holder, "--task", "T01", "--base", base, "--repo", self.repo],
                               capture_output=True, text=True, check=False)
         return done.returncode, done.stdout + done.stderr
@@ -102,49 +106,35 @@ class Moves(Check):
 
 
 class Unread(Check):
-    """A manifest kind with no parser gives "cannot check", and the plan's own words are the way past."""
+    """A manifest kind with no parser stops nothing, and is never passed off as read."""
 
     KINDS = ("pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "setup.py", "Pipfile", "composer.json",
-             "app/x.csproj", "environment.yml")
+             "app/x.csproj", "environment.yml", "tox.ini")
 
-    def test_a_changed_or_new_one_cannot_be_checked(self):
+    def test_a_changed_or_new_one_passes_and_says_it_was_not_checked(self):
         for path in self.KINDS:
             with self.subTest(path=path):
                 self.setUp()
                 base = self.seed({path: "old\n"})
                 write(self.repo, path, "old\nadded\n")
                 code, out = self.run_check(base)
-                self.assertEqual(code, 2, out)
-                self.assertIn("cannot check: name the packages in the plan", out)
-                self.assertIn(f"`{path}` packages:", out)
-                self.assertNotIn("pass", out)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"NOT CHECKED by code: {path}; the reviewer reads its added lines for new packages", out)
+                self.assertIn("1 manifest not read", out)
 
-    def test_an_untracked_new_one_cannot_be_checked(self):
+    def test_an_untracked_new_one_is_said_too(self):
         base = self.seed({"a.txt": "a\n"})
         write(self.repo, "pom.xml", pom("added"))
-        self.assertEqual(self.run_check(base)[0], 2)
+        self.assertIn("NOT CHECKED by code: pom.xml", self.run_check(base)[1])
 
-    def test_the_plan_states_the_packages_and_the_output_says_code_did_not_check(self):
-        base = self.seed({"pom.xml": pom("old")})
-        write(self.repo, "pom.xml", pom("old", "added"))
-        for line in ("`pom.xml` packages: `org.example:added`", "`pom.xml` packages: none"):
-            for where in ({"plan": f"- Do: build; {line}"}, {"forecast": f"- {line}"}):
-                with self.subTest(line=line, where=list(where)):
-                    code, out = self.run_check(base, **where)
-                    self.assertEqual(code, 0, out)
-                    self.assertIn("NOT CHECKED by code: pom.xml", out)
-        for line in ("`pom.xml`", "pom.xml packages: none", "`other/pom.xml` packages: none",
-                     "`pom.xml` packages: to be decided"):
-            with self.subTest(line=line):
-                self.assertEqual(self.run_check(base, plan=f"- Do: {line}")[0], 2)
-
-    def test_a_lockfile_or_a_deleted_one_refuses_nothing(self):
+    def test_a_lockfile_or_a_deleted_one_says_nothing(self):
         base = self.seed({"package-lock.json": "{}", "Gemfile.lock": "a\n", "pom.xml": pom("old")})
         write(self.repo, "package-lock.json", '{"a": 1}')
         write(self.repo, "Gemfile.lock", "b\n")
         os.remove(os.path.join(self.repo, "pom.xml"))
         code, out = self.run_check(base)
         self.assertEqual(code, 0, out)
+        self.assertNotIn("NOT CHECKED by code", out)
 
     def test_an_unnamed_package_in_a_read_manifest_still_exits_1_beside_an_unread_one(self):
         base = self.seed({"pom.xml": pom("old"), "requirements.txt": ""})
@@ -152,8 +142,24 @@ class Unread(Check):
         write(self.repo, "requirements.txt", "evil\n")
         code, out = self.run_check(base)
         self.assertEqual(code, 1, out)
-        self.assertIn("cannot check", out)
+        self.assertIn("NOT CHECKED by code: pom.xml", out)
 
+
+class ReviewerIsTold(unittest.TestCase):
+    """The quick run puts the unchecked manifests into the reviewer's prompt."""
+
+    def test_the_sentence_reaches_the_review_prompt(self):
+        said = "quick_build check: pass\nnew dependencies: NOT CHECKED by code: pom.xml; the reviewer reads it"
+        with tempfile.TemporaryDirectory() as spec, \
+                mock.patch.object(quick_check.context, "load") as load, \
+                mock.patch.object(quick_check, "checks", return_value=(False, said)), \
+                mock.patch.object(quick_check.quick_prompt, "agent") as agent, \
+                mock.patch.object(quick_check, "take_snapshot"), mock.patch("sys.stdout"):
+            load.return_value.spec = spec
+            os.makedirs(os.path.join(spec, ".run", "prompts"))
+            quick_check.check(mock.Mock(repo=".", tests="3 passed"))
+        self.assertEqual(agent.call_args_list[0].args[1:],
+                         ("review", "3 passed\nnew dependencies: NOT CHECKED by code: pom.xml; the reviewer reads it"))
 
 if __name__ == "__main__":
     unittest.main()

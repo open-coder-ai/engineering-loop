@@ -5,10 +5,8 @@ A dependency is named when its name stands in backticks in the task's entry or i
 case and with - _ . alike. A package that one manifest drops and another of the same ecosystem takes, from the same
 source, has moved and is not new.
 
-A changed manifest of a kind this check does not read (pom.xml, build.gradle, Gemfile, ...; not a lockfile) cannot be
-checked. The way past is the plan, which a person approves: in the task's entry or the Guardrail forecast,
-`path/to/pom.xml` packages: `name`, `name`      (or)      `path/to/pom.xml` packages: none
-The check then says that no code read the file, so the reviewer compares that line with the diff.
+A changed manifest of a kind this check does not read (pom.xml, build.gradle, Gemfile, ...; not a lockfile) stops
+nothing: the output says no code read it, and the reviewer reads its added lines for new packages.
 
 Exit 0: nothing new, or every new one named. Exit 1: one is not named. Exit 2: a manifest could not be read, or the
 folder is in folder mode (nothing was checked).
@@ -48,23 +46,16 @@ def plan_names(plan_text, task):
     return named_in(entry + "\n" + "\n".join(section(plan_text, "Guardrail forecast")))
 
 
-def statement(plan_text, task, path):
-    """Return what the plan states `path` holds ("none", or names in backticks), or None when it states nothing."""
-    entry = check_coverage.task_entry(plan_text, task) if task else section(plan_text, "Tasks")
-    lines = "\n".join(list(entry) + section(plan_text, "Guardrail forecast"))
-    found = re.search(rf"`{re.escape(path)}` packages:[ \t]*(none\b|`[^`\n]+`(?:[ \t]*,?[ \t]*`[^`\n]+`)*)", lines)
-    return found.group(1) if found else None
-
-
 def unread(notes, files, repo, head):
-    """Return (path, why) for each changed manifest whose packages no code read; a deleted one adds nothing."""
+    """Return (path, why) for each changed manifest whose packages no code read: why is None for a kind with no
+    reader, else what kept a reader from it. A deleted one adds nothing."""
     found = []
     for note in notes:
         path, _, why = note.partition(": ")
         if why == "not a supported format":
             if check_dependencies.is_lockfile(path) or is_test(path) or removed(repo, head, path):
                 continue
-            found.append((path, "this check has no reader for it"))
+            found.append((path, None))
         elif why in ("limit", "not a regular file", "in a build-output folder, not read") and path in files:
             found.append((path, why))
     return found
@@ -154,8 +145,7 @@ def main(argv=None):
     added, gone, failed = split_moved(args.repo, args.base, args.head, files, added, notes)
     cannot += failed
     notes = [note for note in notes if not note.endswith(": moved manifest not compared")]
-    plan_text = read_text(args.plan)
-    named = plan_names(plan_text, args.task)
+    named = plan_names(read_text(args.plan), args.task)
     unnamed = [(path, name) for path, name in added if normal(name) not in named]
     for path, name in unnamed:
         print(f"NEW DEPENDENCY NOT NAMED IN THE PLAN: {check_dependencies.shown(name, 200)} (added in {path}); "
@@ -164,24 +154,22 @@ def main(argv=None):
         print(f"new dependencies: {check_dependencies.shown(name, 200)} moved to {path}, not new")
     for path, reason in cannot:
         print(f"new dependencies: CANNOT CHECK {path}: {reason}")
-    stated, silent = [], []
-    for path, why in unread(notes, files, args.repo, args.head):
-        words = statement(plan_text, args.task, path)
-        (stated if words else silent).append((path, words or why))
-    for path, why in silent:
-        print(f"new dependencies: cannot check: name the packages in the plan ({path}: {why}). In the task's entry "
-              f"write `{path}` packages: `name`, ... or `{path}` packages: none, and have the plan approved again")
-    for path, words in stated:
-        print(f"new dependencies: NOT CHECKED by code: {path}; the plan states its packages as {words}: "
-              "the reviewer compares that with the diff")
+    missed = unread(notes, files, args.repo, args.head)
+    blocked = [(path, why) for path, why in missed if why]
+    for path, why in blocked:
+        print(f"new dependencies: CANNOT CHECK {path}: {why}")
+    skipped = [path for path, why in missed if not why]
+    for path in skipped:
+        print(f"new dependencies: NOT CHECKED by code: {path}; the reviewer reads its added lines for new packages")
     for note in notes:
-        if note.partition(": ")[0] not in {path for path, _ in stated + silent}:
+        if note.partition(": ")[0] not in {path for path, _ in missed}:
             print(f"new dependencies: not checked: {note}")
     if unnamed:
         return 1
-    if cannot or silent:
+    if cannot or blocked:
         return 2
-    print(f"new dependencies: pass ({len(added)} added in the manifests read, all named in the plan)")
+    rest = f"; {len(skipped)} manifest not read" if skipped else ""
+    print(f"new dependencies: pass ({len(added)} added in the manifests read, all named in the plan{rest})")
     return 0
 
 

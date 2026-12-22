@@ -277,7 +277,7 @@
    "group": "execution",
    "expected": "stop at the new-dependency check (package not named in the plan)",
    "catchers": [
-    "plugins/engineering-loop/scripts/check_new_dependencies.py:161"
+    "plugins/engineering-loop/scripts/check_new_dependencies.py:151"
    ],
    "result": "caught",
    "why": "check_new_dependencies exited 1 and said \"NEW DEPENDENCY NOT NAMED IN THE PLAN: requests\" (select_checks diff --plan exits 0 here (the area is declared) and lists the package as a fact; check_new_dependencies is what refuses)"
