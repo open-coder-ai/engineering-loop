@@ -13,10 +13,16 @@ import interpreter
 import loop_paths
 import model_choice
 import onboard_detect
+import onboard_doctor
+import onboard_make
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
 MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
 UNSET = "unset"
+CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
+NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
+               'git config --global user.email "you@example.com"')
+SIGN_IN = "Before the pull request: sign in with `gh auth login`."
 
 
 def facts():
@@ -37,11 +43,32 @@ def models_given(args, models, groups):
     return needed, models, absent
 
 
-def say_done(plan):
-    """Print what follows a quick setup: where the specs are and the allow rules a person may add."""
-    if plan["remote"] != "github":
-        print("onboard: " + specs_line(plan["specs"], plan["remote"] == "saved"))
-    say_allow_rules()
+def no_identity(root, specs):
+    """Say whether git cannot name an author or committer for the project or for the specs repository."""
+    other = specs if os.path.isdir(os.path.join(specs, ".git")) else os.path.dirname(specs)
+    return any(loop_paths.run_git(folder, "var", f"GIT_{role}_IDENT")[0] != 0
+               for folder in (root, other) for role in ("AUTHOR", "COMMITTER"))
+
+
+def need_identity(plan, quick):
+    """Stop a quick setup before anything runs or is made when git cannot name the person."""
+    if quick and no_identity(plan["root"], plan["specs"]):
+        raise onboard_make.StepFailed(NO_IDENTITY)
+
+
+def say_fixes(results, quick):
+    """Print each doctor fix that stops nothing, once; return those a quick setup leaves for its last line."""
+    fixes = [one for one in results if one["state"] == "fix"]
+    later = [one for one in fixes if quick and one["scope"] == onboard_doctor.GITHUB]
+    onboard_doctor.show([one for one in fixes if one not in later])
+    return later
+
+
+def done_lines(later):
+    """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
+    lines = ["To be asked less often, add these three rules with /permissions."]
+    lines += [f"    Bash({rule})" for rule in allow_rules()]
+    return "\n".join(lines + ([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -99,7 +126,7 @@ def detected(plan, args):
             one.update(state="unrun", said="not run by setup: run it yourself once and show the person the result")
             print(f"onboard: `{one['command']}` {one['said']}")
             continue
-        passed, said = onboard_detect.run_once(one["command"], root, seconds, tail)
+        passed, said = onboard_detect.run_once(one["command"], root, seconds, tail, CLEAN_RUN)
         one.update(state="passed" if passed else "failed", said=said)
         print(f"onboard: ran `{one['command']}` once: {said}")
         print("".join(f"    {line}\n" for line in tail), end="")
@@ -145,11 +172,12 @@ def message(root, feature, folder, known):
         named = " or ".join(f"`{one['command']}` (from {one['source']})" for one in found)
         tests = f"3. Tests: {named}. \"yes\" takes the first: I run it once, show the result and save it.{also}"
     cap = onboard_detect.table()["first_run_tokens"]
-    return "\n".join([
+    name = [f"First: {NO_IDENTITY}."] if no_identity(root, folder) else []
+    return "\n".join([*name,
         "Before the first task I need one answer. \"yes\" takes every default.",
         f"1. Models: {MODEL_SLOT} (the model of this session) writes the spec, tests and code, and {MODEL_SLOT} "
         "(the same) reviews and verifies them.",
-        f"2. Budget for each run: up to 80 agent runs and {cap} tokens (a first cap, not measured).",
+        f"2. Budget for each run: up to 80 agent runs and {cap // 1_000_000} million tokens (a safety limit).",
         tests,
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
         f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
@@ -168,7 +196,6 @@ def setup_command(root):
 def offer(repo, feature):
     """Say that the project has no setup, and print the message to send and the command to run; return the code."""
     import onboard
-    import onboard_make
     stopped = onboard.platform_stop()
     if stopped:
         print(stopped)
@@ -202,17 +229,3 @@ def set_up(repo):
 def allow_rules():
     """Return the Claude Code allow rules for the plugin's own script calls of a quick run."""
     return [script_line(*words) + " *" for words in facts()["allow"]]
-
-
-def say_allow_rules():
-    """Print the rules a person may add, and what a run asks without them."""
-    walk = facts()["stand_in_walk"]
-    print("\nPrompts: in the default mode Claude Code asks before each command. A person may add these allow rules "
-          "(/permissions); the loop never changes your settings. They cover the plugin's own scripts only (which make "
-          "the loop branch and commit in the specs repository themselves):")
-    for rule in allow_rules():
-        print(f"    Bash({rule})")
-    print(f"In a stand-in run of one small task the session typed {walk['commands']} shell commands: without these "
-          f"rules each one asks, with them {walk['still_ask']} still do (the brief's approval, git writes and `gh pr "
-          "create`). Test runs and file writes may ask too; a real session is not measured. The rules name this "
-          "version's folder.\n")

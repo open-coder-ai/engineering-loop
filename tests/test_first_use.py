@@ -124,7 +124,6 @@ class NoSetup(Machine):
         self.assertEqual(code, 0, said)
         self.assertRegex(said, r"Unit tests: .*passed")
         self.assertIn("Ran 1 test", said)
-        self.assertIn("nothing is published", said)
         settings = read(self.specs, os.path.basename(self.repo), "engineering-loop.md")
         self.assertIn(f"explore [unset] · write [{MODEL}] · review [{MODEL}] · lead [unset]", settings)
         self.assertIn(f"- Unit tests: `{PY} -m unittest discover -s tests`", settings)
@@ -134,6 +133,40 @@ class NoSetup(Machine):
         out = self.q("open", FEATURE)
         self.assertIn("quick run open", out)
         self.assertNotIn("Guardrail offer", out)
+
+    def test_setup_leaves_nothing_new_in_the_project(self):
+        write(self.repo, ".gitignore", "")
+        self.commit("nothing ignored")
+        code, said = self.shell(self.offered()[1])
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_no_git_name_is_the_first_line_of_the_message_and_stops_setup_before_the_tests(self):
+        lay(os.path.dirname(self.env["GIT_CONFIG_GLOBAL"]), {".gitconfig": "[user]\n\tuseConfigOnly = true\n"})
+        out, line = self.offered()
+        first = out[out.index("Send the person"):].split("\n\n", 1)[1].splitlines()[0]
+        for command in ('git config --global user.name "Your Name"',
+                        'git config --global user.email "you@example.com"'):
+            self.assertIn(command, first)
+        code, said = self.shell(line)
+        self.assertEqual(code, 1, said)
+        self.assertIn("git does not know your name and email yet", said)
+        self.assertNotIn("Please tell me who you are", said)
+        self.assertNotIn("ran `", said)
+        self.assertFalse(os.path.exists(self.specs))
+
+    def test_the_words_are_for_a_person_who_sees_the_loop_first(self):
+        out, line = self.offered()
+        self.assertIn("up to 80 agent runs and 5 million tokens (a safety limit)", out)
+        self.assertNotIn("measured", out)
+        self.assertNotIn("git does not know", out)
+        code, said = self.shell(line)
+        self.assertEqual(code, 0, said)
+        for words in ("stand-in", "measured", "settings file is complete", "Specs, plans and records",
+                      "doctor: fix: gh", "doctor: fix: network"):
+            self.assertNotIn(words, said)
+        self.assertIn("To be asked less often, add these three rules with /permissions.", said)
+        self.assertEqual(said.strip().splitlines()[-1], "Before the pull request: sign in with `gh auth login`.")
 
     def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
         write(self.repo, "tests/test_slug.py", UNITTEST.replace("'a')\n", "'b')\n"))
@@ -211,6 +244,12 @@ class Prompts(Walk):
 
 
 class Text(unittest.TestCase):
+    def test_the_reference_holds_what_the_walk_measured(self):
+        walk = onboard_quick.facts()["stand_in_walk"]
+        text = " ".join(read(SKILLS, "..", "..", "..", "docs", "reference.md").split())
+        self.assertIn(f"{walk['commands']} shell commands", text)
+        self.assertIn(f"{walk['still_ask']} still ask", text)
+
     def test_the_lead_text_and_the_run_skill_say_where_setup_comes_from(self):
         flat = " ".join(read(SKILLS, "rules", "quick-path.md").split())
         self.assertIn("No setup yet", flat)

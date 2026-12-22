@@ -42,11 +42,12 @@ def holds(root, rule):
     return rule["file"] if os.path.exists(os.path.join(root, rule["file"])) else None
 
 
-def run_once(command, root, seconds, tail=None):
+def run_once(command, root, seconds, tail=None, env=None):
     """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:
         done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False)
+                              errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False,
+                              env=None if env is None else {**os.environ, **env})
     except subprocess.TimeoutExpired:
         return False, f"did not finish in {seconds} seconds"
     except OSError as error:
