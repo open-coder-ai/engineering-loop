@@ -9,6 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.144.
+
+- The last quick-path check no longer stops on a table cell that names no file, such as a dash.
+- `quick_step.py lock --help` run from the plugin's folder is no longer refused.
+
 Version 0.3.143.
 
 - New: `/engineering-loop:quick` starts the quick path for one small task; `run --quick` still works. The lead now
