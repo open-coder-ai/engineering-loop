@@ -74,6 +74,9 @@ REEXPORTS = {
 }
 
 
+MODULES = {"check_backlog": {"links": "check_backlog_links"}}  # a module the script held under its own name
+
+
 class AddOnMissing(Exception):
     """The project add-on is needed and a file of it is not there."""
 
@@ -117,6 +120,8 @@ def parts(*modules):
 def reexports(script):
     """Return a module's __getattr__ for the names it took from the add-on."""
     def answer(name):
+        if name in MODULES.get(script, {}):
+            return load(MODULES[script][name])
         for module, held in REEXPORTS.get(script, {}).items():
             if name in held.split():
                 return getattr(load(module), name)
