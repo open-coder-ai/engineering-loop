@@ -12,7 +12,8 @@ import model_choice
 import onboard_detect
 import onboard_doctor
 import onboard_make
-from onboard_rules import allow_rules, facts, rules_block, script_line  # noqa: F401  (allow_rules: read here)
+from onboard_rules import (allow_rules, facts, rules_block, script_line,  # noqa: F401  (allow_rules: read here)
+                           settings_commands)
 
 MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
 UNSET = "unset"
@@ -20,6 +21,9 @@ CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pyca
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
+ASK_LESS = ('Claude Code asks before each step. To be asked less, say "show me the rules": I print permission rules '
+            "you can add yourself, and what you give up with each. About 9 to 16 questions for one small task with all "
+            "of them, about 40 with none (estimates).")
 
 
 def models_given(args, models, groups):
@@ -55,11 +59,9 @@ def say_fixes(results, quick):
     return later
 
 
-def done_lines(later, plan):
-    """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
-    found = (plan.get("detected") or {}).get("commands", {})
-    tests = [found[label]["command"] for label in ("unit", "lint") if label in found]
-    return "\n".join(rules_block(tests, plan["specs"], plan["name"]) + ([SIGN_IN] if later else []))
+def done_lines(later):
+    """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
+    return "\n".join([ASK_LESS] + ([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -150,7 +152,7 @@ def other_writer():
     return f"To let a cheaper model write, answer: {words}."
 
 
-def message(root, feature, folder, known, project):
+def message(root, feature, folder, known):
     """Return the one message to the person: four questions, each with a default a "yes" takes."""
     found = candidates(root)
     lint = onboard_detect.commands(root).get("lint")
@@ -174,7 +176,7 @@ def message(root, feature, folder, known, project):
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
         f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
         "",
-        *rules_block([one["command"] for one in found[:1] + ([lint] if lint else [])], folder, project),
+        ASK_LESS,
     ])
 
 
@@ -203,11 +205,32 @@ def offer(repo, feature):
         return 1
     print("This project is not set up for the loop yet, so nothing was started.")
     print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
-    print(message(plan["root"], feature, plan["specs"], known, plan["name"]))
+    print(message(plan["root"], feature, plan["specs"], known))
     print("\nAfter their answer, run this one command, changing only what the answer changed, then open again:")
     print(setup_command(plan["root"]))
     print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
     return 1
+
+
+def rules(args):
+    """Print the allow rules a person may add, before or after setup (`quick_step.py rules`); write nothing."""
+    import onboard
+    root = loop_paths.git(args.repo, "rev-parse", "--show-toplevel") or args.repo
+    if set_up(root):
+        paths = loop_paths.locate(root)
+        specs, project = paths["specs"], paths["project"]
+        tests = settings_commands(paths["settings"], ("Unit tests", "Lint / format / type check"))
+    else:
+        try:
+            plan = onboard.project(root, loop_paths.locate(root)["specs"] if loop_paths.configured(root) else None)
+        except (onboard_make.StepFailed, loop_paths.NotSet) as error:
+            print(f"the rules cannot be named yet: {error}")
+            return 1
+        lint = onboard_detect.commands(root).get("lint")
+        specs, project = plan["specs"], plan["name"]
+        tests = [one["command"] for one in candidates(root)[:1] + ([lint] if lint else [])]
+    print("\n".join(rules_block(tests, specs, project)))
+    return 0
 
 
 def set_up(repo):

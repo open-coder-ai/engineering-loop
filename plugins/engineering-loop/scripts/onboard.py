@@ -200,7 +200,7 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print(onboard_quick.done_lines(later, plan) if args.quick else make.next_line(paths["settings"]))
+    print(onboard_quick.done_lines(later) if args.quick else make.next_line(paths["settings"]))
     return 0
 
 

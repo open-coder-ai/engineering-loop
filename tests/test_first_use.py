@@ -194,7 +194,7 @@ class NoSetup(Machine):
         for words in ("stand-in", "measured", "settings file is complete", "Specs, plans and records",
                       "doctor: fix: gh", "doctor: fix: network"):
             self.assertNotIn(words, said)
-        self.assertIn("you can add allow rules with /permissions; setup never writes your settings.", said)
+        self.assertIn('To be asked less, say "show me the rules"', said)
         self.assertEqual(said.strip().splitlines()[-1], "Before the pull request: sign in with `gh auth login`.")
 
     def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
@@ -225,6 +225,8 @@ class NoSetup(Machine):
     def test_the_allow_rules_cover_the_plugins_scripts_only(self):
         code, said = self.shell(self.offered()[1])
         self.assertEqual(code, 0, said)
+        self.assertNotIn("Bash(", said)  # the end of setup says how to be asked less, and prints no rule
+        said = self.q("rules")
         first = said.split("More, if you want.")[0]
         rules = re.findall(r"(?m)^ +Bash\((.+)\)$", first)
         self.assertEqual(len(rules), 3, said)
@@ -239,13 +241,28 @@ class NoSetup(Machine):
         apart = said.split("More, if you want.")[1]
         return re.findall(r"(?m)^ {4}((?:Bash|Read|Edit)\(.+\))$", apart), apart
 
+    def message_lines(self, out):
+        """Return the lines of the one setup message."""
+        return out.split("name of your session's model:\n\n")[1].split("\n\nAfter their answer")[0].splitlines()
+
+    def test_the_first_message_is_short_and_holds_no_rule(self):
+        out = self.offered()[0]
+        lines = self.message_lines(out)
+        self.assertLessEqual(len(lines), 9, out)  # the six of 0.3.140, and three more at most
+        self.assertIn('say "show me the rules"', lines[-1])
+        self.assertNotIn("Bash(", out)
+
     def test_the_further_rules_are_printed_apart_with_what_they_give_up(self):
-        out, line = self.offered()
+        line = self.offered()[1]
+        before = self.q("rules")
+        self.assertFalse(os.path.exists(self.specs))  # printed before setup, and nothing made
         code, said = self.shell(line)
         self.assertEqual(code, 0, said)
+        after = self.q("rules")
+        self.assertEqual(before, after)
         plugin = os.path.dirname(SCRIPTS).replace(os.sep, "/")
         own = os.path.join(self.specs, os.path.basename(self.repo)).replace(os.sep, "/")
-        for where, text in (("the setup message", out), ("the end of setup", said)):
+        for where, text in (("before setup", before), ("after setup", after)):
             with self.subTest(where):
                 rules, apart = self.further(text)
                 for rule in ("Bash(git add -- *)", "Bash(git commit -s -m *)", f"Bash({PY} -m unittest discover -s "

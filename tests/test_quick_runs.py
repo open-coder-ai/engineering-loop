@@ -98,8 +98,7 @@ class Lines(unittest.TestCase):
             path = write(folder, "s.md", "- Unit tests: `a -q`, then `b`   <!-- `c` -->\n- Integration tests: `none`\n"
                                          "- End-to-end tests: [to detect]\n- Lint / format / type check: ruff check\n"
                                          + "- Install: " + "`" * 60_000 + "\n")
-            ctx = mock.Mock(settings=path)
-            self.assertEqual(quick_runs.commands(ctx, quick_runs.TESTS + quick_runs.LINT),
+            self.assertEqual(onboard_rules.settings_commands(path, quick_runs.TESTS + quick_runs.LINT),
                              ["a -q", "b", "ruff check"])
 
 
