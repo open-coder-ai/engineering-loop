@@ -45,6 +45,7 @@ test_python_version
 test_quick_lead_paths
 test_quick_start
 test_readme_contracts
+test_red_reach
 test_retro_skill
 test_select_checks
 test_select_tests
@@ -58,4 +59,5 @@ test_state_integrity
 test_verify_box
 test_verify_checkouts_p5c
 test_verify_record
+test_verify_record_cells
 test_videos

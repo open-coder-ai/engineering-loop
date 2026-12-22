@@ -5,5 +5,6 @@ test_gate_parse
 test_gate_split
 test_gate_trial_refusals
 test_git_routing
+test_secret_refusals
 test_select_tests
 test_skill_commands

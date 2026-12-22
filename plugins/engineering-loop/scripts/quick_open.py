@@ -13,6 +13,7 @@ import model_choice
 import quick_context as context
 import quick_record
 import run_models
+import verify_checkout
 from gate_base import git
 from loop_md import stop, write_atomic
 
@@ -110,10 +111,13 @@ def open_run(args):
     """Steps 0 to 1: settings, models, feature, branch, the quick record and the guardrails."""
     import loop_paths
     repo = git(args.repo, "rev-parse", "--show-toplevel").strip()
-    code, out = context.run("check_settings.py", "check", repo=repo)
+    code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
     if code:
         stop(out.strip() + "\nThe settings file is the person's: tell them what it lacks (no settings file or specs "
              "repo yet: they run /engineering-loop:setup first), then run open again")
+    refused = verify_checkout.submodule_refusal(repo)
+    if refused:
+        stop(refused)
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, args.feature)
     models = person_models(args, spec, paths["settings"])
@@ -123,6 +127,7 @@ def open_run(args):
     base = git(repo, "merge-base", "HEAD", default if not git(repo, "remote").strip() else f"origin/{default}").strip()
     base = quick_record.start(spec, repo, base)
     os.makedirs(os.path.join(spec, ".run"), exist_ok=True)
+    context.note_untracked(spec, repo)
     run_models.record(SimpleNamespace(spec_dir=spec, model_agents=None,
                                       **{f"model_{group}": name for group, name in models.items()}))
     policies, said = guardrails(repo, paths["settings"])

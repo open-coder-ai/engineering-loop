@@ -204,6 +204,10 @@ def main(argv=None, stdin=None):
                           "feature.md, and no number in its name); not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
+        if code == 0:
+            import quick_seal
+            said = quick_seal.on_call(event[0], call, args.spec_dir)
+            text += f"; {said}" if said else ""
         if event == ["pre"] and code == 0:
             try:
                 back.note_lead(call, args.spec_dir, quiet)

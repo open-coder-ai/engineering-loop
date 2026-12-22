@@ -103,6 +103,29 @@ class Check(unittest.TestCase):
         code, out, err = self.check(re.sub(r"(?m)^- Merge policy:.*$", "- Merge policy: auto", text))
         self.assertEqual(code, 0, out + err)
 
+    def test_a_remark_behind_a_setting_is_not_read_as_part_of_it(self):
+        for label, line in (("Merge policy", "pr-only, a person merges"), ("Merge policy", "[pr-only] - for now"),
+                            ("Commit subjects", "conventional (feat:, fix:)")):
+            code, out, err = self.check(re.sub(rf"(?m)^- {label}:.*$", f"- {label}: {line}", filled()))
+            self.assertEqual(code, 0, f"{line}: {out}{err}")
+
+    def test_an_unfilled_or_wrong_word_is_still_refused(self):
+        for label, line in (("Merge policy", "[pr-only | auto]"), ("Merge policy", "never, pr-only"),
+                            ("Commit subjects", "conventional/own")):
+            code, out, _ = self.check(re.sub(rf"(?m)^- {label}:.*$", f"- {label}: {line}", filled()))
+            self.assertEqual(code, 1, f"{line}: {out}")
+
+    def test_quick_checks_only_the_lines_a_quick_run_reads(self):
+        lean = "- Production repo: github.com/acme/tool\n- Default branch: main\n- Budget per run: 8 agent runs"
+        path = write(self.folder, "engineering-loop.md", lean + " · none tokens\n")
+        self.assertEqual(run_script("check_settings.py", "check", "--file", path)[0], 1)
+        code, out, err = run_script("check_settings.py", "check", "--quick", "--file", path)
+        self.assertEqual(code, 0, out + err)
+        path = write(self.folder, "engineering-loop.md", "- Production repo: github.com/acme/tool\n")
+        code, out, _ = run_script("check_settings.py", "check", "--quick", "--file", path)
+        self.assertEqual(code, 1)
+        self.assertIn("Budget per run: the line is missing", out)
+
     def test_a_missing_file_is_cannot_check_not_a_pass(self):
         code, _, err = run_script("check_settings.py", "check", "--file", os.path.join(self.folder, "none.md"))
         self.assertEqual(code, 2)

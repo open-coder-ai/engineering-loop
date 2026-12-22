@@ -231,6 +231,7 @@ Each pack has the same five sections, and each section is applied by the agents 
   change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
 - Content signals are not applied to documentation files, so a README that mentions a password does not start a
   security review. Path patterns still apply to every file.
+- On a quick run a security selection the plan did not declare stops nothing: it starts the security reviewer.
 
 One limit: a change that only deletes lines, in a file that is not listed and whose removed lines match no signal,
 still picks nothing.

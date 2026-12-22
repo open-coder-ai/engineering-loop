@@ -183,5 +183,5 @@ def secret_refusal(found, when):
     except CannotCheck:
         spelt = ""
     return [f"secret files: {', '.join(sorted(found))} {when} and look like secrets (keys, credentials, .env files). "
-            "Unstage or remove them; a person can commit one deliberately outside the loop."
+            "Unstage or remove them; a person may commit one outside the loop, or it gets a name not on the list."
             + (f" A file of placeholder values is not refused when it is named {spelt}." if spelt else "")]

@@ -9,6 +9,7 @@ import loop_folder
 from check_sizing import changed_files, task_id
 from loop_md import console_replace, stop
 from select_checks_areas import (
+    SENSITIVE_AREA,
     areas_of_diff,
     areas_of_plan,
     load_areas,
@@ -105,8 +106,18 @@ def packs(args):
     return 0
 
 
+def quick_run(plan_path):
+    """Say whether the plan's spec folder is a run on the quick path."""
+    import quick_record  # here, not at the top: quick_record imports this module
+
+    return quick_record.is_quick(os.path.dirname(os.path.abspath(plan_path)))
+
+
 def diff(args):
-    """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
+    """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare.
+
+    On a quick run an undeclared security area refuses nothing: it starts the security reviewer, like a declared one.
+    """
     areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
     sensitive = sensitive_paths(args.repo, args.settings)
     chosen = only(args, areas)
@@ -118,10 +129,16 @@ def diff(args):
     declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     kept = sorted(set(declared) - set(found))
+    started = SENSITIVE_AREA in undeclared and quick_run(args.plan)
+    if started:
+        undeclared.remove(SENSITIVE_AREA)
     union = {**found, **{name: f"kept from the plan ({declared[name]})" for name in kept}}
     report("checks (diff)", union, areas, args.section, chosen)
     for name in kept:
         print(f"kept {name}: the plan for {args.task} names it ({declared[name]}); the diff selector did not pick it")
+    if started:
+        print(f"{SENSITIVE_AREA}: the plan for {args.task} does not name it; on a quick run the security reviewer "
+              "starts and nothing is stopped")
     files = changed_files(args.repo, args.base, args.head)
     if loop_folder.mode(args.repo):
         packages, checked, notes = [], [], []

@@ -89,6 +89,7 @@ class Start(Run):
         self.brief()
         os.remove(os.path.join(self.spec, ".run", "critic-review.json"))
         write(self.repo, "src/other.py", "x = 1\n")
+        self.git("add", "src/other.py")
         self.refused("does not declare it")
 
     def test_a_second_start_keeps_the_first_base(self):
@@ -134,6 +135,7 @@ class Scope(Run):
     def test_an_undeclared_file_is_refused_at_commit_and_at_the_pull_request(self):
         self.brief()
         write(self.repo, "src/billing.py", "def charge(a): return a\n")
+        self.git("add", "src/billing.py")
         self.refused("src/billing.py is changed but the plan does not declare it")
         self.commit("[001] T01: billing")
         self.assertIn("src/billing.py", " ".join(self.pr()))
@@ -190,6 +192,7 @@ class Leave(Run):
         self.assertEqual(code, 1, out)
         self.assertIn("permission prompt", out)
         write(self.repo, "src/billing.py", "x = 1\n")
+        self.git("add", "src/billing.py")
         self.refused("does not declare it")
 
     def test_with_the_prompts_grant_the_run_is_judged_as_a_full_one(self):
@@ -262,7 +265,7 @@ class EndToEnd(Run):
         self.assertEqual(code, 0, out)
         plan = os.path.join(self.spec, "plan.md")
         self.passes("quick_build.py", "check", self.spec, "--repo", self.repo, "--base", base)
-        self.passes("check_sizing.py", plan, "T01", "--quick", "--base", base, "--repo", self.repo)
+        self.passes("check_sizing.py", plan, "T01", "--base", base, "--repo", self.repo)
         self.passes("check_new_dependencies.py", plan, "--task", "T01", "--base", base, "--repo", self.repo)
         self.passes("select_checks.py", "diff", "--base", base, "--repo", self.repo, "--plan", plan, "--task", "T01")
         self.passes("loop_gate.py", "check", "commit", "--repo", self.repo)

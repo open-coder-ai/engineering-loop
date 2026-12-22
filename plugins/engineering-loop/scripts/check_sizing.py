@@ -72,6 +72,10 @@ def changed_files(repo, base, head):
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
+        import quick_build  # here, not at the top: it imports this module
+        spec = quick_build.run_spec(repo)
+        if spec:
+            files = quick_build.own_files(repo, base, files, spec)
     return sorted(files)
 
 
@@ -125,8 +129,6 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
-    parser.add_argument("--quick", action="store_true",
-                        help="the quick path: exit 1 when the task is not small or the diff is more than declared")
     args = parser.parse_args(argv)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     files = changed_files(args.repo, args.base, args.head)
@@ -134,15 +136,7 @@ def main(argv=None):
     notes = notes_for(block, files)
     for note in notes:
         print(f"- note: {note}")
-    if not args.quick:
-        return 0
-    import check_size_quick  # lazily: it imports this module's parser
-    more = ([f"the diff has {len(files)} files, more than the {block['count']} declared"]
-            if len(files) > block["count"] else [])
-    refused = check_size_quick.block_findings(block) + more + notes
-    for why in refused:
-        print(f"- quick path refused: {why}")
-    return 1 if refused else 0
+    return 0
 
 
 if __name__ == "__main__":

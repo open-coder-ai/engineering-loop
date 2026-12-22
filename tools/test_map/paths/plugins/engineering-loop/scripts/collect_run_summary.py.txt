@@ -3,6 +3,7 @@ test_budget_fix2
 test_build_inputs
 test_check_backlog
 test_check_coverage_rollback
+test_check_tests_locked_content
 test_check_tests_locked_helper
 test_check_tests_locked_red
 test_close_review
@@ -34,9 +35,13 @@ test_lock_contention
 test_loop_md_bounded
 test_models
 test_no_git
+test_open_runs_and_tokens
 test_project_close_finish
 test_quick_record
 test_quick_run
+test_quick_seal
+test_quick_seal_hand
+test_reply_shapes
 test_run_log_background
 test_run_log_hook
 test_run_render

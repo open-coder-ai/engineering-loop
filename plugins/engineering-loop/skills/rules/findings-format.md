@@ -50,6 +50,9 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   nothing after it, plain text with no backticks or other markup around it: findings: N blocking, M non-blocking
   (findings: 0 blocking, 0 non-blocking when there are none). The orchestrator agent, or the command, checks the saved
   file against it.
+- `collect_run_summary.py save-findings` also reads a numbered or bulleted row, a bold count line, one pair of code
+  fences, a row wrapped onto indented lines, and before the first row a plain heading or a short harmless sentence
+  (with a blocking row, any sentence). Do not rely on it: write findings only as rows.
 
 ## Evidence answers (the reviewer's reply to the diff-evidence listing)
 The reply is saved as `findings-evidence.md` (a later round, `findings-evidence-round2.md`, ...) and answers each numbered

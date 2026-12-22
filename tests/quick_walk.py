@@ -240,13 +240,10 @@ class Walk(RepoCase):
 
 
     def verified(self, spec):
-        """Take the committed task through the verifier and the evidence listing."""
+        """Take the committed task through the verifier, whose return seals its table."""
         out = self.q("verify")
         self.agent(out, "verifier-agent", "written", lambda _: write(spec, "verify.md", self.table(spec)))
-        out = self.q("sealed")
-        self.agent(out, "reviewer-agent", "0 items listed\n## Not checked\n- none\n")
-        out = self.q("evidence")
-        self.assertIn("verified", out)
+        self.assertIn("verified", self.q("sealed"))
 
     def open_pr(self):
         """Push and get to the printed `gh pr create`; return it."""

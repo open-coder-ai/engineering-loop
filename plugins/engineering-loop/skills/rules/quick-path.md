@@ -67,8 +67,9 @@ plugin your tool lists; never install Chock. Specs, settings and working files l
 the critic agent reads them cold, and its sealed review is checked, with one fix round.
 **Not small**: tell the person the reasons, offer the full path and wait. Never switch silently and never trim the
 request to fit.
-**The person approves**: show the brief in plain words (goal, requirements, the files declared, assumed items), then
-run the printed `check_backlog.py approve` command on its own. Their Allow is the approval; nothing is built before it.
+**The person approves**: show the brief in plain words (goal, requirements, the files declared, assumed items, every
+critic finding, none stops them), then run the printed `check_backlog.py approve` command on its own. Their Allow is the
+approval; nothing is built before it.
 
 ## 3. Build
 `Q build`, then as printed. First the baseline. The builder writes the tests only; you run them and record each red run
@@ -80,7 +81,8 @@ wall-clock bound. Confirm each new dependency resolves and installs.
 A locked test that is wrong is never changed by you or the builder: a test author agent corrects it, then
 `check_tests_locked.py record` and `lock ... --reason [why] --approved-by reviewer-agent` (or the person,
 `person:[name]`).
-Then `Q check-task --tests '[the run's result line]'`: the lock, scope, secrets, sizing, packs, config and new
+Then `Q check-task --tests '[the run's result line]'` (the person's own untracked files are left alone: stage only
+what a printed `git add` names): the lock, scope, secrets, sizing, packs, config and new
 dependencies, then the reviewers to start (the security reviewer too when the diff needs it).
 `Q review` saves their replies and prints what blocks. Test each blocking finding; one you cannot reproduce goes back
 once to the reviewer that raised it (never a security one):
@@ -96,17 +98,19 @@ diff changed since the reviewers were asked: `Q check-task` again. A clean merge
 
 ## Stop and ask the person
 Stop, say what happened in plain words, and ask, when any of these holds. Never widen the brief yourself.
-- the diff is more than the brief, or touches a file or area the plan did not declare, or the plan is silent or wrong;
+- the diff is more than the brief, or touches a file the plan did not declare, or the plan is silent or wrong;
 - an agent returns PLAN GAP or TEST DISPUTE you cannot answer from the brief, or a requirement cannot be met as written;
 - the same blocking finding or the same failure comes back twice, or a fix round changed nothing;
-- a security trigger the brief did not name, or a new dependency the plan does not name.
+- a new dependency the plan does not name. A security signal the brief did not name only starts its reviewer.
 The person may change the brief (the writer agent edits it, then `Q brief` and their approval again), take the full
 path (`quick_record.py full [spec-folder] --by [name]`, run on its own, their Allow; then load
 `engineering-loop:run` and take its steps 2 to 6), or stop.
 
 ## 4. Verify
-`Q verify`, start the verifier agent it prints; `Q sealed`, then re-run the suite yourself where it says and start the
-lister; `Q evidence` until it says verified. A requirement is pass, fail or cannot tell; a red suite never passes, and
+`Q verify`, start the verifier agent it prints (foreground, exactly that prompt): the hook that sees it return seals
+`verify.md`. Then `Q sealed`, and re-run the suite yourself where it says. Nothing seals a second time: an edit, a
+resumed verifier or a refused table needs `Q verify` again. Only where no hook sees your agents, `Q sealed` has you run
+`Q seal` once; that shows no later change, not who wrote the table. A requirement is pass, fail or cannot tell; a red suite never passes, and
 a test that proves nothing is no evidence. A red test is "pre-existing" only when its failing line equals the one in
 `baseline.md`. A spec that adds network requests and states no request budget is "cannot tell". A fail gets one builder
 fix round inside the brief and a fresh verifier; a second fail, or a fix the brief does not cover, goes to the person.
@@ -116,7 +120,8 @@ change makes it stale, and only `Q verify` again cures it. Never edit the hash o
 ## 5. Ship
 `Q ship`, running what it prints (push, the close security review when the diff triggers one, then `gh pr create`),
 until it prints the pull request command. A blocking close finding is fixed or reported to the person (accepting one is
-their step: `close_review.py accept-finding`); every finding is listed in the pull request. Watch CI for the pushed
+their step: `close_review.py accept-finding`); every finding is listed in the pull request. Put no path of this
+computer in its title, body or a comment. Watch CI for the pushed
 head in the background (Claude Code: the Monitor tool, 30 minutes):
 `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
 Never ran: say `CI: not run`, never passing. Still pending after 30 minutes: report it. A failure in checkout, setup or

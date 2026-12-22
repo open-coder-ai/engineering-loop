@@ -132,7 +132,7 @@ def lock(args):
     if item_of(args.spec_dir):
         known = {**locked_files(load_lock(project_dir_of(args.spec_dir))), **known}
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
-    refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known, locked_reader(args))
+    refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known, locked_reader(args), args.repo)
     if refused:
         return refused
     if moved:

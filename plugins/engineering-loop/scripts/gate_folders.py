@@ -18,7 +18,7 @@ LOOP_FILE = re.compile(
     rf"|{UNDER}\d+-[^/]+/(?:spec\.md|plan\.md|verify\.md|run-summary\.md|tests-lock\.json|claim|item\.json|\.run/.*)$"
     rf"|{UNDER}project/(?:approval\.json|status\.json|status\.md)$"
     rf"|{UNDER}\.run/(?:progress\.md|run-log\.jsonl|handoff/.*)$"
-    r"|specs/\d+-[^/]+/.*", re.IGNORECASE)
+    r"|specs/\d+-[^/]+/(?:feature\.md|preflight\.md|approval\.json|result\.json|handoff/.*)", re.IGNORECASE)
 
 
 SPLIT_FILE = (r"(?:approval\.json|status\.json|status\.md|tests-lock\.json|project-verify\.md|split\.md|"

@@ -1,0 +1,8 @@
+warning: trailing commas are not allowed inside function/macro call arguments
+  t_Skip.exs:1:21
+
+**
+Finished in 0.08 seconds (0.08s on load, 0.00s async, 0.00s sync)
+2 tests, 0 failures, 2 skipped
+
+Randomized with seed 1

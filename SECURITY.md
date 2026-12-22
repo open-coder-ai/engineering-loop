@@ -332,7 +332,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   the merge policy asks you to do. Outside project mode the verification record is the
   verifier agent's table: `check pr` and `check merge` check its form, its staleness and that the table still matches
   the results seal the loop wrote into the stamp line (an edited, added or deleted row is a finding, #391), and no
-  test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes. The
+  test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes, except on a
+  quick run: its seal is kept in the loop's home, and where the hook sees the Agent calls only the verifier's return
+  seals, once for each `verify` (`gate-layers.md`, "The quick run's results seal", names what it cannot see). The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
   (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
   project's record unless an adopter adds the example workflow; an adopter must add it and protect

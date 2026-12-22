@@ -24,6 +24,16 @@ class LoopFiles(unittest.TestCase):
         for name in ("src/a.py", "README.md", "specs/api/status.json", "docs/001-export/spec.md", "tests/test_x.py"):
             self.assertFalse(gate_folders.loop_file(name), name)
 
+    def test_a_spec_folder_of_another_tool_is_the_projects_own_apart_from_the_names_the_loop_writes(self):
+        for name in ("specs/001-login/openapi.yaml", "specs/001-login/tasks.md", "specs/001-login/research.md",
+                     "specs/001-login/data-model.md", "specs/001-login/contracts/auth.json",
+                     "specs/001-login/checklists/requirements.md", "specs/001-login/notes/plan-b.txt"):
+            self.assertFalse(gate_folders.loop_file(name), name)
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "tests-lock.json", "claim", "item.json",
+                     "feature.md", "preflight.md", "approval.json", "result.json", "handoff/diff.patch",
+                     ".run/run-log.jsonl", ".run/critic-review.json"):
+            self.assertTrue(gate_folders.loop_file(f"specs/001-login/{name}"), name)
+
     def test_a_name_written_with_another_case_a_trailing_dot_or_a_backslash_is_the_same_file(self):
         for name in ("specs/001-x/PLAN.MD", "specs/001-x/plan.md.", "specs/001-x/plan.md ", "specs\\001-x\\plan.md",
                      "ENGINEERING-LOOP.md"):

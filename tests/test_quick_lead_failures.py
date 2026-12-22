@@ -22,7 +22,9 @@ class Failures(Walk):
         self.assertIn("fix only the failing rows", out)
         self.assertNotIn("plan stage", out)
         self.run_printed(self.q("ship"), "git push")
-        self.assertNotIn("gh pr create", self.q("ship", code=2))
+        again = self.q("ship", code=1)
+        self.assertIn("fix only the failing rows", again)  # ship says what sealed says
+        self.assertNotIn("gh pr create", again)
         out = self.fail(spec)
         self.assertIn("Second failed verify", out)
         self.assertNotIn("Send the same builder", out)

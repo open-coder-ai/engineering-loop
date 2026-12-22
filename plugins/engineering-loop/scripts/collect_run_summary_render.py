@@ -87,11 +87,12 @@ def findings_rows(spec_dir, name):
     return found
 
 
-def duplicate_lines(spec_dir, events):
-    """Return the Duplicate findings lines: rows two or more agents raised on one path and line, else `none`."""
+def duplicate_lines(spec_dir, events, unread=()):
+    """Return the Duplicate findings lines: rows two or more agents raised on one path and line, else `none`. A file
+    in unread (a run with no end names it) is not read."""
     seen = {}
     for event in events:
-        if event["kind"] == "start" and event.get("findings_file"):
+        if event["kind"] == "start" and event.get("findings_file") and event["findings_file"] not in unread:
             for place in findings_rows(spec_dir, event["findings_file"]):
                 seen.setdefault(place, [])
                 if event["agent"] not in seen[place]:
@@ -141,7 +142,7 @@ def replace_table(lines, header, rows):
     return lines[:start] + rows + lines[end:]
 
 
-def render_rest(text, events, spec_dir, repo):
+def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
     """Return the text with the task rows, refusal table, Duplicate findings, Tests and Verify lines rendered."""
     lines = text.splitlines()
     lines = replace_table(lines, "| Task |", task_rows(events, repo))
@@ -150,7 +151,7 @@ def render_rest(text, events, spec_dir, repo):
     for line in lines:
         if line.startswith("- Duplicate findings"):
             dupes, inside = True, True
-            out.extend(duplicate_lines(spec_dir, events))
+            out.extend(duplicate_lines(spec_dir, events, open_files))
         elif inside and line.startswith("  - "):
             continue
         elif line.startswith(("- Tests:", "- Verify:")):
@@ -158,9 +159,11 @@ def render_rest(text, events, spec_dir, repo):
         else:
             inside = False
             out.append(line)
-    out.extend([tests_line(events), verdict_line(spec_dir)])
+    verdict = (f"- Verify: {UNKNOWN} (a verifier run has no end)" if "verifier-agent" in open_agents
+               else verdict_line(spec_dir))
+    out.extend([tests_line(events), verdict])
     if not dupes:
-        out.extend(duplicate_lines(spec_dir, events))
+        out.extend(duplicate_lines(spec_dir, events, open_files))
     return "\n".join(out) + "\n"
 
 

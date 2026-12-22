@@ -14,12 +14,15 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
+    "collect_run_summary_shapes.py",
+    "gate_has_project.py",  # C1: imported by the gate to load the project add-on, never run on its own
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_seal.py",
     "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
@@ -79,6 +82,7 @@ HELPERS = {
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
+    "check_tests_locked_content.py", "collect_run_summary_red.py", "red_record_reach.py",  # libraries, no CLI
     # H5 loop_gate split 2
     "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
     "interpreter.py",  # F-EL-PY: the interpreter name for messages; imported by preflight, no CLI
@@ -178,7 +182,7 @@ HELPERS = {
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
-    "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
+    "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "verify_box_cfg.py", "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
@@ -187,6 +191,7 @@ HELPERS = {
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
     "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
+    "verify_checkout_ignored.py", "verify_record_command.py", "verify_record_runners.py",  # libraries of the verify checkout and record; no command
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: the approval chain readers of check_backlog.py and project_verify.py; no command
 }

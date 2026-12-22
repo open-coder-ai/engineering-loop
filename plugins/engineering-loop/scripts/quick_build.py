@@ -17,9 +17,11 @@ from check_tests_locked_red import red_tests
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import stripped
 from loop_md import clean_text, console_replace, is_build_output, read_text, section, tracked_at
+from red_record_reach import needs_red
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
            "unscanned": "fail"}
+ADDING = set()  # the untracked files a git add in the command being judged stages (gate_gitrepo_paths.sweep)
 
 
 def blob(repo, spec):
@@ -118,9 +120,46 @@ def all_pins(plan_text):
     return bool(rows) and all(row[-1].strip().lower().startswith("pin:") for row in rows)
 
 
+def declared_files(plan_text):
+    """Return the files the plan declares, over all its tasks."""
+    return set().union(*(listed(plan_text, task) for task in plan_tasks(plan_text)))
+
+
+def run_spec(repo):
+    """Return the spec folder of the quick run on the repository's branch, by the record made at its start; None for
+    any other run. Read from facts only: nothing a command line or the environment says is taken."""
+    import quick_record  # here, not at the top: its imports lead back to this module
+    from gate_base import git
+
+    on = loop_paths.FEATURE_BRANCH.match((git(repo, "rev-parse", "--abbrev-ref", "HEAD", check=False) or "").strip())
+    if not on:
+        return None
+    try:
+        spec = loop_paths.feature_dir(loop_paths.locate(repo), on.group(1))
+    except loop_paths.NotSet:
+        return None
+    return spec if spec and quick_record.entry(spec, quick_record.STARTED) else None
+
+
+def own_files(repo, base, files, spec_dir):
+    """Return the run's files among these: staged, changed and tracked, or declared by the plan. A person's untracked
+    file is none of them, so it is neither judged, read nor named."""
+    from gate_base import git, names
+
+    path = os.path.join(spec_dir, "plan.md")
+    try:
+        held = declared_files(read_text(path)) if os.path.isfile(path) else set()
+    except SystemExit:
+        return files  # an unreadable sizing block: judge everything
+    held |= ADDING
+    for cached in ((), ("--cached",)):
+        held.update(names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", base)))
+    return [name for name in files if name in held]
+
+
 def red_findings(spec_dir, plan_text, files):
     """Return why code may not be committed yet: no red test run is recorded for the task."""
-    code = [name for name in files if not is_test(name) and not DOCUMENT.search(name)]
+    code = [name for name in files if not is_test(name) and needs_red(name, DOCUMENT)]
     if not code or all_pins(plan_text) or any(red_tests(spec_dir, task) for task in plan_tasks(plan_text)):
         return []
     return [f"quick path: {clean_text(code[0])} is changed and no red test run is recorded: run the new test on the "
@@ -130,9 +169,7 @@ def red_findings(spec_dir, plan_text, files):
 
 def scope_findings(plan_text, files):
     """Return the changed files the plan does not declare."""
-    declared = set()
-    for task in plan_tasks(plan_text):
-        declared |= listed(plan_text, task)
+    declared = declared_files(plan_text)
     return [f"quick path: {clean_text(name)} is changed but the plan does not declare it (Sizing files or Test "
             "files): take it out, or stop and ask the person (a changed plan.md is sealed and approved again)"
             for name in files if name not in declared]
@@ -168,6 +205,8 @@ def findings(spec_dir, repo, files, base="HEAD", head=None, staged=False):
     """Return every finding for the changed files: of base..head, or of base to the work tree (staged: the index)."""
     held = tracked_at(repo)
     files = sorted(name for name in files if not is_build_output(name, tracked=held))
+    if files and not head:
+        files = own_files(repo, base, files, spec_dir)
     if not files:
         return []
     if head:

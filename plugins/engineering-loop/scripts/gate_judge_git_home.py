@@ -2,7 +2,7 @@
 import fnmatch
 import gate_folders
 import gate_layout2
-import gate_project_wire
+import gate_has_project
 import gate_records
 import gate_trust
 import loop_paths
@@ -35,7 +35,7 @@ class JudgeGitHome:
                              for value in (word, word.partition("=")[2]) if value and not EXPANSION.search(value)]
         for place in dict.fromkeys(place for place in places if os.path.isdir(place)):
             root = loop_paths.production_root(place)
-            if root and (self.project_mode(root) or gate_project_wire.linked(root)):
+            if root and (self.project_mode(root) or gate_has_project.linked(root)):
                 return True
         return False
 

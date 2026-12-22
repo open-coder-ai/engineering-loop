@@ -28,8 +28,9 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    (a) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`. It counts what the
    log holds, with no model: the heading, Started and Finished, Questions and Decisions, every stage row, the Models,
    Guardrails, Non-blocking, Blocking tested, PLAN GAPs and Run log repairs lines, and (from the gate's own record and
-   the plugin's own version) the Tool and Gate refusals lines. Exit 1 means a `start` has no return (it names each):
-   record it with `end`, or `cancelled` for an agent that did not run; fix the log, never the summary. With
+   the plugin's own version) the Tool and Gate refusals lines. A `start` with no return is listed under Unfinished and
+   the run is not shown as finished: record it with `end`, or `cancelled` for an agent that did not run, and write
+   again; fix the log, never the summary. With
    `--session-result [file]` (the item session's JSON result, once for each) it fills the Spend line from its
    `modelUsage` or `total_cost_usd`; give it whenever an Agent result carried no usage. Give it `--ci-state` (`passed`
    only when a CI run passed; `not-run` with the reason when CI did not run, as preflight check 5 reports it; else

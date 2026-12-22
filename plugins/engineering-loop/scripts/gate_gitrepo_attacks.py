@@ -4,7 +4,7 @@ import os
 import re
 from gate_base import BRACES, NETWORK_WORDS, git
 from gate_gitconfig import abbreviates, injects_config, long_flags, new_repo_refusals
-from gate_gitrepo_known import dry_run_sandbox, known
+from gate_gitrepo_known import dry_run_sandbox, known, machine_linked
 from gate_shell import drive_path, option_pairs
 
 
@@ -159,11 +159,11 @@ def network_attacks(word, args, where):
 def git_attacks(word, options, args, where):
     """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
     found = []
-    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word):
+    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word) and machine_linked():
         found.append(BUILT_REFUSAL)
     if word in OUTPUT_WORDS and outside_paths(args, where) or two_paths_outside_a_repo(word, args, where):
         found.append(OUTSIDE_REFUSAL)
-    if injects_config(options):
+    if injects_config(options) and machine_linked():
         found.append(CONFIG_OPTION_REFUSAL)
     found += new_repo_refusals(word, options, args)
     if moves_repo(options):

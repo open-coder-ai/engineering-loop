@@ -10,8 +10,8 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 
 Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`,
 `test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
-`block-test-skips` were read for which cases matter; the lists here are the loop's own), and three that are the
-loop's own settings and facts, with no catalog source: `home_folder.json` (the home-folder rule of `pr_text_check.py`),
+`block-test-skips` were read for which cases matter; the lists here are the loop's own), and two that are the
+loop's own settings and facts, with no catalog source:
 `limits.json` (the size bounds of a scan) and `checks.json` (facts about each check id, such as its CWE).
 
 `secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in

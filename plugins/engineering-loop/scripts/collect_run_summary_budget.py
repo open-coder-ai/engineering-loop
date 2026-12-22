@@ -96,7 +96,8 @@ def positive(text):
 
 
 def budget_state(spec_dir, runs, tokens, settings):
-    """Return (what is over its limit, the usage line) for the run so far."""
+    """Return (what is over its limit, the usage line) for the run so far. A run with no token count is warned of,
+    never counted as over the limit."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
     done = [event for event in events if event["kind"] == "agent"]
     in_flight = sum(len(runs) for runs in open_runs(events).values())
@@ -111,11 +112,6 @@ def budget_state(spec_dir, runs, tokens, settings):
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
-    if max_tokens is not None and unmeasured:
-        who = ", ".join(f"{run.get('agent')} ({run.get('stage')})" for run in done if "tokens" not in run)
-        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: {who}; this host "
-                    "reported no usage: set the token budget to none in the settings file "
-                    "(a person's change), or record each agent's tokens")
     token_limit = "no limit" if max_tokens is None else f"{max_tokens:,}"
     run_limit = "no limit" if max_runs is None else max_runs
     shown = f"{used_runs} of {run_limit} agent runs; {used_tokens:,} of {token_limit} tokens"
@@ -123,6 +119,10 @@ def budget_state(spec_dir, runs, tokens, settings):
         shown += f" ({used_runs - len(done)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
         shown += f" ({unmeasured} agent run(s) reported no token count)"
+    if unmeasured and max_tokens is not None:
+        who = ", ".join(f"{run.get('agent')} ({run.get('stage')})" for run in done if "tokens" not in run)
+        shown += (f"; WARNING: {unmeasured} agent run(s) reported no token count: {who}; the token limit counts only "
+                  "the known tokens, the agent-run limit still holds")
     return over, shown
 
 

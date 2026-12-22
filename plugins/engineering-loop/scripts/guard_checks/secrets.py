@@ -128,7 +128,11 @@ def secret_pattern(change):
     found = []
     for file in change:
         covered = marked_lines(file)[0]
-        found += [finding("secrets/credential-pattern", file, number, "a secret-shaped value is added", line)
+        marks, said = data("fixtures.json"), "a secret-shaped value is added"
+        if is_test_file(file.path):
+            said += (f" (a made-up test value: put `{marks['line_marker']}` on its line, or `{marks['file_marker']}` "
+                     f"in the file's first {marks['file_marker_lines']} lines)")
+        found += [finding("secrets/credential-pattern", file, number, said, line)
                   for number, line in secret_lines(file) if number not in covered]
     return found
 
@@ -166,6 +170,6 @@ def secret_file_name(change):
         except loop_gate.CannotCheck as error:
             stop(str(error))
         if named:
-            found.append(finding("secrets/secret-file-name", file, 0,
-                                 "a file with a secret-like name is added", file.path))
+            found.append(finding("secrets/secret-file-name", file, 0, "a file with a secret-like name is added: a "
+                                 "person may commit it themselves, or it gets a name not on the list", file.path))
     return found

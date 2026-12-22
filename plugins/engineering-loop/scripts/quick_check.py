@@ -43,10 +43,8 @@ def checks(ctx):
     calls = [
         ("check_task.py", ctx.spec, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
         ("quick_build.py", "check", ctx.spec, "--repo", ctx.repo, "--base", ctx.base),
-        ("check_sizing.py", ctx.plan, "T01", "--quick", "--base", ctx.base, "--repo", ctx.repo),
         ("check_new_dependencies.py", ctx.plan, "--task", "T01", "--base", ctx.base, "--repo", ctx.repo),
     ]
-    calls += guard_scan(ctx, ctx.repo)
     failed, said = False, []
     for script, *words in calls:
         code, out = context.run(script, *words, repo=ctx.repo)
@@ -142,6 +140,10 @@ def check(args):
     ctx = context.load(args.repo)
     failed, said = checks(ctx)
     print(said)
+    new = context.new_since_open(ctx)
+    if new:
+        print(f"New since the run began, not in the plan: {', '.join(map(clean_text, new))}. If the task needs it, "
+              "stop and ask the person; else leave it out.")
     if failed:
         code, out = context.run("collect_run_summary.py", "fingerprint", ctx.spec, "--task", "T01", repo=ctx.repo,
                                 stdin=said)

@@ -1,0 +1,2 @@
+Test project /work/build
+No tests were found!!!

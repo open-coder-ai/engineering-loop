@@ -1,5 +1,6 @@
 test_check_task
 test_check_tests_locked
+test_check_tests_locked_content
 test_check_tests_locked_folder
 test_check_tests_locked_helper
 test_check_tests_locked_layout2

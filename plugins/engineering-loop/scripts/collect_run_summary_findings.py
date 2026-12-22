@@ -4,20 +4,26 @@ import os
 import re
 
 from collect_run_summary_log import load, log_path
+from collect_run_summary_shapes import (
+    COUNT_LINE,
+    COUNTED_LINE,
+    FINDING_ROW,
+    HIDDEN_ROW,
+    LABEL_WORD,
+    LINE_END,
+    NONE_BUT,
+    NONE_LINE,
+    PLANNER_LINE,
+    WITHDRAWN_ROW,
+    plain_letters,
+    read_shapes,
+)
 from loop_md import read_text, stop
 
-LINE_END = re.compile(r"\r\n|\r|\n")
-# a character str.splitlines breaks at but a findings file does not, then a row label: a row hidden inside another
-HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:", re.IGNORECASE)
-COUNT_LINE = re.compile(r"^findings: (\d+) blocking, (\d+) non-blocking\.?$")
 # a count line in backticks, which findings-format.md says it has none of: save-findings takes them off
 MARKED_COUNT_LINE = re.compile(r"^`(findings: \d+ blocking, \d+ non-blocking)`(\.?)$")
-FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
-NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
-COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
 # a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
 REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
-WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 EVIDENCE_MARK = " || evidence: "
 REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
 SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
@@ -27,8 +33,6 @@ SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
 
 
 MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\**\[\s*(behaviou?r|other)\s*\]\**\s*\S", re.IGNORECASE)
-PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
-LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 
 
 def handoff_base(spec_dir):
@@ -157,7 +161,11 @@ def check_findings(text, name):
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
-        elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(line):
+        elif NONE_BUT.match(plain_letters(line)):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line that goes on with but, except, "
+                          f"however or apart from); send the same reviewer: Put this in a row, or delete it: "
+                          f"{line[:300]!r}")
+        elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(plain_letters(line)):
             return None, (f"findings: REFUSED ({name} line {number} is a 'none:' or 'counted:' line with the word "
                           f"'blocking' in it; a finding goes on its own 'blocking:' or 'non-blocking:' row: "
                           f"{line[:80]!r})")
@@ -168,7 +176,7 @@ def check_findings(text, name):
         elif not (NONE_LINE.match(line) or COUNTED_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
                           f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
-                          f"{line[:80]!r})")
+                          f"{line[:80]!r}); send the same reviewer: Put this in a row, or delete it: {line[:300]!r}")
     if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
         return None, (f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings; "
                       "delete that line, or save the reply with save-findings, which drops it)")
@@ -186,14 +194,18 @@ def check_findings(text, name):
 
 
 def tidy_findings(text):
-    """Return (text, notes) for a reply being saved: a plain 'none:' line dropped beside finding rows, and the count
-    line computed from the rows and appended when it is missing. A reply that needs neither comes back unchanged."""
+    """Return (text, notes) for a reply being saved: other shapes read (read_shapes), a plain 'none:' line dropped
+    beside finding rows, and the count line computed from the rows and appended when it is missing. A reply that needs
+    none of these comes back unchanged."""
+    text, shaped = read_shapes(text)
     raw = file_lines(text.rstrip())
     rows = [line for line in raw if FINDING_ROW.match(line) and not HIDDEN_ROW.search(line)]
     dropped = [number for number, line in enumerate(raw) if rows and NONE_LINE.match(line)
-               and not LABEL_WORD.search(line) and not HIDDEN_ROW.search(line)]
+               and not LABEL_WORD.search(line) and not NONE_BUT.match(line) and not HIDDEN_ROW.search(line)]
     kept = [line for number, line in enumerate(raw) if number not in dropped]
-    notes = [f"save-findings: dropped {len(dropped)} 'none:' line(s) beside the finding rows"] if dropped else []
+    notes = [shaped] if shaped else []
+    if dropped:
+        notes.append(f"save-findings: dropped {len(dropped)} 'none:' line(s) beside the finding rows")
     last = next((i for i in range(len(kept) - 1, -1, -1) if kept[i].strip()), None)
     marked = MARKED_COUNT_LINE.match(kept[last].rstrip()) if last is not None else None
     if marked:

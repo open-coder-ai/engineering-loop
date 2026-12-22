@@ -89,8 +89,12 @@ Each class of evasion found in the review rounds that is still open, once, with 
   text, the delimiter is the whole word (`EOF.X`, `END-X`), and a backslash (`<<\EOF`) quotes it. A backslash-newline in
   the body of a quoted heredoc is kept, as bash keeps it. Where the reader cannot tell, it finds no heredoc, and the
   lines after it are judged as commands. The body of a quoted heredoc that cat, tee or another plain reader takes alone
-  on its line is data; a heredoc a shell or an interpreter reads, and an unquoted one, is judged as commands. Still
-  holds: a script or program the gate cannot read.
+  on its line (a `cd` of a folder written out may come first) is data; a heredoc a shell or an interpreter reads, and an
+  unquoted one, is judged as commands. Still holds: a script or program the gate cannot read.
+- **`git -C` where the loop is not in use.** The rules that refuse `git -C` with a `$`, a backtick or a `{a,b}` outside
+  the folder, and `git -C` with `-c` or `--config-env`, apply only where the machine has a link: a saved link or default
+  specs repo, `ENGINEERING_LOOP_SPECS`, a folder-mode or dry-run record, an item session, or a record that cannot be
+  read. With none of these, both pass in every folder.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.
@@ -180,12 +184,28 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
   An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
   also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
-  and a secret-shaped value. Best effort: the red record is what the orchestrator agent recorded (the script runs no
-  test), a document or test file counts as no code, a plan whose every coverage row is a `pin:` needs no red run, the
+  and a secret-shaped value. Before a commit it judges what is staged, what is changed and tracked, what the plan
+  declares and what a `git add` of the same command names: any other untracked file is taken for the person's own and is
+  not read. One a later command or another program stages is judged then, or at the push. Best effort: the red record is
+  what the orchestrator agent recorded (the script runs no test), a document or test file counts as no code, as do
+  `Dockerfile`, `Containerfile`, `*.dockerfile`, `.dockerignore`, `.gitignore`, `.gitattributes`, `.editorconfig`,
+  `.mailmap`, `CODEOWNERS`, `LICENSE`, `NOTICE`, `.github/dependabot.yml` and a workflow directly in
+  `.github/workflows/` (by name: what runs inside one is not tested by anything here), a plan whose every coverage row
+  is a `pin:` needs no red run, the
   secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
   commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
   reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that
   its base is the run's base and its head the pull request's head; it does not recompute the areas.
+  The loop-file, spec-first and tests-commit rules are not applied to a quick run: the approved brief and the declared
+  files say the same, so a loop file the plan declares may be committed. A branch pushed without `-u` counts as pushed
+  when `origin/loop/[name]` is at the commit.
+- **The quick run's results seal.** The Agent hook seals `verify.md` when the call `verify` printed returns, and keeps
+  its hash in the loop's home (`quick_seal`); `sealed` and the gate refuse any other text, `verify_record.py seal` is
+  refused on a quick run, and nothing seals it again before the next `verify`. A command that runs `run_log_hook.py` is refused. Not seen: an edit
+  made while the verifier still runs is sealed with its table; an interpreter that calls the plugin's code or writes
+  the loop's home; a tool whose Agent calls no hook sees, where the lead seals by hand (`quick_step.py seal`) once for each
+  `verify`, so the seal shows no change after that and not who wrote the table; a lead there can also write the table itself.
+  A hooked tool whose verifier runs in the background gets no seal.
 - **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
@@ -208,7 +228,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a `script -c` string
   included, as a text reading. The residuals, each held by the person's prompt and the account's file permissions
   only:
-  - Still holds: code run from a script file is not read.
+  - Still holds: code run from a script file is not read. A script the command writes through a heredoc is refused
+    when it names a marker and does more to an environment than a plain read (`pop`, `del`, `clear`, `update`, `items`,
+    `copy`, `dict(os.environ)`, `**os.environ`, an assignment, `env=`, `putenv`, `unsetenv`, `unset`, `env -`). Naming
+    one in a list or a comment, and reading it, pass. A change made another way is not seen.
   - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
     step script, or joins a path from pieces at run time, is not seen.
   - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.

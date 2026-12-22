@@ -21,6 +21,9 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # the findings line shapes, imported by collect_run_summary_findings.py
+    "collect_run_summary_shapes.py",
+    "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; imported, no CLI
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
@@ -28,7 +31,7 @@ LIBRARIES = (
     # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_seal.py",
     "quick_ship.py", "quick_step.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
@@ -89,6 +92,7 @@ LIBRARIES = (
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
+    "check_tests_locked_content.py", "collect_run_summary_red.py", "red_record_reach.py",  # libraries, no CLI
     # H5 loop_gate split 2
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it, no CLI
     # H5b gate_layout2.py split
@@ -201,7 +205,7 @@ LIBRARIES = (
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
-    "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
+    "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
@@ -214,6 +218,7 @@ LIBRARIES = (
     "ship_folder.py",  # TEMPORARY (SC-3f): library of keep_run_log.py's folder mode; not drawn
     # VERIFY-FIX: modules split out of verify_checkout.py, verify_folder.py and ship_folder.py (no CLI, imported by them)
     "verify_checkout_status.py", "verify_folder_scan.py", "ship_scrub.py",
+    "verify_checkout_ignored.py", "verify_record_command.py", "verify_record_runners.py",  # libraries of the verify checkout and record; no command
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
 )

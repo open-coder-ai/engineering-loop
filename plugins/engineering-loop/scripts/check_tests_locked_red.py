@@ -1,9 +1,10 @@
-"""The red-record check of check_tests_locked.py lock: every locked non-pin test file needs a recorded red run."""
+"""The red-record check of check_tests_locked.py lock: each locked file that may hold a test needs a red run."""
 import ast
 import hashlib
 import os
 import re
 
+from check_tests_locked_content import why_collected
 from collect_run_summary_log import load, log_path
 
 
@@ -13,10 +14,33 @@ def red_tests(spec_dir, task):
     return [str(event.get("test", "")) for event in events if event["kind"] == "red" and event.get("task") == task]
 
 
-def names_file(test, path):
-    """Say whether a red record's `--test` text (file and name) belongs to the locked file."""
-    head = re.split(r"::|:|\s", test.strip())[0].replace("\\", "/")
-    return head == path or head.endswith("/" + path)
+DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?:#\w+)?")
+
+
+def names_file(test, path, others=()):
+    """Say whether a red record's `--test` text (file and name, or a dotted id) belongs to the locked file."""
+    words = test.strip()
+    head = re.split(r"::|:|\s", words)[0].replace("\\", "/")
+    return head == path or head.endswith("/" + path) or dotted_names(re.sub(r"\[[^\]]*\]$", "", head), path, others)
+
+
+def dotted_names(head, path, others):
+    """Say whether a dotted id (`tests.test_x.TestY.test_z`) names the file: its module is the path, or an ending of
+    the path that no other file of the repository shares, followed by a name, with or without a class."""
+    stem, extension = os.path.splitext(path)
+    if extension not in (".py", ".java", ".kt") or not DOTTED.fullmatch(head):
+        return False
+    parts, words = stem.split("/"), head.replace("#", ".")
+    for start in range(len(parts)):
+        module = ".".join(parts[start:])
+        if not words.startswith(module + "."):
+            continue
+        if words[len(module) + 1:].count(".") > 1:
+            return False
+        ending = "/".join(parts[start:]) + extension
+        return start == 0 or not any(other != path and (other == ending or other.endswith("/" + ending))
+                                     for other in others)
+    return False
 
 
 HELPER_STATEMENTS = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef,
@@ -73,22 +97,43 @@ def target_names(target, attributes):
     return []
 
 
-def locked_helpers(files, read):
-    """Return the locked files that are helpers: read(name) gives the bytes that were hashed, and only a read that
-    matches the locked hash counts, so what was parsed is what is locked."""
-    found = set()
+def why_red(name, data, repo=None):
+    """Return None when the file is known to hold no test, else why its red record is asked for."""
+    if name.lower().endswith(".py"):
+        return None if is_helper_file(data) else "it holds a test, or more than definitions"
+    return why_collected(name, data, repo)
+
+
+def asked(files, read, repo=None):
+    """Return {file: why its red record is asked for} for the files not known to hold no test: read(name) gives the
+    bytes that were hashed, and only a read that matches the locked hash counts, so what was read is what is locked."""
+    found = {}
     for name, digest in files.items():
         data = read(name)
-        if data is not None and hashlib.sha256(data).hexdigest() == digest and is_helper_file(data):
-            found.add(name)
+        if data is None or hashlib.sha256(data).hexdigest() != digest:
+            found[name] = "cannot tell whether it holds a test: the locked bytes cannot be read"
+            continue
+        why = why_red(name, data, repo)
+        if why:
+            found[name] = why
     return found
 
 
-def missing_red(spec_dir, task, files, pins, helpers=()):
+def repo_files(repo):
+    """Return every file under the repository, as lock names them, to tell whether a dotted id can mean another."""
+    found = []
+    for folder, subfolders, names in os.walk(repo):
+        subfolders[:] = [each for each in subfolders if each not in (".git", "node_modules")]
+        relative = os.path.relpath(folder, repo).replace(os.sep, "/")
+        found += [name if relative == "." else f"{relative}/{name}" for name in names]
+    return found
+
+
+def missing_red(spec_dir, task, files, pins, helpers=(), others=()):
     """Return the locked files (not pins, not helpers) that no red record of the task names, sorted."""
     reds = red_tests(spec_dir, task)
     return sorted(name for name in files if name not in pins and name not in helpers
-                  and not any(names_file(test, name) for test in reds))
+                  and not any(names_file(test, name, others) for test in reds))
 
 
 def plan_pin_files(spec_dir, task):
@@ -115,9 +160,9 @@ def plan_pin_files(spec_dir, task):
     return {name.strip(" `[]") for name in listed.group(1).split(",")} if listed else set()
 
 
-def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: None):
+def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: None, repo=None):
     """Return 1 after printing the files with no red record, or None when every locked file has one, is a pin or
-    holds no test (a helper, locked by its hash alone: read(name) gives its bytes).
+    holds no test (data, configuration or a helper, locked by its hash alone: read(name) gives its bytes).
 
     A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked,
     except on the quick path, which requires the red run.
@@ -138,15 +183,17 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
               "of the task's requirements (plan.md); fix the plan, or record a red run for the test.")
         return 1
     fresh = [name for name in files if name not in known]
-    helpers = locked_helpers({name: files[name] for name in fresh if name not in pins}, read)
-    missing = missing_red(spec_dir, task, fresh, set(pins), helpers)
+    why = asked({name: files[name] for name in fresh if name not in pins}, read, repo)
+    others = repo_files(repo) if repo else ()
+    missing = missing_red(spec_dir, task, fresh, set(pins), set(fresh) - set(why), others)
     if not missing:
         return None
     print(f"tests locked: REFUSED ({len(missing)} locked test file(s) of {task} have no red record)")
     for name in missing:
-        print(f"- {name}")
+        print(f"- {name} ({why[name]})")
     print("Run each new test on the code before the change and record its failing line: "
           f"collect_run_summary.py record {spec_dir} red --task {task} --test [file and name] --output [line]. "
           "A pin test (a requirement the spec marks as unchanged behaviour) is named with --pin [file] instead. "
-          "A file with no test function (a helper) needs no red record.")
+          "A data or configuration file and a code file with no test in it need no red record; where that cannot "
+          "be told, the record is asked for.")
     return 1

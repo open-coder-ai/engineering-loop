@@ -1,2 +1,3 @@
 test_check_packs
+test_select_checks
 test_select_tests

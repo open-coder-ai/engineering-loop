@@ -1,0 +1,3 @@
+test_check_tests_locked_content
+test_figure
+test_skill_commands

@@ -3,10 +3,14 @@
 Read in the build stage, beside `run-log.md`.
 
 - **Red record.** `record [spec-folder] red --task T[nn] --test [file and name] --output [line]`: `--output` is the
-  runner's own one failing line for that test. It is refused unless the line names the test (the part of `--test`
-  after its last `::`, `:`, `.` or space, a trailing `[parameters]` dropped), and refused when it shows a setup
-  failure instead of the test failing (ImportError, ModuleNotFoundError, SyntaxError, NameError, "collected 0 items",
-  "no tests ran", "Ran 0 tests"). A line that is a NotImplementedError failure is accepted as missing behaviour only
+  runner's own one failing line for that test (`FAILED file::test - ...`, `FAIL: test (dotted.id)`, `✕ name`,
+  `× name`, `1) name`, `--- FAIL: Test`, `Class.method:line expected ...`, `Failed Name`, `rspec ./file:line # name`,
+  `test name ... FAILED`). `--test` is the file, then the test: a unittest or Java dotted id works too, a bare Go,
+  Rust or C# name does not lock. It is refused unless the line names the test (the part of `--test`
+  after its last `::`, `:`, `.` or space, a trailing `[parameters]` dropped; a bare `FAIL file` header names none),
+  and refused when the first error it names is a setup failure (ImportError, ModuleNotFoundError, SyntaxError,
+  NameError, a compile or collection error, "collected 0 items", "no tests ran", "Ran 0 tests"); an assertion that
+  only mentions one of those words is a failure like any other. A line that is a NotImplementedError failure is accepted as missing behaviour only
   with `--stub [file]` (repeat; `--repo` as for a task) naming each skeleton file the test imports, and only when every
   function in each is exactly `raise NotImplementedError`, with no other statement; a body with any logic, a missing or
   non-Python file, or a failure with no `--stub` is refused (test-author-agent, step 3). A red line proves that test went red; it skips the verifier agent's mutation only

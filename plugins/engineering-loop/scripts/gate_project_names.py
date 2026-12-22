@@ -5,6 +5,8 @@ Shared by gate_project (git), gate_project_gh (gh) and gate_project_state (readi
 import collections
 import re
 
+from gate_graphql_read import Unread  # noqa: F401
+
 STEP = "project_step.py run"
 REFUSAL = ("{what}: a project branch (project/*) moves only through `" + STEP + "`, which checks the item before it "
            "merges and pushes it. An agent never commits, merges, rewrites, deletes or pushes one any other way.")
@@ -27,10 +29,6 @@ PREFIXES = ("project/", "heads/project/", "refs/heads/project/")
 # to run, ("pick", "exec", ...), None when unread, () when none.
 State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit pushconf "
                                "merges where template stored todo", defaults=((), None, None, None, None, None, (), ()))
-
-
-class Unread(Exception):
-    """A word the gate cannot read with certainty; the command is refused."""
 
 
 def is_project(name):

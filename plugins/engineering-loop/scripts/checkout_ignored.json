@@ -1,0 +1,6 @@
+{
+  "loaded_by_name": [".env", ".env.*", "conftest.py", "sitecustomize.py", "usercustomize.py", "*.pth", "pytest.ini",
+                     ".pytest.ini", "phpunit.xml", ".rspec", "jest.config.*", "vitest.config.*", ".mocharc*"],
+  "installed_folders": ["site-packages", "dist-packages", "node_modules", "vendor", "target", ".venv", ".tox", ".nox"],
+  "interpreter": "^(?:python|pypy)[0-9.]*(?:\\.exe)?$"
+}

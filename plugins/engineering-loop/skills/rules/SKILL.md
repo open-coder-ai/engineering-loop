@@ -188,10 +188,11 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   user what was used and what is left to do. `begin` makes this check and, on exit 0, records the start in the same
   call; use it in place of the two, then start the agent. Agents started together are each checked and recorded in turn, so the
   count includes the ones still running. A run with a limit of N may start N agents. If you recorded a `start` and
-  then did not run the agent, record `cancelled` for it (same stage, agent and task) so the run summary is not
-  refused. Before a re-dispatch that names the same `--findings-file` as a run that crashed and never returned, record
-  `cancelled` for that run first (`begin` refuses the file while that start is open, and prints the command). Never raise the limit yourself, and never stop recording agent runs to stay under it. Where the tool reports no token
-  usage, the person sets tokens to `none`; the loop never raises or removes a limit itself.
+  then did not run the agent, record `cancelled` for it (same stage, agent and task) so the run summary does not
+  list it as unfinished. Before a re-dispatch that names the same `--findings-file` as a run that crashed and never returned, record
+  `cancelled` for that run first (`begin` refuses the file while that start is open, and prints the command). Never raise the limit yourself, and never stop recording agent runs to stay under it. A run that reported no token count
+  is warned of and does not stop the next start: the token limit counts the known tokens, and only the agent-run limit
+  holds the rest. The loop never raises or removes a limit itself.
 - **Handoff.** When the tool reports this session's own token count and it passes the handoff threshold (150,000
   tokens, unless the user names another), start no agent: write `progress.md` as the `.run/` rule says (stage [stage]), commit the
   specs repo, and report `handoff` to the user with what is done and what is left. A new session resumes it (Resume).

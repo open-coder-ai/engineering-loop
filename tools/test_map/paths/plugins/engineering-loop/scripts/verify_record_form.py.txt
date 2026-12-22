@@ -20,3 +20,5 @@ test_specs_routing
 test_verify_folder
 test_verify_forged_record
 test_verify_record
+test_verify_record_cells
+test_verify_runner_lines

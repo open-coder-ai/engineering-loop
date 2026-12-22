@@ -1,11 +1,14 @@
 """Read a GraphQL document for the gh write rules: its mutations' root fields and what createPullRequest names."""
 import re
 
-from gate_project_names import Unread
 
 TOKEN = re.compile(r'"""(?:[^\\]|\\.)*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n\r]*|\.\.\.|[A-Za-z_]\w*|[^\s,]')
 OPERATIONS = ("query", "mutation", "subscription", "fragment")
 VARIABLE = re.compile(r"\$([A-Za-z_]\w*)\s*:")
+
+
+class Unread(Exception):
+    """A word the gate cannot read with certainty; the command is refused."""
 
 
 def tokens(query):

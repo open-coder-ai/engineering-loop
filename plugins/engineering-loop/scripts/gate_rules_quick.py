@@ -1,6 +1,7 @@
 """The loop gate's rules for a standalone quick-path run: approval, build checks (quick_build) and trigger."""
 import quick_build
 import quick_record
+import quick_seal
 from gate_base import CannotCheck, git
 
 
@@ -23,6 +24,12 @@ def rule_quick_build(repo, folder, files, base="HEAD", head=None, staged=False):
     of base..head."""
     return quick_rule(folder, lambda: quick_build.findings(
         folder, repo, files, quick_build.present_base(repo, base, head) if head else base, head, staged))
+
+
+def rule_quick_seal(repo, folder, head):
+    """Refuse a pull request whose verify.md is not the table a verifier left for this commit."""
+    commit = git(repo, "rev-parse", "--verify", head + "^{commit}").strip().lower()
+    return quick_rule(folder, lambda: [f"verified: {finding}" for finding in quick_seal.findings(folder, commit)])
 
 
 def rule_quick_trigger(repo, folder, head, base):

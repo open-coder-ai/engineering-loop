@@ -1,5 +1,5 @@
 """The gh rules of the loop gate's judge: JudgeGh is built from the mixins of the gate_judge_gh_* modules."""
-import gate_project_wire
+import gate_has_project
 import os
 import re
 import shutil
@@ -71,11 +71,11 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
 
     def project_mode(self, where):
         """Say whether the project branch rule holds in a folder: a repo the loop knows or a dry run holds, with a
-        project in it (gate_project_wire.project_mode); read once for each hook call."""
+        project in it (gate_has_project.project_mode); read once for each hook call."""
         key = os.path.realpath(where)
         if key not in self.modes:
             self.modes[key] = os.path.isdir(where) and (known(where) or dry_run_sandbox(where) is not None) \
-                and gate_project_wire.project_mode(where, git)
+                and gate_has_project.project_mode(where, git)
         return self.modes[key]
 
     def project_gh(self, rest, folder, text):
@@ -92,5 +92,6 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
             return []
         source = self.source or text
         before = source[:source.find(text)] if text and text in source else source
-        return gate_project_wire.gh_found(word, rest[index + 1:], where, self.project, self.switched,
-                                          gate_project_wire.reader(folder, before, read))
+        wire = gate_has_project.load("gate_project_wire")
+        return wire.gh_found(word, rest[index + 1:], where, self.project, self.switched,
+                                          wire.reader(folder, before, read))

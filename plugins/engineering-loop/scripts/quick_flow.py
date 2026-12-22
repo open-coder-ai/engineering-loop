@@ -72,7 +72,7 @@ def brief(args):
             return 0
         critic_reply(ctx)
     code, out = context.run("check_coverage.py", ctx.spec, "--quick", repo=ctx.repo)
-    if code:
+    if code or critic.critic_said(ctx.spec) and not context.events(ctx, "fix-round", stage="spec"):
         return brief_findings(ctx, out)
     context.commit_specs(ctx, "plan", "spec.md", "plan.md")
     context.progress(ctx, "plan")
@@ -81,11 +81,11 @@ def brief(args):
 
 
 def brief_findings(ctx, out):
-    """Send the findings back to the writer once; what is left goes to the person."""
+    """Send the findings back to the writer once; what is left of the critic's goes to the person with the brief."""
     print(out.strip())
     if context.events(ctx, "fix-round", stage="spec"):
-        print("The one fix round is used. Show the person these findings with the brief and ask: they change the "
-              "brief, take the full path, or stop. Approval is refused while a finding holds.")
+        print("The one fix round is used. Show the person these findings and ask: they change the brief, take the "
+              "full path, or stop.")
         return 1
     context.record(ctx, "fix-round", "--stage", "spec")
     path = os.path.join(ctx.spec, ".run", "prompts", "writer-fix.md")
@@ -105,8 +105,11 @@ def show(ctx):
         held = [line for line in section(spec_text, title) if line.strip()]
         if held:
             print(f"## {title}", *held, sep="\n")
-    files = sorted(set().union(*(quick_build.listed(plan_text, task) for task in quick_build.plan_tasks(plan_text))))
-    print("## Files declared", *files, sep="\n")
+    print("## Files declared", *sorted(quick_build.declared_files(plan_text)), sep="\n")
+    said = critic.critic_said(ctx.spec)
+    if said:
+        print("## The critic's findings (show every one; they do not stop an approval)", *(f"- {x}" for x in said),
+              sep="\n")
     print("Then run on its own, as one command and with their name (the permission prompt is their approval):")
     print(context.command("check_backlog.py", "approve", context.path_word(ctx.spec), "--by", "[name]"))
     print(f"Nothing is built before it. An edit of spec.md or plan.md voids it: run brief again.\n"
@@ -114,14 +117,13 @@ def show(ctx):
 
 
 def build(args):
-    """The approved brief to the builder's tests: extract, baseline, prompt."""
+    """The approved brief to the builder's tests: baseline, prompt."""
     ctx = context.load(args.repo)
     refused = quick_record.approval_findings(ctx.spec)
     if refused:
         stop("REFUSED: " + "; ".join(refused))
-    code, out = context.run("render_task_extract.py", ctx.spec, "--task", "T01", repo=ctx.repo)
-    if code:
-        stop(out.strip())
+    write_atomic(os.path.join(ctx.spec, ".run", "task-T01.md"),
+                 f"T01 is the only task: its entry, approach and coverage are in {context.shown_path(ctx.plan)}\n")
     context.progress(ctx, "build")
     baseline = os.path.join(ctx.spec, ".run", "handoff", "baseline.md")
     if not os.path.exists(baseline):
