@@ -51,6 +51,7 @@ test_gate_judging_time
 test_gate_layout2
 test_gate_lazy_fetch
 test_gate_literal_depth
+test_gate_loop_not_in_use
 test_gate_named_records
 test_gate_own_specs
 test_gate_parse
@@ -102,6 +103,7 @@ test_onboard_fix
 test_person_step
 test_preflight
 test_preflight_driver_real
+test_project_addon
 test_project_deliver
 test_project_driver_fixes
 test_project_final

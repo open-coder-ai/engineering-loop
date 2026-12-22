@@ -49,6 +49,7 @@ test_on_demand_rules
 test_onboard_fix_2
 test_plan_pack_lines
 test_preflight
+test_project_addon
 test_project_desktop_run
 test_project_lead
 test_project_run

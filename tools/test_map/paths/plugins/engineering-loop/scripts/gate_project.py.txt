@@ -7,4 +7,5 @@ test_gate_project_round3
 test_gate_project_round4
 test_gate_project_round5
 test_gate_project_wired
+test_project_addon
 test_skill_commands
