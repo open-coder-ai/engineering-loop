@@ -113,7 +113,8 @@ class AcceptCommandPrinted(unittest.TestCase):
     def test_the_printed_line_on_windows_names_its_paths_with_forward_slashes_and_is_read_as_the_step(self):
         import gate_confread_read
         import loop_gate_hookio
-        with mock.patch.object(gate_confread_read.os, "name", "nt"):
+        with mock.patch.object(gate_confread_read.os, "name", "nt"), \
+                mock.patch.object(gate_confread_read.interpreter, "words", lambda: ["python3"]):
             printed = gate_confread_read.accept_command("C:\\Users\\p\\repo")
         self.assertIn('--repo "C:/Users/p/repo"', printed)
         self.assertNotIn("\\", printed)
