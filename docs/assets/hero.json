@@ -1,8 +1,8 @@
 {
- "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and palette-banner.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
+ "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
  "layout": "hero",
  "width": 880,
- "height": 372,
+ "height": 392,
  "name": "Open Coder Engineering Loop",
  "eyebrow": "AGENTS BUILD · SCRIPTS CHECK · YOU MERGE",
  "headline": [
@@ -18,7 +18,7 @@
   {"t": "idea"}, {"t": "intake"}, {"t": "you approve", "you": true}, {"t": "run each item"}, {"t": "verify"},
   {"t": "final pull request"}, {"t": "you merge", "you": true}
  ],
- "aside": "your steps are four: approve the folder, lift a park, Allow a first push, open and merge the pull request",
+ "aside": "your steps are four: approve the plan, lift a park (let a stopped item go on),\nAllow a first push, open and merge the pull request",
  "ring": {
   "word": "RUN",
   "caption": ["each item of the plan in its own", "fresh session, until it is done"],

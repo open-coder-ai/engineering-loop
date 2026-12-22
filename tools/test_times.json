@@ -4250,7 +4250,7 @@
   "test_figure.OverviewFigure.test_the_lead_agent_and_the_run_step_are_drawn_each_with_its_actor": 0.0,
   "test_figure.Palette.test_every_fill_a_figure_names_is_in_the_palette": 0.0,
   "test_figure.Palette.test_every_text_colour_reads_on_every_fill_it_is_drawn_on": 0.0,
-  "test_figure.Palette.test_it_is_chocks_palette": 0.0,
+  "test_figure.Palette.test_it_is_the_horizon_palette": 0.0,
   "test_figure.ProjectFigure.test_both_readmes_show_the_project_image_with_an_alt_text": 0.0,
   "test_figure.ProjectFigure.test_each_item_is_one_run_step_from_its_checks_to_its_delivery": 0.0,
   "test_figure.ProjectFigure.test_every_arrow_and_the_band_join_cards_that_exist": 0.0,
