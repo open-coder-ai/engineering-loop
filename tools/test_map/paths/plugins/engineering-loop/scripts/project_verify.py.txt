@@ -11,6 +11,7 @@ test_gate_layout2
 test_headless_rules
 test_hostile_home
 test_lazy_fetch_direct
+test_project_addon
 test_project_amend_layout2
 test_project_close_finish
 test_project_final
