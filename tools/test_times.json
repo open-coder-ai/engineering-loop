@@ -394,6 +394,7 @@
   "test_project_verify_layout2": 5.5,
   "test_python_boxed_only": 0.0,
   "test_python_version": 0.6,
+  "test_project_addon": 54.1,
   "test_quick_brief_build": 72.9,
   "test_quick_gate": 21.0,
   "test_quick_lead": 24.4,

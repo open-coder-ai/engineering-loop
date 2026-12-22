@@ -1,9 +1,12 @@
 """Spend taken from an item session's result, for the run summary when the Agent results carried no usage."""
+import gate_has_project
 import json
 import re
 
 from loop_md import read_text, stop
-from project_run_usage import cost_of, result_of_output
+
+on_usage = gate_has_project.Part("project_run_usage")
+__getattr__ = gate_has_project.reexports(__name__)
 
 LINE = "- Spend (session result):"
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
@@ -16,7 +19,7 @@ def result_spend(path):
         text = read_text(path)
     except (OSError, SystemExit):
         stop(f"--session-result {path}: the file cannot be read")
-    item = result_of_output(text)
+    item = on_usage.result_of_output(text)
     if item is None:
         stop(f"--session-result {path}: not a JSON result of a session")
     models = item.get("modelUsage")
@@ -27,7 +30,7 @@ def result_spend(path):
     elif isinstance(item.get("usage"), dict):
         usage = item["usage"]
         tokens = sum(usage[key] for key in USAGE_KEYS if type(usage.get(key)) is int and usage[key] >= 0)
-    return tokens, cost_of(json.dumps(item))
+    return tokens, on_usage.cost_of(json.dumps(item))
 
 
 def spend_line(paths):

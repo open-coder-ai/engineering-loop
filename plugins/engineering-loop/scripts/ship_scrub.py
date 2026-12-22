@@ -1,6 +1,8 @@
 """Ship's secret check of the files it copies into the handoff folder, read against what the baseline held."""
+import gate_has_project
 import guard_scan
-import verify_folder
+
+on_verify_folder = gate_has_project.Part("verify_folder")
 
 
 def scrub(pairs, copied, before, where, name, baseline_text):
@@ -24,6 +26,6 @@ def scrub(pairs, copied, before, where, name, baseline_text):
     found += guard_scan.added_findings(secrets.secret_pattern, change, guard_scan.baseline(change))
     if found:
         first = found[0]
-        raise verify_folder.Cannot(f"cannot hand over: {len(found)} secret finding(s), first {first.check} in "
+        raise on_verify_folder.Cannot(f"cannot hand over: {len(found)} secret finding(s), first {first.check} in "
                                    f"{first.file}" + (f" line {first.line}" if first.line else "")
                                    + "; nothing was written")

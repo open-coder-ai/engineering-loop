@@ -8,13 +8,13 @@ import os
 import re
 import sys
 
+from gate_plain_folder import NOT_FOLDER, SET_HINT
+
 NO_GIT = "not applicable: no git"
-SET_HINT = "loop_paths.py set --folder <folder> --specs-folder <specs>"
 NO_IDENTITY = "git identity: not applicable in folder mode (no git, so no author or committer); nothing checked"
 NO_HOOKS = "git hooks: not applicable in folder mode (no git, so no hooks to install or show); nothing installed"
 NO_SPECS = ("set --specs: not applicable in folder mode (the specs folder is a plain folder recorded with "
             f"{SET_HINT}); nothing saved")
-NOT_FOLDER = " is not inside a git repository, and folder mode is not set for it"
 NO_GIT_CHECKS = (2, 4, 5, 10)  # preflight checks that need git or GitHub: origin, default branch, CI, git hooks
 AUTO = re.compile(r"^\s*-?\s*Item merges:\s*`?auto\b", re.MULTILINE | re.IGNORECASE)
 

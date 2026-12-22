@@ -8,6 +8,7 @@ from loop_md import read_text, stop
 
 LOCK = "tests-lock.json"
 PROJECT = "project"
+ITEM = "item.json"  # in a spec folder: it belongs to an item of a project
 REPAIR_NAME = re.compile(r"^repair-[1-9][0-9]*\Z")
 CODE_WRITERS = ("implementer", "builder", "orchestrator", "testauthor")
 APPROVERS = ("revieweragent", "securityrevieweragent", "verifieragent")

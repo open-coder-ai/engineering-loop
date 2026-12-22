@@ -15,8 +15,8 @@ import os
 import sys
 
 import model_choice
+from model_choice import Refused
 from loop_md import console_replace, write_atomic
-from project_run_base import Refused
 
 NAME = os.path.join(".run", "models.json")
 

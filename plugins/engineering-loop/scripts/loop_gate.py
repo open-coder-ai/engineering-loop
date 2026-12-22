@@ -18,7 +18,7 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
-import folder_context
+import gate_plain_folder as folder_context
 import gate_address
 import gate_agents
 import gate_commands

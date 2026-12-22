@@ -1,4 +1,5 @@
 """Scope and report helpers for check_backlog.py: split and feature documents, the check report."""
+import gate_has_project
 import json
 import os
 import re
@@ -6,8 +7,9 @@ import re
 import loop_paths
 import process_ancestry
 from loop_md import read_text, write_atomic
-from check_backlog_text import folder_of, shown
 
+on_text = gate_has_project.Part("check_backlog_text")
+__getattr__ = gate_has_project.reexports(__name__)
 
 SPLIT_FILES = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md")  # layout 2: no backlog.md
 
@@ -94,7 +96,7 @@ def scope_of(path):
     if os.path.isfile(os.path.join(full, loop_paths.FEATURE_FILE)) \
             and os.path.isfile(os.path.join(os.path.dirname(full), loop_paths.SPLIT_FILE)):
         return "feature", full
-    return "legacy", folder_of(path)
+    return "legacy", on_text.folder_of(path)
 
 
 def report_layout2(count, findings, path, scope):

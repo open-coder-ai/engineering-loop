@@ -1,11 +1,13 @@
 """The trace of one run: what its transcripts hold, collected in one pass, and the report of it."""
+import gate_has_project
 import os
 from array import array
 
-import project_run
 from run_trace_labels import DENIED, INSTRUCTION, gate_line
 from run_trace_read import Notes, clock, digest, parts_of, rows_of, when
 from run_trace_text import KEEP, WITHHELD, analyse, argument, clean, full_text
+
+on_run = gate_has_project.Part("project_run")
 
 MAX_ROWS = 200000  # tool rows printed; the counts below cover every row
 SHOW = 120  # characters of a command or path in a row
@@ -66,7 +68,7 @@ class Trace:
         total = 0
         for name in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
             value = usage.get(name)
-            total += value if type(value) is int and 0 <= value <= project_run.MAX_TOKENS else 0
+            total += value if type(value) is int and 0 <= value <= on_run.MAX_TOKENS else 0
         self.tokens[agent] = self.tokens.get(agent, 0) + total
 
     def call(self, part, row, agent, index, number, stamp):

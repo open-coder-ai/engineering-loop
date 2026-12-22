@@ -18,7 +18,7 @@ import time
 import unicodedata
 import uuid
 
-import folder_context
+import gate_plain_folder as folder_context
 import loop_paths_below as below
 import loop_md
 from loop_md import console_replace, stop, write_atomic

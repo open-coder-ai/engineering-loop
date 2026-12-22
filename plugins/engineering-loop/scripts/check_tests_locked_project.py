@@ -4,10 +4,11 @@ import json
 import os
 import loop_paths
 from loop_md import read_text, stop, write_atomic
-from check_tests_locked_parse import (InvalidLock, approver, item_of, load_lock, lock_path, locked_files, parse_lock,
-                                      project_dir_of, spec_names, split_of)
+from check_tests_locked_parse import (
+    ITEM, InvalidLock, approver, item_of, load_lock, lock_path, locked_files, parse_lock, project_dir_of,
+    spec_names, split_of,
+)
 
-ITEM = "item.json"
 STATUS = "status.json"
 
 

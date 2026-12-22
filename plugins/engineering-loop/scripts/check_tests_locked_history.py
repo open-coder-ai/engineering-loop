@@ -6,8 +6,8 @@ import time
 from loop_md import stop
 from check_tests_locked_files import HistoryUnreadable
 from check_tests_locked_git import git_run
-from check_tests_locked_parse import InvalidLock, parse_lock, spec_key, split_of
-from check_tests_locked_project import ITEM
+from check_tests_locked_parse import ITEM, InvalidLock, parse_lock, spec_key, split_of
+
 
 MAX_BYTES = 2 * 1024 * 1024
 HISTORY_SECONDS = 120
