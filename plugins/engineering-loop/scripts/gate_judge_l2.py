@@ -7,7 +7,7 @@ import loop_paths
 import os
 from gate_base import COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, REDIRECTED, STATE_REFUSAL, spec_folder
 from gate_programtext import program_text
-import gate_has_project
+from gate_pull import merges_the_remote
 from gate_shell import program_name, split_words, unwrapped
 from gate_gitrepo import amends, known, operands, short_flags
 from gate_gitrefs import branch_switch
@@ -111,7 +111,7 @@ class JudgeL2:
             return []
         if word == "config" and gate_layout2.reads_config(args):
             return []
-        if word == "pull" and gate_has_project.load("gate_pull").merges_the_remote(args):
+        if word == "pull" and merges_the_remote(args):
             return []  # what the rules tell a session to run when its push is refused because the remote moved
         if word == "restore" and "--staged" in args and "--" in args and not {"--worktree", "-W"} & set(args) \
                 and not any(token.startswith("--source") for token in args) and all(

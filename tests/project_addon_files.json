@@ -15,7 +15,6 @@
   "scripts/gate_project_state.py",
   "scripts/gate_project_stored.py",
   "scripts/gate_project_wire.py",
-  "scripts/gate_pull.py",
   "scripts/gate_snapshot.py",
   "scripts/project_folder.py",
   "scripts/project_unpark.py",

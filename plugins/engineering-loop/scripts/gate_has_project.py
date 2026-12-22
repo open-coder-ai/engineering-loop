@@ -12,7 +12,7 @@ import gate_records
 import loop_paths
 
 MISSING = ("This repo has a project, and the project add-on of engineering-loop is not installed ({name}.py is "
-           "missing): install the add-on, or ask a person.")
+           "missing): install the full engineering-loop plugin, or ask a person.")
 
 
 class AddOnMissing(Exception):
