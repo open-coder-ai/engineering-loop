@@ -9,8 +9,8 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | Command | Does |
 | --- | --- |
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
-| `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
-| `/engineering-loop:quick <idea \| #issue> [--no-questions]` | One small, low-risk task on the quick path, to an open pull request; the same as `run --quick` |
+| `/engineering-loop:run <idea \| #issue> [flags]` | To an open pull request: a small task takes the quick path by itself; `--full` takes the whole loop |
+| `/engineering-loop:quick <idea \| #issue> [--no-questions]` | One small, low-risk task on the quick path, to an open pull request; the same as `run` for a small task, and as `run --quick` |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a feature name; `ship` also takes `--pr-only` |
 | `/engineering-loop:idea-to-pr [idea \| path \| finish [split] \| amend [split]]` | Project intake, the final record, or an amendment of a started split |
 | `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
@@ -18,7 +18,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
 | `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10), what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
-Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
+Flags of `run`: `--full`, `--quick`, `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,
 `--model-review`, `--model-lead` (all four are required; none has a default), `--model-agents <model>` (explore, write and review only).
 
