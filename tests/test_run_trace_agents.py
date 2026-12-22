@@ -70,6 +70,11 @@ class ExitRule(unittest.TestCase):
         self.assertIsNone(exit_of(command, 0))
         self.assertIsNone(exit_of(f"git add -A{GUARD}; git log; git status", 0, guarded=True))
 
+    def test_a_zero_recorded_for_a_command_of_several_lines_is_unknown_and_a_one_line_command_keeps_it(self):
+        self.assertIsNone(exit_of("false\ntrue", 0))
+        self.assertEqual(exit_of("false\ntrue", 1), 1)
+        self.assertEqual(exit_of("make test", 0), 0)
+
     def test_a_command_that_is_not_text_with_a_zero_is_unknown(self):
         self.assertIsNone(exit_of(None, 0))
 

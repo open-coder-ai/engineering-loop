@@ -172,8 +172,12 @@ LIBRARIES = (
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
+<<<<<<< HEAD
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "loop_tree.py",  # VERIFY-FIX-2: removes a tree without recursion, called by loop_paths: no CLI
+=======
+    "collect_run_summary_plan.py", "run_log_background.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
+>>>>>>> origin/main
     "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)

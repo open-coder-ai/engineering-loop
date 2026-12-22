@@ -165,7 +165,7 @@ HELPERS = {
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
-    "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
+    "collect_run_summary_plan.py", "run_log_background.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "loop_tree.py",  # VERIFY-FIX-2: removes a tree without recursion, called by loop_paths: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI

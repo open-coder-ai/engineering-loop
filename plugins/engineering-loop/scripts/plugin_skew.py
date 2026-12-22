@@ -9,7 +9,8 @@ import sys
 from loop_md import console_replace
 
 LIST = "files.sha256"
-SKIP = {"__pycache__"}
+SKIP = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}  # folders a tool leaves
+STRAY = {".DS_Store", "Thumbs.db", "desktop.ini"}  # files a file manager leaves
 NAMED = 3  # file names a mismatch line gives
 
 
@@ -41,7 +42,7 @@ def listing(plugin_dir):
         for name in files:
             path = os.path.join(top, name)
             rel = os.path.relpath(path, plugin_dir).replace(os.sep, "/")
-            if rel != LIST and not name.endswith(".pyc") and not os.path.islink(path):
+            if rel != LIST and name not in STRAY and not name.endswith(".pyc") and not os.path.islink(path):
                 found[rel] = digest(path)
     return found
 

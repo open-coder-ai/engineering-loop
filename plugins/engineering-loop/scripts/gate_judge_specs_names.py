@@ -28,6 +28,15 @@ def state_parent(path):
     return folder == "project" or bool(loop_paths.SPEC_FOLDER.match(folder))
 
 
+def spec_run_log(path):
+    """Say whether a path is a spec folder's .run/run-log.jsonl: its parent is .run and the folder above it holds a
+    spec.md or an item.json. Only the run-log hook writes it, in any repo; a lookalike elsewhere is no one's state."""
+    run = os.path.dirname(path)
+    spec = os.path.dirname(run)
+    return os.path.basename(run).casefold() == ".run" and any(
+        os.path.isfile(os.path.join(spec, name)) for name in ("spec.md", "item.json"))
+
+
 def held_state_files(top):
     """Return the real paths of the state files in project/ and numbered spec folders at or below a folder, looked for
     three folders down at most."""
