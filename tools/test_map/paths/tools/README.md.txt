@@ -57,4 +57,5 @@ test_state_integrity
 test_verify_box
 test_verify_checkouts_p5c
 test_verify_record
+test_verify_record_cells
 test_videos

@@ -1,0 +1,3 @@
+test_verify_checkout
+test_verify_checkout_ignored
+test_verify_checkout_submodules

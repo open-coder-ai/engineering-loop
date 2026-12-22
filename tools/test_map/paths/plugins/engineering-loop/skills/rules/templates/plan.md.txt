@@ -54,4 +54,5 @@ test_smallest_change_rule
 test_state_gate_branches
 test_state_integrity
 test_tests_commit_message
+test_verify_record_cells
 test_yagni_sm2

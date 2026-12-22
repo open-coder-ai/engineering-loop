@@ -1,0 +1,4 @@
+=== RUN   TestParse
+--- PASS: TestParse (0.00s)
+PASS
+ok  	ex	0.003s

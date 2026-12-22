@@ -38,8 +38,8 @@ def snapshot(repo):
     return files, git
 
 
-class VerifyCheckout(RepoCase):
-    """Real temporary repositories, real clones."""
+class Prepared(RepoCase):
+    """A repository with a failing test, a loop home of its own, and prepare."""
 
     def setUp(self):
         """A repository whose test fails at its commit."""
@@ -65,6 +65,10 @@ class VerifyCheckout(RepoCase):
     def unittest_in(self, folder):
         """Run python -m unittest in a folder and return the exit code."""
         return subprocess.run([sys.executable, "-m", "unittest", "-q"], cwd=folder, capture_output=True).returncode
+
+
+class VerifyCheckout(Prepared):
+    """Real temporary repositories, real clones."""
 
     def test_clean_commit_prepares_runs_stays_unchanged_and_is_removed(self):
         write(self.repo, "test_mod.py", PASSING)
@@ -264,7 +268,7 @@ class VerifyCheckout(RepoCase):
         self.git("commit", "-q", "-m", "a submodule")
         code, _, _, err = self.prepare()
         self.assertEqual(code, 2)
-        self.assertIn("submodules are not supported in a fresh checkout; cannot tell", err)
+        self.assertIn("submodule sub cannot be fetched", err)  # a gitlink with no copy and no address
 
     @SYMLINKS
     def test_a_symbolic_link_that_stays_inside_the_checkout_is_prepared(self):

@@ -11,8 +11,10 @@ import tempfile
 
 import loop_paths
 import suite_clone
-from loop_md import console_replace, is_build_output, stop
-from verify_checkout_status import build_label, compiled_without_source, hidden_from_status, trusted_commit
+import verify_checkout_changes
+import verify_checkout_submodules
+from loop_md import console_replace, stop
+from verify_checkout_status import hidden_from_status, trusted_commit
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = loop_paths.CHECKOUT_RECORD
@@ -110,13 +112,9 @@ def inside(folder, parent):
         return False
 
 
-def refuse_outside_the_commit(target, sha):
-    """Stop when the commit has a submodule, or a symbolic link that leaves the checkout."""
+def links_of(target, sha):
+    """Return the paths of the commit's symbolic links."""
     entries = run_git(target, "ls-tree", "-r", "-z", sha).split("\0")
-    for entry in entries:
-        mode, _, rest = entry.partition(" ")
-        if mode == "160000":
-            stop("submodules are not supported in a fresh checkout; cannot tell: " + rest.split("\t", 1)[-1])
     return [entry.split("\t", 1)[1] for entry in entries if entry.startswith("120000 ")]
 
 
@@ -185,9 +183,12 @@ def prepare(repo, commit, into):
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
             run_git(target, "fetch", "--quiet", top, sha)
-        links = refuse_outside_the_commit(target, sha)
+        links = links_of(target, sha)
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
+        with tempfile.TemporaryDirectory(prefix="engineering-loop-submodules-") as scratch:
+            submodules = verify_checkout_submodules.populate(top, target, sha, scratch)
+        refuse_escaping_links(target, [path for path, (mode, _) in submodules["files"].items() if mode == "120000"])
         try:
             suite_clone.cut(target)  # the tests run here too: no route back to the production clone or its remote
         except suite_clone.Failed as error:
@@ -200,7 +201,10 @@ def prepare(repo, commit, into):
     try:
         with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
             checkouts = read_record()
-            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top), "commit": sha}
+            entry = {"token": token, "repo": os.path.realpath(top), "commit": sha}
+            if submodules["folders"]:
+                entry["submodules"] = submodules
+            checkouts[os.path.realpath(target)] = entry
             write_record(checkouts)
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
@@ -208,27 +212,6 @@ def prepare(repo, commit, into):
     print(f"checkout: {target}")
     print(f"commit: {sha}")
     return 0
-
-
-def changes(checkout):
-    """Return (what differs from the commit, build output allowed): tracked changes and files not build output."""
-    entries = run_git(checkout, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored").split("\0")
-    tracked = set(run_git(checkout, "ls-files", "-z").split("\0"))
-    found, built, position, rows = [], set(), 0, []
-    while position < len(entries) and entries[position]:
-        rows.append((entries[position][:2], entries[position][3:]))
-        position += 2 if "R" in entries[position][:2] or "C" in entries[position][:2] else 1
-    untracked = {path for code, path in rows if code in ("??", "!!")}
-    for code, path in rows:
-        if code not in ("??", "!!"):
-            found.append(f"changed tracked file: {path}")
-        elif not is_build_output(path):
-            found.append(f"unexpected untracked file: {path}")
-        elif compiled_without_source(path, tracked, untracked):
-            found.append(f"unexpected untracked file: {path} (not a .pyc beside its tracked .py in __pycache__)")
-        else:
-            built.add(build_label(path))
-    return found, sorted(built)
 
 
 def status(checkout):
@@ -240,7 +223,8 @@ def status(checkout):
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     found += ["checkout record rewritten: its marker and the record in the loop's home name different commits"
               ] if rewritten else []
-    more, built = changes(checkout)
+    submodules = read_record().get(os.path.realpath(checkout), {}).get("submodules", {})
+    more, built = verify_checkout_changes.changes(checkout, recorded, submodules)
     more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
         print(line)
