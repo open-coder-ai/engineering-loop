@@ -9,6 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.135.
+
+- The plugin starts git and gh only from an absolute PATH folder outside the current folder and the project.
+- Before you say yes to a command or to setup, the plugin's own reads start no program that the project's git settings
+  name. A project not yet set up is also read without filters that only its own config names. The doctor does not
+  contact a remote when the project sets its own way to connect, and says so.
+- After setup your git behaves as before, the project's own hooks and filters included. Tried on Linux, with stand-ins
+  for Windows, not on Windows itself.
+
 Version 0.3.134.
 
 - A first quick task on a new project takes one message and one command, and a plain unittest project's test command
