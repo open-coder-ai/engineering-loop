@@ -9,6 +9,9 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+- A script that writes to a path built from `$1` is no longer refused when the words for it are written out on the
+  line that runs it, or on the lines that call its function.
+
 Version 0.3.145.
 
 - In Claude Code's auto mode you are not asked for each step: setup and "show me the rules" now say so, and name two

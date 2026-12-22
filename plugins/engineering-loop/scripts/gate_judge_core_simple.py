@@ -4,6 +4,7 @@ import gate_gitargs
 import gate_launchers
 import gate_options
 import gate_push
+import gate_script_words
 import gate_sed
 import gate_trust
 import gate_unread
@@ -12,14 +13,14 @@ import person_step
 import os
 import re
 import shlex
-from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS, SCRIPT_DEPTH
+from gate_base import BRACES, EXPANSION, GITWORD, GIT_VALUE_FLAGS, NETWORK_WORDS, SCRIPT_DEPTH, SHELLS
 from gate_gitconfig import bare_option, builtins
 from gate_gitrepo import (
     dry_run_sandbox, git_attacks, item_branch_known, judges_config, known, script_of, stuck_refusal, stuck_repo,
 )
 from gate_judge_core_names import AGENT_HOOK_REFUSAL, EDITORS, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRITERS
 from gate_judge_core_texts import PREFLIGHT_REPO_REFUSAL
-from gate_shell import git_folder, option_pairs, program_name, subcommand
+from gate_shell import git_folder, option_pairs, program_name, shell_arguments, subcommand
 
 
 LOOKALIKE_REFUSAL = ("person step: {word} is not this plugin's own {script}. A person's step is sent to the person's "
@@ -142,7 +143,10 @@ class JudgeCoreSimple:
                 return self.unreadable(folder, "the program is named by a variable or a substitution")
             return []
         script = script_of(tokens)
-        return self.script(script, text, folder, depth, hops, source) if script else []
+        if not script:
+            return []
+        args = gate_script_words.script_args(tokens, program, shell_arguments, SHELLS, source)
+        return self.script(script, text, folder, depth, hops, source, args)
 
     def git(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""

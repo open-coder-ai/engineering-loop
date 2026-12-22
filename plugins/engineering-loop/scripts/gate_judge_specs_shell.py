@@ -1,4 +1,5 @@
 """The pull request lookup and shell script rules of the specs-repo rules of the loop gate's judge."""
+import gate_script_words
 import loop_paths
 import os
 import re
@@ -77,7 +78,7 @@ class JudgeSpecsShell:
         writes = rf"(?:>>?|\btee\b(?:\s+-\w+)*|\b(?:cp|mv)\b\s+\S+|\bln\b(?:\s+-\w+)*\s+\S+)\s*['\"]?\S*{target}"
         return bool((always or GITWORD.search(source)) and re.search(writes, source))
 
-    def script(self, script, text, folder, depth, hops, source):
+    def script(self, script, text, folder, depth, hops, source, args=None):
         """Return the findings for a shell script a command runs: judge its text, or refuse what cannot be read."""
         kind, word = script
         if kind == "stdin":
@@ -108,4 +109,4 @@ class JudgeSpecsShell:
             deep = f"{name} is nested more than {SCRIPT_DEPTH} scripts deep"
             return self.unreadable(folder, deep) if mentions else []
         lines = [line for line in body.splitlines() if not line.lstrip().startswith("#")]
-        return self.run("\n".join(lines), folder, depth + 1, hops)
+        return self.run(gate_script_words.filled("\n".join(lines), args), folder, depth + 1, hops)

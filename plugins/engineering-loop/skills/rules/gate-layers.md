@@ -63,6 +63,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a binary or
   tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check on a fresh
   checkout, guard scan at merge (an item session's own scan is advisory) and final gate; strict mode's allow list, where it is used and works; the person who merges.
+- **A script's `$1`–`$9`, `$@` and `$*`** (best effort). In a script the command runs, they are read as the words written
+  on the line that starts it, and in a function as the words of each of its calls. Only plain words, and only where
+  nothing can move them or hand them on unseen (`shift`, `set --`, `eval`, `case`, `$(…)`, `xargs`, a command named by
+  a variable or in quotes); everywhere else they stay words the gate cannot tell, and are refused where a write is.
 - **Code built at run time that the reader does not follow.** Code kept in a variable that a later expansion runs (an
   arithmetic subscript, `${x@P}`), shell syntax the reader does not model (zsh-only forms), and any construct in a
   person's own session outside a known repo. Still holds: the driver's checks; strict mode's allow list, where it is
