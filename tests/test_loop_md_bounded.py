@@ -212,8 +212,9 @@ class Names(unittest.TestCase):
            "sys.stdout.buffer.write((b'n' * 15 + b'\\0') * int(os.environ['FAKE_NAMES']))\n"
 
     def run_git(self, names, sleep="0", caps=None):
-        folder = tempfile.TemporaryDirectory()
+        folder, repo = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()  # git is never the repo's own
         self.addCleanup(folder.cleanup)
+        self.addCleanup(repo.cleanup)
         stand_in(folder.name, "git", self.FAKE)
         env = {"PATH": folder.name + os.pathsep + os.environ["PATH"], "FAKE_NAMES": str(names), "FAKE_SLEEP": sleep}
         old = loop_md_git.MAX_GIT_BYTES, loop_md_git.GIT_SECONDS
@@ -222,7 +223,7 @@ class Names(unittest.TestCase):
         loop_md_git.MAX_GIT_BYTES, loop_md_git.GIT_SECONDS = caps or old
         with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()) as err:
             try:
-                return loop_md.git(folder.name, "ls-files", "-z"), err.getvalue()
+                return loop_md.git(repo.name, "ls-files", "-z"), err.getvalue()
             except SystemExit as stop:
                 return stop.code, err.getvalue()
 

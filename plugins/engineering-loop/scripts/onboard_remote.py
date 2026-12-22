@@ -5,9 +5,9 @@ import re
 import subprocess
 
 import interpreter
-import loop_md_gitenv
 import loop_paths
 import loop_paths_gh
+import loop_unasked
 
 FIX_PUSH = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh "
             "key added to GitHub), or give git gh's credential helper: `{doctor}` does it at one "
@@ -147,7 +147,7 @@ def own_way(folder):
     fields = done.stdout.split("\0")
     for scope, entry in zip(fields[0::2], fields[1::2]):
         key, _, value = entry.partition("\n")
-        if scope in loop_md_gitenv.PROJECT_SCOPES and value and CONNECTS.match(key):
+        if scope in loop_unasked.PROJECT_SCOPES and value and CONNECTS.match(key):
             return key
     return None
 

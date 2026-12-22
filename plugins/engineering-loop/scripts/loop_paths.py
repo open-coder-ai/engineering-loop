@@ -21,6 +21,7 @@ import uuid
 import gate_plain_folder as folder_context
 import loop_paths_below as below
 import loop_md
+import loop_unasked
 import interpreter
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
@@ -164,7 +165,6 @@ RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subpr
 REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
 HOOK_VERBS = ("commit", "merge")  # these keep the transport too: the specs repo's own hooks run beneath them
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
-UNASKED_READS = ("diff", "status", "log", "show")  # what the hook reads that could start a program the project names
 
 
 ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
@@ -1405,17 +1405,12 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:
-        word = args[0] if args else ""
-        bare = ()  # filters the project names that this read leaves with no command
-        if not programs and (word == "ls-files" or GIT_CACHE is not None and word in UNASKED_READS):
-            args = loop_md.no_programs(args)  # before the person has said yes: what the project names is not started
-            off, bare = loop_md.project_off(repo, args, GIT_CACHE)
-            flags = [*flags, *off]
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+        args, off, bare = (args, [], ()) if programs else loop_unasked.before_yes(repo, args, GIT_CACHE)
+        argv, full = harden(["git", *flags, *off, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
         try:
             done = subprocess.run(argv, executable=interpreter.started(argv), env=full, **options)
-            return loop_md.lfs_unchanged(repo, args, done) if bare else done
+            return loop_unasked.lfs_unchanged(repo, args, done, bare)
         except FileNotFoundError:
             raise loop_md.GitMissing(loop_md.NO_GIT) from None
     started = time.monotonic()

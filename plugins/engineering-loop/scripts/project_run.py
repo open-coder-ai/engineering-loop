@@ -41,7 +41,6 @@ import check_tests_locked
 import folder_lock
 import folder_specs
 import gate_unread
-import interpreter
 import loop_features
 import loop_paths
 import model_choice
@@ -459,9 +458,8 @@ def run_command_text(argv, folder, env=None, base="", timeout=600, cwd=None):
     argv = [word.replace("__FOLDER__", folder).replace("__BASE__", base) for word in argv]
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
-        process = subprocess.Popen(argv, executable=interpreter.started(argv), stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                   encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
     except OSError:
         return 2, ""
     join_job(process)
