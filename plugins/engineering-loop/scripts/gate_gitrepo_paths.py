@@ -3,7 +3,8 @@ import gate_gitargs
 import loop_paths
 import os
 import re
-from gate_base import WRITE_VALUES, git, names, secret_paths
+from guard_checks import secret_content
+from gate_base import WRITE_VALUES, git, names
 from gate_gitconfig import edits_in_place
 from gate_gitrepo_commits import operands, short_flags
 
@@ -68,4 +69,5 @@ def sweep(args, where):
     elif everything:
         listed = names(git(loop_paths.production_root(where) or where, "ls-files", "--others", "--exclude-standard",
                            "-z", check=False))
-    return secret_paths(listed)
+    root = where if specs else loop_paths.production_root(where) or where
+    return secret_content.refused(listed, lambda name: [secret_content.work_file(root, name)])
