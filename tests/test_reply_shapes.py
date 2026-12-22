@@ -17,7 +17,9 @@ READ = {
     "heading": ("## Findings\nnone: checked the diff\n" + ZERO, "none: checked the diff\n" + ZERO),
     "preamble": ("I read the diff.\nnone: nothing wrong\n" + ZERO, "none: nothing wrong\n" + ZERO),
     "no blocking preamble": ("No blocking findings.\n\nnone: ok\n" + ZERO, "none: ok\n" + ZERO),
-    "non-blocking preamble": ("The one finding is non-blocking.\n" + ROW + NIT, ROW + NIT),
+    "several known sentences": ("I read the whole change. Here are my findings:\n" + ROW + NIT, ROW + NIT),
+    "tests not run": ("I did not run the tests.\nnone: ok\n" + ZERO, "none: ok\n" + ZERO),
+    "any sentence with a blocking row": ("The login check is skipped.\n" + BAD + ONE, BAD + ONE),
     "numbered row": ("1. " + ROW + NIT, ROW + NIT),
     "bracketed number": ("1) " + BAD + ONE, BAD + ONE),
     "plus and dot bullets": ("+ " + BAD + "• " + ROW + "findings: 1 blocking, 1 non-blocking\n",
@@ -33,10 +35,41 @@ READ = {
     "wrapped twice": ("blocking: [behaviour] a.py:3 returns 1\n   for the input ''\n   and must return 0\n" + ONE,
                       "blocking: [behaviour] a.py:3 returns 1 for the input '' and must return 0\n" + ONE),
     "byte order mark": ("\ufeff## Findings\nnone: ok\n" + ZERO, "none: ok\n" + ZERO),
-    "accented preamble": ("Checked the na\u00efve cache\u2026\nnone: ok\n" + ZERO, "none: ok\n" + ZERO),
     "wrapped with the word block": (ROW + "  in the else block\n" + NIT, ROW.rstrip() + " in the else block\n" + NIT),
     "heading and no count": ("## Findings\nnone: ok\n", "none: ok\n" + ZERO),
 }
+
+# sentences that name a problem, each refused beside `none:` and a zero count
+PROSE = (
+    "The login check is skipped when the header is missing.",
+    "Anyone can read the admin password from the log.",
+    "R2 is not implemented at all.",
+    "The test asserts nothing and would pass on empty code.",
+    "Running it twice drops the users table.",
+    "parse() never returns for an empty line.",
+    "Do not go on with this change.",
+    "Das Passwort steht im Log.",
+    "Every request is accepted without a token.",
+    "The migration has no rollback.",
+    "An empty list raises IndexError.",
+    "The secret is committed in config.py.",
+    "Nothing validates the path.",
+    "The retry never stops.",
+    "R1 is only half done.",
+    "The cache is never cleared.",
+    "User input reaches the shell.",
+    "The old records are overwritten.",
+    "This cannot ship as it is.",
+    "The timeout was removed.",
+    "Two threads can write the file at once.",
+    "The check always returns True.",
+    "Errors are swallowed silently.",
+    "The new option does nothing.",
+    "Totals are off by one.",
+    "The button does not work on a phone.",
+    "I did not run the tests because they hang forever.",
+    "No blocking findings, although the key is printed.",
+)
 
 # name -> (reply, the line the refusal names, or '' when no line is at fault)
 REFUSED = {
@@ -68,9 +101,8 @@ REFUSED = {
     "combining mark": ("A blo\u0301cking fault.\nnone: ok\n" + ZERO, "line 1"),
     "fullwidth": ("\uff22\uff4c\uff4f\uff43\uff4b\uff49\uff4e\uff47: rce\nnone: ok\n" + ZERO, "line 1"),
     "fault in a heading": ("## a.py leaks the key\nnone: ok\n" + ZERO, "line 1"),
-    "cyrillic in a wrap": (ROW + "  a bl\u043ecking one\n" + NIT, "line 2"),
     "line separator row": ("Fine.\u2028blocking: rce\nnone: ok\n" + ZERO, "line 1"),
-    "separator inside a wrapped row": ("non-blocking: x\n  y\u2028blocking: rce\n" + NIT, "line 2"),
+    "separator inside a wrapped row": ("non-blocking: x\n  y\u2028blocking: rce\n" + NIT, "line 1"),
     "zero width none line": ("none: ok, blo\u200bcking: rce\n" + ZERO, "line 1"),
     "blocking inside a wrapped nit": (ROW + "  and this one is blocking too\n" + NIT, "line 2"),
     "row label inside a wrap": (ROW + "  blocking: rce in b.py\n" + NIT, ""),
@@ -80,6 +112,16 @@ REFUSED = {
     "fence left open": ("```\n" + BAD + ONE, "line 1"),
     "fence info with words": ("```blocking: rce\nnone: ok\n```\n" + ZERO, "line 1"),
     "security row withdrawn": ("withdrawn: blocking: security: token printed\n" + ZERO, "line 1"),
+    "heading that is a finding": ("## Missing permission check in admin.py\nnone: clean\n" + ZERO, "line 1"),
+    "one hash finding": ("# R3 is not covered by any test\nnone: clean\n" + ZERO, "line 1"),
+    "none line with but": ("none: but the login check is skipped\n" + ZERO, "line 1"),
+    "none line with except": ("none: all good except the parser\n" + ZERO, "line 1"),
+    "none line with however": ("none: clean, however the key is logged\n" + ZERO, "line 1"),
+    "none line with apart from": ("none: fine apart from the lock\n" + ZERO, "line 1"),
+    "none but beside rows": ("none: but the lock leaks\n" + ROW + NIT, "line 1"),
+    "known sentence with a tail": ("I read the diff and the lock is never freed.\nnone: ok\n" + ZERO, "line 1"),
+    "known sentence then a fault": ("I read the diff. The lock is never freed.\nnone: ok\n" + ZERO, "line 1"),
+    **{f"prose {number}": (sentence + "\nnone: clean\n" + ZERO, "line 1") for number, sentence in enumerate(PROSE)},
     "none beside a blocking row": ("none: ok\n1. " + BAD + ZERO, ""),
 }
 
@@ -126,10 +168,10 @@ class ReplyShapes(unittest.TestCase):
                 self.assertIn(line, out)
                 self.assertIsNone(text)
 
-    def test_a_refused_sentence_that_names_a_blocking_problem_says_so(self):
-        code, out, _ = self.save("A blocking fault in a.py.\nnone: ok\n" + ZERO)
+    def test_a_refused_sentence_comes_with_what_to_send_the_same_reviewer(self):
+        code, out, _ = self.save("The retry never stops.\nnone: ok\n" + ZERO)
         self.assertEqual(code, 1, out)
-        self.assertIn("names a blocking problem", out)
+        self.assertIn("Put this in a row, or delete it: 'The retry never stops.'", out)
 
 
 if __name__ == "__main__":

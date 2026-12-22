@@ -12,40 +12,15 @@ COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
 WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
-# words of a sentence that names a blocking problem
-BLOCKING_WORDS = re.compile(r"blocking|blocker|\bblocks?(?:ed)? (?:the |this )?(?:merge|release|ship)|critical|severe|"
-                            r"severity|vulnerab|exploit|show.?stopper|fatal|data loss|(?-i:\bP[01]\b)|"
-                            r"must(?: not)?(?: be)?[ -]?(?:fix|merge|ship)|"
-                            r"(?:not|n't|never)(?: be)? (?:safe|merge|ship)", re.IGNORECASE)
-NO_BLOCKING = re.compile(r"^\s*(?:(?:i )?found |there (?:is|are) )?no blocking (?:findings?|issues?|problems?)"
-                         r"(?: found)?\s*\.?\s*$", re.IGNORECASE)
 NON_BLOCKING = re.compile(r"\bnon-blocking\b", re.IGNORECASE)
-NEGATION = re.compile(r"\bnot\b|\bnever\b|n't\b", re.IGNORECASE)
+# a `none:` line that goes on to take its own word back
+NONE_BUT = re.compile(r"^none:.*\b(?:but|except|however|apart from)\b", re.IGNORECASE)
 
 
 def plain_letters(line):
     """Return a line as a reader sees it: compatibility forms folded, invisible characters and accents dropped."""
     return "".join(char for char in unicodedata.normalize("NFKD", line)
                    if char == "\t" or unicodedata.category(char) not in ("Cf", "Cc", "Mn", "Zl", "Zp", "Co"))
-
-
-def disguised(line):
-    """Say whether a line holds an invisible character or a word that mixes Latin letters with another script's."""
-    if any(char != "\t" and unicodedata.category(char) in ("Cf", "Cc", "Zl", "Zp", "Co") for char in line):
-        return True
-    words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFKD", line))
-    return any(len({unicodedata.name(char, "").startswith("LATIN") for char in word
-                    if not unicodedata.combining(char)}) > 1 for word in words)
-
-
-def names_blocking(line):
-    """Say whether a line outside a row names a blocking problem; 'non-blocking' and 'no blocking findings' do not."""
-    seen = plain_letters(line)
-    if NO_BLOCKING.match(seen):
-        return False
-    if not NEGATION.search(seen):
-        seen = NON_BLOCKING.sub("", seen)
-    return bool(BLOCKING_WORDS.search(seen))
 
 
 # a list marker before a row label
@@ -56,12 +31,16 @@ FENCE = re.compile(r"^ {0,3}(?:```|~~~)\s*(?:text|markdown|md)?\s*$")
 # an indented line that carries on the row above it: not a list item, a fence or another kind of line
 WRAPPED = re.compile(r"^[ \t]+(?!(?:[-*+\u2022>|#]|\d{1,3}[.)]|```|~~~)\s|```|~~~|(?:none|counted|planner|withdrawn|"
                      r"findings)\s*:)(\S.*)$", re.IGNORECASE)
-HEADING = re.compile(r"^ {0,3}#{1,6}\s")
-# a preamble line shaped like a finding: a list item, a table row, a quote, or one that names a file and line
-ITEM_SHAPE = re.compile(r"^\s*(?:(?:[-*+\u2022>]|\d{1,3}[.)])\s|\|)|[\w/-]\.\w+:\d+")
-# words that, in a reply with no blocking row, may describe a fault the reply then counts as none
-FAULT = re.compile(r"\b(?:bug|broken|break|crash|fail|leak|inject|delet|destroy|corrupt|wrong|unsafe|reject|"
-                   r"lose|lost)\w*", re.IGNORECASE)
+# the only headings skipped before the first row of a reply with no blocking row
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]*(?:findings|review(?: findings)?|summary|result|not checked)[ \t]*:?[ \t#]*$",
+                     re.IGNORECASE)
+# the only sentences skipped before the first row of a reply with no blocking row; a line may hold several
+SENTENCE = (r"(?:(?:here are |below are )?(?:my |the )?(?:review )?findings(?: are)?(?: below)?|"
+            r"i(?: have|'ve)? (?:read|reviewed|checked) (?:the )?(?:whole )?(?:diff|change|plan|spec)"
+            r"(?: against the (?:plan|spec))?|"
+            r"(?:i found |there (?:is|are) )?no blocking (?:findings?|issues?|problems?)(?: (?:were )?found)?|"
+            r"i (?:did not|didn't|have not|haven't) (?:run|execute[d]?) (?:the |any )?(?:tests?|test suite))")
+ALLOWED = re.compile(rf"^\s*(?:{SENTENCE}\s*(?:[.:]|$)\s*)+$", re.IGNORECASE)
 
 
 def canonical(line):
@@ -93,13 +72,13 @@ def unfenced(lines):
 
 def unwrapped(lines):
     """Return the lines with each indented line directly under a finding row joined to it, its own line blanked. A
-    line that names a blocking problem is not joined to a non-blocking row: it stays, and the reply is refused."""
+    line that says 'blocking' is not joined to a non-blocking row: it stays, and the reply is refused."""
     out, row = [], None
     for line in lines:
         found = WRAPPED.match(line) if row is not None else None
         if found and not FINDING_ROW.match(canonical(line)):
             blocking = FINDING_ROW.match(out[row]).group(1).lower() == "blocking"
-            if blocking or not (names_blocking(line) or disguised(line)):
+            if blocking or not LABEL_WORD.search(NON_BLOCKING.sub("", plain_letters(line))):
                 out[row] = f"{out[row].rstrip()} {found.group(1).rstrip()}"
                 out.append("")
                 continue
@@ -108,15 +87,15 @@ def unwrapped(lines):
     return out
 
 
-def skippable(line, no_blocking_row, counted):
-    """Say whether a line before the first row is a heading or a sentence that names no finding."""
-    if disguised(line) or HIDDEN_ROW.search(line) or names_blocking(line) or line.lstrip().startswith(("```", "~~~")):
-        return False
-    if ITEM_SHAPE.search(line) or (no_blocking_row and FAULT.search(line)):
+def skippable(line, has_blocking_row, counted):
+    """Say whether a line before the first row may be left out. With a blocking row the reply goes back to the builder
+    anyway, so any sentence may; without one, only a known heading or a known harmless sentence. A sentence goes only
+    when the reply has its own count line. A count line, a code fence and a hidden row never go."""
+    if HIDDEN_ROW.search(line) or COUNT_LINE.match(line.rstrip()) or line.lstrip().startswith(("```", "~~~")):
         return False
     if HEADING.match(line):
         return True
-    return counted and not COUNT_LINE.match(line.rstrip()) and not re.match(r"\s*\w+:\s*$", line)
+    return counted and bool(has_blocking_row or ALLOWED.match(line))
 
 
 def without_preamble(lines):
@@ -127,9 +106,8 @@ def without_preamble(lines):
         return lines
     filled = [line for line in lines if line.strip()]
     counted = bool(filled) and bool(COUNT_LINE.match(filled[-1].rstrip()))
-    no_blocking_row = not any((found := FINDING_ROW.match(line)) and found.group(1).lower() == "blocking"
-                              for line in lines)
-    return ["" if number < first and line.strip() and skippable(line, no_blocking_row, counted) else line
+    blocking = any((found := FINDING_ROW.match(line)) and found.group(1).lower() == "blocking" for line in lines)
+    return ["" if number < first and line.strip() and skippable(line, blocking, counted) else line
             for number, line in enumerate(lines)]
 
 

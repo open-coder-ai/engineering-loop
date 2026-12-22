@@ -11,10 +11,10 @@ from collect_run_summary_shapes import (
     HIDDEN_ROW,
     LABEL_WORD,
     LINE_END,
+    NONE_BUT,
     NONE_LINE,
     PLANNER_LINE,
     WITHDRAWN_ROW,
-    names_blocking,
     plain_letters,
     read_shapes,
 )
@@ -161,6 +161,10 @@ def check_findings(text, name):
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
+        elif NONE_BUT.match(plain_letters(line)):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line that goes on with but, except, "
+                          f"however or apart from); send the same reviewer: Put this in a row, or delete it: "
+                          f"{line[:300]!r}")
         elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(plain_letters(line)):
             return None, (f"findings: REFUSED ({name} line {number} is a 'none:' or 'counted:' line with the word "
                           f"'blocking' in it; a finding goes on its own 'blocking:' or 'non-blocking:' row: "
@@ -172,9 +176,7 @@ def check_findings(text, name):
         elif not (NONE_LINE.match(line) or COUNTED_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
                           f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
-                          f"{line[:80]!r})"
-                          + ("; it names a blocking problem, so it goes on its own 'blocking:' row"
-                             if names_blocking(line) else ""))
+                          f"{line[:80]!r}); send the same reviewer: Put this in a row, or delete it: {line[:300]!r}")
     if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
         return None, (f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings; "
                       "delete that line, or save the reply with save-findings, which drops it)")
@@ -199,7 +201,7 @@ def tidy_findings(text):
     raw = file_lines(text.rstrip())
     rows = [line for line in raw if FINDING_ROW.match(line) and not HIDDEN_ROW.search(line)]
     dropped = [number for number, line in enumerate(raw) if rows and NONE_LINE.match(line)
-               and not LABEL_WORD.search(line) and not HIDDEN_ROW.search(line)]
+               and not LABEL_WORD.search(line) and not NONE_BUT.match(line) and not HIDDEN_ROW.search(line)]
     kept = [line for number, line in enumerate(raw) if number not in dropped]
     notes = [shaped] if shaped else []
     if dropped:
