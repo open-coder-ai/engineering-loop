@@ -54,10 +54,10 @@ def run_log_line(prompt, windows=os.name == "nt"):
 
 
 def spec_folder(path):
-    """Say whether spec= names a spec folder: one with spec.md or item.json, or a numbered feature folder (the quick
-    path's writer agent runs before spec.md is written)."""
+    """Say whether spec= names a spec folder: one with spec.md, feature.md or item.json, or a numbered feature folder
+    (the quick path's writer agent runs before spec.md is written)."""
     import loop_paths
-    return (any(os.path.isfile(os.path.join(path, name)) for name in ("spec.md", "item.json"))
+    return (any(os.path.isfile(os.path.join(path, name)) for name in ("spec.md", "feature.md", "item.json"))
             or bool(loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.normpath(path)))) and os.path.isdir(path))
 
 
@@ -200,8 +200,8 @@ def main(argv=None, stdin=None):
         if fields["stage"] not in log.STAGES:
             return notice(f"{label} run-log: stage {fields['stage']!r} is not one of {', '.join(log.STAGES)}")
         if not spec_folder(fields["spec"]):
-            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json, "
-                          "no number in its name); not recorded")
+            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md, item.json or "
+                          "feature.md, and no number in its name); not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:

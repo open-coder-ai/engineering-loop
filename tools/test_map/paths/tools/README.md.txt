@@ -42,6 +42,7 @@ test_loop_paths_syncback
 test_project_item
 test_project_run
 test_python_version
+test_quick_lead_paths
 test_quick_start
 test_readme_contracts
 test_retro_skill
