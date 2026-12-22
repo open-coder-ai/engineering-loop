@@ -44,15 +44,26 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 
 ### Fewer permission prompts on a quick run
 
-Under Claude Code, setup's message and its last line say how to be asked less (another agent gets one line and no
-rule text). When you say "show me the rules", the session runs
-`quick_step.py rules`, which works before and after setup, writes nothing, and prints Claude Code permission rules that
-you may add with `/permissions`; the loop never edits your settings.
+What you are asked depends on Claude Code's [permission mode](https://code.claude.com/docs/en/permission-modes), which
+stays your choice: the quick path never changes it.
 
-The first three cover the plugin's own scripts, which make the loop branch and commit in the specs repository
-themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs the
-settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the gate
-judges each command, but another plugin's command hooks do not see it.
+- **Auto mode**, where an interactive session in a terminal or VS Code starts since Claude Code 2.1.283 (unless a
+  setting, the model or your organization says otherwise): you are asked for the brief's approval and for real
+  questions, not for each step. The push and the pull request then run without a question, because you asked for a pull
+  request. Measured in two small runs in auto mode: the app's prompt reached the person once in one and twice in the
+  other, the approval among them. To be asked before them, add `Bash(git push *)` and `Bash(gh pr create *)` under
+  `Ask` with `/permissions`: an ask rule that names a command asks in auto mode too.
+- **Manual mode** (the mode named `default`; `claude -p` and the Agent SDK start in it): each step asks. The allow
+  rules below are for this mode. One measured run with them offered still asked 62 times.
+
+Under Claude Code, setup's message and its last line say this in short (another agent gets one line and no rule text).
+When you say "show me the rules", the session runs `quick_step.py rules`, which works before and after setup, writes
+nothing, and prints the rules; the loop never edits your settings.
+
+The first three allow rules cover the plugin's own scripts, which make the loop branch and commit in the specs
+repository themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs
+the settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the
+gate judges each command, but another plugin's command hooks do not see it.
 
 Further rules are printed apart: `git add` and `git commit`, the test and lint commands when they are plain words, the
 read-only `verify_record.py check` and `loop_git.py`, reading the plugin's folder, and reading and editing the project's
@@ -60,11 +71,10 @@ planning folder. With them, code the agent wrote runs when the tests run, and co
 without a question. The edit rules come only with `Ask` rules, listed first, for the baseline, saved replies and
 findings, the prompts and the critic's review: the gate lets the file tools write those, so the client's question stays.
 
-The approval, every push and every `gh` command still ask. Estimated for one small task: about 9 to 16 questions with
-all the rules, about 40 with none. The rules are Claude Code's; their form on Windows is untried, and other agents have
-their own settings. The rules name the plugin version's folder, so add them again after an update. In one stand-in run
-of one small task the session typed 14 shell commands: without the three rules each one asks, with them 5 still ask.
-Agents' test runs and file writes may ask too. A real session is not measured.
+In Manual mode the approval, every push and every `gh` command still ask. The rules are Claude Code's; their form on
+Windows is untried, and other agents have their own settings. The rules name the plugin version's folder, so add them
+again after an update. In one stand-in run of one small task the session typed 14 shell commands: in Manual mode,
+without the three rules each one asks, with them 5 still ask. Agents' test runs and file writes may ask too.
 
 ### `project_step.py`: the project's steps
 

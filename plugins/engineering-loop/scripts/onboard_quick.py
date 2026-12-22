@@ -18,9 +18,9 @@ CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pyca
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
-ASK_LESS = ('Claude Code asks before each step. To be asked less, say "show me the rules": I print permission rules '
-            "you can add yourself, and what you give up with each. About 9 to 16 questions for one small task with all "
-            "of them, about 40 with none (estimates).")
+ASK_LESS = ("In auto mode, where Claude Code now usually starts, you are asked for the brief's approval and real "
+            'questions, not for each step, and the push and the pull request run without a question. Say "show me the '
+            'rules" to be asked there too, or less often in Manual mode.')
 OTHER_AGENT = "To be asked less, use your tool's own permission settings: the rules I can print are for Claude Code."
 
 
@@ -64,7 +64,7 @@ def say_fixes(results, quick):
 
 def done_lines(later):
     """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
-    return "\n".join([ask_less()] +([SIGN_IN] if later else []))
+    return "\n".join([ask_less()] + ([SIGN_IN] if later else []))
 
 
 def python_word():

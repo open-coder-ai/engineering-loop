@@ -32,7 +32,8 @@ LIBRARIES = (
     # L5b: scripts of the opt-in quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_runs.py", "onboard_rules.py", "quick_seal.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py",
+    "quick_runs.py", "onboard_rules.py", "quick_seal.py",
     "quick_ship.py", "quick_step.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",

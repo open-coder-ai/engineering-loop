@@ -54,6 +54,9 @@ A direct run stays as it is: it needs no intake. The table says what each way ha
 
 Neither way merges for you.
 
+For one small task, `/engineering-loop:quick` is shorter. How often it asks you depends on your agent's permission mode
+(Claude Code usually starts in auto mode): see [the reference](reference.md#fewer-permission-prompts-on-a-quick-run).
+
 ## 1. Try a dry run
 
 ```

@@ -164,6 +164,7 @@ def sealed(args):
               "same way in baseline.md is a fail.")
     print("What verify.md cites, from the verified commit. Read it: is each test about its requirement?")
     print(quick_runs.cited(ctx.checkout, os.path.join(ctx.spec, "verify.md")))
+    print("verify.md as sealed:", read_text(os.path.join(ctx.spec, "verify.md")).strip(), sep="\n")
     push = f"git push -u origin {ctx.branch} && " if git(ctx.repo, "remote").strip() else ""
     print(f"then: {push}{context.stage_command('ship')}")
     return 0

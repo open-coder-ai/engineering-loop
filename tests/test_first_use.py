@@ -113,13 +113,30 @@ class AnotherWriter(Machine):
         self.assertEqual(words, 'To let a cheaper model write, answer: "yes, but NAME writes", NAME being that model.')
 
 
+class ByMode(unittest.TestCase):
+    """Claude Code usually starts in auto mode: the words say what is asked there, and Manual mode is named."""
+
+    def test_setups_words_are_auto_modes_first_and_give_no_unmeasured_number(self):
+        for words in ("In auto mode", "the brief's approval", "run without a question", "Manual mode"):
+            self.assertIn(words, onboard_quick.ASK_LESS)
+        self.assertNotIn("asks before each step", onboard_quick.ASK_LESS)
+        self.assertNotRegex(onboard_quick.ASK_LESS, r"\d")
+
+    def test_the_rules_give_auto_mode_two_ask_rules_before_the_manual_list(self):
+        said = "\n".join(onboard_rules.rules_block(["python3 -m unittest"], "/w/specs", "tool"))
+        auto, manual = said.split("The rest is for Manual mode")
+        self.assertEqual(re.findall(r"(?m)^ {4}(.+)$", auto), ["Bash(git push *)", "Bash(gh pr create *)"])
+        self.assertIn("they ask in auto mode too", auto)
+        self.assertNotIn("about 40", manual)
+
+
 class AnotherAgent(unittest.TestCase):
     """The rules are Claude Code's: another agent hears one line and gets no rule text."""
 
     def test_the_words_offer_the_rules_only_where_the_shell_is_claude_codes(self):
         self.assertEqual(onboard_quick.ask_less({}), onboard_quick.OTHER_AGENT)
         self.assertNotIn("show me the rules", onboard_quick.OTHER_AGENT)
-        self.assertIn('say "show me the rules"', onboard_quick.ASK_LESS)
+        self.assertIn('Say "show me the rules"', onboard_quick.ASK_LESS)
 
     def test_the_rules_command_then_says_one_line_and_prints_no_rule(self):
         out = io.StringIO()
@@ -212,7 +229,7 @@ class NoSetup(Machine):
         for words in ("stand-in", "measured", "settings file is complete", "Specs, plans and records",
                       "doctor: fix: gh", "doctor: fix: network"):
             self.assertNotIn(words, said)
-        self.assertIn('To be asked less, say "show me the rules"', said)
+        self.assertIn('Say "show me the rules"', said)
         self.assertEqual(said.strip().splitlines()[-1], "Before the pull request: sign in with `gh auth login`.")
 
     def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
@@ -245,7 +262,7 @@ class NoSetup(Machine):
         self.assertEqual(code, 0, said)
         self.assertNotIn("Bash(", said)  # the end of setup says how to be asked less, and prints no rule
         said = self.q("rules")
-        first = said.split("More, if you want.")[0]
+        first = said.split("The rest is for Manual mode")[1].split("More, if you want.")[0]
         rules = re.findall(r"(?m)^ +Bash\((.+)\)$", first)
         self.assertEqual(len(rules), 3, said)
         for rule in rules:
@@ -267,7 +284,7 @@ class NoSetup(Machine):
         out = self.offered()[0]
         lines = self.message_lines(out)
         self.assertLessEqual(len(lines), 9, out)  # the six of 0.3.140, and three more at most
-        self.assertIn('say "show me the rules"', lines[-1])
+        self.assertIn('Say "show me the rules"', lines[-1])
         self.assertNotIn("Bash(", out)
 
     def test_the_further_rules_are_printed_apart_with_what_they_give_up(self):
@@ -288,7 +305,7 @@ class NoSetup(Machine):
                              f"Read({onboard_rules.rule_path(own)}/**)", f"Edit({onboard_rules.rule_path(own)}/**)"):
                     self.assertIn(rule, rules)
                 self.assertIn("What you give up: when the tests run, code the agent wrote runs too", apart)
-                self.assertIn("every push and every gh command still ask", apart)
+                self.assertIn("In Manual mode the brief's approval, every push and every gh command still ask", apart)
                 read_only = [r for r in rules if "verify_record.py check *" in r or "loop_git.py *" in r]
                 self.assertEqual(len(read_only), 2, rules)
                 self.assertFalse([r for r in rules if r.startswith("Edit(") and plugin in r], rules)

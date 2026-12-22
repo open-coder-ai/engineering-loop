@@ -50,7 +50,10 @@ def main(argv=None):
     console_replace()
     args = stage_parser().parse_args(argv)
     module, name = STAGES[args.command].split(".")
-    return getattr(importlib.import_module(module), name)(args)
+    code = getattr(importlib.import_module(module), name)(args)
+    if args.command in ("brief", "sealed"):
+        print(f"{args.command}: exit {code}")  # the lead need not ask the shell
+    return code
 
 
 if __name__ == "__main__":

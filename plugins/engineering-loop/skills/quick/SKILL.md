@@ -77,8 +77,7 @@ approval; nothing is built before it.
 and locks the tests (`--also` for fixtures and runner configuration). The same builder writes the code; `Q check-task`
 names the reviewers. An `Unchanged:` pin test passes on the original code first (with a time or memory bound it also
 fails a broken variant; no wall-clock bound). A new dependency must resolve and install. Neither you nor the builder
-changes a wrong locked test: a test author does, then `check_tests_locked.py record` and `lock ... --reason [why]
---approved-by reviewer-agent` (or `person:[name]`).
+changes a wrong locked test: a test author does, then `Q check-task` prints who approves and the lines to run.
 `Q review` prints what blocks. Test each; one you cannot reproduce goes back once to its reviewer (never security):
 `collect_run_summary.py send-back [spec-folder] --task T01 --findings [file] --row [n]`, send the line and what you
 tried, then `recheck [spec-folder] --task T01 --findings [file] --reply [reply file]`; only its withdrawal removes it.
