@@ -77,14 +77,15 @@ def guardrails(repo, settings):
 
 
 def issue_request(repo, spec, number):
-    """Write the request from a GitHub issue: its author checked, its body and trusted comments scrubbed."""
+    """Write the request from a GitHub issue: its author checked; its body, and the comments of people with write
+    access, scrubbed."""
     done = context.process(["gh", "issue", "view", str(number), "--json", "author,title,body,comments,url"], repo, 60)
     if done.returncode:
         stop(f"gh could not read issue {number}: {done.stderr.strip()[:200]}")
     issue = json.loads(done.stdout)
     slug = "/".join(issue["url"].split("/")[3:5])
 
-    def trusted(login):
+    def write_access(login):
         return context.run("check_author.py", slug, login, repo=repo)
 
     def scrubbed(text):
@@ -97,11 +98,11 @@ def issue_request(repo, spec, number):
             print(found.stderr.strip())  # the count removed, for the run summary
         return found.stdout
 
-    code, why = trusted(issue["author"]["login"])
+    code, why = write_access(issue["author"]["login"])
     if code:
         stop(f"issue {number} is not a request: {why.strip()}. A person may give the request again")
     parts = [scrubbed(f"# {issue['title']}\n\n{issue['body']}")]
-    parts += [scrubbed(item["body"]) for item in issue["comments"] if trusted(item["author"]["login"])[0] == 0]
+    parts += [scrubbed(item["body"]) for item in issue["comments"] if write_access(item["author"]["login"])[0] == 0]
     write_atomic(os.path.join(spec, ".run", "request.md"), f"Issue #{number}\n\n" + "\n\n---\n\n".join(parts) + "\n")
 
 

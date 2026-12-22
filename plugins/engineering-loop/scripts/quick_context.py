@@ -81,9 +81,10 @@ def load(repo=".", feature=None):
     repo = git(repo, "rev-parse", "--show-toplevel").strip()
     branch = branch_of(repo)
     if feature is None:
-        if not branch.startswith("loop/"):
+        on = loop_paths.FEATURE_BRANCH.match(branch)
+        if not on:
             stop(f"not on a loop branch ({branch}); start with: {stage_command('open', '[feature]')}")
-        feature = branch[len("loop/"):]
+        feature = on.group(1)
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, feature)
     record = quick_record.entry(spec, quick_record.STARTED) if spec else None
@@ -130,7 +131,8 @@ def commit_specs(ctx, word, *names):
     git(ctx.specs, "add", "--", *files)
     if not git(ctx.specs, "status", "--porcelain", "--", *files).strip():
         return
-    git(ctx.specs, "commit", "-q", "-s", "-m", f"chore: notes {ctx.project} {ctx.feature} {word}", "--", *files)
+    message = loop_paths.subject("notes", project=ctx.project, feature=ctx.feature, what=word)
+    git(ctx.specs, "commit", "-q", "-s", "-m", message, "--", *files)
     if git(ctx.specs, "remote").strip():
         push = process(["git", "-C", ctx.specs, "push", "-q"], ctx.specs)
         if push.returncode:
