@@ -16,7 +16,6 @@ import model_choice
 import quick_build
 import quick_record
 import run_models
-from check_sizing import QUICK_PLAN
 from gate_base import git
 from loop_md import read_text, stop
 
@@ -104,9 +103,8 @@ def load(repo=".", feature=None):
     if not record:
         stop(f"no quick run for {feature}; start with: {stage_command('open', feature)}")
     default = setting(paths["settings"], "Default branch").strip("[]") or "main"
-    plan = os.environ[QUICK_PLAN] = os.path.join(spec, "plan.md")
     return SimpleNamespace(
-        repo=repo, branch=branch, feature=feature, spec=spec, plan=plan,
+        repo=repo, branch=branch, feature=feature, spec=spec, plan=os.path.join(spec, "plan.md"),
         base=quick_build.present_base(repo, record["base"]),
         settings=paths["settings"], specs=paths["specs"], project=paths["project"], default=default,
         models={**settings_models(paths["settings"]), **run_models.load(spec)}, checkout=None)

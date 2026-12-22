@@ -124,6 +124,22 @@ def declared_files(plan_text):
     return set().union(*(listed(plan_text, task) for task in plan_tasks(plan_text)))
 
 
+def run_spec(repo):
+    """Return the spec folder of the quick run on the repository's branch, by the record made at its start; None for
+    any other run. Read from facts only: nothing a command line or the environment says is taken."""
+    import quick_record  # here, not at the top: its imports lead back to this module
+    from gate_base import git
+
+    on = loop_paths.FEATURE_BRANCH.match((git(repo, "rev-parse", "--abbrev-ref", "HEAD", check=False) or "").strip())
+    if not on:
+        return None
+    try:
+        spec = loop_paths.feature_dir(loop_paths.locate(repo), on.group(1))
+    except loop_paths.NotSet:
+        return None
+    return spec if spec and quick_record.entry(spec, quick_record.STARTED) else None
+
+
 def own_files(repo, base, files, spec_dir):
     """Return the run's files among these: staged, changed and tracked, or declared by the plan. A person's untracked
     file is none of them, so it is neither judged, read nor named."""

@@ -43,7 +43,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/quick_build.py:161",
+   "ref": "plugins/engineering-loop/scripts/quick_build.py:177",
    "quote": "def leak_places"
   }
  ],

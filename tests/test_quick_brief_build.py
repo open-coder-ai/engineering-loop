@@ -42,9 +42,9 @@ class Untracked(Steps):
     """A person's own untracked file is neither refused, read, named nor added."""
 
     def test_a_persons_note_and_env_file_stop_nothing_and_reach_no_text(self):
-        spec = self.built()
         write(self.repo, "todo-notes.txt", "my own notes about a password\n")
         write(self.repo, ".env", ENV_LINE)
+        spec = self.built()
         code, out = self.check_task()
         self.assertEqual(code, 0, out)
         self.agent(out, "reviewer-agent", walk.CLEAN)
@@ -54,12 +54,33 @@ class Untracked(Steps):
         self.assertEqual(code, 0, gate)
         texts = [out, more, gate]
         for folder, _, names in os.walk(os.path.join(spec, ".run")):
-            texts += [walk.read(folder, name) for name in names]
+            texts += [walk.read(folder, name) for name in names if name != "untracked-at-open"]  # stays on disk
         for name in ("todo-notes", ".env", ENV_LINE.strip()):
             self.assertNotIn(name, "\n".join(texts), name)
         self.run_printed(more, "git add")
         self.run_printed(more, "git commit")
         self.assertEqual(self.git("status", "--porcelain").split(), ["??", ".env", "??", "todo-notes.txt"])
+
+    def test_a_file_new_since_the_run_began_is_named_and_not_refused(self):
+        write(self.repo, "older-note.txt", "mine\n")
+        self.built()
+        write(self.repo, "helper.py", "x = 1\n")
+        write(self.repo, ".env", ENV_LINE)
+        code, out = self.check_task()
+        self.assertEqual(code, 0, out)
+        self.assertIn("New since the run began, not in the plan: helper.py.", out)
+        for name in ("older-note", ".env"):
+            self.assertNotIn(name, out)
+
+    def test_no_variable_and_no_other_quick_run_hides_a_full_runs_untracked_files(self):
+        spec = self.approved()
+        self.git("checkout", "-q", "-b", "loop/other", "main")
+        write(self.repo, "todo-notes.txt", "mine\n")
+        plan = os.path.join(spec, "plan.md")
+        for env in ({}, {"LOOP_QUICK_PLAN": plan}):
+            code, out, err = run_script("check_sizing.py", plan, "T01", "--base", "HEAD", "--repo", self.repo,
+                                        env={**self.env, **env}, cwd=self.repo)
+            self.assertIn("todo-notes.txt", out + err)
 
     def test_the_tests_commit_names_declared_files_only(self):
         spec = self.approved()
@@ -173,6 +194,30 @@ class Critic(Steps):
         code, out = self.step("build")
         self.assertNotEqual(code, 0, out)
         self.assertIn("changed after the person approved", out)
+
+
+class Open(Steps):
+    """What stops a run is told at `open`, before any agent; what a quick run does not read does not stop it."""
+
+    MODELS = ("--model-explore", "sonnet", "--model-write", "sonnet", "--model-review", "sonnet", "--model-lead",
+              "sonnet")
+
+    def test_a_repository_with_submodules_stops_at_open(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        self.git("push", "-q", "origin", "main")
+        code, out = self.step("open", walk.FEATURE, *self.MODELS)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("submodules are not supported", out)
+        self.assertEqual(self.git("branch", "--list", "loop/*").strip(), "")
+
+    def test_settings_a_quick_run_does_not_read_do_not_stop_open(self):
+        path = os.path.join(self.project, "engineering-loop.md")
+        kept = [line for line in walk.read(path).splitlines()
+                if not line.startswith(("- Merge policy", "- Commit subjects"))]
+        write(self.project, "engineering-loop.md", "\n".join(kept) + "\n")
+        self.q("open", walk.FEATURE, *self.MODELS)
 
 
 class Words(unittest.TestCase):

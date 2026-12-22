@@ -1,7 +1,6 @@
 """Print a task's declared and actual file counts: the sizing block in plan.md against its real diff."""
 import argparse
 import fnmatch
-import os
 import posixpath
 import re
 import sys
@@ -15,7 +14,6 @@ FLAGS = (
     ("config or CI", "config_or_ci"),
 )
 PATH = re.compile(r"\s*(?:\[\s*(small|full)\s*\]|(small|full))\s*", re.IGNORECASE)  # one bracket pair at most
-QUICK_PLAN = "LOOP_QUICK_PLAN"  # the plan of the quick run whose stage command this is (quick_context.load sets it)
 TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T[0-9]+)(?![0-9A-Za-z_])", re.IGNORECASE)
 
 
@@ -74,12 +72,10 @@ def changed_files(repo, base, head):
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
-        plan = os.environ.get(QUICK_PLAN)
-        if plan:  # here, not at the top: both import this module
-            import quick_build
-            import quick_record
-            if quick_record.is_quick(os.path.dirname(plan)):
-                files = quick_build.own_files(repo, base, files, os.path.dirname(plan))
+        import quick_build  # here, not at the top: it imports this module
+        spec = quick_build.run_spec(repo)
+        if spec:
+            files = quick_build.own_files(repo, base, files, spec)
     return sorted(files)
 
 

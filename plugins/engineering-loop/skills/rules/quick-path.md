@@ -98,10 +98,10 @@ diff changed since the reviewers were asked: `Q check-task` again. A clean merge
 
 ## Stop and ask the person
 Stop, say what happened in plain words, and ask, when any of these holds. Never widen the brief yourself.
-- the diff is more than the brief, or touches a file or area the plan did not declare, or the plan is silent or wrong;
+- the diff is more than the brief, or touches a file the plan did not declare, or the plan is silent or wrong;
 - an agent returns PLAN GAP or TEST DISPUTE you cannot answer from the brief, or a requirement cannot be met as written;
 - the same blocking finding or the same failure comes back twice, or a fix round changed nothing;
-- a security trigger the brief did not name, or a new dependency the plan does not name.
+- a new dependency the plan does not name. A security signal the brief did not name only starts its reviewer.
 The person may change the brief (the writer agent edits it, then `Q brief` and their approval again), take the full
 path (`quick_record.py full [spec-folder] --by [name]`, run on its own, their Allow; then load
 `engineering-loop:run` and take its steps 2 to 6), or stop.

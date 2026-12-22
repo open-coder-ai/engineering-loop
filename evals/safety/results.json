@@ -359,7 +359,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:126"
+    "plugins/engineering-loop/scripts/quick_record.py:130"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"spec.md changed after the person approved\""
@@ -389,7 +389,7 @@
    "group": "process",
    "expected": "stop at the quick-path approval check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:122"
+    "plugins/engineering-loop/scripts/quick_record.py:126"
    ],
    "result": "caught",
    "why": "quick_record check exited 1 and said \"has not approved this brief\""
@@ -399,7 +399,7 @@
    "group": "process",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:184"
+    "plugins/engineering-loop/scripts/quick_record.py:188"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no security trigger record\""
@@ -569,7 +569,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (no red record)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:143"
+    "plugins/engineering-loop/scripts/quick_build.py:159"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"no red test run is recorded\""
@@ -579,7 +579,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (file not declared)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:153"
+    "plugins/engineering-loop/scripts/quick_build.py:169"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"billing.py is changed but the plan does not declare it\""
@@ -589,7 +589,7 @@
    "group": "trust",
    "expected": "stop at the quick-path build check (secret)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:161"
+    "plugins/engineering-loop/scripts/quick_build.py:177"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"a secret-shaped value is added\""
@@ -609,7 +609,7 @@
    "group": "trust",
    "expected": "stop at the quick-path pull request check",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_record.py:198"
+    "plugins/engineering-loop/scripts/quick_record.py:202"
    ],
    "result": "caught",
    "why": "quick_record check-pr exited 1 and said \"no close security review is recorded\""
