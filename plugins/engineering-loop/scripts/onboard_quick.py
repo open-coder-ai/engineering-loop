@@ -6,8 +6,10 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 
+import interpreter
 import loop_paths
 import model_choice
 import onboard_detect
@@ -114,10 +116,11 @@ def detected(plan, args):
     return result
 
 
-def script_line(*words):
-    """Return a command line for one of the plugin's scripts, as the quick path prints it."""
-    import quick_context  # here, so that setup alone does not load the quick path's modules
-    return quick_context.command(*words)
+def script_line(script, *words):
+    """Return a command line for one of the plugin's scripts, spelled as quick_context.command spells it. Its own copy:
+    an import of the quick path's modules would make onboard.py depend on all of them (tests/test_select_tests.py)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script).replace("\\", "/")
+    return " ".join([shlex.join(interpreter.words()), shlex.quote(path), *words])
 
 
 def specs_line(folder, known):
