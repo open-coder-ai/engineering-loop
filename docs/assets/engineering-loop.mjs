@@ -274,6 +274,8 @@ const boardFlow = () => {
       : side === 't' ? [x + (off ?? r.width / 2), y] : [x + (off ?? r.width / 2), y + r.height]; };
   arrows.forEach((a) => {
     const p = at(a.from, a.fs, a.fo), q = at(a.to, a.ts, a.to_off), m = a.mid;
+    // side to side with no elbow: boxes of different height still give one level line
+    if (!a.route && 'lr'.includes(a.fs) && 'lr'.includes(a.ts)) p[1] = q[1] = Math.min(p[1], q[1]);
     const d = a.route === 'hvh' ? 'M' + p + ' H' + m + ' V' + q[1] + ' H' + q[0] : a.route === 'vhv' ? 'M' + p + ' V' + m + ' H' + q[0] + ' V' + q[1]
       : a.route === 'hv' ? 'M' + p + ' H' + q[0] + ' V' + q[1] : a.route === 'vh' ? 'M' + p + ' V' + q[1] + ' H' + q[0] : 'M' + p + ' L' + q;
     const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
