@@ -9,6 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.143.
+
+- New: `/engineering-loop:quick` starts the quick path for one small task; `run --quick` still works. The lead now
+  reads about half as much text. Only Claude Code is offered the permission rules.
+
 Version 0.3.142.
 
 - A long command with many braces in one word is judged in under a second, where it could be refused for time.

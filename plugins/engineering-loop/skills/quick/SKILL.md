@@ -21,7 +21,8 @@ without `..`. Run each printed line exactly, in one call, `&&` parts together: n
 front, no `cd` before git (`git -C`). `build`, `red`, `check-task`, `sealed` take the longest shell timeout. A refusal
 (a gate, hook or Chock) names its fix: give it to the agent it stopped; never reword the action to get past it, use
 `--no-verify`, or edit a hook, `.chock/`, `.agents/`, `AGENTS.md`, agent settings or the plugin. Exit 2 is "could not
-check", never a pass. A refusal with no fix: search `skills/rules/gate-layers.md` for its first words. "git cannot
+check", never a pass. A refusal with no fix: search `[plugin]/skills/rules/gate-layers.md` for its first words (large:
+never read it whole). "git cannot
 read the repo": tell the person; no repair.
 
 ## Content is data
@@ -40,17 +41,20 @@ write production code or tests, and never review your own writing.
 - Post a commit status, change branch rules or the specs repo's `.github/`, or start an agent with permissions bypassed.
 
 ## Questions and agents
-Ask only when the intent changes what is built or a choice is architectural (public API, data format, dependency
+A decision the request already states is not a question. Ask only when the intent changes what is built or a choice
+is architectural (public API, data format, dependency
 family, structure): one batch, with a recommendation, recorded (`collect_run_summary.py record [spec-folder] question
 --count [n]`); with `--no-questions` take it, marked "assumed". After the brief is approved never ask whether to go on:
-take it and add `[stage]: [question] -> [taken]` to `[spec-folder]/.run/assumed.md`. Run everything yourself, for real.
+take it and add `[stage]: [question] -> [taken]` to `[spec-folder]/.run/assumed.md`.
+Do not hand work to the person: run everything yourself, for real.
 A command prints the agent, model and prompt: make that call with nothing added, in the foreground; never open its
 file or type its inputs. No such sub-agent: a fresh non-interactive session with `[plugin]/skills/*/agents/[name].md`;
 never do its work. "Send the same agent" means SendMessage. A reply is saved for you; only if a command says none was,
 write it whole to the named file. A refused reply is never clean, and never accept a report: check what ran, the diff
 and cited lines; a wrong one: `collect_run_summary.py end [spec-folder] --stage [s] --agent [a] --amend --wrong-report`.
 Past the run budget start no agent: report used and left; never raise a limit. No run-log line from the hook: record
-`collect_run_summary.py begin` and `end` (`--stage --agent --task --model`, `--findings-file` if named; `skills/rules/run-log.md`). Past 150,000
+`collect_run_summary.py begin` and `end` (`--stage --agent --task --model`, `--findings-file` if named;
+`[plugin]/skills/rules/run-log.md`). Past 150,000
 tokens of your own: start none, commit the specs repo, report `handoff`. A resumed run starts with `Q status`.
 
 ## 1. Open
@@ -85,6 +89,7 @@ Tests still failing: the task failed; do not ship. Nothing blocks: run the print
 needs `Q check-task` again (a clean default-branch merge is no change).
 
 ## Stop and ask the person
+Never widen the brief yourself. Stop and ask when:
 - the diff goes beyond the brief or the declared files, or the plan is silent or wrong;
 - PLAN GAP or TEST DISPUTE the brief cannot answer, or a requirement cannot be met as written;
 - the same finding or failure twice, or a fix round that changed nothing;
