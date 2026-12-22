@@ -38,7 +38,7 @@ def stage_parser():
     for name in ("--reproduced", "--security-routed", "--sent-back"):
         subs["review"].add_argument(name, type=int)
     subs["ci"].add_argument("--run-id", required=True, help="the failed CI run")
-    subs["done"].add_argument("--pr", type=int, required=True)
+    subs["done"].add_argument("--pr", type=int, help="the pull request; none for a project with no remote")
     subs["done"].add_argument("--ci", choices=("passed", "failed", "not-run", "unknown"), required=True)
     subs["done"].add_argument("--ci-detail")
     subs["done"].add_argument("--left-open")

@@ -114,7 +114,10 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_quick_trigger(repo, folder, head, base)
     # a quick run's branch pushed without -u is pushed: its remote-tracking ref is read, not an upstream
     tracked = quick and git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{name}", check=False)
-    findings += rule_pushed(repo, changed, head, f"loop/{name}" if branch is not None or tracked else None)
+    # a quick run in a repository with no remote ends on its branch: the loop's own check asks for no push there (a
+    # command the hook judges, agent, and a repository with a remote are judged as before)
+    if not (quick and event == "pr" and not agent and not git(repo, "remote").strip()):
+        findings += rule_pushed(repo, changed, head, f"loop/{name}" if branch is not None or tracked else None)
     if event == "merge":
         findings += rule_base(repo, paths, changed, item, head) + rule_specs_recorded(paths, folder)
     return findings

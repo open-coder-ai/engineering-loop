@@ -156,6 +156,14 @@ def specs_line(folder, known):
             "published.")
 
 
+def other_writer():
+    """Return the words that name another model to write: the mid model's name where the agent in use has one in the
+    facts (its client marks its shell with the variable listed there), else no name."""
+    name = next((name for mark, name in facts()["cheaper_writer"].items() if os.environ.get(mark) == "1"), None)
+    words = f'"yes, but {name} writes"' if name else '"yes, but NAME writes", NAME being that model'
+    return f"To let a cheaper model write, answer: {words}."
+
+
 def message(root, feature, folder, known):
     """Return the one message to the person: four questions, each with a default a "yes" takes."""
     found = candidates(root)
@@ -174,7 +182,7 @@ def message(root, feature, folder, known):
     return "\n".join([*name,
         "Before the first task I need one answer. \"yes\" takes every default.",
         f"1. Models: {MODEL_SLOT} (the model of this session) writes the spec, tests and code, and {MODEL_SLOT} "
-        "(the same) reviews and verifies them.",
+        f"(the same) reviews and verifies them. {other_writer()}",
         f"2. Budget for each run: up to 80 agent runs and {cap // 1_000_000} million tokens (a safety limit).",
         tests,
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",

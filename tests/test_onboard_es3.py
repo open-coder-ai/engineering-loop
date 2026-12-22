@@ -89,7 +89,8 @@ class Doctor(unittest.TestCase):
         code, said = self.doctor()
         self.assertEqual(code, 1, said)
         self.assertIn("doctor: fix: fetch: the loop's own git cannot read the project's remote", said)
-        self.assertIn("--remote local", said)  # ES-8 F-2: a path remote's fix is the offline choice, or ssh
+        self.assertIn("point origin at an https or ssh remote (`git remote set-url origin <address>`)", said)
+        self.assertNotIn("--remote local", said)  # it refuses the same way, and a run with no origin cannot ship
         self.assertNotIn("gh auth setup-git", said)
 
     def test_a_check_of_the_machine_stops_a_run_before_anything_is_made(self):

@@ -23,5 +23,6 @@
     {"group": "gradle", "glob": "build.gradle*", "command": "gradle test"}
   ],
   "allow": [["quick_step.py"], ["loop_gate.py", "check"], ["collect_run_summary.py"]],
+  "cheaper_writer": {"CLAUDECODE": "sonnet"},
   "stand_in_walk": {"commands": 25, "still_ask": 7}
 }
