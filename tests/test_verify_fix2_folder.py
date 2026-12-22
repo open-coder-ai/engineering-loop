@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS
+from test_verify_fix2_tree import deep_tree, flatten
 from test_verify_folder import FolderCase
 
 sys.path.insert(0, SCRIPTS)
@@ -90,6 +91,18 @@ class Reports(FolderCase):
         code, out, _ = self.verify("status", checkout)
         self.assertEqual(code, 1, out)
         self.assertIn("removed: src/b.txt", out)
+
+    @unittest.skipIf(os.name == "nt", "a path that deep does not open on Windows")
+    def test_clean_of_a_copy_nested_too_deep_says_so_and_keeps_its_record(self):
+        checkout = self.prepared()
+        deep_tree(checkout)
+        self.addCleanup(flatten, checkout)
+        code, _, err = self.verify("clean", checkout)
+        self.assertEqual(code, 2, err)
+        self.assertIn("nested too deep to remove; delete it by hand", err)
+        self.assertNotIn("Traceback", err)
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
+            self.assertIn(os.path.realpath(checkout), verify_folder.read_registry())
 
     def test_a_git_folder_added_to_a_copy_is_named_not_called_a_missing_marker(self):
         checkout = self.prepared()

@@ -11,10 +11,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.131.
 
-- VERIFY-FIX-2: eleven faults left by review C-V. The verify box refuses to start (exit 2) where it cannot keep the home
+- VERIFY-FIX-2: eleven faults left by review C-V: ten fixed, one answered with a clear message. The verify box refuses to start (exit 2) where it cannot keep the home
   folder out, instead of running the command without it. A dotted name counts as evidence only for a test module, and an
-  empty repeat file no longer passes for any commit. The clean-up of the box's temp folder removes a tree deeper than the
-  interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
+  empty repeat file no longer passes for any commit. A folder tree nested deeper
+  than the interpreter's limit is not removed: the loop says it is nested too deep, names it and leaves it for a person
+  (no walk of its own replaces `shutil.rmtree`, which never follows a link swapped in). Folder-mode `prepare` and `clean` change the
   checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
   "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
   reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
@@ -24,7 +25,6 @@ Version 0.3.131.
   The box's refusal now says to use a home folder outside the granted one. `dry_run.py exec` refuses
   `loop_gate.py hook` itself (`check` still runs). The verifier is told that a repeat file of a task with no new test
   holds the `commit` line.
-
 
 Version 0.3.130.
 

@@ -309,7 +309,7 @@ def run_folder(action, *args):
     """Run a folder-mode checkout action; a refusal is one line on stderr, exit 2."""
     try:
         return action(*args)
-    except (Cannot, loop_paths.CannotCheck) as error:
+    except (Cannot, loop_paths.CannotCheck, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
