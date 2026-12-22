@@ -9,6 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+- The verifier's proof refuses fewer honest results. A file a test run writes that the commit's own `.gitignore` files
+  cover no longer discards the run; a file a tool loads by name (`.env`, `conftest.py` and the rest of
+  `checkout_ignored.json`), a link that leaves the folder and compiled code with no source still do. PHPUnit, CTest,
+  Minitest, XCTest, ExUnit and single `go test -v` and bats lines are read. A `command:` row proves a requirement the
+  plan gives no test, by exit status and exact output; an error printed with exit 0 is no proof unless required. A
+  pass may be written `**pass**` or `pass (see R1)`, and a Rust inline test names evidence. A repository with
+  submodules is told in one sentence that verify cannot check it out.
+
 Version 0.3.132.
 
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the

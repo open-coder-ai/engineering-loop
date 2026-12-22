@@ -1,0 +1,5 @@
+=== RUN   TestSkip
+    a_test.go:5: no
+--- SKIP: TestSkip (0.00s)
+PASS
+ok  	ex	0.003s

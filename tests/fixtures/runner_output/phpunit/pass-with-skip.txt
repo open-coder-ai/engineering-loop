@@ -1,0 +1,8 @@
+PHPUnit 9.6.17 by Sebastian Bergmann and contributors.
+
+.S                                                                  2 / 2 (100%)
+
+Time: 00:00.002, Memory: 4.00 MB
+
+OK, but incomplete, skipped, or risky tests!
+Tests: 2, Assertions: 1, Skipped: 1.

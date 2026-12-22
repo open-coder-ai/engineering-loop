@@ -1,0 +1,6 @@
+=== RUN   TestFail
+    a_test.go:4: no
+--- FAIL: TestFail (0.00s)
+FAIL
+exit status 1
+FAIL	ex	0.003s

@@ -1,0 +1,14 @@
+Run options: --seed 1
+
+# Running:
+
+F.
+
+Finished in 0.001393s, 1435.7842 runs/s, 1435.7842 assertions/s.
+
+  1) Failure:
+T#test_a [t_Fail.rb:3]:
+Expected: 1
+  Actual: 2
+
+2 runs, 2 assertions, 1 failures, 0 errors, 0 skips

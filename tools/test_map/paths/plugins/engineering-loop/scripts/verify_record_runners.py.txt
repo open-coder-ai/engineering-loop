@@ -1,0 +1,6 @@
+test_ci_verify
+test_figure
+test_skill_commands
+test_verify_record
+test_verify_record_cells
+test_verify_runner_lines

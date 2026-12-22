@@ -11,8 +11,9 @@ import tempfile
 
 import loop_paths
 import suite_clone
-from loop_md import console_replace, is_build_output, stop
-from verify_checkout_status import build_label, compiled_without_source, hidden_from_status, trusted_commit
+import verify_checkout_ignored
+from loop_md import console_replace, stop
+from verify_checkout_status import hidden_from_status, trusted_commit
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = loop_paths.CHECKOUT_RECORD
@@ -110,13 +111,26 @@ def inside(folder, parent):
         return False
 
 
+def submodule_refusal(repo, commit="HEAD"):
+    """Return the one sentence for a commit that has submodules, or None (also when git cannot list the commit).
+
+    For the start of a run too: a run on such a repository cannot finish, so nothing should be spent on it.
+    """
+    listed = git(repo, "ls-tree", "-r", "-z", commit)
+    entries = listed.stdout.split("\0") if listed.returncode == 0 else []
+    paths = [entry.split("\t", 1)[-1] for entry in entries if entry.startswith("160000 ")]
+    if not paths:
+        return None
+    return ("submodules are not supported in a fresh checkout, so a run on a repository that has them cannot finish; "
+            f"cannot tell: {', '.join(paths)}")
+
+
 def refuse_outside_the_commit(target, sha):
-    """Stop when the commit has a submodule, or a symbolic link that leaves the checkout."""
+    """Stop when the commit has a submodule, or return the paths of its symbolic links."""
+    refused = submodule_refusal(target, sha)
+    if refused:
+        stop(refused)
     entries = run_git(target, "ls-tree", "-r", "-z", sha).split("\0")
-    for entry in entries:
-        mode, _, rest = entry.partition(" ")
-        if mode == "160000":
-            stop("submodules are not supported in a fresh checkout; cannot tell: " + rest.split("\t", 1)[-1])
     return [entry.split("\t", 1)[1] for entry in entries if entry.startswith("120000 ")]
 
 
@@ -210,27 +224,6 @@ def prepare(repo, commit, into):
     return 0
 
 
-def changes(checkout):
-    """Return (what differs from the commit, build output allowed): tracked changes and files not build output."""
-    entries = run_git(checkout, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored").split("\0")
-    tracked = set(run_git(checkout, "ls-files", "-z").split("\0"))
-    found, built, position, rows = [], set(), 0, []
-    while position < len(entries) and entries[position]:
-        rows.append((entries[position][:2], entries[position][3:]))
-        position += 2 if "R" in entries[position][:2] or "C" in entries[position][:2] else 1
-    untracked = {path for code, path in rows if code in ("??", "!!")}
-    for code, path in rows:
-        if code not in ("??", "!!"):
-            found.append(f"changed tracked file: {path}")
-        elif not is_build_output(path):
-            found.append(f"unexpected untracked file: {path}")
-        elif compiled_without_source(path, tracked, untracked):
-            found.append(f"unexpected untracked file: {path} (not a .pyc beside its tracked .py in __pycache__)")
-        else:
-            built.add(build_label(path))
-    return found, sorted(built)
-
-
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
     recorded_commit(checkout)  # stops when the folder has no marker
@@ -240,7 +233,7 @@ def status(checkout):
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     found += ["checkout record rewritten: its marker and the record in the loop's home name different commits"
               ] if rewritten else []
-    more, built = changes(checkout)
+    more, built = verify_checkout_ignored.changes(checkout, recorded)
     more += [f"tracked file hidden from git status: {name}" for name in hidden_from_status(checkout)]
     for line in found + more + [f"build output: {name}" for name in built]:
         print(line)

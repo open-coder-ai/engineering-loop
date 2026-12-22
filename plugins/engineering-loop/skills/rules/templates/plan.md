@@ -4,6 +4,7 @@
      - Headings exactly: `## Requirement coverage`, `## Tasks`, one `### T` + digits + `: title` heading per task, each once.
      - Name a requirement by its ID (R1) in every table and line; never write the spec's wording (a copy is refused).
      - Coverage table: one row per spec ID, no other ID, columns ID | Where | Tests to write.
+       A documentation or command-line requirement with no test says `none: [why]` there; verify then accepts a command.
      - Each task: `Requirements:` (R1, R2 or R1-R3, each in the table), `Test files:` (a file belongs to one task only),
        the Sizing line ending `→ [small]` or `→ [full]`, and `Risk:`/`Checks:`; each field once.
      - The number of tasks is the number in the spec's Size line (`check_coverage.py` refuses a mismatch). -->

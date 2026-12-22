@@ -1,0 +1,6 @@
+test_checkout_registry
+test_figure
+test_skill_commands
+test_verify_checkout
+test_verify_checkout_ignored
+test_verify_fix_checkout

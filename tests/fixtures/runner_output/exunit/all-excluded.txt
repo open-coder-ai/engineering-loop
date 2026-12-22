@@ -1,0 +1,8 @@
+Excluding tags: [:slow]
+
+All tests have been excluded.
+
+Finished in 0.09 seconds (0.09s on load, 0.00s async, 0.00s sync)
+2 tests, 0 failures, 2 excluded
+
+Randomized with seed 1

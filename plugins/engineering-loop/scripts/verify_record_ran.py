@@ -2,6 +2,7 @@
 import re
 import unicodedata
 
+from verify_record_runners import read_runners
 from verify_record_summaries import (
     BUN_RAN, BUN_ZERO_FAIL, CARGO, COUNT_AFTER, COUNT_BEFORE, EXIT, FAILURE_TOKEN, FAILURE_WORD, GO_OK, GRADLE_BUILD,
     GRADLE_TEST, MAVEN, NEGATED, OK_WORD, OUT_OF, PASSED_COUNT, RAN_COUNT, RUN_COUNT, SKIPPED_COUNT, SUITES, UNEXPECTED,
@@ -31,6 +32,9 @@ def ran_verdict(cell):
         return "a word in it mixes letters of two alphabets, so it may not say what it seems to"
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
+    text, others, why = read_runners(text)
+    if why:
+        return why
     gradle = 1 if GRADLE_BUILD.search(text) and GRADLE_TEST.search(text) and not ZERO_TESTS.search(text) else 0
     cargo, why = cargo_total(text) if "test result:" in text else (0, None)
     maven, why = maven_total(text) if not why and "tests run:" in text else (0, why)
@@ -61,7 +65,7 @@ def ran_verdict(cell):
     goes = len(GO_OK.findall(text)) if "ok" in text else 0
     go_replaced = "ok" in without and GO_OK.search(without) is not None
     text = GO_OK.sub(" ", without) if go_replaced else without
-    filtered = not (cargo or maven or units or cases or go_replaced)
+    filtered = not (cargo or maven or units or cases or go_replaced or others)
     if "/" in text or "\\" in text or "::" in text or "." in text or not filtered:
         text = " ".join(word for word in text.split()
                         if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
@@ -110,7 +114,7 @@ def ran_verdict(cell):
         if len(set(values)) > 1:
             return "its summaries disagree"
     cases += unit_passes
-    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven + gradle
+    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven + gradle + others
     if ran and not passed and not cases:
         total = ran[0] - (skipped[0] if skipped else 0)
     elif ran and passed and ran[0] != passed[0] + (skipped[0] if skipped else 0):

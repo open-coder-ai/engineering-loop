@@ -1,0 +1,15 @@
+PHPUnit 9.6.17 by Sebastian Bergmann and contributors.
+
+F.                                                                  2 / 2 (100%)
+
+Time: 00:00.002, Memory: 4.00 MB
+
+There was 1 failure:
+
+1) FailTest::testA
+Failed asserting that 2 is identical to 1.
+
+/work/FailTest.php:3
+
+FAILURES!
+Tests: 2, Assertions: 2, Failures: 1.
