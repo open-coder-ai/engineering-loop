@@ -127,6 +127,7 @@ def open_run(args):
     base = git(repo, "merge-base", "HEAD", default if not git(repo, "remote").strip() else f"origin/{default}").strip()
     base = quick_record.start(spec, repo, base)
     os.makedirs(os.path.join(spec, ".run"), exist_ok=True)
+    context.note_untracked(spec, repo)
     run_models.record(SimpleNamespace(spec_dir=spec, model_agents=None,
                                       **{f"model_{group}": name for group, name in models.items()}))
     policies, said = guardrails(repo, paths["settings"])

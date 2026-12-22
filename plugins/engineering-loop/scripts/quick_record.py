@@ -27,12 +27,11 @@ import loop_paths
 import person_step
 import select_checks
 from collect_run_summary_log import load, log_path
-from gate_base import CannotCheck, git, secret_paths
-from loop_md import console_replace, read_text, stop, untracked, write_atomic
+from gate_base import CannotCheck, git
+from loop_md import console_replace, read_text, stop
 from loop_paths_records import sandbox_held
 
 STARTED, APPROVED, TRIGGER = "quick_started", "quick_approved", "quick_trigger"  # keys of close_witness.path()
-AT_OPEN = "untracked-at-open"  # in .run: the untracked files the repository held when the run started
 LEFT = "critic-review.left.json"  # where `full` sets the critic's review aside
 
 
@@ -81,9 +80,6 @@ def start(spec_dir, repo, base):
     if held:
         return held["base"]
     base = git(repo, "rev-parse", "--verify", base + "^{commit}").strip().lower()
-    os.makedirs(os.path.join(spec_dir, ".run"), exist_ok=True)  # names only: what was there before the run
-    there = [name for name in untracked(repo) if not secret_paths([name])]
-    write_atomic(os.path.join(spec_dir, ".run", AT_OPEN), "\0".join(there))
     save(spec_dir, STARTED, {"base": base, "at": time.time()})
     return base
 

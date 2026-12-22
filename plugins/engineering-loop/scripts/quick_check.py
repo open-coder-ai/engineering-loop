@@ -14,8 +14,8 @@ import quick_prompt
 import quick_record
 from check_sizing import changed_files, is_test
 from collect_run_summary_findings import blocking_lines
-from gate_base import git, secret_paths
-from loop_md import clean_text, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
+from gate_base import git
+from loop_md import clean_text, is_build_output, read_text, stop, tracked_at, write_atomic
 
 ROUNDS = 3
 
@@ -52,16 +52,6 @@ def checks(ctx):
         failed = failed or bool(code)
         said.append(out.strip())
     return failed, "\n".join(said)
-
-
-def new_since_open(ctx):
-    """Return the untracked files that appeared during the run and the plan does not declare, to be named, never
-    refused. What was there at the start stays unnamed, and so does a secret-named file."""
-    held = os.path.join(ctx.spec, ".run", quick_record.AT_OPEN)
-    if not os.path.exists(held):
-        return []
-    known = set(read_text(held).split("\0")) | quick_build.declared_files(read_text(ctx.plan))
-    return [name for name in untracked(ctx.repo) if name not in known and not secret_paths([name])]
 
 
 def blob(ctx, spec):
@@ -151,7 +141,7 @@ def check(args):
     ctx = context.load(args.repo)
     failed, said = checks(ctx)
     print(said)
-    new = new_since_open(ctx)
+    new = context.new_since_open(ctx)
     if new:
         print(f"New since the run began, not in the plan: {', '.join(map(clean_text, new))}. If the task needs it, "
               "stop and ask the person; else leave it out.")
