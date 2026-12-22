@@ -33,6 +33,7 @@ test_names_convention
 test_perf_text_2
 test_person_step
 test_preflight
+test_project_addon
 test_project_amend_cancel_layout2
 test_project_amend_layout2
 test_project_final

@@ -6,6 +6,7 @@ not installed, the call is refused (AddOnMissing): a missing module never lets a
 import importlib
 import os
 import re
+import sys
 
 import gate_layout2
 import gate_records
@@ -79,6 +80,19 @@ MODULES = {"check_backlog": {"links": "check_backlog_links"}}  # a module the sc
 
 class AddOnMissing(Exception):
     """The project add-on is needed and a file of it is not there."""
+
+
+def _one_sentence(kind, error, trace, before=sys.excepthook):
+    """End a script that met a missing add-on file with its one sentence and exit 2, not with a traceback."""
+    if not isinstance(error, AddOnMissing):
+        before(kind, error, trace)
+        return
+    sys.stdout.flush()
+    print(f"error: {error}", file=sys.stderr, flush=True)
+    os._exit(2)  # an excepthook cannot set the exit code; everything is unwound and flushed here
+
+
+sys.excepthook = _one_sentence  # every script that can meet AddOnMissing has imported this module
 
 
 def load(name):
