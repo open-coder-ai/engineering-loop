@@ -135,7 +135,7 @@ def body(ctx, role, note):
         earlier = f"Your earlier findings: {earlier}. Re-review only what changed since." * os.path.exists(earlier)
         packs = pack_text(ctx, ["Review"])
         return lines(where, diff, f"Plan: {plan}, task {TASK}: {shown(ctx, '.run', 'task-T01.md')}",
-                     "Tests and code by: one agent", f"Real output of the run of the tests and lint before this review: {note}",
+                     "Tests and code by: one agent", f"Real output of the tests and lint before this review: {note}",
                      earlier, findings, "Check packs (the security pack is the security reviewer's):", packs)
     if role == "security":
         earlier = findings_path(ctx, role, False)

@@ -180,7 +180,7 @@ def ship(args):
         print(f"{line} && {done} not-run")
     else:
         print(f"{line}\nthen, in the background (30 minutes): gh pr checks --watch --interval 60 && {done} passed\n"
-              f"A check failed: {context.stage_command('ci', '--run-id', '[id]')}. Else: {done} [unknown|not-run|failed]")
+              f"Failed: {context.stage_command('ci', '--run-id', '[id]')}. Else: {done} [unknown|not-run|failed]")
     print("A .github pull request template: put its headings first in that file (Edit) before the command, nothing "
           "that asks for credentials.")
     return 0

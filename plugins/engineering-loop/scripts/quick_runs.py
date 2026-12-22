@@ -52,8 +52,8 @@ def run(ctx, cwd, labels):
     for command in commands(ctx, labels):
         code, out = one(command, cwd, max(ends - time.monotonic(), 1))
         results.append((command, code, out))
-        said = f"COULD NOT RUN: {clean_text(out[:600])}" if code is None else f"exit {code} · {end(out, 3, 120, ' · ')}"
-        print(f"ran `{command}`: {said}")
+        print(f"ran `{command}`: " + (f"COULD NOT RUN: {clean_text(out[:600])}" if code is None else
+                                      f"exit {code} · {end(out, 3, 120, ' · ')}"))
     return results
 
 
