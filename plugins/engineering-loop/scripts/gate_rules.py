@@ -5,7 +5,7 @@ import check_tests_locked
 import close_review
 import gate_agents
 import gate_confread
-import gate_project_wire
+import gate_has_project
 import loop_paths
 from gate_base import BRANCH, CannotCheck, git, item_number, loop_branch, names, spec_folder, specs_paths
 from gate_gitrepo import known
@@ -100,7 +100,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_default_merge(repo, target() if callable(target) else target)
     if item:
         findings += rule_item_base(item, target() if callable(target) else target, event)
-        findings += [gate_project_wire.ITEM_PR.format(base=item["base"])] if agent and event == "pr" else []
+        wire = gate_has_project.load("gate_project_wire") if agent and event == "pr" else None
+        findings += [wire.ITEM_PR.format(base=item["base"])] if wire else []
     findings += rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
     if event == "pr" and not item and changed and folder:  # a standalone run's close security review
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())

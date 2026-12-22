@@ -1,0 +1,30 @@
+{
+ "files": [
+  "scripts/folder_lock.py",
+  "scripts/folder_specs.py",
+  "scripts/folder_specs_verify.py",
+  "scripts/gate_project.py",
+  "scripts/gate_project_config.py",
+  "scripts/gate_project_gh.py",
+  "scripts/gate_project_graphql.py",
+  "scripts/gate_project_names.py",
+  "scripts/gate_project_options.json",
+  "scripts/gate_project_paths.py",
+  "scripts/gate_project_push.py",
+  "scripts/gate_project_read.py",
+  "scripts/gate_project_state.py",
+  "scripts/gate_project_stored.py",
+  "scripts/gate_project_wire.py",
+  "scripts/gate_pull.py",
+  "scripts/gate_snapshot.py",
+  "scripts/project_folder.py",
+  "scripts/project_unpark.py",
+  "scripts/project_verify.py",
+  "scripts/project_verify_base.py",
+  "scripts/project_verify_branch.py",
+  "scripts/project_verify_folder.py",
+  "scripts/project_verify_judged.py",
+  "scripts/project_verify_packages.py",
+  "scripts/project_verify_sections.py"
+ ]
+}

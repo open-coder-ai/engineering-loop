@@ -5,7 +5,7 @@ import gate_config
 import gate_folders
 import gate_layout2
 import gate_options
-import gate_project_wire
+import gate_has_project
 import gate_trust
 import gate_unread
 import os
@@ -135,7 +135,8 @@ class JudgeGitRules:
         event = commit_event(word, args)
         where = target if resolved else folder
         if resolved and self.project_mode(where):
-            found += gate_project_wire.git_found(sent or word, args, options, where, self.project, self.switched,
+            wire = gate_has_project.load("gate_project_wire")
+            found += wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]

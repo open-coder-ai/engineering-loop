@@ -26,13 +26,11 @@ import gate_confread
 import gate_config
 import gate_folders
 import gate_gitargs
+import gate_has_project
 import gate_hook_write
 import gate_layout2
-import gate_snapshot
 import gate_lines
 import gate_options
-import gate_project_names
-import gate_project_wire
 import gate_readings
 import gate_records
 import gate_seen
@@ -45,8 +43,6 @@ import gate_unread
 import gate_wrappers
 import loop_paths
 import person_step
-import project_unpark
-import project_verify
 import verify_record
 from loop_md import console_replace, stdin_text
 from loop_gate_names import *  # noqa: F401,F403
@@ -169,7 +165,7 @@ def main(argv=None):
     if args.mode == "accept-config":
         return gate_confread.accept(args.repo, list(sys.argv[1:] if argv is None else argv), known)
     if args.event == "snapshot":
-        return gate_snapshot.run(args)
+        return gate_has_project.load("gate_snapshot").run(args)
     if args.git_hook and not known(args.repo):
         return 0
     if (absent := folder_context.check_absent(loop_paths, args.repo, args.event)) is not None:  # folder: no git
@@ -202,7 +198,8 @@ def main(argv=None):
                 findings += rule_commit_attribution(message)
     except Exception as error:  # an unexpected failure is "could not check" (2), never "refused" (1)
         unexpected = f"the check failed before it reached a verdict ({type(error).__name__}: {error})"
-        print(f"error: {error if isinstance(error, CannotCheck) else unexpected}", file=sys.stderr)
+        told = isinstance(error, (CannotCheck, gate_has_project.AddOnMissing))
+        print(f"error: {error if told else unexpected}", file=sys.stderr)
         return 2
     if findings:
         print(f"loop rules: REFUSED before {args.event}")

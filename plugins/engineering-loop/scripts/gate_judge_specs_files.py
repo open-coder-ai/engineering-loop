@@ -1,7 +1,7 @@
 """The state-file write rules of the specs-repo rules of the loop gate's judge."""
 import gate_folders
 import gate_layout2
-import gate_project_names
+import gate_has_project
 import gate_records
 import gate_trust
 import loop_paths
@@ -33,7 +33,8 @@ class JudgeSpecsFiles:
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
                 ref = gate_records.ref_file(place, above=how in ("rm", "mv") if above is None else above)
                 if ref and self.project_mode(ref[0]):
-                    found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
+                    names = gate_has_project.load("gate_project_names")
+                    found += names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
             runs = self.state_runs(where)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):

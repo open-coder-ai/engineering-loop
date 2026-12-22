@@ -16,6 +16,7 @@ from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import gate_options  # noqa: E402
+import gate_project_wire  # noqa: E402
 import loop_gate  # noqa: E402
 
 STEP = "project_step.py run"  # every refusal of the project branch rule names the step
@@ -257,8 +258,8 @@ class PassTables(Wired):
         for place in (BRANCH, "main"):
             self.git("checkout", "-q", place)
             for command in self.commands():
-                with mock.patch.object(loop_gate.gate_project_wire, "git_found", return_value=[]), \
-                        mock.patch.object(loop_gate.gate_project_wire, "gh_found", return_value=[]):
+                with mock.patch.object(gate_project_wire, "git_found", return_value=[]), \
+                        mock.patch.object(gate_project_wire, "gh_found", return_value=[]):
                     before = [str(item) for item in self.refusals(command)]
                 after = [str(item) for item in self.refusals(command)]
                 self.assertEqual(after, before, (place, command))

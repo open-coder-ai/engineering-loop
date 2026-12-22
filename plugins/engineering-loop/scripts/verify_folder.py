@@ -17,7 +17,7 @@ import time
 import unicodedata
 
 import folder_backend
-import gate_snapshot
+import gate_has_project
 import loop_paths
 import verify_folder_scan
 
@@ -265,6 +265,7 @@ def findings(spec_dir, folder, merge, anchor=None, skip=()):
     import verify_record
     real, state = loop_paths.folder_state(folder)
     entries, newest = covered(state, anchor)
+    gate_snapshot = gate_has_project.load("gate_snapshot")
     lost = (gate_snapshot.unreadable_lines(entries[newest - 1][1])  # the stage-end check: never clean, per file
             + gate_snapshot.swapped_lines(real, state, entries, newest))
     if lost:

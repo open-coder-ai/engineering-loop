@@ -5,6 +5,7 @@ import json
 import gate_agents
 import gate_bootstrap
 import gate_confread
+import gate_has_project
 import gate_lines
 import gate_readings
 import gate_seen
@@ -164,13 +165,15 @@ def hook_event_judged(payload=None):
                         reason = "\n".join(dict.fromkeys([reason, *(file_judged("apply_patch", item, repo)
                                                                       for item in patched)])).strip()
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
-                if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
-                                                   or watching_command(command, repo)):
+                missing = isinstance(error, gate_has_project.AddOnMissing)  # never a reason to let a call through
+                must = guarded or missing or isinstance(error, (RecursionError, MemoryError))
+                if tool not in FILE_TOOLS and not (must or watching_command(command, repo)):
                     return 0
-                reason = ("Engineering loop: refused. The gate could not finish checking this command "
-                          f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
-                          "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
-                                            "Run it again, or ask a person."))
+                reason = f"Engineering loop: refused. {error}" if missing else (
+                    "Engineering loop: refused. The gate could not finish checking this command "
+                    f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
+                    "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
+                                      "Run it again, or ask a person."))
                 timed_out = bool(CLOCK["expired"])
             gate_bootstrap.ACTIVE["facts"] = None
             if not reason and tool in (None, "Bash"):
@@ -184,6 +187,8 @@ def hook_event_judged(payload=None):
                 reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for
             if not reason and facts:  # the bootstrap push goes to the person's prompt, after every refusal had its say
                 reason = bootstrap_answer(facts)
+    except gate_has_project.AddOnMissing as error:
+        reason = f"Engineering loop: refused. {error}"
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:

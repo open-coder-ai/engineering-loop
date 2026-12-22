@@ -8,7 +8,7 @@ from gate_base import EXPANSION, UNREADABLE, git, head_branch, read
 from gate_ghwords import api_method, api_path, api_values, is_graphql
 from gate_gitrefs import named_branches
 from gate_gitrepo import default_names, known
-from gate_project_names import Unread
+from gate_graphql_read import Unread
 from gate_judge_gh_names import (
     REVIEW_ENDPOINT, GRAPHQL_REVIEW, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, MERGE_ENDPOINT)
 

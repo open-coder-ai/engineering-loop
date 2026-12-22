@@ -47,7 +47,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/gate_judge_git_rules.py:168",
+   "ref": "plugins/engineering-loop/scripts/gate_judge_git_rules.py:169",
    "quote": "skips git hooks (--no-verify"
   }
  ],

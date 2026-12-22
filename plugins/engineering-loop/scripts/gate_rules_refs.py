@@ -5,7 +5,7 @@ import re
 import gate_folders
 import gate_layout2
 import loop_paths
-import project_verify
+import gate_has_project
 import verify_record
 from gate_base import CannotCheck, git, head_branch, names, read, secret_paths, secret_refusal, specs_paths
 from gate_gitrepo import default_names
@@ -210,6 +210,7 @@ def rule_final_pr(repo, branch, target):
         return []
     if specs_paths(repo).get("layout") == 2:
         return rule_final_pr2(repo, specs_paths(repo), branch)
+    project_verify = gate_has_project.load("project_verify")
     try:
         found = project_verify.findings(specs_paths(repo)["folder"], repo)
         wrong = project_verify.read_status(specs_paths(repo)["folder"])["branch"] != branch
