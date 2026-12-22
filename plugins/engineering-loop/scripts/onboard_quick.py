@@ -1,0 +1,231 @@
+"""The quick path's setup: the one message and the one command `open` prints, the test command, and the allow rules.
+
+The quick path's `open` calls offer() when a project has no setup; `onboard.py run --quick` uses the rest.
+"""
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+
+import interpreter
+import loop_paths
+import model_choice
+import onboard_detect
+import onboard_doctor
+import onboard_make
+
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
+MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
+UNSET = "unset"
+CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
+NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
+               'git config --global user.email "you@example.com"')
+SIGN_IN = "Before the pull request: sign in with `gh auth login`."
+
+
+def facts():
+    """Return the facts file of the quick path's setup."""
+    with open(DATA, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def models_given(args, models, groups):
+    """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
+    needs write and review only, implies --first-run, and writes the other groups as unset."""
+    needed = ("write", "review") if args.quick else groups
+    absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
+    if args.quick:
+        absent += [group for group in needed if group not in absent and not model_choice.VALUE.fullmatch(models[group])]
+        args.first_run = True
+        models = {group: value or UNSET for group, value in models.items()}
+    return needed, models, absent
+
+
+def no_identity(root, specs):
+    """Say whether git cannot name an author or committer for the project or for the specs repository."""
+    other = specs if os.path.isdir(os.path.join(specs, ".git")) else os.path.dirname(specs)
+    return any(loop_paths.run_git(folder, "var", f"GIT_{role}_IDENT")[0] != 0
+               for folder in (root, other) for role in ("AUTHOR", "COMMITTER"))
+
+
+def need_identity(plan, quick):
+    """Stop a quick setup before anything runs or is made when git cannot name the person."""
+    if quick and no_identity(plan["root"], plan["specs"]):
+        raise onboard_make.StepFailed(NO_IDENTITY)
+
+
+def say_fixes(results, quick):
+    """Print each doctor fix that stops nothing, once; return those a quick setup leaves for its last line."""
+    fixes = [one for one in results if one["state"] == "fix"]
+    later = [one for one in fixes if quick and one["scope"] == onboard_doctor.GITHUB]
+    onboard_doctor.show([one for one in fixes if one not in later])
+    return later
+
+
+def done_lines(later):
+    """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
+    lines = ["To be asked less often, add these three rules with /permissions."]
+    lines += [f"    Bash({rule})" for rule in allow_rules()]
+    return "\n".join(lines + ([SIGN_IN] if later else []))
+
+
+def python_word():
+    """Return the word that starts Python in a project's own command."""
+    return "python3" if shutil.which("python3") else "python"
+
+
+def matches(root, rule):
+    """Return the file that makes a test rule hold in a project, else None."""
+    if "with" in rule and not os.path.exists(os.path.join(root, rule["with"])):
+        return None
+    if "recipe" in rule:
+        text = onboard_detect.text_of(root, "justfile") or onboard_detect.text_of(root, "Justfile")
+        return "justfile" if re.search(rf"^@?{re.escape(rule['recipe'])}\b[^:=\n]*:(?!=)", text, re.M) else None
+    if "glob" in rule:
+        found = sorted(glob.glob(os.path.join(glob.escape(root), rule["glob"])))
+        return os.path.relpath(found[0], root).replace("\\", "/") if found else None
+    return onboard_detect.holds(root, rule)
+
+
+def candidates(root):
+    """Return [{command, source}] of every test command the project's own files offer, one per group of rules."""
+    found, seen = [], set()
+    for rule in facts()["tests"]:
+        source = None if rule["group"] in seen else matches(root, rule)
+        if source:
+            seen.add(rule["group"])
+            found.append({"command": rule["command"].replace("{py}", python_word()), "source": source})
+    return found
+
+
+def detected(plan, args):
+    """Run the found test command (the first, or the one --test-command picks) and the lint command once, say how each
+    ended, and return what the settings file is written from. Raises ValueError when there is no test command to save.
+
+    Only a command found in the project's own files is run. The gate does not read a command inside another command's
+    argument, so one the caller typed is saved unrun and first runs where the gate reads it."""
+    root = plan["root"]
+    found = candidates(root)
+    chosen = args.test_command or (found[0]["command"] if found else None)
+    if not chosen:
+        raise ValueError("no test command was found: ask the person which command runs the tests, then run this "
+                         "command again with --test-command '<command>'")
+    source = next((one["source"] for one in found if one["command"] == chosen), None)
+    others = onboard_detect.commands(root)
+    commands = {"unit": {"command": chosen, "source": source or "the person's answer"}}
+    commands.update({label: others[label] for label in ("install", "lint") if label in others})
+    seconds = onboard_detect.table()["run_timeout_seconds"]
+    for label, one in commands.items():
+        tail = []
+        if label == "install":
+            one.update(state="unrun", said="not run here: it changes this machine")
+            continue
+        if label == "unit" and source is None:
+            one.update(state="unrun", said="not run by setup: run it yourself once and show the person the result")
+            print(f"onboard: `{one['command']}` {one['said']}")
+            continue
+        passed, said = onboard_detect.run_once(one["command"], root, seconds, tail, CLEAN_RUN)
+        one.update(state="passed" if passed else "failed", said=said)
+        print(f"onboard: ran `{one['command']}` once: {said}")
+        print("".join(f"    {line}\n" for line in tail), end="")
+    if commands["unit"]["state"] == "failed":
+        if not args.save_failing:
+            raise ValueError(f"the test command `{chosen}` {commands['unit']['said']}. Show the person that; then run "
+                             "this command again with --test-command '<one that works>' (saved, not run by "
+                             "setup), or, when the project's tests fail today and they want this one saved, with "
+                             "--save-failing")
+        commands["unit"]["state"] = "saved"
+    branch, origin = onboard_detect.git_facts(root, plan["branch"])
+    result = {"commands": commands, "branch": branch, "origin": origin, "ci": onboard_detect.ci_names(root)}
+    print("\n".join("onboard: " + line for line in onboard_detect.report(result)))
+    return result
+
+
+def script_line(script, *words):
+    """Return a command line for one of the plugin's scripts, spelled as quick_context.command spells it. Its own copy:
+    an import of the quick path's modules would make onboard.py depend on all of them (tests/test_select_tests.py)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script).replace("\\", "/")
+    return " ".join([shlex.join(interpreter.words()), shlex.quote(path), *words])
+
+
+def specs_line(folder, known):
+    """Return the one sentence that says where the specs go and what that folder is."""
+    if known:
+        return f"Specs, plans and records go to the specs repository you already use for this project, {folder}."
+    return (f"Specs, plans and records go to a new local git repository beside the project, {folder}; nothing is "
+            "published.")
+
+
+def message(root, feature, folder, known):
+    """Return the one message to the person: four questions, each with a default a "yes" takes."""
+    found = candidates(root)
+    lint = onboard_detect.commands(root).get("lint")
+    also = f" Lint: `{lint['command']}`, run once too." if lint else ""
+    if not found:
+        tests = f"3. Tests: I found no test command. What command runs them?{also}"
+    elif len(found) == 1:
+        tests = (f"3. Tests: `{found[0]['command']}` (from {found[0]['source']}). I run it once, show the result and "
+                 f"save it.{also}")
+    else:
+        named = " or ".join(f"`{one['command']}` (from {one['source']})" for one in found)
+        tests = f"3. Tests: {named}. \"yes\" takes the first: I run it once, show the result and save it.{also}"
+    cap = onboard_detect.table()["first_run_tokens"]
+    name = [f"First: {NO_IDENTITY}."] if no_identity(root, folder) else []
+    return "\n".join([*name,
+        "Before the first task I need one answer. \"yes\" takes every default.",
+        f"1. Models: {MODEL_SLOT} (the model of this session) writes the spec, tests and code, and {MODEL_SLOT} "
+        "(the same) reviews and verifies them.",
+        f"2. Budget for each run: up to 80 agent runs and {cap // 1_000_000} million tokens (a safety limit).",
+        tests,
+        "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
+        f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
+    ])
+
+
+def setup_command(root):
+    """Return the one setup command of the quick path, with the defaults of the message filled in."""
+    words = ["run", "--quick", "--model-write", f"'{MODEL_SLOT}'", "--model-review", f"'{MODEL_SLOT}'", "--runs", "80",
+             "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
+    if not candidates(root):
+        words += ["--test-command", "'[command]'"]
+    return script_line("onboard.py", *words)
+
+
+def offer(repo, feature):
+    """Say that the project has no setup, and print the message to send and the command to run; return the code."""
+    import onboard
+    stopped = onboard.platform_stop()
+    if stopped:
+        print(stopped)
+        return 2
+    known = bool(loop_paths.configured(repo))
+    try:
+        specs = loop_paths.locate(repo)["specs"] if known else None
+        plan = onboard.project(repo, specs)
+    except (onboard_make.StepFailed, loop_paths.NotSet) as error:
+        print(f"setup cannot start: {error}")
+        return 1
+    print("This project is not set up for the loop yet, so nothing was started.")
+    print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
+    print(message(plan["root"], feature, plan["specs"], known))
+    print("\nAfter their answer, run this one command, changing only what the answer changed, then open again:")
+    print(setup_command(plan["root"]))
+    print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
+    return 1
+
+
+def set_up(repo):
+    """Return False when the project has no specs repo or no settings file; else True."""
+    try:
+        return os.path.isfile(loop_paths.locate(repo)["settings"])
+    except loop_paths.NoSpecs:
+        return False
+    except loop_paths.NotSet:
+        return True  # something else is wrong: the settings check says what
+
+
+def allow_rules():
+    """Return the Claude Code allow rules for the plugin's own script calls of a quick run."""
+    return [script_line(*words) + " *" for words in facts()["allow"]]

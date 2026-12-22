@@ -24,6 +24,7 @@ test_el_size
 test_evidence_answers
 test_figure
 test_finding_check
+test_first_use
 test_gate_fix4_nits
 test_gate_gh_writes
 test_gate_plugin_root

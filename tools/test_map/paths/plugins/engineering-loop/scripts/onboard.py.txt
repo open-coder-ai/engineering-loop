@@ -2,6 +2,7 @@ test_docs2
 test_dry_run_fix2
 test_dry_run_standalone
 test_figure
+test_first_use
 test_git_routing
 test_onboard
 test_onboard_all_or_nothing
