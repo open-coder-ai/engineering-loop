@@ -122,7 +122,6 @@ test_repin_gate_layout2
 test_run_log_hook
 test_run_trace
 test_runlog_fix
-test_secret_content
 test_select_tests
 test_skill_commands
 test_skill_eval
