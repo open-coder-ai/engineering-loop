@@ -46,7 +46,7 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 The quick path's setup prints three Claude Code allow rules that a person may add with `/permissions`; the loop never
 edits your settings. They cover three of the plugin's own scripts, which make the loop branch and commit in the specs
 repository themselves, and no approval, `git` write, push or `gh` command. They name the plugin version's folder, so add
-them again after an update. In one stand-in run of one small task the session typed 26 shell commands: without the
+them again after an update. In one stand-in run of one small task the session typed 25 shell commands: without the
 rules each one asks, with them 7 still ask. Test runs and file writes may ask too. A real session is not measured.
 
 ### `project_step.py`: the project's steps
