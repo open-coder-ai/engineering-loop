@@ -2,8 +2,9 @@
 // docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here: a line
 // with `gate` runs the gate hook on that command; a line with `capture` ("doctor", "status" or "run") takes that output of onboard.py from
 // tools/capture_onboard.py; both texts are kept in docs/videos/captured.json, which the source hash covers.
-// Usage: node tools/make_videos.mjs [name ...]   (default: every name in docs/videos/src; needs `playwright` and ffmpeg;
-// CHROMIUM=/path uses a preinstalled Chromium)
+// Usage: node tools/make_videos.mjs [--kept] [name ...]   (default: every name in docs/videos/src; needs `playwright`
+// and ffmpeg; CHROMIUM=/path uses a preinstalled Chromium). --kept draws with the captures already in captured.json,
+// for a change of look only: nothing is captured again.
 import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -26,6 +27,7 @@ const NAMES = [gitName, userInfo().username].filter((n) => n && n.length > 2 && 
 const NAME_RE = NAMES.length ? new RegExp(NAMES.join('|'), 'i') : null;
 const W = 1280, H = 541, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
 
+const KEPT = process.argv.includes('--kept');
 const CAPTURED = path.join(VIDEOS, 'captured.json');
 const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
 
@@ -40,6 +42,11 @@ function captured(scenes) {
   const keys = keysOf(scenes);
   const kept = existsSync(CAPTURED) ? JSON.parse(readFileSync(CAPTURED, 'utf8')) : {};
   if (!keys.length) return { keys, kept };
+  if (KEPT) {
+    const gone = keys.filter((k) => !(k in kept));
+    if (gone.length) throw new Error(`no kept capture: ${gone.join(', ')}`);
+    return { keys, kept };
+  }
   const made = keys.some((k) => !k.startsWith('gate: ')) ? JSON.parse(py()) : {};
   for (const k of keys) {
     if (k.startsWith('gate: ')) made[k] = py('gate', k.slice(6));
@@ -106,7 +113,8 @@ async function make(name) {
 }
 
 const file = path.join(VIDEOS, 'hashes.json');
-const names = process.argv.slice(2).length ? process.argv.slice(2)
+const asked = process.argv.slice(2).filter((a) => a !== '--kept');
+const names = asked.length ? asked
   : readdirSync(path.join(VIDEOS, 'src')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
 mkdirSync(VIDEOS, { recursive: true });
 const hashes = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};

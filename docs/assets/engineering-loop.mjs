@@ -16,56 +16,94 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NAME = process.argv[2] || 'engineering-loop';
 if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
-// Every colour comes from palette.json, the one palette of all the figures; the banner adds palette-banner.json.
+// Every colour comes from palette.json, the one palette of all the figures.
 const C = JSON.parse(readFileSync(path.join(HERE, 'palette.json'), 'utf8'));
-const SKY = JSON.parse(readFileSync(path.join(HERE, 'palette-banner.json'), 'utf8'));
+const SKY = { ...C.sky, gold: C.accent };
 const P = { paper: C.paper, ink: C.ink, soft: C.soft, line: C.muted, border: C.edge, accent: C.accent, grey: C.muted, chip: C.deep, band: C.band, fill: C.fill };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// The Horizon sky round a figure: a few stars, and a sunrise over the rim of the earth in a strip below all words.
+const DAWN = 84;
+const dawnArt = (W, y0) => {
+  const half = W / 2, rim = y0 + DAWN - 30, at = [0, 0.1, 0.27, 0.52, 1];
+  const stop = (o, c, a = 1) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`;
+  const radial = (id, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${rim}) scale(${rx} ${ry})">${inner}</radialGradient>`;
+  return `<defs>${radial('dawn-sun', W * 0.35, 46, stop(0.04, SKY.sun[0]) + stop(0.16, SKY.sun[1]) + stop(0.4, SKY.sun[2], 0.4) + stop(0.78, SKY.sun[2], 0))}`
+    + `${radial('dawn-earth', W * 0.51, 30, SKY.earth.map((c, i) => stop(at[i], c)).join(''))}<filter id="dawn-glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="4"/></filter></defs>`
+    + `<rect x="0" y="${y0}" width="${W}" height="${DAWN}" fill="url(#dawn-sun)"/>`
+    + `<ellipse cx="${half}" cy="${rim + 62}" rx="${W * 0.85}" ry="64" fill="${SKY.rim}" filter="url(#dawn-glow)" opacity=".9"/>`
+    + `<ellipse cx="${half}" cy="${rim + 64}" rx="${W * 0.85}" ry="64" fill="url(#dawn-earth)" stroke="${C.ink}" stroke-width="1.2"/>`;
+};
+const starArt = (W, H) => `<g opacity=".55">${[[1, 12], [14, 4], [37, 9], [58, 3], [73, 14], [88, 6], [98, 18], [1.5, 160], [98.6, 230], [1, 420], [99, 520], [96, 44], [66, 40]]
+  .filter(([, y]) => y < H).map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${y}" r=".9" fill="${i % 2 ? SKY.star : C.ink}"/>`).join('')}</g>`;
+const skyLayer = () => `<svg class="stars" width="880" height="560">${starArt(880, 560)}</svg><svg class="dawn" width="880" height="${DAWN}">${dawnArt(880, 0)}</svg>`;
+
+// Runs in the page before the arrows are drawn: throws when a line lies outside its box, or when two things
+// placed by hand on a board (boxes, zone headings, the signs above a box) lie on each other.
+const FITS = `(() => {
+  const bad = [], rect = (e) => e.getBoundingClientRect(), name = (e) => e.id || e.textContent.slice(0, 30);
+  document.querySelectorAll('.card').forEach((card) => {
+    const c = rect(card);
+    card.querySelectorAll('.name,.line,.badge,.cycle,.where,.chips,.agent,.caption').forEach((e) => {
+      const r = rect(e);
+      if (r.bottom > c.bottom - 4 || r.right > c.right - 4 || e.scrollWidth > e.clientWidth + 1) bad.push('outside its box: ' + name(card) + ' / ' + e.textContent.slice(0, 30));
+    });
+  });
+  const placed = [...document.querySelectorAll('.box,.zone,.actors')];
+  placed.forEach((a, i) => placed.slice(i + 1).forEach((b) => {
+    if (a.contains(b) || b.contains(a)) return;
+    const p = rect(a), q = rect(b);
+    if (p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom) bad.push('overlap: ' + name(a) + ' / ' + name(b));
+  }));
+  if (bad.length) throw new Error(bad.join('; '));
+})()`;
 
 const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:${P.paper};color:${P.ink};font-family:"Instrument Sans",system-ui,sans-serif;font-weight:500}
 .mono{font-family:"JetBrains Mono",ui-monospace,monospace}
-.figure{width:880px;padding:20px;background:${P.paper}}
+.figure{position:relative;width:880px;padding:20px 20px ${DAWN}px;background:linear-gradient(180deg,${SKY.top} 0,${SKY.middle} 55%,${SKY.low} 100%)}
+.figure>.stars,.figure>.dawn{position:absolute;left:0;z-index:0}.figure>.stars{top:0}.figure>.dawn{bottom:0}
+.figure>:not(svg){position:relative;z-index:1}
 h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
-.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 74px 24px 16px 104px 16px;row-gap:52px;align-items:start}
+.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 56px 24px 16px 122px 16px;row-gap:52px;align-items:start}
 .frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
-.frame b{position:absolute;left:16px;top:-12px;padding:0 8px;background:${P.paper};font-size:14px;font-weight:700;line-height:18px;white-space:nowrap}
+.frame b{position:absolute;left:16px;top:-12px;padding:0 8px;border-radius:6px;background:${SKY.top};color:${P.accent};font-size:14px;font-weight:700;line-height:18px;white-space:nowrap}
 .frame.repo b{left:6px;padding:0 5px}
 .band{align-self:stretch;margin:-16px -10px -12px;border:1.5px dashed ${P.grey};border-radius:16px;background:${P.band};position:relative}
-.tag{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;background:${P.paper};color:${P.soft};border:1.5px solid ${P.grey}}
-.tag .mono{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;font-size:13px;line-height:16px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;background:${P.paper};color:${P.accent};border:1.5px solid ${P.grey}}
+.tag .mono{font-size:13px;color:${P.soft};font-weight:500;letter-spacing:0;text-transform:none}
 .band .tag{position:absolute;left:14px;top:-10px}
 .tag.outer{color:${P.accent};border-color:${P.accent};position:absolute;z-index:3}
-.cycle{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px;line-height:15px;font-weight:600;color:${P.ink}}
+.cycle{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:13px;line-height:16px;font-weight:600;color:${P.ink}}
 .cycle i{flex:none;font-style:normal;font-size:14px;line-height:15px}
 .swatch.loop{border-style:dashed;border-color:${P.grey};background:${P.band}}
 .glyph{flex:none;width:14px;text-align:center;font-size:15px;line-height:14px;color:${P.ink}}
 .stroke{flex:none;width:14px;height:0;border-top:3px solid ${P.accent}}
 .card{position:relative;z-index:2;border:1.5px solid ${P.border};border-radius:12px;padding:10px 10px 8px}
 .card .name{font-size:14px;font-weight:700;line-height:18px}
-.card .line{font-size:12.5px;line-height:16px;color:${P.soft};margin-top:4px}
-.where{font-size:11px;line-height:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${P.ink};margin-top:6px}
-.swatch{flex:none;width:12px;height:12px;border-radius:4px;border:1.5px solid ${P.border}}
-.badge{display:flex;align-items:center;gap:6px;margin-top:4px;padding:3px 7px;border-radius:999px;background:${P.chip};font-size:12px;line-height:14px;font-weight:600;white-space:nowrap}
+.card .line{font-size:13.5px;line-height:17px;color:${P.soft};margin-top:4px}
+.where{font-size:13px;line-height:16px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${P.ink};margin-top:6px}
+.swatch{flex:none;width:12px;height:12px;border-radius:4px;border:1.5px solid ${P.grey}}
+.badge{display:flex;align-items:center;gap:6px;margin-top:4px;padding:3px 7px;border-radius:999px;background:${P.chip};font-size:13px;line-height:16px;font-weight:600;white-space:nowrap}
 .badge:first-of-type{margin-top:8px}
 .diamond{flex:none;width:9px;height:9px;transform:rotate(45deg);border:2px solid ${P.grey};background:${P.paper}}
 .gate{color:${P.accent}}.gate .diamond,.diamond.gate{border-color:${P.accent};background:${P.accent}}
 .script{color:${P.grey}}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-.caption{font-size:12px;line-height:14px;font-weight:700;color:${P.soft};margin-top:8px}
+.caption{font-size:13px;line-height:16px;font-weight:700;color:${P.soft};margin-top:8px}
 .caption:first-child{margin-top:0}
-.agent{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1.5px solid ${P.border};border-radius:999px;background:${P.chip};font-size:12px;line-height:14px;font-weight:600;white-space:nowrap}
+.agent{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1.5px solid ${P.border};border-radius:999px;background:${P.chip};font-size:13px;line-height:16px;font-weight:600;white-space:nowrap}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:${P.ink}}
-svg{position:absolute;left:0;top:0;z-index:1;overflow:visible}
-.label{position:absolute;z-index:3;font-size:12px;line-height:14px;font-weight:600;color:${P.soft};white-space:nowrap;background:${P.paper};padding:0 3px}
-.key{display:flex;align-items:center;gap:12px;font-size:13px;font-weight:600;color:${P.soft};margin-top:10px}
+.grid svg,.board svg{position:absolute;left:0;top:0;z-index:1;overflow:visible}
+.label{position:absolute;z-index:3;font-size:13px;line-height:15px;font-weight:600;color:${P.soft};white-space:nowrap;background:${P.paper};padding:0 3px}
+.key{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;color:${P.soft};margin-top:10px}
 .key .diamond{width:11px;height:11px}.key .dot{width:10px;height:10px}
 .eyebrow{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:${P.accent};margin-top:26px}
 .rules{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
-.rule{padding:4px 8px;border:1.5px solid ${P.border};border-radius:999px;background:${P.chip};font-size:12.5px;font-weight:600;white-space:nowrap}
-.own{display:inline-flex;flex-direction:column;align-items:center;padding:3px 10px;border:1.5px dashed ${P.accent};border-radius:14px;color:${P.accent};font-size:12.5px;font-weight:700;white-space:nowrap}
-.own span{font-size:12px;font-weight:500;color:${P.ink}}
+.rule{padding:4px 8px;border:1.5px solid ${P.border};border-radius:999px;background:${P.chip};font-size:13px;font-weight:600;white-space:nowrap}
+.own{display:inline-flex;flex-direction:column;align-items:center;padding:3px 10px;border:1.5px dashed ${P.accent};border-radius:14px;color:${P.accent};font-size:13px;font-weight:700;white-space:nowrap}
+.own span{font-size:13px;font-weight:500;color:${P.ink}}
 .footer{font-size:16px;color:${P.soft};margin-top:22px}
 .note{font-size:14px;line-height:19px;color:${P.ink};margin-top:14px;padding:8px 12px;border:1.5px dashed ${P.accent};border-radius:12px}
 `;
@@ -110,13 +148,13 @@ const singleRun = () => {
       if (i === 0) return;
       const up = box('stage-' + F.ids[i - 1]);
       line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y, true);
-      if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b, true); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
+      if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b, true); label(F.arrows.back, s.r - 42, up.b + 12, 'right'); }
     });
   })()`;
 
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-  <style>${CSS}</style></head><body><div class="figure">
+  <style>${CSS}</style></head><body><div class="figure">${skyLayer()}
   <h1>${esc(F.title)}</h1>
   <div class="grid">
   <svg xmlns="http://www.w3.org/2000/svg"><defs>
@@ -180,7 +218,7 @@ const projectFlow = () => {
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">${skyLayer()}
 <h1>${esc(F.title)}</h1>
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
@@ -221,7 +259,7 @@ const boardFlow = () => {
     ? `<span class="ico ${a.toLowerCase()}" title="${esc(a)}"><svg viewBox="0 0 24 24" width="20" height="20">${ICONS[a]}</svg></span>`
     : `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`;
   const tags = (b) => (b.actor || []).map(tag).join('');
-  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `min-height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
     + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
     + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
   const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
@@ -236,6 +274,8 @@ const boardFlow = () => {
       : side === 't' ? [x + (off ?? r.width / 2), y] : [x + (off ?? r.width / 2), y + r.height]; };
   arrows.forEach((a) => {
     const p = at(a.from, a.fs, a.fo), q = at(a.to, a.ts, a.to_off), m = a.mid;
+    // side to side with no elbow: boxes of different height still give one level line
+    if (!a.route && 'lr'.includes(a.fs) && 'lr'.includes(a.ts)) p[1] = q[1] = Math.min(p[1], q[1]);
     const d = a.route === 'hvh' ? 'M' + p + ' H' + m + ' V' + q[1] + ' H' + q[0] : a.route === 'vhv' ? 'M' + p + ' V' + m + ' H' + q[0] + ' V' + q[1]
       : a.route === 'hv' ? 'M' + p + ' H' + q[0] + ' V' + q[1] : a.route === 'vh' ? 'M' + p + ' V' + q[1] + ' H' + q[0] : 'M' + p + ' L' + q;
     const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -245,19 +285,20 @@ const boardFlow = () => {
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}.figure{width:880px;padding:20px 0 24px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
-.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
-.box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
-.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
+<style>${CSS}.figure{width:880px;padding:20px 0 ${DAWN}px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
+.box{position:absolute;padding:9px 9px 10px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13.5px;line-height:17px}
+.box .badge{white-space:normal;font-size:13px;line-height:15px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
+.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:13px}
 .box.agentbox{border:2px solid ${C.accent2}}.actors{position:absolute;right:7px;top:-24px;display:flex;gap:4px;z-index:4}
 .ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--c);--bg:var(--c);color:${C.on_accent};flex:none}
 .ico svg{position:static;overflow:hidden}.ico.human{--c:${C.warm};--bg:${P.paper};background:${P.paper};color:${C.warm};border:2px solid ${C.warm}}.ico.agent{--c:${C.accent};width:37px;height:37px}.ico.agent svg{width:25px;height:25px}.ico.script{--c:${C.ok}}
-.actor{padding:1px 4px;border-radius:999px;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
+.actor{padding:1px 4px;border-radius:999px;font-size:13px;line-height:15px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
+.actors .actor{position:relative;top:31px}
 .actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
-.zone{position:absolute;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
-.zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:12.5px;white-space:pre;text-align:center;line-height:14px;padding:0 2px}
-.below{padding:0 28px}.below .keys{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:6px}.below .key{margin-top:8px}.below .eyebrow{margin-top:22px}</style></head><body><div class="figure">
+.zone{position:absolute;font-size:13px;font-weight:700;letter-spacing:.1em;color:${P.accent};text-transform:uppercase;z-index:1}
+.zone .mono{font-size:13px;color:${P.soft};letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:13px;white-space:pre;text-align:center;line-height:15px;padding:0 2px}
+.below{padding:0 28px}.below .keys{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:6px}.below .key{margin-top:8px}.below .eyebrow{margin-top:22px}</style></head><body><div class="figure">${skyLayer()}
 <h1>${esc(F.title)}</h1>
 <div class="board">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
@@ -325,7 +366,7 @@ ${nodes}
 <text x="${cx + 2}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
 ${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 21 + i * 13}" text-anchor="middle" font-family="${SANS}" font-size="10" fill="${C.soft}">${esc(line)}</text>`).join('')}
 <text x="40" y="285" font-family="${MONO}" font-size="12.5" xml:space="preserve">${steps}</text>
-<text x="40" y="307" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(F.aside)}</text>
+${F.aside.split('\n').map((line, i) => `<text x="40" y="${307 + i * 16}" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(line)}</text>`).join('')}
 </svg></div></body></html>`;
   return { HTML, DRAW: '0' };
 };
@@ -335,6 +376,7 @@ ${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 21 + i * 13}" text-ancho
 // Every text carries the width it may use (data-w); after drawing, the page throws when a text is wider.
 const catalogPicture = () => {
   const W = F.width, H = F.height, G = F.groups;
+  const mark = (x, y, g) => `<circle cx="${x}" cy="${y}" r="8.5" fill="${C[G[g]]}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="800" fill="${C.on_accent}">${g[0].toUpperCase()}</text>`;
   const SANS = 'Inter,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif', MONO = 'JetBrains Mono,ui-monospace,DejaVu Sans Mono,Menlo,Consolas,monospace';
   const text = (x, y, size, weight, fill, s, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" font-weight="${weight}" fill="${fill}" data-w="${w}"${extra}>${esc(s)}</text>`;
   const skill = (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="12" fill="${C.fill[b.fill]}" stroke="${C.edge}" stroke-width="1.5"/>`
@@ -342,13 +384,13 @@ const catalogPicture = () => {
     + `<circle cx="${b.x + 20}" cy="${b.y + 24}" r="11" fill="${C.paper}" stroke="${C[G.lead]}" stroke-width="1.8"/>`
     + `<text x="${b.x + 20}" y="${b.y + 28}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${C.ink}">${b.n}</text>`
     + text(b.x + 38, b.y + 29, 14.5, 700, C.ink, b.name, b.w - 46)
-    + b.lines.map((l, i) => text(b.x + 12, b.y + 52 + i * 15, 12, 500, C.soft, l, b.w - 20)).join('');
+    + b.lines.map((l, i) => text(b.x + 12, b.y + 52 + i * 17, 13, 500, C.soft, l, b.w - 18)).join('');
   const chip = (c) => {
     const k = C[G[c.group]], mid = c.y + c.h / 2;
     return `<path d="M${c.x - 6} ${c.y - 4} V${mid} H${c.x}" fill="none" stroke="${C.edge}" stroke-width="1.5"/>`
       + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.h / 2 > 13 ? 13 : c.h / 2}" fill="${C.deep}" stroke="${k}" stroke-width="1.6"/>`
-      + `<circle cx="${c.x + 12}" cy="${mid}" r="4.5" fill="${k}"/>`
-      + c.lines.map((l, i) => text(c.x + 24, mid + 4.2 + (i - (c.lines.length - 1) / 2) * 14, 12, 600, C.ink, l, c.w - 30)).join('');
+      + mark(c.x + 13, mid, c.group)
+      + c.lines.map((l, i) => text(c.x + 25, mid + 4.5 + (i - (c.lines.length - 1) / 2) * 15, 13, 600, C.ink, l, c.w - 28)).join('');
   };
   const spine = F.skills.map((b) => {
     const mine = F.agents.filter((c) => c.skill === b.name);
@@ -356,24 +398,24 @@ const catalogPicture = () => {
   }).join('');
   const K = F.key, groups = Object.keys(G).filter((g) => g !== 'lead');
   const key = `<rect x="${K.x}" y="${K.y}" width="${K.w}" height="${K.h}" rx="12" fill="none" stroke="${C.edge}" stroke-width="1.5" stroke-dasharray="5 4"/>`
-    + `<text x="${K.x + 14}" y="${K.y + 22}" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2" fill="${C.muted}" data-w="${K.w - 20}">KEY</text>`
-    + text(K.x + 14, K.y + 42, 12, 600, C.soft, F.legend.agents, K.w - 20)
-    + groups.map((g, i) => `<circle cx="${K.x + 20}" cy="${K.y + 58 + i * 17}" r="4.5" fill="${C[G[g]]}"/>` + text(K.x + 32, K.y + 62 + i * 17, 12, 600, C.ink, g, K.w - 44)).join('')
-    + `<path d="M${K.x + 14} ${K.y + 58 + groups.length * 17 + 4} h13" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
-    + text(K.x + 32, K.y + 62 + groups.length * 17 + 4, 12, 600, C.ink, F.legend.lead, K.w - 44);
+    + `<text x="${K.x + 14}" y="${K.y + 22}" font-family="${MONO}" font-size="13" font-weight="700" letter-spacing="2" fill="${C.accent}" data-w="${K.w - 20}">KEY</text>`
+    + text(K.x + 14, K.y + 42, 13, 600, C.soft, F.legend.agents, K.w - 20)
+    + groups.map((g, i) => mark(K.x + 22, K.y + 62 + i * 20, g) + text(K.x + 36, K.y + 66 + i * 20, 13, 600, C.ink, g, K.w - 44)).join('')
+    + `<path d="M${K.x + 14} ${K.y + 62 + groups.length * 20} h13" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
+    + text(K.x + 36, K.y + 66 + groups.length * 20, 13, 600, C.ink, F.legend.lead, K.w - 44);
   const Q = F.guards;
   const guards = `<rect x="${Q.x}" y="${Q.y}" width="${Q.w}" height="${Q.h}" rx="${Q.h / 2}" fill="${C.deep}" stroke="${C.edge}" stroke-width="1.5"/>`
-    + `<text x="${Q.x + Q.w / 2}" y="${Q.y + Q.h / 2 + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="600" fill="${C.soft}" data-w="${Q.w - 24}">${esc(Q.text)}</text>`;
-  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${C.paper}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
+    + `<text x="${Q.x + Q.w / 2}" y="${Q.y + Q.h / 2 + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="14" font-weight="600" fill="${C.soft}" data-w="${Q.w - 24}">${esc(Q.text)}</text>`;
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${SKY.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.raised}"/><stop offset=".45" stop-color="${C.paper}"/><stop offset="1" stop-color="${C.deep}"/></linearGradient></defs>
-<rect width="${W}" height="${H}" fill="url(#bg)"/>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SKY.top}"/><stop offset=".55" stop-color="${SKY.middle}"/><stop offset="1" stop-color="${SKY.low}"/></linearGradient></defs>
+<rect width="${W}" height="${H}" fill="url(#bg)"/>${starArt(W, H - DAWN)}${dawnArt(W, H - DAWN)}
 <circle cx="36" cy="38" r="9" fill="none" stroke="${C.accent}" stroke-width="3.2" stroke-dasharray="42 15" stroke-linecap="round" transform="rotate(-60 36 38)"/>
 <circle cx="36" cy="38" r="2.6" fill="${C.accent}"/>
 ${text(56, 44, 20, 800, C.ink, F.title, 400)}
-<text x="${W - 24}" y="43" text-anchor="end" font-family="${MONO}" font-size="12.5" font-weight="600" fill="${C.highlight}" data-w="320">${F.counts.skills} SKILLS · ${F.counts.agents} AGENTS</text>
+<text x="${W - 24}" y="43" text-anchor="end" font-family="${MONO}" font-size="14" font-weight="700" fill="${C.accent}" data-w="320">${F.counts.skills} SKILLS · ${F.counts.agents} AGENTS</text>
 <path d="M24 64 H${W - 24}" stroke="${C.line}" stroke-width="1"/>
-${F.sections.map((z) => `<text x="${z.x}" y="${z.y + 6}" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2" fill="${C.muted}" data-w="300">${esc(z.label.toUpperCase())}</text>`).join('')}
+${F.sections.map((z) => `<text x="${z.x}" y="${z.y + 6}" font-family="${MONO}" font-size="13" font-weight="700" letter-spacing="2" fill="${C.accent}" data-w="300">${esc(z.label.toUpperCase())}</text>`).join('')}
 ${spine}${F.skills.map(skill).join('')}${F.agents.map(chip).join('')}
 ${key}${guards}
 </svg></div></body></html>`;
@@ -390,6 +432,7 @@ await page.setContent(HTML, { waitUntil: 'networkidle' });
 const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "JetBrains Mono"'];
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
 if (F.layout !== 'hero' && F.layout !== 'catalog' && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
+if (['project', 'board', undefined].includes(F.layout)) await page.evaluate(FITS);
 await page.evaluate(DRAW);
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });

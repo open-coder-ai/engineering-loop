@@ -3,6 +3,7 @@ test_command_census
 test_dry_run_walk
 test_figure
 test_final_round
+test_first_use
 test_gate_step_env_driver_names
 test_git_routing
 test_headless_rules

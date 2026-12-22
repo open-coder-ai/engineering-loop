@@ -15,7 +15,7 @@ STAGES = {"open": "quick_open.open_run", "brief": "quick_flow.brief", "build": "
           "review": "quick_check.review", "verify": "quick_close.verify", "sealed": "quick_close.sealed",
           "seal": "quick_close.seal",
           "ship": "quick_ship.ship", "ci": "quick_ship.ci",
-          "done": "quick_ship.done", "status": "quick_ship.status"}
+          "done": "quick_ship.done", "status": "quick_ship.status", "rules": "onboard_quick.rules"}
 
 
 def stage_parser():

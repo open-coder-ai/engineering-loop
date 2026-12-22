@@ -62,6 +62,7 @@ Run every command with the Bash tool (on Windows, Git Bash), never PowerShell.
 `[feature]` is a short name they confirm (`--no-questions`: propose one and mark it assumed; an issue: `issue-[n]`);
 never add a suffix to a taken name. No setup yet: it prints one message for the person and one command; send that
 message as your only question, then run the command with their answer and open again (`--no-questions`: stop).
+When they say "show me the rules", at any time: `Q rules`, give them every line it prints, and add none yourself.
 For an issue add `--issue [n]`: it checks the author and scrubs the text; do not read the issue yourself. Tell the
 person what the guardrails lines say, and name any Chock plugin your tool lists; never install Chock. Specs, settings
 and working files live in the specs repo only.

@@ -407,6 +407,7 @@
   "test_quick_path": 4.5,
   "test_quick_record": 14.4,
   "test_quick_run": 15.1,
+  "test_quick_runs": 99.9,
   "test_quick_seal": 27.5,
   "test_quick_seal_calls": 27.4,
   "test_quick_seal_form": 21.3,
@@ -521,7 +522,9 @@
   "test_run_log_reply": 84.3,
   "test_quick_lead_report": 43.5,
   "test_gate_sed": 34.9,
-  "test_pr_text_gate": 4.0
+  "test_pr_text_gate": 4.0,
+  "test_gate_braces": 2.9,
+  "test_gate_separators": 10.3
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -4249,7 +4252,7 @@
   "test_figure.OverviewFigure.test_the_lead_agent_and_the_run_step_are_drawn_each_with_its_actor": 0.0,
   "test_figure.Palette.test_every_fill_a_figure_names_is_in_the_palette": 0.0,
   "test_figure.Palette.test_every_text_colour_reads_on_every_fill_it_is_drawn_on": 0.0,
-  "test_figure.Palette.test_it_is_chocks_palette": 0.0,
+  "test_figure.Palette.test_it_is_the_horizon_palette": 0.0,
   "test_figure.ProjectFigure.test_both_readmes_show_the_project_image_with_an_alt_text": 0.0,
   "test_figure.ProjectFigure.test_each_item_is_one_run_step_from_its_checks_to_its_delivery": 0.0,
   "test_figure.ProjectFigure.test_every_arrow_and_the_band_join_cards_that_exist": 0.0,
@@ -9473,6 +9476,14 @@
   "test_gate_sed.Long.test_long_lines_around_a_script_are_read_in_time": 0.064,
   "test_gate_sed.Sed.test_words_inside_a_pattern_a_replacement_or_a_text_are_not_commands": 10.984,
   "test_gate_sed.Sed.test_a_command_behind_a_pattern_or_a_text_is_still_read": 1.391,
-  "test_gate_sed.Long.test_no_repeated_unit_makes_the_reader_go_back": 1.962
+  "test_gate_sed.Long.test_no_repeated_unit_makes_the_reader_go_back": 1.962,
+  "test_gate_braces.Braces.test_a_short_word_behind_a_long_one_is_still_made": 0.012,
+  "test_gate_braces.Braces.test_every_word_bash_makes_is_made": 0.121,
+  "test_gate_braces.Braces.test_long_words_of_braces_are_read_in_time": 1.983,
+  "test_gate_braces.Braces.test_the_work_grows_with_the_length_only": 0.076,
+  "test_gate_braces.Judged.test_a_long_word_full_of_braces_is_judged_in_time": 0.423,
+  "test_gate_braces.Judged.test_a_word_bash_makes_by_passing_over_a_brace_is_judged": 0.287,
+  "test_gate_separators.Separators.test_a_separator_of_a_text_tool_is_not_a_folder": 4.877,
+  "test_gate_separators.Separators.test_a_slash_as_a_file_or_to_another_program_is_still_the_root": 5.446
  }
 }

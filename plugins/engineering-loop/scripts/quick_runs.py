@@ -6,6 +6,7 @@ import time
 
 import loop_gate_hook
 import quick_context as context
+from onboard_rules import settings_commands
 import suite_clone
 from collect_run_summary_red import test_name
 from gate_base import git, secret_paths
@@ -18,17 +19,6 @@ WIDTH = 400  # a runner's line is cut here before anything reads it
 UNITTEST = re.compile(r"(?:FAIL|ERROR): (\S+) \(([\w.]+)\)")
 RAISED = re.compile(r"[A-Za-z_][\w.]*(?::|$)")
 CITED = re.compile(r"([\w./-]{1,200}):\s{0,3}(\w{1,200})(?:-\d{1,9})?")
-
-
-def commands(ctx, labels):
-    """Return the commands of these settings lines; `none` and a placeholder are no command."""
-    text = read_text(ctx.settings) if os.path.isfile(ctx.settings) else ""
-    found = []
-    for label in labels:
-        value = "".join(re.findall(rf"(?m)^-[ \t]*{re.escape(label)}:(.*)$", text)[:1]).split("<!--")[0]
-        inside = value.split("`")[1::2] if "`" in value else [value]
-        found += [one.strip() for one in inside if one.strip() not in ("", "none") and one.strip()[0] != "["]
-    return list(dict.fromkeys(found))
 
 
 def one(command, cwd, seconds):
@@ -50,7 +40,7 @@ def one(command, cwd, seconds):
 def run(ctx, cwd, labels):
     """Run the commands of these lines; return [(command, exit code or None, output)], each printed as it ended."""
     ends, results = time.monotonic() + SECONDS, []
-    for command in commands(ctx, labels):
+    for command in settings_commands(ctx.settings, labels):
         code, out = one(command, cwd, max(ends - time.monotonic(), 1))
         results.append((command, code, out))
         print(f"ran `{command}`: " + (f"COULD NOT RUN: {clean_text(out[:600])}" if code is None else

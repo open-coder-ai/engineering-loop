@@ -13,11 +13,12 @@ from unittest import mock
 import helpers
 from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
 import test_quick_path as pieces
-from quick_walk import FEATURE, SKILLS, Walk, read
+from quick_walk import CHECKS_TEST, FEATURE, SKILLS, Walk, read
 
 sys.path.insert(0, SCRIPTS)
 import onboard_detect  # noqa: E402
 import onboard_quick  # noqa: E402
+import onboard_rules  # noqa: E402
 
 MODEL = "session-model-1"
 UNITTEST = ("import unittest\nfrom slug import slugify\n\n\nclass T(unittest.TestCase):\n"
@@ -193,7 +194,7 @@ class NoSetup(Machine):
         for words in ("stand-in", "measured", "settings file is complete", "Specs, plans and records",
                       "doctor: fix: gh", "doctor: fix: network"):
             self.assertNotIn(words, said)
-        self.assertIn("To be asked less often, add these three rules with /permissions.", said)
+        self.assertIn('To be asked less, say "show me the rules"', said)
         self.assertEqual(said.strip().splitlines()[-1], "Before the pull request: sign in with `gh auth login`.")
 
     def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
@@ -224,12 +225,60 @@ class NoSetup(Machine):
     def test_the_allow_rules_cover_the_plugins_scripts_only(self):
         code, said = self.shell(self.offered()[1])
         self.assertEqual(code, 0, said)
-        rules = re.findall(r"(?m)^ +Bash\((.+)\)$", said)
+        self.assertNotIn("Bash(", said)  # the end of setup says how to be asked less, and prints no rule
+        said = self.q("rules")
+        first = said.split("More, if you want.")[0]
+        rules = re.findall(r"(?m)^ +Bash\((.+)\)$", first)
         self.assertEqual(len(rules), 3, said)
         for rule in rules:
             self.assertIn(SCRIPTS.replace(os.sep, "/") + "/", rule)
             for word in NEVER:
                 self.assertNotIn(word, rule.replace(SCRIPTS.replace(os.sep, "/"), ""), rule)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".claude")))
+
+    def further(self, said):
+        """Return the rules printed apart, and what is said of them."""
+        apart = said.split("More, if you want.")[1]
+        return re.findall(r"(?m)^ {4}((?:Bash|Read|Edit)\(.+\))$", apart), apart
+
+    def message_lines(self, out):
+        """Return the lines of the one setup message."""
+        return out.split("name of your session's model:\n\n")[1].split("\n\nAfter their answer")[0].splitlines()
+
+    def test_the_first_message_is_short_and_holds_no_rule(self):
+        out = self.offered()[0]
+        lines = self.message_lines(out)
+        self.assertLessEqual(len(lines), 9, out)  # the six of 0.3.140, and three more at most
+        self.assertIn('say "show me the rules"', lines[-1])
+        self.assertNotIn("Bash(", out)
+
+    def test_the_further_rules_are_printed_apart_with_what_they_give_up(self):
+        line = self.offered()[1]
+        before = self.q("rules")
+        self.assertFalse(os.path.exists(self.specs))  # printed before setup, and nothing made
+        code, said = self.shell(line)
+        self.assertEqual(code, 0, said)
+        after = self.q("rules")
+        self.assertEqual(before, after)
+        plugin = os.path.dirname(SCRIPTS).replace(os.sep, "/")
+        own = os.path.join(self.specs, os.path.basename(self.repo)).replace(os.sep, "/")
+        for where, text in (("before setup", before), ("after setup", after)):
+            with self.subTest(where):
+                rules, apart = self.further(text)
+                for rule in ("Bash(git add -- *)", "Bash(git commit -s -m *)", f"Bash({PY} -m unittest discover -s "
+                             "tests *)", f"Read(/{onboard_rules.rule_path(plugin)[1:]}/**)",
+                             f"Read({onboard_rules.rule_path(own)}/**)", f"Edit({onboard_rules.rule_path(own)}/**)"):
+                    self.assertIn(rule, rules)
+                self.assertIn("What you give up: when the tests run, code the agent wrote runs too", apart)
+                self.assertIn("every push and every gh command still ask", apart)
+                read_only = [r for r in rules if "verify_record.py check *" in r or "loop_git.py *" in r]
+                self.assertEqual(len(read_only), 2, rules)
+                self.assertFalse([r for r in rules if r.startswith("Edit(") and plugin in r], rules)
+                for rule in rules:
+                    bare = rule.replace(plugin, "").replace(own, "")
+                    for word in ("push", "gh ", "approve", "check_backlog", "quick_record", "close_review",
+                                 "run_in_checkout", "sed ", "cp ", "python3 *", "python *"):
+                        self.assertNotIn(word, bare, rule)
         self.assertFalse(os.path.exists(os.path.join(self.repo, ".claude")))
 
     def test_one_sentence_and_one_answer_reach_the_brief(self):
@@ -334,6 +383,28 @@ class Prompts(Walk):
                 if not all(any(part.startswith(prefix + " ") for prefix in prefixes) for part in line.split(" && "))]
         measured = onboard_quick.facts()["stand_in_walk"]
         self.assertEqual((len(commands), len(asks)), (measured["commands"], measured["still_ask"]), asks)
+
+
+    def test_with_every_offered_rule_only_the_persons_steps_and_github_ask(self):
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
+        rules = onboard_rules.allow_rules() + [rule[len("Bash("):-1] for rule in onboard_rules.more_rules(
+            [CHECKS_TEST], self.specs, "project")[0] if rule.startswith("Bash(")]
+        prefixes = [rule[:-len(" *")] for rule in rules]
+
+        def covered(part):
+            return any(part == prefix or part.startswith(prefix + " ") for prefix in prefixes)
+
+        lines = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))]
+        asks = [line for line in lines if not all(map(covered, line.split(" && ")))]
+        self.assertEqual([line.split()[1] if line.startswith("git ") else line.split()[0] for line in asks],
+                         ["python3", "push", "gh"], asks)
+        self.assertIn("check_backlog.py approve", asks[0])
+        for agents in ("verify_record.py check x --form", "loop_git.py diff x a b"):
+            self.assertTrue(covered("python3 " + os.path.join(SCRIPTS, agents.split()[0]) + " "
+                                    + agents.split(" ", 1)[1]), agents)
 
 
 class Text(unittest.TestCase):

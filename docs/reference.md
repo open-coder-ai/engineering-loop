@@ -43,14 +43,26 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 
 ### Fewer permission prompts on a quick run
 
-The quick path's setup prints three Claude Code allow rules that a person may add with `/permissions`; the loop never
-edits your settings. They cover three of the plugin's own scripts, which make the loop branch and commit in the specs
-repository themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs
-the settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the
-gate judges each command, but another plugin's command hooks do not see it. The
-rules name the plugin version's folder, so add them again after an update. In one stand-in run of one small task the
-session typed 14 shell commands: without the rules each one asks, with them 5 still ask. Agents' test runs and file
-writes may ask too. A real session is not measured.
+Setup's message and its last line say how to be asked less. When you say "show me the rules", the session runs
+`quick_step.py rules`, which works before and after setup, writes nothing, and prints Claude Code permission rules that
+you may add with `/permissions`; the loop never edits your settings.
+
+The first three cover the plugin's own scripts, which make the loop branch and commit in the specs repository
+themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs the
+settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the gate
+judges each command, but another plugin's command hooks do not see it.
+
+Further rules are printed apart: `git add` and `git commit`, the test and lint commands when they are plain words, the
+read-only `verify_record.py check` and `loop_git.py`, reading the plugin's folder, and reading and editing the project's
+planning folder. With them, code the agent wrote runs when the tests run, and commits and planning-file edits are made,
+without a question. The edit rules come only with `Ask` rules, listed first, for the baseline, saved replies and
+findings, the prompts and the critic's review: the gate lets the file tools write those, so the client's question stays.
+
+The approval, every push and every `gh` command still ask. Estimated for one small task: about 9 to 16 questions with
+all the rules, about 40 with none. The rules are Claude Code's; their form on Windows is untried, and other agents have
+their own settings. The rules name the plugin version's folder, so add them again after an update. In one stand-in run
+of one small task the session typed 14 shell commands: without the three rules each one asks, with them 5 still ask.
+Agents' test runs and file writes may ask too. A real session is not measured.
 
 ### `project_step.py`: the project's steps
 

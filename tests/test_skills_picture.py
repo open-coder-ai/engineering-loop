@@ -165,11 +165,11 @@ class Clipping(unittest.TestCase):
             self.assertLessEqual(len(box["lines"]), gen.MAX_LINES)
             self.assertLessEqual(len(box["name"]) * 14.5 * 0.62, box["w"] - 46, box["name"])
             for at, line in enumerate(box["lines"]):
-                self.assertLessEqual(len(line) * 12 * CHAR, box["w"] - 20, line)
+                self.assertLessEqual(len(line) * 13 * CHAR, box["w"] - 20, line)
                 self.assertLess(gen.SKILL_TOP + at * gen.LINE_H + 4, box["h"], line)
         for chip in figure["agents"]:
             for line in chip["lines"]:
-                self.assertLessEqual(len(line) * 12 * CHAR, chip["w"] - 30, line)
+                self.assertLessEqual(len(line) * 13 * CHAR, chip["w"] - 30, line)
             self.assertLessEqual(len(chip["lines"]) * 14 + 8, chip["h"], chip["name"])
 
     def test_the_renderer_measures_every_text_and_refuses_one_wider_than_its_box(self):
