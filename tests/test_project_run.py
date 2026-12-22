@@ -108,12 +108,21 @@ def commit_spec(path):
         os.close(held)
 
 
+def one_session(what):
+    """Hold a lock the two stand-in sessions share: they run at once on one production clone and one specs folder.
+    A record lock, not take_lock, which locks nothing on a system with no flock (Windows)."""
+    sys.path.insert(0, os.path.dirname(world["driver"]))
+    import loop_paths
+    return loop_paths.exclusive(os.path.join(world["prod"], ".git", "stand-in-" + what), what)
+
+
 def new_spec(name_item, item, base, commit=True, **extra):
     """Create and commit a spec folder numbered after the highest one; return its path."""
-    number = 1 + max([int(n.split("-")[0]) for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)] or [0])
-    spec = os.path.join(world["folder"], "%03d-%s" % (number, name_item))
-    os.makedirs(spec)
-    json.dump({"item": item, "base": base, "approval": "0" * 64, **extra}, open(os.path.join(spec, "item.json"), "w"))
+    with one_session("number"):  # two sessions reserving at once must not take the same number
+        number = 1 + max([int(n.split("-")[0]) for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)] or [0])
+        spec = os.path.join(world["folder"], "%03d-%s" % (number, name_item))
+        os.makedirs(spec)
+        json.dump({"item": item, "base": base, "approval": "0" * 64, **extra}, open(os.path.join(spec, "item.json"), "w"))
     if commit:
         commit_spec(spec)
     return spec
@@ -171,38 +180,39 @@ if how in ("fail", "park"):
     sys.exit(0)
 name = os.path.basename(spec)
 branch = "loop/" + name
-if how == "break":
-    git("fetch", "-q", "origin")
-    git("checkout", "-q", "-B", "outside", "origin/" + base)
-    open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
-    git("add", "-A")
-    git("commit", "-q", "-m", "outside change")
-    git("push", "-q", "origin", "outside:refs/heads/" + base)
-found = run("git", "ls-remote", "origin", "refs/heads/" + branch)
-if found:
-    tip = found.split()[0]
-else:
-    git("fetch", "-q", "origin")
-    git("checkout", "-q", "-B", branch, "origin/" + base)
-    if how == "repair":
-        git("rm", "-q", "BROKEN")
-    else:
-        open(os.path.join(world["prod"], item + ".txt"), "w").write(item)
-        if how == "redtip":
-            open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
-        git("add", "-A")
-    git("commit", "-q", "-m", item)
-    tip = git("rev-parse", "HEAD")
-    if how != "unpushed":
-        git("push", "-q", "origin", branch + ":refs/heads/" + branch)
-    log("branch_pushed " + item)
-    if how == "moved":
-        git("checkout", "-q", "-B", "outside", tip + "~1")
-        open(os.path.join(world["prod"], "OUTSIDE.txt"), "w").write("x")
+with one_session("checkout"):  # one clone: the other session's checkout must not land before the push
+    if how == "break":
+        git("fetch", "-q", "origin")
+        git("checkout", "-q", "-B", "outside", "origin/" + base)
+        open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
         git("add", "-A")
         git("commit", "-q", "-m", "outside change")
         git("push", "-q", "origin", "outside:refs/heads/" + base)
-        git("checkout", "-q", branch)
+    found = run("git", "ls-remote", "origin", "refs/heads/" + branch)
+    if found:
+        tip = found.split()[0]
+    else:
+        git("fetch", "-q", "origin")
+        git("checkout", "-q", "-B", branch, "origin/" + base)
+        if how == "repair":
+            git("rm", "-q", "BROKEN")
+        else:
+            open(os.path.join(world["prod"], item + ".txt"), "w").write(item)
+            if how == "redtip":
+                open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
+            git("add", "-A")
+        git("commit", "-q", "-m", item)
+        tip = git("rev-parse", "HEAD")
+        if how != "unpushed":
+            git("push", "-q", "origin", branch + ":refs/heads/" + branch)
+        log("branch_pushed " + item)
+        if how == "moved":
+            git("checkout", "-q", "-B", "outside", tip + "~1")
+            open(os.path.join(world["prod"], "OUTSIDE.txt"), "w").write("x")
+            git("add", "-A")
+            git("commit", "-q", "-m", "outside change")
+            git("push", "-q", "origin", "outside:refs/heads/" + base)
+            git("checkout", "-q", branch)
 if how == "crash_once_after_push" and open(world["events"]).read().splitlines().count("session " + item) == 1:
     sys.exit(1)
 if how == "slow":
