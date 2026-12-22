@@ -19,15 +19,26 @@ def prints_only(args):
 
 
 # a w or W command or flag and the file it names; an e command, after its address, and its line; the e flag of s
-WRITES = re.compile(r"(?<![A-Za-z])[gpiImMe\d]*[wW](?=\s|[./~])(?P<name>[^\n]*)")
-RUNS = re.compile(r"(?:^|[;{}\n])\s*(?:" + _ADDRESS + r"(?:," + _ADDRESS + r")?)?[\s!]*e(?![\w/])(?P<line>[^\n]*)")
+WRITES = re.compile(r"(?<![A-Za-z\d])[gpiImMe\d]*[wW](?=\s|[./~])(?P<name>[^\n]*)")
+RUNS = re.compile(r"(?:^|[;{}\n])[ \t!]*(?:" + _ADDRESS + r"(?:," + _ADDRESS + r")?[ \t!]*)?e(?![\w/])(?P<line>[^\n]*)")
 FLAGGED = re.compile(r"s([^\\\n\s\w])(?:\\.|(?!\1)[^\\\n])*\1(?:\\.|(?!\1)[^\\\n])*\1[gpiImMw\d]*e")
+LONGEST = 4000  # a longer script is not followed: the patterns here must end well inside the hook's time limit
+# a quoted span; a double quote nothing closes runs to the end, so no later quote scans the same text again
+SPANS = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*(")|"(?:\\.|[^"\\])*\\?\Z""", re.DOTALL)
+
+
+def script_texts(args):
+    """Return sed's script texts, or None when together they are longer than the gate follows."""
+    import gate_programtext  # here: it imports the modules that import this one
+    texts = gate_programtext.program_text("sed", args)
+    return None if sum(len(word) for word in args if word in texts) > LONGEST else texts  # texts also holds their pieces
 
 
 def acts(args):
     """Return (files a sed script writes, commands its e lines run, whether it runs what it reads), from its text."""
-    import gate_programtext  # here: it imports the modules that import this one
-    texts = gate_programtext.program_text("sed", args)
+    texts = script_texts(args)
+    if texts is None:
+        return [], [], True
     written = [found["name"].strip() for text in texts for found in WRITES.finditer(text)]
     lines = [found["line"].strip() for text in texts for found in RUNS.finditer(text)]
     unread = "" in lines or any(FLAGGED.search(text) for text in texts)
@@ -44,23 +55,24 @@ def unread_operand(args, source):
         return False
     used = {name for word in words[1:] if "$" in word or "`" in word
             for name in re.findall(r"\$\{?(\w*)", word) or [""]}
-    return any(not name or not re.search(rf"(?:^|[;&\n])\s*{name}=[\w./+:-]+\s*(?=[;&\n])", source) for name in used)
+    pieces = re.split(r"[;&\n]", source)[:-1]  # read once, however many names the words use
+    plain = {found[1] for found in (re.fullmatch(r"(\w+)=[\w./+:-]+", piece.strip()) for piece in pieces) if found}
+    return not used <= plain
 
 
 def literal_dollars(args, source):
     """Return sed's words with each $ of a single-quoted script written as %, so the script is not taken for a path
     built from a variable: a script every mention of which in the line is one whole single-quoted word."""
-    import gate_programtext  # here: it imports the modules that import this one
-    scripts = gate_programtext.program_text("sed", args)
-    spans = r"'[^']*'" + "|" + r'"(?:\\.|[^"\\])*"'  # what double quotes hold is the shell's: left out
-    single = re.sub(spans, lambda found: found[0] if found[0][0] == "'" else '""', source)
+    scripts = script_texts(args) or ()
+    single = SPANS.sub(lambda found: '""' if found[1] else found[0], source)  # what double quotes hold is the shell's
 
     def literal(word):
         """Say whether the shell can expand nothing in any mention of this script."""
         quoted = re.findall(rf"(?<![^\s;&|(])'{re.escape(word)}'(?![^\s;&|)])", single)
         return word in scripts and "$" in word and "'" not in word and len(quoted) == source.count(word) > 0
 
-    return [word.replace("$", "%") if literal(word) else word for word in args]
+    taken = {word for word in set(args) if literal(word)}
+    return [word.replace("$", "%") if word in taken else word for word in args]
 
 
 # A whole command line that is one loop over written-out files (under a one-letter root set in the same line, if any)

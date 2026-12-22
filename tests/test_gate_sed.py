@@ -1,9 +1,12 @@
 """A $ that the shell cannot expand in a sed script is text, and a sed that only prints a matched range is a read."""
 import os
+import time
 import unittest
 
 from helpers import write
 from test_gate_plugin_root import MARK, PluginRoot
+
+import gate_sed
 
 UNRESOLVED = "the gate cannot tell where it points"
 
@@ -106,6 +109,29 @@ class Sed(PluginRoot):
             self.assertTrue(self.judged(command, root), command)
         for command in honest:
             self.assertEqual(self.judged(command, root), [], command)
+
+
+class Long(unittest.TestCase):
+    """The hook lets a command through when it runs out of time, so no sed line may take long to read."""
+
+    def test_long_scripts_are_read_in_time(self):
+        marks = "".join(chr(code) for code in range(0x100, 0x2100))
+        runs = ("1" * 60000, " " * 60000, "\n" * 60000, "/a" * 30000, ";/\\/" * 12000,
+                "".join(f"s{mark}a" for mark in marks), "i" * 60000)
+        for run in runs:
+            for text in (run, run[:3900]):  # over the cap, and just under it
+                before = time.process_time()
+                written, lines, unread = gate_sed.acts(["-n", text + "\n1w gate.py", "a"])
+                self.assertLess(time.process_time() - before, 5, repr(text[:8]))
+                self.assertTrue(unread if len(text) > gate_sed.LONGEST else "gate.py" in written, repr(text[:8]))
+
+    def test_long_lines_around_a_script_are_read_in_time(self):
+        words = [f"$v{number}" for number in range(20000)]
+        source = "\n" * 60000 + '\\"' * 30000 + "sed -i 's/a$/b/' x"
+        before = time.process_time()
+        self.assertTrue(gate_sed.unread_operand(["-n", "/a/p", *words], source))
+        gate_sed.literal_dollars(["-i"] + ["s/a$/b/"] * 20000 + ["x"], source)
+        self.assertLess(time.process_time() - before, 5)
 
 
 del PluginRoot
