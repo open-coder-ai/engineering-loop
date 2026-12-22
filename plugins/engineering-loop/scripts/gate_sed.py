@@ -1,4 +1,4 @@
-"""Gate: the one sed shape that only reads, a line-range print."""
+"""Gate: the one sed shape that only reads (a line-range print), and the one for loop that does."""
 import re
 
 QUIET = ("-n", "--quiet", "--silent")
@@ -13,3 +13,13 @@ def prints_only(args):
         words.pop(0)
     return len(words) >= 1 and bool(PRINT.fullmatch(words[0])) and not any(
         word.startswith("-") and word != "-" for word in words[1:])
+
+
+# A whole command line that is one loop over written-out files whose every command reads: sed -n N,Mp, cat, head,
+# tail, wc or echo, of the loop's own variable. No glob, other variable, redirect, pipe or command beside it.
+_VAR = r'"\$(?:(?P=var)(?!\w)|\{(?P=var)\})"'
+_ECHO = r'echo(?: +(?:' + _VAR + r'|"[^"$`\\]*(?:\$(?P=var)(?!\w)[^"$`\\]*)?"|[\w=.-]+))*'
+_READ = r'(?:sed -n ' + PRINT.pattern + r' +' + _VAR + r'|(?:cat|head|tail|wc)(?: +-[a-z]*(?: ?\d+)?)* +' + _VAR \
+    + r'|' + _ECHO + r')'
+READ_LOOP = re.compile(r'\s*for (?P<var>[a-z_]\w*) in(?: +[\w./][\w./+-]*)+ *[;\n]\s*do\s+' + _READ
+                       + r'(?: *[;\n]\s*' + _READ + r')* *[;\n]\s*done\s*;?\s*', re.ASCII)

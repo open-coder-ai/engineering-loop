@@ -28,11 +28,18 @@ The quick path takes one small, low-risk task only. Write nothing, and reply `no
 these holds, so that the orchestrator agent takes the full path:
 - more than 3 requirements or more than 1 task are needed;
 - the task would touch more than 5 files, or more than one module;
-- the task changes a public interface, data or a migration, or config or CI;
-- the task is high risk: sign-in or permissions, secrets, money, stored data, a public interface, CI or deployment, or its
-  `Checks:` line would name security, data or infra;
+- the task changes a public interface (below), adds or changes an endpoint, or changes data or a migration, config or CI;
+- the task is high risk: sign-in or permissions, secrets, money, stored data, a changed public interface, CI or
+  deployment, or its `Checks:` line would name security, data or infra;
 - it needs a new runtime dependency family or service, or any other choice with architectural impact.
 When a fact is unclear, the answer is "yes", and the answer is "not quick".
+
+A public interface is changed when an existing caller could notice: something is removed or renamed, or a call that
+works today fails or gets a different default, meaning, output or exit status. Only adding (an option, a function, a
+command, a field nobody has to send, a new key in JSON output) is not a change; nor is correcting a wrong result, or
+rewording an error message that keeps its status. When the work adds such a thing, say it in `spec.md` on one line
+under the goal (``Adds: `--top N` ``), and in the sizing block write `public interface [no (adds: --top N)]`: names
+only, with no `·`, `→` or `->`.
 
 ## Do
 1. Read what the request touches. Every claim about current behaviour in either file names a file you opened.
