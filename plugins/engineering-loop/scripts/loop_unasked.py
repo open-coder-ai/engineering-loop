@@ -25,8 +25,9 @@ def ask(repo, *args):
                           timeout=GIT_SECONDS)
 
 
-def filter_settings(repo):
-    """Return (-c pairs, filters left with no command) that stop each filter the repository's own config names.
+def filter_settings(repo, kept=()):
+    """Return (-c pairs, filters left with no command) that stop each filter the repository's own config names, but
+    those named in `kept`.
 
     A filter the person's own config names too keeps the person's command, so an ordinary Git LFS setup is read as
     before. A git with no --show-scope (before 2.26) gets every filter switched off.
@@ -44,6 +45,8 @@ def filter_settings(repo):
     pairs, bare = [], []
     for key in theirs:
         name, leaf = key[len("filter."):].rsplit(".", 1)
+        if name in kept:
+            continue
         if "=" in name:
             stop(f"cannot check git: the repository names a filter with `=` in its name ({shown(name)}), which cannot "
                  "be switched off for a read")
@@ -54,14 +57,51 @@ def filter_settings(repo):
     return pairs, tuple(dict.fromkeys(bare))
 
 
-def set_up(repo):
-    """Say whether the person has set this project up (its settings file is in the specs repo): the yes after which
-    the hook reads with the project's filters, as the person's git does. git-crypt writes its filter there."""
+def trusted(repo):
+    """Say which filters of the repository's own config the hook runs, as the person's git does (git-crypt writes its
+    filter there): True for all of them, in the folder recorded for a set-up project or a worktree of it; else the
+    names. An origin address can be claimed, so another folder under it keeps only a filter worded as in the recorded
+    folder's own config whose command names no file of this one. None is kept in a project not set up."""
     import loop_paths  # it imports this module
     try:
-        return os.path.isfile(loop_paths.locate(repo, owners=False)["settings"])
+        paths = loop_paths.locate(repo, owners=False)
+        if not os.path.isfile(paths["settings"]):
+            return ()
+        saved, top = loop_paths.load()["projects"], paths["production"]
+        root = (saved.get(paths["key"]) or {}).get("root")
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
+        return ()
+    if any(entry.get("root") == top for entry in saved.values()) or root and common(root) == common(top):
+        return True
+    recorded = own_filters(root) if root else {}
+    return tuple(name for name, lines in own_filters(top).items()
+                 if recorded.get(name) == lines and not any(names_file(top, value) for value in lines.values()))
+
+
+def common(folder):
+    """Return the git folder a work tree shares with its worktrees."""
+    return ask(folder, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout
+
+
+def own_filters(folder):
+    """Return {filter name: {key: value}} of the config of a repository itself, with what it includes."""
+    done, found = ask(folder, "config", "--local", "--includes", "--list", "-z"), {}
+    for entry in done.stdout.decode("utf-8", "surrogateescape").split("\0"):
+        key, _, value = entry.partition("\n")
+        if key.startswith("filter."):
+            found.setdefault(key[len("filter."):].rsplit(".", 1)[0], {})[key] = value
+    return found
+
+
+def names_file(top, command):
+    """Say whether a filter's command could run a file of the folder: a relative path, a variable, or a word that names
+    one there."""
+    for word in command.replace('"', " ").replace("'", " ").split():
+        path = os.path.join(top, word)
+        if "$" in word or "`" in word or "/" in word and not os.path.isabs(word) \
+                or os.path.exists(path) and interpreter.inside(top, path):
+            return True
+    return False
 
 
 def may_name_a_filter(repo):
@@ -105,7 +145,8 @@ def project_off(repo, args, cache=None):
     key = ("filters", repo)
     found = cache.get(key) if cache is not None else None
     if found is None:
-        found = filter_settings(repo) if may_name_a_filter(repo) and not set_up(repo) else ([], ())
+        kept = trusted(repo) if may_name_a_filter(repo) else True
+        found = ([], ()) if kept is True else filter_settings(repo, kept)
         if cache is not None:
             cache[key] = found
     return [*UNASKED, *found[0]], found[1]

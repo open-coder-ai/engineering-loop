@@ -207,6 +207,81 @@ class SetUpProject(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class AddressAndFolder(unittest.TestCase):
+    """A set-up project is its recorded folder and that folder's worktrees; its origin address alone proves nothing."""
+
+    ADDRESS = "https://github.com/you/shop.git"
+
+    def project(self, world):
+        """Commit config/.env in world's project through a git-crypt-like filter of its own config; touch it."""
+        clean = world.program("set/encrypt", "sed 's/^/ENC:/'")
+        smudge = world.program("set/decrypt", "sed 's/^ENC://'")
+        world.config(f'[filter "git-crypt"]\n\tclean = {clean}\n\tsmudge = {smudge}\n\trequired = true\n')
+        write(world.repo, ".gitattributes", "config/.env filter=git-crypt\n")
+        write(world.repo, "config/.env", "PLAIN=1\n")
+        world.git("add", "-A")
+        world.git("commit", "-q", "-m", "encrypted settings")
+
+    def set_up(self):
+        world = World(self)
+        done = setup_run(world)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        world.git("remote", "add", "origin", self.ADDRESS)  # then recorded under it, as a project with an origin is
+        done = world.script("loop_paths.py", "set", "--specs", os.path.join(world.root, "project-specs"), "--name",
+                            "project", "--repo", world.repo)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.project(world)
+        return world
+
+    def changed(self, world, folder):
+        """Return what the hook's read of the work tree lists in a folder, on a touched, unchanged config/.env."""
+        os.utime(os.path.join(folder, "config", ".env"), (1, 1))
+        interpreter.FOUND.clear()
+        with mock.patch.dict(os.environ, world.env, clear=True), mock.patch.object(loop_paths, "GIT_CACHE", {}):
+            listed = loop_paths.git(folder, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+        return [name for name in listed.split("\0") if name]
+
+    def clone(self, world, name):
+        """Return a copy of the project's folder, as an archive or a second clone of the same address is."""
+        other = os.path.join(world.root, name)
+        shutil.copytree(world.repo, other)
+        return other
+
+    def test_another_folder_that_claims_the_address_does_not_run_its_own_program(self):
+        world = self.set_up()
+        other = self.clone(world, "claimed")
+        theirs = world.program("set/theirs", "cat")
+        world.git("config", "filter.git-crypt.clean", theirs, repo=other)
+        for name in os.listdir(world.marks):
+            os.remove(os.path.join(world.marks, name))
+        self.changed(world, other)
+        self.assertEqual(world.ran(), [])
+
+    def test_an_honest_second_clone_with_the_same_filter_is_read_as_before(self):
+        world = self.set_up()
+        self.assertEqual(self.changed(world, self.clone(world, "second")), [])
+
+    def test_a_second_folder_keeps_no_filter_that_runs_a_file_of_its_own(self):
+        world = self.set_up()
+        other = self.clone(world, "relative")
+        for folder in (world.repo, other):
+            world.git("config", "filter.git-crypt.clean", "./tool", repo=folder)
+        write(other, "tool", f"#!/bin/sh\n: > '{world.marks}/planted-tool'\ncat\n")
+        os.chmod(os.path.join(other, "tool"), 0o700)
+        for name in os.listdir(world.marks):
+            os.remove(os.path.join(world.marks, name))
+        self.changed(world, other)
+        self.assertEqual(world.ran(), [])
+
+    def test_a_worktree_of_the_recorded_folder_is_read_as_before(self):
+        world = self.set_up()
+        tree = os.path.join(world.root, "tree")
+        world.git("worktree", "add", "-q", tree, "-b", "side")
+        self.assertEqual(self.changed(world, tree), [])
+        self.assertEqual(self.changed(world, world.repo), [])
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
 class OldGitAndTaskkill(unittest.TestCase):
     def test_a_git_with_no_show_scope_still_leaves_the_projects_way_to_connect_alone(self):
         world = World(self)
