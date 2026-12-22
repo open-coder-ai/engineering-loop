@@ -39,8 +39,10 @@ class Parsing(base.Blind):
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
 
     def attacked(self, command, says):
-        """The command is refused in the known repo, from a folder that is no repo, and where the loop knows none."""
-        for cwd, env in ((None, None), (self.tools, None), (self.plain, self.unknown())):
+        """The command is refused in the known repo, from a folder that is no repo, and where the loop knows none; the
+        two `git -C` rules that hold only on a linked machine are asked there with the machine's link in place."""
+        linked_only = says in ("built at run time", "can make git run a command")
+        for cwd, env in ((None, None), (self.tools, None), (self.plain, None if linked_only else self.unknown())):
             self.assertIn(says, self.hook(command, cwd=cwd, env=env) or "", (command, cwd))
 
     def test_a_git_command_that_runs_a_program_or_writes_a_file_is_refused_in_any_repo(self):

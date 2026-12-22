@@ -89,8 +89,12 @@ Each class of evasion found in the review rounds that is still open, once, with 
   text, the delimiter is the whole word (`EOF.X`, `END-X`), and a backslash (`<<\EOF`) quotes it. A backslash-newline in
   the body of a quoted heredoc is kept, as bash keeps it. Where the reader cannot tell, it finds no heredoc, and the
   lines after it are judged as commands. The body of a quoted heredoc that cat, tee or another plain reader takes alone
-  on its line is data; a heredoc a shell or an interpreter reads, and an unquoted one, is judged as commands. Still
-  holds: a script or program the gate cannot read.
+  on its line (a `cd` of a folder written out may come first) is data; a heredoc a shell or an interpreter reads, and an
+  unquoted one, is judged as commands. Still holds: a script or program the gate cannot read.
+- **`git -C` where the loop is not in use.** The rules that refuse `git -C` with a `$`, a backtick or a `{a,b}` outside
+  the folder, and `git -C` with `-c` or `--config-env`, apply only where the machine has a link: a saved link or default
+  specs repo, `ENGINEERING_LOOP_SPECS`, a folder-mode or dry-run record, an item session, or a record that cannot be
+  read. With none of these, both pass in every folder.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.
@@ -211,7 +215,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a `script -c` string
   included, as a text reading. The residuals, each held by the person's prompt and the account's file permissions
   only:
-  - Still holds: code run from a script file is not read.
+  - Still holds: code run from a script file is not read. A script the command writes through a heredoc is refused
+    when it names a marker and does more to an environment than a plain read (`pop`, `del`, `clear`, `update`, `items`,
+    `copy`, `dict(os.environ)`, `**os.environ`, an assignment, `env=`, `putenv`, `unsetenv`, `unset`, `env -`). Naming
+    one in a list or a comment, and reading it, pass. A change made another way is not seen.
   - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
     step script, or joins a path from pieces at run time, is not seen.
   - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.

@@ -94,11 +94,12 @@ class BuiltAtRunTime(Blind):
         for command in commands:
             self.refused_in_known_silent_elsewhere(command)
 
-    def test_a_git_c_command_with_a_variable_after_the_c_folder_is_refused_in_any_folder(self):
+    def test_a_git_c_command_with_a_variable_after_the_c_folder_is_refused_in_any_folder_of_a_linked_machine(self):
         for command in ('git -C "$NOWHERE" $SUB', "git -C x $x-c core.fsmonitor=x status", 'git -C "$NOT_SET_DIR" commit -m x',
                         'git -C "$DIR" status'):
-            for cwd, env in ((None, None), (self.tools, None), (self.plain, self.unknown())):
-                self.assertIn("built at run time", self.hook(command, cwd=cwd, env=env) or "", (command, cwd))
+            for cwd in (None, self.tools, self.plain):
+                self.assertIn("built at run time", self.hook(command, cwd=cwd) or "", (command, cwd))
+            self.assertNotIn("built at run time", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
 
     def test_launchers_and_wrappers_are_read_through(self):
         self.dirty()

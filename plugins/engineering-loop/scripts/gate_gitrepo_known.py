@@ -1,5 +1,6 @@
 """Say whether the loop knows a folder as a repo, and where a dry run or a folder-mode project holds one."""
 import functools
+import gate_unread
 import json
 import loop_paths
 import os
@@ -89,6 +90,18 @@ def recorded_sandboxes():
     if cache is None:
         return read()
     return cache.setdefault(("dry-run record", loop_paths.home()), read())
+
+
+def machine_linked():
+    """Say whether the loop is in use on this machine: a saved link or default specs repo, the specs variable, a
+    folder-mode or dry-run record, or an item session. A record that cannot be read counts as one."""
+    if gate_unread.item_session() or os.environ.get(loop_paths.ENV_SPECS):
+        return True
+    try:
+        saved = loop_paths.load()
+        return bool(saved["projects"] or saved.get("default") or loop_paths.folder_records() or recorded_sandboxes())
+    except (loop_paths.Unreadable, loop_paths.CannotCheck, OSError, ValueError):
+        return True
 
 
 def dry_run_sandbox(folder):
