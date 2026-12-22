@@ -13,7 +13,10 @@ FIX_PUSH = ("use an ssh remote (`git -C {specs} remote set-url origin git@github
             "Allow prompt (a person's step, which runs `gh auth setup-git` for a signed-in gh)")
 FILE_FIX = ("a path or file remote cannot be read by the loop's own git (its `file` transport is off): "
             "`--remote local` is the offline choice ({local}), or use an ssh remote")
-LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+PROJECT_FILE_FIX = ("the project's origin is a path, which the loop's own git never reads (its `file` transport is "
+                    "off): point origin at an https or ssh remote (`git remote set-url origin <address>`), then run "
+                    "this again")
+LOCAL_NOTE =("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
 NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 SCP = re.compile(r"^[\w.-]+@[\w.-]+:")
@@ -27,12 +30,12 @@ def is_path(address):
     return bool(address) and not SCHEME.match(address) and not SCP.match(address)
 
 
-def fix(specs, address="", pushed=False):
-    """Return the one fix for a remote the loop's git cannot read: for a path `--remote local`, else ssh or a person.
-    After a push failed (pushed) the settings are committed and the caller names the push to finish, so the text
-    never says to run this again."""
+def fix(specs, address="", pushed=False, project=False):
+    """Return the one fix for a remote the loop's git cannot read: for a specs repo's path `--remote local`, for the
+    project's own path another origin, else ssh or a person. After a push failed (pushed) the settings are committed
+    and the caller names the push to finish, so the text never says to run this again."""
     if is_path(address):
-        return FILE_FIX.format(local=LOCAL_NOTE)
+        return PROJECT_FILE_FIX if project else FILE_FIX.format(local=LOCAL_NOTE)
     text = fix_push(specs)
     return text if pushed else text + "; then run this again"
 
