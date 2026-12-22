@@ -8,7 +8,6 @@ import re
 import loop_gate
 from loop_md import stop
 
-from guard_checks import public_pem
 from guard_checks.base import compiled, data, finding, lines_of
 
 
@@ -160,18 +159,14 @@ def fixture_marker_used(change):
 
 
 def secret_file_name(change):
-    """Report a file added, or renamed to a name, that secret_files.json lists (one list, the gate's), and a public
-    .pem (public_pem) that the change stops being public."""
+    """Report a file added, or renamed to a name, that secret_files.json lists (one list, the gate's)."""
     found = []
     for file in change:
-        if file.kind == "deleted" or public_pem.public(file.path, None if file.skipped else file.new):
+        if file.kind not in ("added", "renamed"):
             continue
         try:
-            named = loop_gate.secret_paths([file.path])
-            if file.kind not in ("added", "renamed"):
-                named = named and public_pem.public(file.path, file.old)
-            elif file.old_path and loop_gate.secret_paths([file.old_path]):
-                named = named and public_pem.public(file.old_path, file.old)
+            named = loop_gate.secret_paths([file.path]) and not (
+                file.old_path and loop_gate.secret_paths([file.old_path]))
         except loop_gate.CannotCheck as error:
             stop(str(error))
         if named:
