@@ -121,6 +121,9 @@ def open_run(args):
     refused = verify_checkout.submodule_refusal(repo)
     if refused:
         stop(refused)
+    if not git(repo, "remote").strip():  # said before anything is set up or paid for
+        print(f"This project has no remote, so the run ends with the commits on the branch loop/{args.feature}, "
+              "without a pull request.")
     if not onboard_quick.set_up(repo):
         return onboard_quick.offer(repo, args.feature)
     code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
