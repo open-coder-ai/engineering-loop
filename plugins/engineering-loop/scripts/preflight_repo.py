@@ -86,8 +86,8 @@ def remote_heads(repo, default):
 
 def add_hint(top):
     """Return the command that gives the specs repo its remote: a person's step, run at the app's permission prompt."""
-    return (f"{interpreter.command()} {os.path.join(HERE, 'specs_remote.py')} add {top} "
-            "<https or ssh address of the new repository>")
+    return interpreter.script_command(os.path.join(HERE, "specs_remote.py"), "add", interpreter.path_word(top),
+                                      "<https or ssh address of the new repository>")
 
 
 def check_specs(ctx):
@@ -159,6 +159,5 @@ def check_hooks(ctx):
     """Check 10: the loop's git hooks are installed in this clone."""
     if loop_gate.hooks_installed(ctx["root"]):
         return "pass", "the loop's git hooks are installed in this clone"
-    gate = os.path.join(HERE, "loop_gate.py")
-    run = f"{interpreter.command()} {gate} git-hooks install"
+    run = interpreter.script_command(os.path.join(HERE, "loop_gate.py"), "git-hooks install")
     return "fail", f"the loop's git hooks are not installed here; a person must run: {run}"

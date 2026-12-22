@@ -182,7 +182,11 @@ def main(argv=None, stdin=None):
     """Run the hook for the event in argv[0] (pre, post or stop); exit 0, or 2 for a reached budget, a missing model
     or an unreadable run log."""
     event = (argv if argv is not None else sys.argv[1:])[:1]
-    call = read_call((stdin or sys.stdin).read())
+    if stdin is None:
+        from loop_md import stdin_text  # UTF-8 whatever the console's code page is
+        call = read_call(stdin_text())
+    else:
+        call = read_call(stdin.read())
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     fields = run_log_line(tool.get("prompt"))
     if event not in (["pre"], ["post"], ["stop"]):

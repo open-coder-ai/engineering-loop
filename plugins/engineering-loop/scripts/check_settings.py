@@ -18,6 +18,7 @@ import sys
 
 import collect_run_summary_budget
 import loop_paths
+import interpreter
 from loop_md import console_replace
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "rules", "templates",
@@ -25,6 +26,11 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 REQUIRED = ("Production repo", "Default branch", "Merge policy", "Models", "Commit subjects", "Budget per run")
 GROUPS = ("explore", "write", "review", "lead")
 TO_DETECT = "[to detect]"  # a command the session finds by reading the repo; setup writes it so
+
+
+def recheck():
+    """Return the command a person runs to check the settings file."""
+    return interpreter.script_command(os.path.abspath(__file__), "check")
 
 
 def undetected(text):

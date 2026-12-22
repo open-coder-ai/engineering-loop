@@ -8,15 +8,23 @@ import os
 import re
 import sys
 
+import interpreter
+from loop_paths_say import Later
+
 NO_GIT = "not applicable: no git"
-SET_HINT = "loop_paths.py set --folder <folder> --specs-folder <specs>"
 NO_IDENTITY = "git identity: not applicable in folder mode (no git, so no author or committer); nothing checked"
 NO_HOOKS = "git hooks: not applicable in folder mode (no git, so no hooks to install or show); nothing installed"
 NO_SPECS = ("set --specs: not applicable in folder mode (the specs folder is a plain folder recorded with "
-            f"{SET_HINT}); nothing saved")
+            "{step}); nothing saved")
 NOT_FOLDER = " is not inside a git repository, and folder mode is not set for it"
 NO_GIT_CHECKS = (2, 4, 5, 10)  # preflight checks that need git or GitHub: origin, default branch, CI, git hooks
 AUTO = re.compile(r"^\s*-?\s*Item merges:\s*`?auto\b", re.MULTILINE | re.IGNORECASE)
+
+
+def set_hint():
+    """Return the command that records a folder for folder mode."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_paths.py")
+    return interpreter.script_command(script, "set --folder <folder> --specs-folder <specs>")
 
 
 def recorded(lp, repo):
@@ -35,7 +43,8 @@ def recorded(lp, repo):
     if not tops:
         return None
     if not isinstance(records[tops[0]].get("specs"), str):
-        raise lp.NotSet(f"the folder-mode record for {tops[0]} has no specs folder; run: {SET_HINT}")
+        raise lp.NotSet(Later(lambda: f"the folder-mode record for {tops[0]} has no specs folder; run: "
+                                      f"{set_hint()}"))
     return tops[0], records[tops[0]]
 
 
@@ -46,7 +55,8 @@ def locate(lp, repo, specs=None, owners=True):
     """
     found = recorded(lp, repo)
     if found is None:
-        raise lp.NotSet(f"{os.path.abspath(repo)}{NOT_FOLDER}; run: {SET_HINT}")
+        full = os.path.abspath(repo)
+        raise lp.NotSet(Later(lambda: f"{full}{NOT_FOLDER}; run: {set_hint()}"))
     top, entry = found
     choices = ((specs, "--specs"), (os.environ.get(lp.ENV_SPECS), lp.ENV_SPECS),
                (entry["specs"], "recorded for this folder"))
@@ -63,7 +73,7 @@ def locate(lp, repo, specs=None, owners=True):
     for owner in (lp.folder_claim(folder), lp.folder_owner(settings)) if owners else ():
         if owner and not lp.same_repo(owner, top) and owner.rstrip("/") != top.rstrip("/"):
             raise lp.NotSet(f"{folder} belongs to {owner}, not the project folder {top}; "
-                            f"choose another specs folder: {SET_HINT}")
+                            f"choose another specs folder: {set_hint()}")
     return {"production": top, "key": top, "project": name, "specs": path, "folder": folder, "settings": settings,
             "source": source, "layout": lp.layout_of(folder), "folder_mode": True}
 
@@ -77,7 +87,7 @@ def set_specs(lp, args):
     if found is None:
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
         return 2
-    print(NO_SPECS)
+    print(NO_SPECS.format(step=set_hint()))
     return 0
 
 

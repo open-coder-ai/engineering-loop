@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 
+from loop_md import console_replace
+
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 REPO = re.compile(r"^([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})$")
 TRUSTED = ("admin", "write")
@@ -27,6 +29,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Exit 0 only if the login has admin or write permission on the repo.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("login", help="the issue author's GitHub login")
+    console_replace()
     args = parser.parse_args(argv)
     found = REPO.match(args.repo)
     if not found or found.group(1) in (".", "..") or found.group(2) in (".", ".."):

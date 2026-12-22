@@ -1,5 +1,6 @@
 """Say whether the loop knows a folder as a repo, and where a dry run or a folder-mode project holds one."""
 import functools
+import interpreter
 import json
 import loop_paths
 import os
@@ -138,5 +139,6 @@ def folder_record_error():
         return ""
     except loop_paths.CannotCheck as error:
         return (f"folder mode: {error}. Repair: ask a person to fix or delete {loop_paths.FOLDER_MODE} in the loop's "
-                f"home and run `loop_paths.py set --folder <folder>` again; until then a write of a state file is "
+                f"home and run `{interpreter.script_command(loop_paths.__file__, 'set --folder <folder>')}` again; "
+                f"until then a write of a state file is "
                 f"refused.")

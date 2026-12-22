@@ -3,6 +3,7 @@ Read-only: it creates nothing, writes nothing and changes no setting."""
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -57,7 +58,36 @@ def machine(stop):
     except (OSError, subprocess.SubprocessError):
         out.append(line("git", "fix", "git is not installed or not on PATH: install git, then open a new terminal",
                         ALWAYS))
-    return out
+    return out + shell()
+
+
+def git_bash():
+    """Return the POSIX shell Claude Code's Bash tool can use on Windows, or None. Best-effort: the one the person
+    names, `sh` on PATH, or the one Git for Windows puts beside git (its installer adds only `cmd` to PATH). A
+    `bash` on PATH is not taken: Windows' own is WSL's."""
+    named = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH")
+    if named and os.path.isfile(named):
+        return named
+    if found := shutil.which("sh"):
+        return found
+    git = shutil.which("git")
+    folder = os.path.dirname(os.path.realpath(git)) if git else ""
+    for root in (os.path.dirname(folder), os.path.dirname(os.path.dirname(folder))) if folder else ():
+        for name in (os.path.join(root, "bin", "bash.exe"), os.path.join(root, "usr", "bin", "sh.exe")):
+            if os.path.isfile(name):
+                return name
+    return None
+
+
+def shell(windows=None):
+    """Return the shell check's line on Windows, and none elsewhere (`sh` is part of the system there)."""
+    if not (os.name == "nt" if windows is None else windows):
+        return []
+    found = git_bash()
+    if found:
+        return [line("shell", "pass", f"the Bash tool's POSIX shell is {found}")]
+    return [line("shell", "fix", "no POSIX shell found for the agent's Bash tool: install Git for Windows (Git Bash) "
+                 "from https://git-scm.com/download/win, then start a new session")]
 
 
 def github():

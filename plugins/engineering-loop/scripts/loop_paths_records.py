@@ -6,6 +6,7 @@ import re
 import sys
 from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
+from loop_paths_say import repair
 
 
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
@@ -132,7 +133,7 @@ FOLDER_NOTICE = (
     "that needs git (push, merge and commit rules, hooks) is absent.\n"
     "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
     "keep the anchor.\n"
-    "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
+    "Keep the anchor: after each snapshot run `{head}`, copy the hash it "
     "prints somewhere the writer of this folder cannot write (a note on paper, another machine), and pass it to "
     "`loop_paths.py folder-check --folder {folder} --anchor <hash>`. With no anchor, or a wrong one, "
     "folder-check refuses: it exits 2.\n"
@@ -204,10 +205,6 @@ def is_mine(paths, name, token):
     return bool(found) and found.group(1) == token
 
 
-REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
-          "it afresh")
-
-
 def read_links(home):
     """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
     path = os.path.join(home, "repos.json")
@@ -217,14 +214,14 @@ def read_links(home):
         with open(path, encoding="utf-8") as handle:
             saved = json.load(handle)
     except (OSError, ValueError) as error:
-        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
+        raise Unreadable(f"cannot read the saved links {path} ({error}); {repair()}") from error
     if not isinstance(saved, dict):
-        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
+        raise Unreadable(f"the saved links {path} hold no object; {repair()}")
     saved.setdefault("projects", {})
     entries = saved["projects"]
     if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
             or not isinstance(saved.get("default", ""), str):
-        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
+        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {repair()}")
     return saved
 
 

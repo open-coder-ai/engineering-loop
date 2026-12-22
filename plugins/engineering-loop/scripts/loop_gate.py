@@ -48,6 +48,7 @@ import person_step
 import project_unpark
 import project_verify
 import verify_record
+import interpreter
 from loop_md import console_replace, stdin_text
 from loop_gate_names import *  # noqa: F401,F403
 from loop_gate_judge import (  # noqa: F401
@@ -109,8 +110,9 @@ def git_hooks(args):
                 old = hook_version(text)
                 stale = (f"; stale: version {old or 'none'}"
                          f"{', the version line is current but the text is not' if old == str(HOOK_VERSION) else ''}, "
-                         f"this plugin writes {HOOK_VERSION}: run python3 {shlex.quote(gate)} git-hooks install --repo "
-                         f"{shlex.quote(os.path.abspath(args.repo))}")
+                         f"this plugin writes {HOOK_VERSION}: run "
+                         + interpreter.script_command(gate, "git-hooks install --repo",
+                                                      interpreter.path_word(os.path.abspath(args.repo))))
             print(f"{name}: {shown}{stale}")
         print(HOOKS_LIMIT)
         return 0
@@ -118,7 +120,8 @@ def git_hooks(args):
     if foreign:
         for name in foreign:
             print(f"refused: {os.path.join(folder, name)} is a hook this script did not write; nothing was installed. "
-                  f"Chain it yourself: add 'python3 {gate} {HOOK_CHECKS[name]}' to it.", file=sys.stderr)
+                  f"Chain it yourself: add `{interpreter.script_command(gate, HOOK_CHECKS[name])}` to it.",
+                  file=sys.stderr)
         return 1
     try:
         os.makedirs(folder, exist_ok=True)

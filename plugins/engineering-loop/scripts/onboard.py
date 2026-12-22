@@ -150,7 +150,7 @@ def checked(args):
     except loop_paths.NotSet:
         return plan
     if os.path.exists(paths["settings"]):
-        raise make.StepFailed(f"{paths['settings']} already exists: a person edits it (run `check_settings.py check`)")
+        raise make.StepFailed(f"{paths['settings']} already exists: a person edits it (run `{check_settings.recheck()}`)")
     plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
 
