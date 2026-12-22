@@ -10,6 +10,7 @@ from helpers import SCRIPTS, write
 from quick_walk import CODE, TEST_FILE, Walk, read
 
 sys.path.insert(0, SCRIPTS)
+import onboard_rules  # noqa: E402
 import quick_runs  # noqa: E402
 
 UNITTEST = """EF
@@ -186,6 +187,34 @@ class Runs(Walk):
         self.assertIn("Open these yourself", out)
         self.assertNotIn("token = 1", out)
         self.assertNotIn("root:", out)
+
+
+    def test_a_file_nobody_committed_is_found_in_the_fresh_checkout(self):
+        spec = self.built()
+        self.run_line(self.q("red", "--test", "tests/test_slug.py::test_words"), "git add")
+        write(self.repo, "joiner.py", "JOIN = '-'\n")  # the code needs it, and no commit holds it
+        write(self.repo, "slug.py", "from joiner import JOIN\n\n\ndef slugify(text):\n"
+                                    "    return JOIN.join(text.lower().split())\n")
+        self.commit_reviewed()
+        self.agent(self.asked, "verifier-agent", "written", lambda _: write(spec, "verify.md", self.table(spec)))
+        out = self.q("sealed", code=1)
+        self.assertIn("is red", out)
+        self.assertNotIn("git push", out)
+
+
+class Rules(unittest.TestCase):
+    """What a path or a command becomes in an offered rule."""
+
+    def test_an_absolute_folder_in_each_system(self):
+        self.assertEqual(onboard_rules.rule_path("/home/a b/x"), "//home/a b/x")
+        self.assertEqual(onboard_rules.rule_path("C:\\Users\\a\\x"), "//c/Users/a/x")
+        self.assertEqual(onboard_rules.rule_path("/srv/x (1)"), "")
+
+    def test_only_a_plain_test_command_gets_a_rule_and_never_an_interpreter_alone(self):
+        given = ["make test", "python3", "bash", "gh run", "cd x && pytest", "pytest tests/*", "npm test"]
+        rules = onboard_rules.more_rules(given, "/specs", "p")
+        self.assertEqual([r for r in rules if r.startswith("Bash(") and "scripts" not in r and "git" not in r],
+                         ["Bash(make test *)", "Bash(npm test *)"])
 
 
 class Refused(Walk):

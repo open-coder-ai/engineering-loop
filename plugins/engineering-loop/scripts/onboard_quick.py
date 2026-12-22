@@ -3,31 +3,23 @@
 The quick path's `open` calls offer() when a project has no setup; `onboard.py run --quick` uses the rest.
 """
 import glob
-import json
 import os
 import re
 import shutil
 
-import interpreter
 import loop_paths
 import model_choice
 import onboard_detect
 import onboard_doctor
 import onboard_make
+from onboard_rules import allow_rules, facts, rules_block, script_line  # noqa: F401  (allow_rules: read here)
 
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
 MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
 UNSET = "unset"
 CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
-
-
-def facts():
-    """Return the facts file of the quick path's setup."""
-    with open(DATA, encoding="utf-8") as handle:
-        return json.load(handle)
 
 
 def models_given(args, models, groups):
@@ -63,12 +55,11 @@ def say_fixes(results, quick):
     return later
 
 
-def done_lines(later):
+def done_lines(later, plan):
     """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
-    lines = ["To be asked less often, add these three rules with /permissions. The first also runs your tests and "
-             "lint: code the agent wrote then runs without a question."]
-    lines += [f"    Bash({rule})" for rule in allow_rules()]
-    return "\n".join(lines + ([SIGN_IN] if later else []))
+    found = (plan.get("detected") or {}).get("commands", {})
+    tests = [found[label]["command"] for label in ("unit", "lint") if label in found]
+    return "\n".join(rules_block(tests, plan["specs"], plan["name"]) + ([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -143,12 +134,6 @@ def detected(plan, args):
     return result
 
 
-def script_line(script, *words):
-    """Return a command line for one of the plugin's scripts, spelled as quick_context.command spells it."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script)
-    return interpreter.script_command(path, *words)
-
-
 def specs_line(folder, known):
     """Return the one sentence that says where the specs go and what that folder is."""
     if known:
@@ -165,7 +150,7 @@ def other_writer():
     return f"To let a cheaper model write, answer: {words}."
 
 
-def message(root, feature, folder, known):
+def message(root, feature, folder, known, project):
     """Return the one message to the person: four questions, each with a default a "yes" takes."""
     found = candidates(root)
     lint = onboard_detect.commands(root).get("lint")
@@ -188,6 +173,8 @@ def message(root, feature, folder, known):
         tests,
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
         f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
+        "",
+        *rules_block([one["command"] for one in found[:1] + ([lint] if lint else [])], folder, project),
     ])
 
 
@@ -216,7 +203,7 @@ def offer(repo, feature):
         return 1
     print("This project is not set up for the loop yet, so nothing was started.")
     print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
-    print(message(plan["root"], feature, plan["specs"], known))
+    print(message(plan["root"], feature, plan["specs"], known, plan["name"]))
     print("\nAfter their answer, run this one command, changing only what the answer changed, then open again:")
     print(setup_command(plan["root"]))
     print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
@@ -231,8 +218,3 @@ def set_up(repo):
         return False
     except loop_paths.NotSet:
         return True  # something else is wrong: the settings check says what
-
-
-def allow_rules():
-    """Return the Claude Code allow rules for the plugin's own script calls of a quick run."""
-    return [script_line(*words) + " *" for words in facts()["allow"]]

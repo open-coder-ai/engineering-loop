@@ -90,6 +90,8 @@ class Doctor(unittest.TestCase):
         self.assertEqual(code, 1, said)
         self.assertIn("doctor: fix: fetch: the loop's own git cannot read the project's remote", said)
         self.assertIn("point origin at an https or ssh remote (`git remote set-url origin <address>`)", said)
+        self.assertIn("take it off for a local run, which ends with the commits on your branch, without a pull request",
+                      " ".join(said.split()))
         self.assertNotIn("--remote local", said)  # it refuses the same way, and a run with no origin cannot ship
         self.assertNotIn("gh auth setup-git", said)
 

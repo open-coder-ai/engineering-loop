@@ -1,0 +1,64 @@
+"""The allow rules quick setup offers a person to add; nothing here writes a setting."""
+import json
+import os
+import re
+
+import interpreter
+
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
+PLAIN_COMMAND = re.compile(r"[\w./:=,+@-]+(?: [\w./:=,+@-]+)*")  # no quoting, operator or pattern
+
+
+def facts():
+    """Return the facts file of the quick path's setup."""
+    with open(DATA, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def script_line(script, *words):
+    """Return a command line for one of the plugin's scripts, spelled as quick_context.command spells it."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), script)
+    return interpreter.script_command(path, *words)
+
+
+def allow_rules():
+    """Return the Claude Code allow rules for the plugin's own script calls of a quick run."""
+    return [script_line(*words) + " *" for words in facts()["allow"]]
+
+
+def rule_path(folder):
+    """Return a folder as a Read or Edit rule writes an absolute one, with two leading slashes (a Windows drive as a
+    folder), or '' where a character of it would be read as a pattern."""
+    path = folder.replace("\\", "/")
+    if re.match(r"[A-Za-z]:/", path):
+        path = f"/{path[0].lower()}{path[2:]}"
+    return "" if set("*?[]()") & set(path) else "/" + path
+
+
+def more_rules(tests, specs, project):
+    """Return the further rules a person may add: never push, gh, the approval, an interpreter alone, sed, cp or
+    run_in_checkout.py. A test command that is not plain words gets no rule."""
+    held = facts()["no_rule"]
+    rules = ["Bash(git add -- *)", "Bash(git commit -s -m *)"]
+    rules += [f"Bash({one} *)" for one in dict.fromkeys(tests) if PLAIN_COMMAND.fullmatch(one)
+              and one.split()[0] not in held["first"] and one not in held["alone"]]
+    rules += [f"Bash({script_line(*words)} *)" for words in facts()["read_only"]]
+    plugin, own = os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.join(specs, project)
+    working = os.path.join(specs, ".run")
+    for tool, folder in (("Read", plugin), ("Read", own), ("Edit", own), ("Read", working), ("Edit", working)):
+        rules += [f"{tool}({rule_path(folder)}/**)"] * bool(rule_path(folder))
+    return rules
+
+
+def rules_block(tests, specs, project):
+    """Return the lines that offer allow rules: the loop's own three, then the further ones, apart."""
+    return ["To be asked less often, you can add allow rules with /permissions; setup never writes your settings.",
+            "These three cover the loop's own scripts. The first also runs your tests and lint, so code the agent "
+            "wrote then runs without a question:",
+            *(f"    Bash({rule})" for rule in allow_rules()),
+            "More, if you want. What you give up: when the tests run, code the agent wrote runs too, without a "
+            "question first, and commits on your computer and edits of the loop's planning files are not asked about.",
+            *(f"    {rule}" for rule in more_rules(tests, specs, project)),
+            "The brief's approval, every push and every gh command still ask. With all of these, expect about 9 to "
+            "16 questions for one small task, and about 40 with none (both estimates). The rules name this plugin "
+            "version's folder: add them again after an update."]

@@ -52,6 +52,13 @@ rules name the plugin version's folder, so add them again after an update. In on
 session typed 14 shell commands: without the rules each one asks, with them 5 still ask. Agents' test runs and file
 writes may ask too. A real session is not measured.
 
+Setup also prints further rules, apart, in its one message and again when it ends: `git add` and `git commit`, the
+test and lint commands when they are plain words, the read-only `verify_record.py check` and `loop_git.py`, reading the
+plugin's folder, and reading and editing the project's planning folder. With them, code the agent wrote runs when the
+tests run, and commits and planning-file edits are made, without a question. The approval, every push and every `gh`
+command still ask. Estimated for one small task: about 9 to 16 questions with all the rules, about 40 with none. The
+rules are Claude Code's; their form on Windows is untried, and other agents have their own settings.
+
 ### `project_step.py`: the project's steps
 
 Run from the production repo, by the lead agent: the `project-lead` skill runs each step in your session, `run` as a
