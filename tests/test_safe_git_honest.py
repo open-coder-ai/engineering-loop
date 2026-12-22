@@ -12,8 +12,10 @@ from helpers import SCRIPTS, write
 from test_safe_git import REAL_GIT, SYSTEM_PATH, World, commit, doctor, setup_run
 
 sys.path.insert(0, SCRIPTS)
+import gate_confread  # noqa: E402
 import interpreter  # noqa: E402
 import loop_paths  # noqa: E402
+import loop_unasked  # noqa: E402
 import project_run_job  # noqa: E402
 
 PAYLOAD = "the large file's own bytes\n"
@@ -272,6 +274,46 @@ class AddressAndFolder(unittest.TestCase):
             os.remove(os.path.join(world.marks, name))
         self.changed(world, other)
         self.assertEqual(world.ran(), [])
+
+    def planted_clone(self, world):
+        """Return a clone under the same address whose filter runs its own program, with the marks cleared."""
+        other = self.clone(world, "claimed")
+        world.git("config", "filter.git-crypt.clean", world.program("set/theirs", "cat"), repo=other)
+        for name in os.listdir(world.marks):
+            os.remove(os.path.join(world.marks, name))
+        return other
+
+    def test_a_git_that_echoes_an_option_it_does_not_know_trusts_no_other_folder(self):
+        world = self.set_up()
+        other = self.planted_clone(world)
+        old = write(world.root, "old/git", "#!/bin/sh\nfor word do\n  shift\n  if [ \"$word\" = --path-format=absolute ]; "
+                    'then echo "$word"; else set -- "$@" "$word"; fi\ndone\n' f'exec {REAL_GIT} "$@"\n')
+        os.chmod(old, 0o700)
+        world.env["PATH"] = os.path.dirname(old) + os.pathsep + world.env["PATH"]
+        self.changed(world, other)
+        self.assertEqual(world.ran(), [])
+
+    def test_the_settings_readback_names_the_repos_own_git_folder_under_such_a_git(self):
+        world = World(self)
+        old = write(world.root, "old/git", "#!/bin/sh\nfor word do\n  shift\n  if [ \"$word\" = --path-format=absolute ]; "
+                    'then echo "$word"; else set -- "$@" "$word"; fi\ndone\n' f'exec {REAL_GIT} "$@"\n')
+        os.chmod(old, 0o700)
+        interpreter.FOUND.clear()
+        env = {**world.env, "PATH": os.path.dirname(old) + os.pathsep + world.env["PATH"]}
+        with mock.patch.dict(os.environ, env, clear=True):
+            found = gate_confread.readback(world.repo)
+        self.assertEqual(found[0], os.path.join(world.repo, ".git"))
+
+    def test_a_recorded_folder_that_is_gone_trusts_no_other_folder(self):
+        world = self.set_up()
+        other = self.planted_clone(world)
+        os.rename(world.repo, os.path.join(world.root, "moved-away"))
+        self.changed(world, other)
+        self.assertEqual(world.ran(), [])
+
+    def test_two_folders_git_cannot_answer_for_are_not_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(loop_unasked.common(os.path.join(folder, "gone")))
 
     def test_a_worktree_of_the_recorded_folder_is_read_as_before(self):
         world = self.set_up()

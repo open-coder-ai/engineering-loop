@@ -71,7 +71,8 @@ def trusted(repo):
         root = (saved.get(paths["key"]) or {}).get("root")
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         return ()
-    if any(entry.get("root") == top for entry in saved.values()) or root and common(root) == common(top):
+    shared = common(root) if root else None
+    if any(entry.get("root") == top for entry in saved.values()) or shared and shared == common(top):
         return True
     recorded = own_filters(root) if root else {}
     return tuple(name for name, lines in own_filters(top).items()
@@ -79,8 +80,13 @@ def trusted(repo):
 
 
 def common(folder):
-    """Return the git folder a work tree shares with its worktrees."""
-    return ask(folder, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout
+    """Return the real path of the git folder a work tree shares with its worktrees, or None when git does not say. No
+    --path-format: a git before 2.31 echoes it and exits 0, which would make any two folders answer alike."""
+    done = ask(folder, "rev-parse", "--git-common-dir")
+    found = done.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")
+    if done.returncode != 0 or not found or "\n" in found:
+        return None
+    return os.path.realpath(os.path.join(folder, found))
 
 
 def own_filters(folder):
