@@ -169,7 +169,7 @@
   "test_gate_plain_work": 180.4,
   "test_gate_plugin_holes": 3.0,
   "test_gate_plugin_reach": 9.7,
-  "test_gate_plugin_root": 5.5,
+  "test_gate_plugin_root": 5.9,
   "test_gate_plugin_script_run": 28.6,
   "test_gate_plugin_subcommand": 3.0,
   "test_gate_poll": 18.1,
@@ -407,7 +407,7 @@
   "test_quick_path": 4.5,
   "test_quick_record": 14.4,
   "test_quick_run": 15.1,
-  "test_quick_runs": 99.9,
+  "test_quick_runs": 100.3,
   "test_quick_seal": 27.5,
   "test_quick_seal_calls": 27.4,
   "test_quick_seal_form": 21.3,
@@ -9484,6 +9484,8 @@
   "test_gate_braces.Judged.test_a_long_word_full_of_braces_is_judged_in_time": 0.423,
   "test_gate_braces.Judged.test_a_word_bash_makes_by_passing_over_a_brace_is_judged": 0.287,
   "test_gate_separators.Separators.test_a_separator_of_a_text_tool_is_not_a_folder": 4.877,
-  "test_gate_separators.Separators.test_a_slash_as_a_file_or_to_another_program_is_still_the_root": 5.446
+  "test_gate_separators.Separators.test_a_slash_as_a_file_or_to_another_program_is_still_the_root": 5.446,
+  "test_quick_runs.Runs.test_a_cell_that_cites_no_file_is_passed_over": 0.352,
+  "test_gate_plugin_root.PluginRoot.test_a_subcommand_from_the_stages_table_is_no_file_when_run_from_the_plugin_folder": 0.374
  }
 }
