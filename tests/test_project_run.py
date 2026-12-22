@@ -571,12 +571,13 @@ class Unit(unittest.TestCase):
                 return 1
             kernel.GetExitCodeProcess.side_effect = exit_code_of
             with self.subTest(exit_code=exit_code), mock.patch.object(project_run.os, "name", "nt"), \
-                    mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+                    mock.patch.object(ctypes, "WinDLL", mock.Mock(return_value=kernel), create=True):
                 self.assertIs(project_run.alive(4242), expected)
                 kernel.CloseHandle.assert_called_once_with(7)
-        kernel.OpenProcess.return_value = 0  # no such process
+        kernel.OpenProcess.return_value = 0  # no such process: error 87, invalid parameter
         with mock.patch.object(project_run.os, "name", "nt"), \
-                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+                mock.patch.object(ctypes, "get_last_error", return_value=87, create=True), \
+                mock.patch.object(ctypes, "WinDLL", mock.Mock(return_value=kernel), create=True):
             self.assertFalse(project_run.alive(4242))
 
     def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):

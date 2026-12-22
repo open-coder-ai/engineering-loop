@@ -4,6 +4,7 @@ settle how Windows itself answers."""
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -23,6 +24,7 @@ import interpreter  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_hookio  # noqa: E402
 import loop_paths  # noqa: E402
+import loop_paths_wincalls  # noqa: E402
 import onboard_doctor  # noqa: E402
 import onboard_project  # noqa: E402
 import preflight_agent  # noqa: E402
@@ -99,7 +101,7 @@ class Lock(StateGateBase):
         self.assertEqual((len(refused), self.calls()), (2, 2))
 
     def test_on_windows_a_holder_that_is_gone_is_seen_as_gone_and_a_running_one_is_not(self):
-        with mock.patch("project_run_job.alive_windows", lambda pid: pid == 4321), \
+        with mock.patch("loop_paths_wincalls.alive_windows", lambda pid: pid == 4321), \
                 mock.patch.object(gate_hooks_lock.os, "name", "nt"):
             found = [gate_hooks_lock.holder_gone(holder) for holder in ("99999:a", "4321:a", "someone", "0:a",
                                                                           "99999999999999:a")]
@@ -127,6 +129,38 @@ class Lock(StateGateBase):
                 mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             gate_hooks.mark_hook_seen(self.repo)
         self.assertIn("hook call not counted", err.getvalue())
+
+
+class Holder(unittest.TestCase):
+    """The process check behind the lock: kept in a default install, and gone only when Windows says so."""
+
+    def asked(self, handle, error=0):
+        """Return alive_windows' answer for a kernel that gives this handle and this last error."""
+        kernel = mock.Mock()
+        kernel.OpenProcess.return_value = handle
+        kernel.GetExitCodeProcess.return_value = 0  # a handle whose exit code cannot be read
+        with mock.patch("ctypes.WinDLL", create=True, return_value=kernel) as loaded, \
+                mock.patch("ctypes.get_last_error", create=True, return_value=error):
+            found = loop_paths_wincalls.alive_windows(4321)
+        loaded.assert_called_once_with("kernel32", use_last_error=True)
+        return found
+
+    def test_only_an_invalid_parameter_says_there_is_no_such_process(self):
+        self.assertEqual([self.asked(None, error) for error in (5, 87, 1008)], [True, False, True])
+        self.assertTrue(self.asked(77))
+
+    def test_the_lock_modules_import_no_file_a_default_install_may_leave_out(self):
+        listed = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_addon_files.json")
+        left_out = ["scripts/project_run_job.py"]  # the list arrives with the change that lets an install drop them
+        if os.path.exists(listed):
+            with open(listed, encoding="utf-8") as handle:
+                left_out += json.load(handle)["files"]
+        stems = {os.path.splitext(os.path.basename(name))[0] for name in left_out if name.endswith(".py")}
+        for module in ("loop_paths_lock", "gate_hooks_lock", "loop_paths_wincalls"):
+            with open(os.path.join(SCRIPTS, module + ".py"), encoding="utf-8") as handle:
+                lines = re.findall(r"^\s*(?:from\s+(\w+)\s+import|import\s+([\w ,]+))", handle.read(), re.MULTILINE)
+            imported = {name.split()[0] for line in lines for part in line for name in part.split(",") if name.strip()}
+            self.assertEqual(sorted(imported & stems), [], module)
 
 
 class Printed(StateGateBase):
