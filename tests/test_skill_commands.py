@@ -18,6 +18,7 @@ HELPERS = {
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
+    "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
     "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
     "quick_ship.py",

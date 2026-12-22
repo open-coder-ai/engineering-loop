@@ -20,6 +20,7 @@ test_e2e_run
 test_el_size
 test_file_tools_gate
 test_finding_check
+test_first_use
 test_folder_mode_e2e
 test_folder_scripts
 test_gate_a4
