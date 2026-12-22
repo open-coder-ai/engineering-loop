@@ -38,6 +38,7 @@ test_project_close_finish
 test_quick_record
 test_quick_run
 test_quick_seal
+test_quick_seal_hand
 test_run_log_background
 test_run_log_hook
 test_run_render

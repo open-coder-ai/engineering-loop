@@ -16,6 +16,7 @@ from loop_md import read_text, stop
 from verify_record_base import CannotJudge
 
 FULL_PATH_ADVICE = re.compile(r"\s*Fix it through the plan stage[^\n]*")
+FAILED_ROW = "is 'fail' in verify.md"  # the record check's words for a requirement the verifier marked fail
 
 
 def record_task(ctx):
@@ -114,11 +115,6 @@ def verify_fail(ctx, why):
     return 1
 
 
-def failed_row(out):
-    """Say whether the record's check refused a requirement the verifier marked fail."""
-    return "is 'fail' in verify.md" in out
-
-
 def seal(args):
     """Seal by hand what the verifier of the last `verify` wrote: only for a run whose agents no hook sees."""
     ctx = context.load(args.repo)
@@ -147,7 +143,7 @@ def sealed(args):
         stop(f"verified: {unsealed[0]}")
     code, out = context.run("verify_record.py", "check", ctx.spec, "--pr", repo=ctx.repo)
     print(FULL_PATH_ADVICE.sub("", out).strip())
-    if code and failed_row(out):
+    if code and FAILED_ROW in out:
         return verify_fail(ctx, "verify: a requirement failed")
     if code:
         stop(f"a refused table is not repaired: {context.stage_command('verify')} (a fresh verifier), unless the line "

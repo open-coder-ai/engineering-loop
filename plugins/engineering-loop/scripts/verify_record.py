@@ -52,6 +52,7 @@ def main(argv=None):
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")
     chk.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     chk.add_argument("--pr", action="store_true", help="also refuse a fail; cannot tell may open a pull request")
+    chk.add_argument("--form", action="store_true", help="the table's form alone: no seal, staleness or result")
     sel = commands.add_parser("seal", help="after the verifier wrote verify.md: bind its table into the stamp line")
     sel.add_argument("spec_dir", help="the spec folder in the specs repo")
     stp = commands.add_parser("stamp", help="print the header line verify.md must carry for the current candidate")
@@ -97,7 +98,8 @@ def main(argv=None):
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
             return 0
-        found = findings(args.spec_dir, args.repo, args.merge, args.pr)
+        found = problems(args.spec_dir, args.repo) if args.form else \
+            findings(args.spec_dir, args.repo, args.merge, args.pr)
     except (CannotCheck, CannotJudge) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

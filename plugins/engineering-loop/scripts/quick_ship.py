@@ -147,7 +147,7 @@ def ship(args):
         return 1
     code, out = context.run("loop_gate.py", "check", "pr", "--repo", ctx.repo, repo=ctx.repo)
     print(quick_close.FULL_PATH_ADVICE.sub("", out).strip())
-    if code and quick_close.failed_row(out):
+    if code and quick_close.FAILED_ROW in out:
         return quick_close.verify_fail(ctx, "verify: a requirement failed")
     if code:
         stop("fix what the gate refused; `verified:` means run verify again, never edit the record")

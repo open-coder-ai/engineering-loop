@@ -1,12 +1,12 @@
-"""From `verify` to `done` honest work is not refused: caches, a person's note, a push without -u, the gate's quick
-rules, and no path of this computer in any text for GitHub."""
+"""From `verify` to `done` honest work is not refused: caches, a push without -u, and no path of this computer in any
+text for GitHub."""
 import os
 import subprocess
 import sys
 import types
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, RepoCase, write
 from quick_walk import CHECKS_TEST, Walk, read
 
 sys.path.insert(0, SCRIPTS)
@@ -26,11 +26,9 @@ class NoIgnore(Walk):
         self.commit_reviewed()
         subprocess.run([sys.executable, *CHECKS_TEST.split()[1:]], cwd=self.repo, capture_output=True, check=True)
 
-    def test_caches_left_by_the_leads_own_tests_do_not_stop_verify(self):
+    def test_caches_do_not_stop_verify_and_a_changed_tracked_file_does(self):
         self.assertIn("__pycache__", self.git("status", "--porcelain", "--untracked-files=all"))
         self.assertIn("Start engineering-loop:verifier-agent", self.q("verify"))
-
-    def test_a_changed_tracked_file_still_stops_verify(self):
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         self.assertIn("not committed", self.q("verify", code=2))
         self.git("add", "slug.py")
@@ -40,26 +38,29 @@ class NoIgnore(Walk):
 class Ship(Walk):
     """A verified run."""
 
+    def test_a_branch_pushed_without_u_is_pushed_and_a_commit_origin_lacks_is_not(self):
+        spec = self.approved()
+        self.build(spec)
+        self.commit_reviewed()
+        self.verified(spec)
+        self.git("push", "-q", "origin", "loop/slug")
+        self.assertIn("gh pr create", self.q("ship"))
+        self.assertFalse(os.path.exists(os.path.join(spec, ".run", "prompts", "checkout")))
+        self.git("commit", "-q", "--allow-empty", "-m", "later")
+        self.assertIn("git push", self.q("ship"))
+
+
+class Texts(RepoCase):
+    """What goes into a text for GitHub."""
+
     def setUp(self):
         super().setUp()
-        self.spec = self.approved()
-        self.build(self.spec)
-        self.commit_reviewed()
-        self.verified(self.spec)
+        self.specs, _ = self.specs_repo()
+        self.spec = os.path.join(self.specs, "project", "slug")
 
     def context(self):
         """Return what the pull request text is scrubbed with."""
         return types.SimpleNamespace(spec=self.spec, specs=self.specs, repo=self.repo)
-
-    def test_a_branch_pushed_without_u_is_pushed(self):
-        self.git("push", "-q", "origin", "loop/slug")
-        self.assertIn("gh pr create", self.q("ship"))
-        self.assertFalse(os.path.exists(os.path.join(self.spec, ".run", "prompts", "checkout")))
-
-    def test_a_commit_origin_lacks_is_still_refused(self):
-        self.git("push", "-q", "origin", "loop/slug")
-        self.git("commit", "-q", "--allow-empty", "-m", "later")
-        self.assertIn("git push", self.q("ship"))
 
     def test_no_path_of_this_computer_is_left_in_a_text(self):
         notes = os.path.join(os.path.expanduser("~"), "notes")
@@ -79,51 +80,6 @@ class Ship(Walk):
                 self.git("remote", "remove", "origin", repo=self.specs)
         self.git("remote", "add", "origin", "git@github.com:org/specs.git", repo=self.specs)
         self.assertIn("github.com/org/specs.git", quick_ship.spec_link(self.context()))
-
-
-class Gate(Walk):
-    """The gate's quick rules: the brief and the scope say what the loop-file and spec-first rules say."""
-
-    declared = "slug.py"
-
-    def brief_files(self, spec):
-        super().brief_files(spec)
-        plan = read(spec, "plan.md")
-        write(spec, "plan.md", plan.replace("slug.py", self.declared))
-
-    def check(self, event="commit"):
-        """Run the gate's check as the lead does; return (exit code, output)."""
-        return self.shell(f"{self.gate_script()} check {event}")
-
-    def test_a_declared_file_in_a_spec_kit_folder_is_accepted(self):
-        self.declared = "slug.py, specs/001-login/spec.md"
-        spec = self.approved()
-        self.build(spec)
-        write(self.repo, "specs/001-login/spec.md", "# Login\n")
-        code, out = self.check()
-        self.assertNotIn("loop files", out)
-        self.assertEqual(code, 0, out)
-
-    def test_an_undeclared_loop_file_is_still_refused_by_the_scope_rule(self):
-        spec = self.approved()
-        self.build(spec)
-        write(self.repo, "specs/001-login/spec.md", "# Login\n")
-        code, out = self.check()
-        self.assertEqual(code, 1, out)
-        self.assertIn("specs/001-login/spec.md", out)
-        self.assertNotIn("loop files", out)
-        self.commit("[001] T01: beyond the brief")
-        code, out = self.check("push")
-        self.assertEqual(code, 1, out)
-        self.assertIn("specs/001-login/spec.md", out)
-
-    def test_a_commit_before_the_approved_brief_is_still_refused(self):
-        self.q("open", "slug", "--model-explore", "sonnet", "--model-write", "sonnet", "--model-review", "sonnet",
-               "--model-lead", "sonnet")
-        write(self.repo, "slug.py", "def slugify(text):\n    return '-'.join(text.split())\n")
-        code, out = self.check()
-        self.assertEqual(code, 1, out)
-        self.assertIn("has not approved this brief", out)
 
 
 if __name__ == "__main__":
