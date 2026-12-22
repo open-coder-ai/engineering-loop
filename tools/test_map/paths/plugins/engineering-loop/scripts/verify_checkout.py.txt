@@ -15,6 +15,7 @@ test_skill_commands
 test_special_git_files
 test_specs_hooks
 test_verify_checkout
+test_verify_checkout_ignored
 test_verify_checkout_windows
 test_verify_checkouts_p5c
 test_verify_fix_checkout

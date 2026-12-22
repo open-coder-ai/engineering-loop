@@ -7,7 +7,8 @@ import check_sizing
 import check_tests_locked
 import loop_paths
 from loop_md import copies_wording, requirement_rows, section, table_rows
-from verify_record_base import COMMAND, FILE, MAX_ROWS, RESULTS, TooManyRows, header, quoted, read
+from verify_record_base import COMMAND, FILE, MAX_ROWS, TooManyRows, header, quoted, read
+from verify_record_command import result_word, rust_inline, unproven
 from verify_record_git import tracked_index
 from verify_record_ran import ran_verdict
 from verify_record_table import rows
@@ -49,7 +50,7 @@ def names_evidence(cell, repo, rev="HEAD", index=None, locked=()):
                      and looks_like_test(path)]  # a dotted test id names a test module, never any file by its stem
         if found and (not locked or any(path in locked or looks_like_test(path) for path in found)):
             return True
-    return False
+    return rust_inline(cell, repo, rev, paths)
 
 
 def project_rule_problems(verify):
@@ -109,20 +110,18 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     found += [f"verify.md: {quoted(cells[0])} copies the spec's wording; leave that cell '-' and name it by ID only"
               for cells in table if cells[0] in wording and copies_wording(wording[cells[0]], cells[:2])]
     for cells in table:
-        req_id, tests, result, reason = quoted(cells[0]), cells[2], cells[5].lower(), cells[6]
-        if result not in RESULTS:
+        req_id, tests, result, reason = quoted(cells[0]), cells[2], result_word(cells[5]), cells[6]
+        if result is None:
             found.append(f"verify.md: {req_id} result is '{quoted(cells[5])}'; "
                          "it must be exactly pass, fail or cannot tell.")
         elif result == "pass" and not names_evidence(tests, repo, rev, index, locked):
             found.append(
                 f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
-                f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
-                "cell with 'command:' when the requirement was proven by running the program. "
-                "With a tests lock, the file must be a locked one or a test file."
-            )
-        elif result == "pass" and ran_verdict(cells[3]):
-            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quoted(cells[3])}'; "
-                         f"{ran_verdict(cells[3])}.")
+                f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the cell "
+                "with 'command:' when the requirement was proven by running the program. With a tests lock, the file "
+                "must be a locked one or a test file.")
+        elif result == "pass" and (why := unproven(spec_dir, cells[0], tests, cells[3])):
+            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quoted(cells[3])}'; {why}.")
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
     if os.path.exists(os.path.join(spec_dir, loop_paths.ITEM)):

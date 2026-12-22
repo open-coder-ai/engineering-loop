@@ -40,11 +40,11 @@ def build_label(path):
     return path
 
 
-def compiled_without_source(path, tracked, built=()):
+def compiled_without_source(path, tracked, built=(), ignored=()):
     """Say whether an untracked path is a .pyc outside __pycache__, or one with no .py of its module beside it.
 
     The .py is a tracked file, or an untracked one in `built` (the untracked paths that are build output), as a
-    verifier's scratch copy under build/scratch is.
+    verifier's scratch copy under build/scratch is, or one in `ignored`, as a generated version file is.
     """
     parts = path.replace("\\", "/").split("/")
     if "__pycache__" not in parts and not path.endswith(PYC):
@@ -52,4 +52,4 @@ def compiled_without_source(path, tracked, built=()):
     if len(parts) < 2 or parts[-2] != "__pycache__" or not parts[-1].endswith(PYC):
         return True
     source = "/".join([*parts[:-2], parts[-1].split(".")[0] + ".py"])
-    return source not in tracked and not (source in built and is_build_output(source))
+    return source not in tracked and not (source in built and (is_build_output(source) or source in ignored))
