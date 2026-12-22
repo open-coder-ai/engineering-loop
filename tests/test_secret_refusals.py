@@ -9,7 +9,7 @@ import gate_base  # noqa: E402
 from guard_checks.base import ChangedFile  # noqa: E402
 from guard_checks.secrets import secret_file_name, secret_pattern  # noqa: E402
 
-WAY_OUT = "a person may commit (such a file|it) themselves, or it gets a name not on the list"
+WAY_OUT = "a person may commit (one outside the loop|it themselves), or it gets a name not on the list"
 
 
 class NameRefused(unittest.TestCase):
