@@ -25,16 +25,10 @@ from verify_record_table import results_findings, seal
 
 def findings(spec_dir, repo, merge=False, pull_request=False, rev="HEAD"):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
-    commit = head(repo, rev)
+    head(repo, rev)
     found = problems(spec_dir, repo, rev)
     if found:
         return found
-    import quick_record  # here, not at the top: see main
-    if quick_record.is_quick(spec_dir):
-        import quick_seal
-        found = quick_seal.findings(spec_dir, commit)
-        if found:
-            return found
     found = stale(spec_dir, repo, rev) + repeat_findings(spec_dir, repo, rev)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
@@ -94,14 +88,12 @@ def main(argv=None):
         return verify_folder.run(args)
     try:
         if args.command == "seal":
-            import quick_record  # not at the top: the quick modules import the gate, which imports this
-            if quick_record.is_quick(args.spec_dir):
-                import quick_seal
-                line, why = quick_seal.hand(args.spec_dir)
-            else:
-                line, why = seal(args.spec_dir), None
-            print(f"REFUSED: {why}" if why else line)
-            return 1 if why else 0
+            if os.path.exists(os.path.join(args.spec_dir, ".run", "critic-review.json")):  # a quick run
+                print("REFUSED: a quick run's table is sealed by the verifier's return (where no hook sees it: the "
+                      "quick path's `seal` command)")
+                return 1
+            print(seal(args.spec_dir))
+            return 0
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
             return 0

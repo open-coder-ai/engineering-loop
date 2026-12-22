@@ -43,9 +43,9 @@ class Sealing(Walk):
         return self.shell(shlex.join(["python3", os.path.join(SCRIPTS, "verify_record.py"), *words]))
 
     def refused(self, says="changed after its table was sealed"):
-        """Assert `sealed` and the record's check refuse the table."""
+        """Assert `sealed` and the gate's pull request check refuse the table."""
         self.assertIn(says, self.q("sealed", code=2))
-        self.assertEqual(self.record("check", self.spec, "--repo", self.repo)[0], 1)
+        self.assertIn(says, self.shell(f"{self.gate_script()} check pr")[1])
 
     def test_a_failed_row_rewritten_to_pass_is_not_sealed_again(self):
         self.verifier(fail=("R2",))
@@ -54,6 +54,7 @@ class Sealing(Walk):
         self.refused()
         code, said = self.record("seal", self.spec)
         self.assertEqual(code, 1, said)
+        self.assertIn("REFUSED", self.q("seal", code=2))
         self.refused()
 
     def test_an_edit_after_verify_stops_ship_and_no_hand_seal_cures_it(self):
@@ -62,7 +63,8 @@ class Sealing(Walk):
         write(self.spec, "verify.md", text)
         self.run_printed(self.q("ship"), "git push")
         self.assertIn("changed after its table was sealed", self.q("ship", code=2))
-        self.assertIn("only the verifier's return seals", self.record("seal", self.spec)[1])
+        self.assertIn("sealed by the verifier's return", self.record("seal", self.spec)[1])
+        self.assertIn("only the verifier's return seals", self.q("seal", code=2))
         self.assertNotIn("gh pr create", self.q("ship", code=2))
 
     def test_a_second_return_and_a_second_verifier_call_seal_nothing(self):
@@ -98,7 +100,8 @@ class Sealing(Walk):
         out = self.q("verify")
         write(self.spec, "verify.md", self.table(self.spec))
         self.agent(out, "verifier-agent", "written")
-        self.assertIn("verify.md", self.q("sealed", code=2))
+        self.refused("did not see the verifier")
+        self.assertFalse(os.path.exists(os.path.join(self.spec, "verify.md")))
 
     def test_an_edited_inputs_file_seals_nothing(self):
         out = self.q("verify")
@@ -155,15 +158,12 @@ class NoHook(Walk):
         self.commit_reviewed()
         out = self.q("verify")
         self.agent(out, "verifier-agent", work=lambda _: write(spec, "verify.md", self.table(spec, fail=("R2",))))
-        self.assertIn("run `verify_record.py seal", self.q("sealed", code=2))
-        line = shlex.join(["python3", os.path.join(SCRIPTS, "verify_record.py"), "seal", spec])
-        self.assertEqual(self.shell(line)[0], 0)
+        self.assertIn("run the `seal` command once", self.q("sealed", code=2))
+        self.q("seal")
         self.q("sealed", code=1)
         text = read(spec, "verify.md").replace("| fail | the test does not show it |", "| pass |  |")
         write(spec, "verify.md", text)
-        code, said = self.shell(line)
-        self.assertEqual(code, 1, said)
-        self.assertIn("sealed once already", said)
+        self.assertIn("sealed once already", self.q("seal", code=2))
         self.assertIn("changed after its table was sealed", self.q("sealed", code=2))
 
 

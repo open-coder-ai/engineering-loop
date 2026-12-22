@@ -14,7 +14,7 @@ from verify_record_base import CannotJudge, text_sha256
 from verify_record_table import seal
 
 KEY = "quick_seal"  # a key of the record in the loop's home, where the gate refuses every session a write
-AGAIN = "run `quick_step.py verify` again and start the verifier agent it prints"
+AGAIN = "run the `verify` command again and start the verifier agent it prints"
 
 
 def held(spec_dir):
@@ -98,10 +98,10 @@ def findings(spec_dir, commit):
         if record.get("hooked"):
             return ["no seal: the hook did not see the verifier of the last verify run return (another prompt, the "
                     f"background, a crash); {AGAIN}, in the foreground."]
-        return ["no seal: no hook saw this run's agents. After the verifier returned, run `verify_record.py seal "
-                "[spec-folder]` once. A hand seal shows no change after it, not who wrote the table."]
+        return ["no seal: no hook saw this run's agents. After the verifier returned, run the `seal` command once. "
+                "A hand seal shows no change after it, not who wrote the table."]
     if record["sealed"] != text_sha256(os.path.join(spec_dir, "verify.md")):
         return [f"verify.md changed after its table was sealed; nothing seals it again: {AGAIN}."]
     if not record.get("clean"):
-        return ["the verify checkout was not judged; run `quick_step.py sealed`."]
+        return ["the verify checkout was not judged; run the `sealed` command."]
     return []

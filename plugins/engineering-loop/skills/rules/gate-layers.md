@@ -190,11 +190,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
   files say the same, so a loop file the plan declares may be committed. A branch pushed without `-u` counts as pushed
   when `origin/loop/[name]` is at the commit.
 - **The quick run's results seal.** The Agent hook seals `verify.md` when the call `verify` printed returns, and keeps
-  its hash in the loop's home (`quick_seal`); `sealed`, the gate and `verify_record.py check` refuse any other text, and
-  nothing seals it again before the next `verify`. A command that runs `run_log_hook.py` is refused. Not seen: an edit
+  its hash in the loop's home (`quick_seal`); `sealed` and the gate refuse any other text, `verify_record.py seal` is
+  refused on a quick run, and nothing seals it again before the next `verify`. A command that runs `run_log_hook.py` is refused. Not seen: an edit
   made while the verifier still runs is sealed with its table; an interpreter that calls the plugin's code or writes
-  the loop's home; a tool whose Agent calls no hook sees, where the lead seals by hand once for each `verify`, so
-  the seal shows no change after that and not who wrote the table; a lead there can also write the table itself.
+  the loop's home; a tool whose Agent calls no hook sees, where the lead seals by hand (`quick_step.py seal`) once for each
+  `verify`, so the seal shows no change after that and not who wrote the table; a lead there can also write the table itself.
   A hooked tool whose verifier runs in the background gets no seal.
 - **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,

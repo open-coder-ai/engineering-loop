@@ -85,13 +85,14 @@ class QuickCase(closing.CloseReviewGate):
         code, out = self.approve(env=self.grant())
         self.assertEqual(code, 0, out)
 
-    def verify(self, *args):
-        """Verify as `quick_step.py verify` and `sealed` do on a run no hook saw: a cycle, a hand seal, a judged
-        checkout."""
+    def verify(self, text=base.VERIFY):
+        """Verify as `quick_step.py` does on a run no hook saw: a cycle, a hand seal, a judged checkout."""
+        code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, err)
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
             quick_seal.cycle(self.spec, self.git("rev-parse", "HEAD"), "prompt", os.path.join(self.spec, "spec.md"))
-        with mock.patch.dict(self.env, {}), mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
-            super().verify(*args)
+            write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
+            self.assertIsNone(quick_seal.hand(self.spec)[1])
             quick_seal.note(self.spec, clean=True)
 
     def built(self, auth=False):

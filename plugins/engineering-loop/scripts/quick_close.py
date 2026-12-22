@@ -1,4 +1,4 @@
-"""The quick path's verify stage: verify and sealed (reached through quick_step.py).
+"""The quick path's verify stage: verify, seal and sealed (reached through quick_step.py).
 
 The record's own scripts do the work (verify_checkout, verify_record); these commands run them in order, build the
 verifier's prompt and stop on anything that is not a pass. The Agent hook seals the table (quick_seal).
@@ -13,6 +13,7 @@ import quick_prompt
 import quick_seal
 from gate_base import git
 from loop_md import read_text, stop
+from verify_record_base import CannotJudge
 
 FULL_PATH_ADVICE = re.compile(r"\s*Fix it through the plan stage[^\n]*")
 
@@ -118,6 +119,19 @@ def failed_row(out):
     return "is 'fail' in verify.md" in out
 
 
+def seal(args):
+    """Seal by hand what the verifier of the last `verify` wrote: only for a run whose agents no hook sees."""
+    ctx = context.load(args.repo)
+    try:
+        line, why = quick_seal.hand(ctx.spec)
+    except CannotJudge as error:
+        line, why = None, str(error)
+    if why:
+        stop(f"REFUSED: {why}")
+    print(f"{line}\nthen: {context.stage_command('sealed')}")
+    return 0
+
+
 def sealed(args):
     """After the verifier: the checkout is unchanged and the sealed table holds; commit verify.md."""
     ctx = context.load(args.repo)
@@ -128,6 +142,9 @@ def sealed(args):
         if code:
             stop("setup or tests changed candidate files: discard this result, keep the checkout, run verify again")
         quick_seal.note(ctx.spec, clean=True)
+    unsealed = quick_seal.findings(ctx.spec, context.head(ctx.repo))
+    if unsealed:
+        stop(f"verified: {unsealed[0]}")
     code, out = context.run("verify_record.py", "check", ctx.spec, "--pr", repo=ctx.repo)
     print(FULL_PATH_ADVICE.sub("", out).strip())
     if code and failed_row(out):

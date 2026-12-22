@@ -10,9 +10,9 @@ HOOK_CALL_REFUSAL = ("loop_gate.py hook is run by the app before a tool call, wi
                      "use loop_gate.py check.")
 
 
-AGENT_HOOK_REFUSAL = ("run_log_hook.py is run by the app around an Agent call, with the call as its input: a command "
+AGENT_HOOK_REFUSAL = ("the Agent hook is run by the app around an Agent call, with the call as its input: a command "
                       "that runs it could seal a verifier's table no verifier returned. Start the agent; to record a "
-                      "run by hand, use collect_run_summary.py.")
+                      "run by hand, use the run summary's begin and end.")
 
 
 LINK_REFUSAL = ("loop settings: loop_paths.py set changes which specs folder, or which folder name in it, this repo's "
