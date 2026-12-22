@@ -13,6 +13,7 @@ test_loop_paths_nits_b
 test_no_git
 test_person_step
 test_project_step_layout2
+test_safe_git_honest
 test_skill_commands
 test_skills_followable
 test_special_git_files
