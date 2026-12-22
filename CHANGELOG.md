@@ -21,8 +21,13 @@ Version 0.3.129.
   cache folders. `--log` must sit in a spec folder's `.run/handoff`; a failed tail no longer hides the command's exit
   code; a command killed by a signal exits 128 plus the signal.
 
-Version 0.3.127.
+Version 0.3.128.
 
+- A standalone dry run no longer refuses the verifier's steps after `dry_run.py exec verify_checkout.py prepare`: the
+  checkout is now recorded in the person's loop home, where the hand-driven session's gate hook and a direct
+  `run_in_checkout.py` look, and `exec` copies it into the sandbox's for the other scripts. `prepare` finds the
+  sandbox's specs repo and bare origin from the record `start` keeps. `exec loop_gate.py check` reads the same home, so
+  a run log deleted after a close review was begun is refused there too.
 - A standalone dry run no longer stops at the build commit with "no specs repo is set": a session driven by hand reads
   the person's loop home, so it now takes the sandbox's specs repo from the record `start` keeps there. Where the gate
   still finds no specs repo, its refusal says what the person runs to set one. That gate also holds a sandbox run

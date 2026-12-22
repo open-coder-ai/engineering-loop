@@ -3,6 +3,7 @@ test_check_coverage_plan_values
 test_check_coverage_rollback
 test_check_coverage_task_ids
 test_dry_run_layout2
+test_dry_run_walk
 test_e2e_run
 test_el_size
 test_figure

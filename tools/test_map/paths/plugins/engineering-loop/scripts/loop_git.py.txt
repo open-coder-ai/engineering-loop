@@ -1,5 +1,6 @@
 test_command_census
 test_dry_run_strict
+test_dry_run_walk
 test_git_routing
 test_guard_blobs_pipes
 test_guard_safety

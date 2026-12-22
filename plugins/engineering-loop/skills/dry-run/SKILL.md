@@ -28,7 +28,8 @@ sandbox's only remote is a bare repository on this disk.
    another folder, so never set it. Run each script of the plugin that the run and ship skills name as
    `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" exec [script.py] [its words]` (for example `exec loop_paths.py
    show`, `exec loop_features.py add --name [feature] --split single`): `exec` gives that script the sandbox's own
-   loop home, only for a sandbox `start` made, and nothing else changes. `exec` runs no person's step (it refuses `check_backlog.py approve`, `project_run.py accept` and the rest),
+   loop home, only for a sandbox `start` made, and nothing else changes; `verify_checkout.py`, `run_in_checkout.py`
+   and `loop_gate.py` it runs with your own loop home, where your hook and a direct call look. `exec` runs no person's step (it refuses `check_backlog.py approve`, `project_run.py accept` and the rest),
    nothing outside the sandbox (its folder, and every path it is given), and no option that hands a step a command.
 3. **Run the loop.** Follow the `engineering-loop:run` skill for that use case with `--no-questions` and
    `--pr-only`: reserve, spec, plan, build, verify. Skip nothing and shorten nothing because this is a dry run;
