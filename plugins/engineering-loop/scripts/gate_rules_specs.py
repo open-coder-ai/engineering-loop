@@ -4,7 +4,7 @@ import os
 import re
 
 import loop_paths
-import project_verify
+import gate_has_project
 from gate_base import CannotCheck, git, names
 
 
@@ -39,6 +39,7 @@ def rule_final_pr2(repo, paths, branch):
     split = os.path.join(paths["folder"], branch.split("/", 1)[1])
     if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
         return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
+    project_verify = gate_has_project.load("project_verify")
     try:
         found = project_verify.findings(split, repo)
         wrong = project_verify.read_status(split)["branch"] != branch

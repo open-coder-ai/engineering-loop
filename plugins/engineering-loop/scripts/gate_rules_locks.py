@@ -5,7 +5,7 @@ import subprocess
 
 import check_tests_locked
 import loop_paths
-import project_unpark
+import gate_has_project
 from gate_base import CannotCheck, git, names
 
 
@@ -182,6 +182,7 @@ def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
         raise CannotCheck("the project tests lock could not be checked") from error
     edits = [name for name in edits if name not in same]
     commit = (git(repo, "rev-parse", head or "HEAD", check=False) or "").strip() if edits and unparked else ""
+    project_unpark = gate_has_project.load("project_unpark") if commit else None
     if commit and project_unpark.accepted(folder, commit):
         edits = project_unpark.uncovered(folder, commit, edits, repo)  # only what the accepted lock approves
     return [f"tests locked: {line}." for line in found] + [

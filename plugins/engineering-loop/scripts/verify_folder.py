@@ -17,7 +17,7 @@ import time
 import unicodedata
 
 import folder_backend
-import gate_snapshot
+import gate_has_project
 import loop_paths
 import verify_folder_scan
 
@@ -265,8 +265,8 @@ def findings(spec_dir, folder, merge, anchor=None, skip=()):
     import verify_record
     real, state = loop_paths.folder_state(folder)
     entries, newest = covered(state, anchor)
-    lost = (gate_snapshot.unreadable_lines(entries[newest - 1][1])  # the stage-end check: never clean, per file
-            + gate_snapshot.swapped_lines(real, state, entries, newest))
+    snapshot = gate_has_project.load("gate_snapshot")  # the stage-end check: never clean, per file
+    lost = snapshot.unreadable_lines(entries[newest - 1][1]) + snapshot.swapped_lines(real, state, entries, newest)
     if lost:
         raise Cannot("; ".join(lost[:10]))
     found = [item for item in verify_record.problems(spec_dir) if not item.startswith("verify.md: 'Commit verified:'")]
