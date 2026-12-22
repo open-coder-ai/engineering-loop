@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.131.
+Version 0.3.132.
 
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
   lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
@@ -19,9 +19,10 @@ Version 0.3.131.
   takes a person's step. On a quick run the Agent hook saves what a read-only agent returns, so the lead does not type
   it again; a refused or missing reply is never read as a clean result.
 - Fix: `check_backlog.py approve` refused every quick brief in a reserved feature folder, because the folder holds
-  `feature.md`. A folder that `quick_record.py start` recorded is now taken as a brief.
-- Fix: on a quick run the writer agent's start was not recorded or budget-checked: it runs before `spec.md`, in a
-  feature folder named for the feature. The run-log hook now takes a folder with `feature.md` as a spec folder.
+  `feature.md`. A feature folder of a single split that `quick_record.py start` recorded is now taken as a
+  brief.
+- Fix: since 0.3.129, a quick run in a named folder did not record its writer agent: it runs before `spec.md`, so
+  the budget did not count it. The run-log hook now takes a folder with `feature.md` as a spec folder.
 
 Version 0.3.130.
 

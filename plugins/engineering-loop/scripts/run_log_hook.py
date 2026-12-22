@@ -200,8 +200,8 @@ def main(argv=None, stdin=None):
         if fields["stage"] not in log.STAGES:
             return notice(f"{label} run-log: stage {fields['stage']!r} is not one of {', '.join(log.STAGES)}")
         if not spec_folder(fields["spec"]):
-            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json, "
-                          "no number in its name); not recorded")
+            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md, item.json or "
+                          "feature.md, and no number in its name); not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:

@@ -89,14 +89,19 @@ class FeatureFolder(unittest.TestCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.addCleanup(home.cleanup)
+        feature = os.path.join(folder.name, "greet")
         for name in ("spec.md", "plan.md", ".run/critic-review.json", "feature.md"):
-            write(folder.name, name, "{}")
+            write(feature, name, "{}")
+        write(folder.name, "split.md", "kind: single\n")
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home.name}):
-            self.assertFalse(quick_record.is_brief(folder.name))
-            quick_record.save(folder.name, quick_record.STARTED, {"base": "0" * 40, "at": 0})
-            self.assertTrue(quick_record.is_brief(folder.name))
-            write(folder.name, "split.md", "x")
-            self.assertFalse(quick_record.is_brief(folder.name))
+            self.assertFalse(quick_record.is_brief(feature))
+            quick_record.save(feature, quick_record.STARTED, {"base": "0" * 40, "at": 0})
+            self.assertTrue(quick_record.is_brief(feature))
+            write(folder.name, "split.md", "kind: project\n")  # its feature takes the feature approval
+            self.assertFalse(quick_record.is_brief(feature))
+            write(folder.name, "split.md", "kind: single\n")
+            write(feature, "split.md", "x")
+            self.assertFalse(quick_record.is_brief(feature))
 
 
 class Walk(RepoCase):
@@ -245,6 +250,8 @@ class Walk(RepoCase):
         spec = self.approved()
         self.build(spec)
         out = self.q("check-task", "--tests", "Ran 1 test in 0.001s OK")
+        self.assertIn("quick_build check: pass", out)
+        self.assertIn("new dependencies: pass", out)
         given = self.agent(out, "reviewer-agent", CLEAN)
         self.assertIn("git diff", given)
         out = self.q("review")
@@ -283,6 +290,42 @@ class Walk(RepoCase):
         self.assertIn("Done.", out)
         self.assertFalse(os.path.exists(os.path.join(spec, ".run")))
         self.assertIn("PR open #7", read(spec, "run-summary.md"))
+
+    def test_a_task_that_is_not_small_stops_at_the_brief(self):
+        self.q("open", FEATURE, "--model-explore", "s", "--model-write", "s", "--model-review", "s", "--model-lead",
+               "s")
+        spec = self.spec_folder()
+        write(spec, ".run/request.md", "Join the words with a hyphen.\n")
+
+        def writer(_):
+            pieces.folder_with(spec)
+            plan = read(spec, "plan.md").replace("public interface [no]", "public interface [yes]")
+            write(spec, "plan.md", plan)
+
+        self.agent(self.q("brief"), "writer-agent", work=writer)
+        out = self.q("brief", code=1)
+        self.assertIn("size: fail", out)  # check_size.py --quick ran
+        self.assertIn("NOT SMALL", out)
+
+    def test_the_writer_is_recorded_and_budgeted_before_spec_md_exists(self):
+        settings = os.path.join(self.project, "engineering-loop.md")
+        write(self.project, "engineering-loop.md", read(settings).replace("40 agent runs", "1 agent runs"))
+        self.q("open", FEATURE, "--model-explore", "s", "--model-write", "s", "--model-review", "s", "--model-lead",
+               "s")
+        spec = self.spec_folder()
+        write(spec, ".run/request.md", "Join the words with a hyphen.\n")
+        out = self.q("brief")
+        self.agent(out, "writer-agent", "written")  # pre and post through the hook; no spec.md yet
+        self.assertFalse(os.path.exists(os.path.join(spec, "spec.md")))
+        events = [json.loads(line) for line in read(spec, ".run", "run-log.jsonl").splitlines()]
+        self.assertEqual([event["kind"] for event in events if event.get("agent") == "writer-agent"],
+                         ["start", "agent"])
+        prompt = f"RUN-LOG: spec={spec} stage=spec agent=critic-agent"
+        call = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": self.repo,
+                "tool_input": {"prompt": prompt, "model": "s"}}
+        code, _, err = run_script("run_log_hook.py", "pre", env={**self.env, **AGENT}, stdin=json.dumps(call))
+        self.assertEqual(code, 2, err)
+        self.assertIn("budget reached", err)
 
     def test_a_refused_or_missing_review_is_never_read_as_clean(self):
         spec = self.approved()
