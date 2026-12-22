@@ -3,10 +3,14 @@ home, and must still find the sandbox's specs repo there. No agent runs: the gat
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 
 NO_SPECS = "no specs repo is set for "
 ASK = "stop and ask the person to run this in their own terminal (not the agent): python3 "
@@ -94,7 +98,7 @@ class Standalone(unittest.TestCase):
         reason = self.hook('git commit -s -m "feat: top"')
         self.assertIn(NO_SPECS, reason)
         self.assertIn(ASK, reason)
-        self.assertIn(f"set --repo {self.production} --specs <folder of their specs repo>", reason)
+        self.assertIn(f"set --repo {interpreter.path_word(self.production)} --specs <folder of their specs repo>", reason)
 
 
 class RealRepo(unittest.TestCase):

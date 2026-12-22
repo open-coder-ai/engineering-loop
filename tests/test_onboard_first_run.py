@@ -12,6 +12,7 @@ from helpers import SCRIPTS, run_script
 
 import sys
 sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 import onboard_detect
 
 MODELS = ["--model-explore", "small-x", "--model-write", "mid-y", "--model-review", "big-z", "--model-lead", "big-w"]
@@ -170,8 +171,8 @@ class FirstRun(unittest.TestCase):
         self.assertIn(f"- Budget per run: 80 agent runs · {cap} tokens   <!-- {onboard_detect.MARK_DEFAULT}", self.text())
         self.assertNotIn("none tokens", self.text())
         self.assertEqual(run_script("check_settings.py", "check", "--file", self.settings, env=self.env)[0], 0)
-        shutil.rmtree(os.path.join(self.top, "proj-specs"))
-        shutil.rmtree(os.path.join(self.top, "loop-home"))
+        loop_paths.rmtree(os.path.join(self.top, "proj-specs"))  # git's objects are read-only on Windows
+        loop_paths.rmtree(os.path.join(self.top, "loop-home"))
         self.assertEqual(self.first_run("test:\n\ttrue\n", "--tokens", "none")[0], 0)
         self.assertIn("80 agent runs · none tokens", self.text())
 

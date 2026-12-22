@@ -7,6 +7,11 @@ from unittest import mock
 from test_gate_plugin_holes import OnItemBranch
 
 
+def shell_path(*parts):
+    """Return a path as an agent's Bash tool takes it unquoted: Git Bash drops a backslash, so forward slashes."""
+    return os.path.join(*parts).replace(os.sep, "/")
+
+
 class ShellWordAfterTheWords(OnItemBranch):
     """A shell word or git word later in a command does not turn off the judging of the command's own words."""
 
@@ -50,10 +55,11 @@ class TarOptionsVariable(OnItemBranch):
     """TAR_OPTIONS is read first by tar, so its -C counts."""
 
     def test_options_in_the_variable_are_read(self):
-        scripts = os.path.join(self.root, "scripts")
+        outside = shell_path(self.outside)
+        scripts = shell_path(self.root, "scripts")
         for command in (f"TAR_OPTIONS='-C {scripts}' tar -xf a.tar", f"env TAR_OPTIONS=-C{scripts} tar -xf a.tar",
                         f"export TAR_OPTIONS=\"-C {scripts}\"; tar -xf a.tar", 'TAR_OPTIONS="$X" tar -xf a.tar',
-                        f"TAR_OPTIONS='--remove-files' tar -cf {self.outside}/o.tar -C {scripts} ."):
+                        f"TAR_OPTIONS='--remove-files' tar -cf {outside}/o.tar -C {scripts} ."):
             self.assertTrue(self.refused(command, self.outside), command)
         with mock.patch.dict(os.environ, {"TAR_OPTIONS": f"-C {scripts}"}):
             self.assertTrue(self.refused("tar -xf a.tar", self.outside))
@@ -90,7 +96,7 @@ class OtherExtractors(OnItemBranch):
     """cpio -i, pax -r and 7z x write where they are told, and pax -s says nothing about where."""
 
     def test_an_extract_into_the_plugin_is_refused(self):
-        scripts = os.path.join(self.root, "scripts")
+        scripts = shell_path(self.root, "scripts")
         for command, cwd in (("cpio -i", scripts), (f"cpio -id -D {scripts}", self.outside),
                              (f"cpio -p {scripts}", self.outside), (f"cpio -i --directory={scripts}", self.outside),
                              ("pax -r -f a.pax", scripts), (f"pax -r -s ',^,{scripts}/,' -f a.pax", self.outside),
@@ -99,13 +105,14 @@ class OtherExtractors(OnItemBranch):
             self.assertTrue(self.refused(command, cwd), command)
 
     def test_the_same_forms_elsewhere_pass(self):
-        scripts = os.path.join(self.root, "scripts")
+        outside = shell_path(self.outside)
+        scripts = shell_path(self.root, "scripts")
         for command, cwd in (("cpio -i", self.outside), ("cpio -t", scripts),
-                             (f"cpio -o -O {self.outside}/a.cpio", scripts),
-                             (f"cpio -id -D {self.outside}", scripts), ("pax -r -f a.pax", self.outside),
+                             (f"cpio -o -O {outside}/a.cpio", scripts),
+                             (f"cpio -id -D {outside}", scripts), ("pax -r -f a.pax", self.outside),
                              ("pax -w -f o.pax x", self.outside),
-                             (f"7z x a.7z -o{self.outside}", scripts), ("7z x a.7z", self.outside),
-                             ("7z l a.7z", scripts), (f"7z x -aoa a.7z -o{self.outside}", scripts)):
+                             (f"7z x a.7z -o{outside}", scripts), ("7z x a.7z", self.outside),
+                             ("7z l a.7z", scripts), (f"7z x -aoa a.7z -o{outside}", scripts)):
             self.assertFalse(self.refused(command, cwd), command)
 
 
@@ -136,7 +143,7 @@ class FolderAndMountForms(OnItemBranch):
     """A mount, a working folder or a command a setting runs reaches the plugin as a path does."""
 
     def test_a_mount_a_working_folder_or_a_setting_that_reaches_the_plugin_is_refused(self):
-        s = os.path.join(self.root, "scripts")
+        s = shell_path(self.root, "scripts")
         for command in (f"docker run --mount type=bind,src={s},dst=/m alpine rm /m/x",
                         f"docker run --mount=type=bind,source={s},target=/m alpine sh -c 'rm /m/x'",
                         f"podman run --mount type=bind,src={s},dst=/m alpine rm /m/x",
@@ -218,9 +225,10 @@ class ConfigEnvAndHooksPath(OnItemBranch):
             self.assertTrue(self.judged(command, plain), command)
 
     def test_the_repos_own_hooks_and_a_command_that_runs_none_pass(self):
+        outside = shell_path(self.outside)
         plain = self.plain_repo()
-        own = os.path.join(plain, ".git", "hooks")
+        own = shell_path(plain, ".git", "hooks")
         for command in (f"git -c core.hooksPath={own} commit --allow-empty -m x",
-                        f"git -c core.hooksPath={self.outside} status", f"git -c core.hooksPath={self.outside} log -1",
+                        f"git -c core.hooksPath={outside} status", f"git -c core.hooksPath={outside} log -1",
                         "git commit --allow-empty -m x"):
             self.assertFalse(self.judged(command, plain), command)

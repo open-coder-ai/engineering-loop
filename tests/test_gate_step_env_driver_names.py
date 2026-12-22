@@ -8,6 +8,7 @@ the session's own, pass.
 """
 import json
 import os
+import shlex
 import sys
 import tempfile
 
@@ -18,8 +19,9 @@ sys.path.insert(0, SCRIPTS)
 import gate_step_env  # noqa: E402
 import person_step  # noqa: E402
 
-CHECKOUT = f"python3 {SCRIPTS}/run_in_checkout.py -- python3 -m pytest -q"
-WORKTREE = f"python3 {SCRIPTS}/run_in_worktree.py --help"
+SHELL_SCRIPTS = SCRIPTS.replace(os.sep, "/")  # Git Bash drops the backslash of an unquoted path
+CHECKOUT = f"python3 {SHELL_SCRIPTS}/run_in_checkout.py -- python3 -m pytest -q"
+WORKTREE = f"python3 {SHELL_SCRIPTS}/run_in_worktree.py --help"
 CASES = (("ENGINEERING_LOOP_ALLOWED", '\'["bash"]\'', CHECKOUT), ("ENGINEERING_LOOP_FEATURE", "other", WORKTREE),
          ("CLAUDE_PROJECT_DIR", "/tmp/elsewhere", WORKTREE))
 
@@ -76,8 +78,7 @@ class DriverNames(FirstSight):
         for name, _, script in CASES:
             with self.subTest(name=name):
                 self.assertIsNone(self.hook(script, env=own))  # no prefix: nothing set
-                self.assertIsNone(self.hook(f"{name}={own[name]} {script}" if name != "ENGINEERING_LOOP_ALLOWED"
-                                            else f"{name}='{own[name]}' {script}", env=own))  # its own value
+                self.assertIsNone(self.hook(f"{name}={shlex.quote(own[name])} {script}", env=own))  # its own value
                 self.assertIsNone(self.hook(f"echo {name}=x; {script}", env=own))  # a word, not an assignment
 
     def test_the_names_do_not_change_what_other_steps_may_be_run_with(self):
@@ -96,7 +97,7 @@ class DriverNames(FirstSight):
 class OtherAgentsText(FirstSight):
     """A person's step in an agent with no Claude Code permission modes is told the person's terminal, and the command."""
 
-    STEP = f"python3 {SCRIPTS}/loop_gate.py accept-config --repo X"
+    STEP = f"python3 {SHELL_SCRIPTS}/loop_gate.py accept-config --repo X"
     MODES = ("permission mode", "default, acceptEdits", "plan mode", "Switch to")
 
     def refusal_for(self, agent, command=None):
