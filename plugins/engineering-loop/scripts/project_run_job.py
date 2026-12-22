@@ -1,10 +1,19 @@
 """Windows process helpers for the driver: job objects for its children, and whether a process still runs."""
 import contextlib
 import ctypes
+import os
+import subprocess
 import sys
 
 from loop_paths_wincalls import alive_windows  # noqa: F401  (project_run reads it from here)
 from project_run_session import JOB_EXTENDED_LIMITS, job_limits
+
+
+def taskkill(pid):
+    """End a process tree with Windows' own taskkill, by its full path: a bare name is looked up in the current folder
+    before PATH."""
+    program = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], executable=program, capture_output=True, timeout=30)
 
 
 def join_job(process):

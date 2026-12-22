@@ -91,7 +91,7 @@ ALLOWED = {
     ("dry_run_agent.py", "run_lead"): "the dry run's lead agent in the sandbox's production folder; the sandbox's "
                                       "specs repo is reached only through the loop's scripts, which route their git",
     ("project_run.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
-    ("project_run.py", "end_group"): "taskkill of a process group the driver started; names no repository",
+    ("project_run_job.py", "taskkill"): "taskkill of a process group the driver started; names no repository",
     ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
                                             "feature's checkout or the production repo, as the person set it; "
                                             "never in a specs repo",

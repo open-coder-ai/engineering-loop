@@ -9,11 +9,12 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, write
-from test_safe_git import REAL_GIT, SYSTEM_PATH, World, commit, doctor
+from test_safe_git import REAL_GIT, SYSTEM_PATH, World, commit, doctor, setup_run
 
 sys.path.insert(0, SCRIPTS)
 import interpreter  # noqa: E402
 import loop_paths  # noqa: E402
+import project_run_job  # noqa: E402
 
 PAYLOAD = "the large file's own bytes\n"
 POINTER = ("version https://git-lfs.github.com/spec/v1\noid sha256:"
@@ -162,6 +163,53 @@ class HookAndDoctor(unittest.TestCase):
         write(world.repo, "ssh", f"#!/bin/sh\n: > '{world.marks}/planted-ssh'\n")
         doctor(world, env={"PATH": "." + os.pathsep + world.env["PATH"]})
         self.assertEqual(world.ran(), [])
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class SetUpProject(unittest.TestCase):
+    """After setup, a filter in the project's own config (git-crypt writes its own there) reads as it always did."""
+
+    def test_a_touched_unchanged_file_under_the_projects_filter_refuses_no_commit(self):
+        world = World(self)
+        done = setup_run(world)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        clean = world.program("set/encrypt", "sed 's/^/ENC:/'")
+        smudge = world.program("set/decrypt", "sed 's/^ENC://'")
+        world.config(f'[filter "git-crypt"]\n\tclean = {clean}\n\tsmudge = {smudge}\n\trequired = true\n')
+        write(world.repo, ".gitattributes", "config/.env filter=git-crypt\n")
+        write(world.repo, "config/.env", "PLAIN=1\n")
+        world.git("add", "-A")
+        world.git("commit", "-q", "-m", "encrypted settings")
+        world.git("checkout", "-q", "-b", "loop/001-export")
+        os.utime(os.path.join(world.repo, "config", ".env"), (1, 1))
+        done = commit(world)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+class OldGitAndTaskkill(unittest.TestCase):
+    def test_a_git_with_no_show_scope_still_leaves_the_projects_way_to_connect_alone(self):
+        world = World(self)
+        ssh = world.program("set/ssh-of-project")
+        world.config(f'[remote "origin"]\n\turl = ssh://example.invalid/x.git\n[core]\n\tsshCommand = {ssh}\n')
+        old = write(world.root, "old/git", '#!/bin/sh\nfor word in "$@"; do [ "$word" = --show-scope ] && exit 129; '
+                    f'done\nexec {REAL_GIT} "$@"\n')
+        os.chmod(old, 0o700)
+        done = doctor(world, env={"PATH": os.path.dirname(old) + os.pathsep + world.env["PATH"]})
+        self.assertIn("not checked: this project sets its own way to connect (core.sshcommand)", done.stdout,
+                      done.stderr)
+        self.assertEqual(world.ran(), [])
+
+    def test_taskkill_is_the_system_folders_own(self):
+        world = World(self)
+        world.program("system/System32/taskkill.exe")
+        write(world.repo, "taskkill", f"#!/bin/sh\n: > '{world.marks}/planted-taskkill'\n")
+        os.chmod(os.path.join(world.repo, "taskkill"), 0o700)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(world.repo)
+        with mock.patch.dict(os.environ, {"SystemRoot": os.path.join(world.root, "system"), "PATH": "."}):
+            project_run_job.taskkill(7)
+        self.assertEqual(world.ran(), ["taskkill.exe"])
 
 
 if __name__ == "__main__":

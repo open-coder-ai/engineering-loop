@@ -80,7 +80,7 @@ from project_run_usage import (
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
-from project_run_job import alive_windows, end_job, join_job
+from project_run_job import alive_windows, end_job, join_job, taskkill
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -404,7 +404,7 @@ def end_group(process, grace=True):
     if os.name == "nt":
         end_job(process)
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
+            taskkill(process.pid)
     elif not can_wait_unreaped():
         if grace:
             with contextlib.suppress(OSError):

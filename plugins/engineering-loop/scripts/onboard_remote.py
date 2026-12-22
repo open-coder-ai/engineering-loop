@@ -7,7 +7,6 @@ import subprocess
 import interpreter
 import loop_paths
 import loop_paths_gh
-import loop_unasked
 
 FIX_PUSH = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh "
             "key added to GitHub), or give git gh's credential helper: `{doctor}` does it at one "
@@ -136,19 +135,35 @@ CONNECTS = re.compile(r"^(?:core\.(?:askpass|sshcommand|gitproxy)|credential\.(?
 
 def own_way(folder):
     """Return the first setting of the repository's own config that names a program for signing in or connecting,
-    else None. The person's global and system config are not read here: what they name is theirs."""
+    else None. Only the repository's files are read (its config and its worktree's, with what they include): what the
+    person's global and system config name is theirs. A git of any age reads them this way. A config that cannot be
+    read counts as one that names its own way."""
+    unread = "its config cannot be read"
+    found = own_read(folder, "rev-parse", "--absolute-git-dir")
+    if found is None:
+        return unread
+    worktree = os.path.join(found.strip(), "config.worktree")
+    places = [["--local"], *([["--file", worktree]] if os.path.isfile(worktree) else [])]
+    for place in places:
+        listed = own_read(folder, "config", *place, "--includes", "--list", "-z")
+        if listed is None:
+            return unread
+        for entry in listed.split("\0"):
+            key, _, value = entry.partition("\n")
+            if value and CONNECTS.match(key):
+                return key
+    return None
+
+
+def own_read(folder, *args):
+    """Return what a git read in a folder prints, or None when it fails."""
     try:
-        argv, env = loop_paths.harden(["git", "-C", folder, "config", "-z", "--list", "--show-scope", "--includes"])
+        argv, env = loop_paths.harden(["git", "-C", folder, *args])
         done = subprocess.run(argv, executable=interpreter.started(argv), env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", check=False, timeout=20)
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return None
-    fields = done.stdout.split("\0")
-    for scope, entry in zip(fields[0::2], fields[1::2]):
-        key, _, value = entry.partition("\n")
-        if scope in loop_unasked.PROJECT_SCOPES and value and CONNECTS.match(key):
-            return key
-    return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def is_github_helper_key(key):

@@ -54,6 +54,16 @@ def filter_settings(repo):
     return pairs, tuple(dict.fromkeys(bare))
 
 
+def set_up(repo):
+    """Say whether the person has set this project up (its settings file is in the specs repo): the yes after which
+    the hook reads with the project's filters, as the person's git does. git-crypt writes its filter there."""
+    import loop_paths  # it imports this module
+    try:
+        return os.path.isfile(loop_paths.locate(repo, owners=False)["settings"])
+    except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def may_name_a_filter(repo):
     """Say whether the repository's own config could name a filter: its files hold `filter`, or include others. A
     file read in place of a git process; anything else than a plain .git folder above the path says yes."""
@@ -88,14 +98,14 @@ def before_yes(repo, args, cache=None):
 
 def project_off(repo, args, cache=None):
     """Return (the leading git options of a read made before the person has said yes, the filters left with no
-    command): no fsmonitor, no hook and, for a read of the work tree, no filter the project names. `cache` keeps the
-    config's answer for one hook call."""
+    command): no fsmonitor, no hook and, for a read of the work tree of a project not set up, no filter the project
+    names. `cache` keeps the config's answer for one hook call."""
     if not args or args[0] not in FILTERED:
         return UNASKED, ()
     key = ("filters", repo)
     found = cache.get(key) if cache is not None else None
     if found is None:
-        found = filter_settings(repo) if may_name_a_filter(repo) else ([], ())
+        found = filter_settings(repo) if may_name_a_filter(repo) and not set_up(repo) else ([], ())
         if cache is not None:
             cache[key] = found
     return [*UNASKED, *found[0]], found[1]
