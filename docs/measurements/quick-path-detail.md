@@ -173,5 +173,6 @@ $Q lock; echo "exit $?"
 P=<plugin>; sed -n '/^## Every requirement/,$p' $P/skills/rules/templates/verify.md; echo; echo =====EV; cat $P/skills/rules/evidence.md; ls $P/scripts
 ```
 
-- Refused for: `sed -n` with the address `$p`, reading a plugin file.
-- A small right rule: As row 4.
+- Refused for: `sed -n` with a `/regex/` address, reading a plugin file. The gate counted only line-number ranges as a
+  read; the `$` is not the cause (an earlier version of this page said it was).
+- A small right rule: a `sed -n` that only prints a range is a read, whether its addresses are numbers or `/regex/`.

@@ -270,8 +270,10 @@ Counted from the lead's and the agents' transcripts: **7, five in `word-count` a
 | 1 | verifier | `sed -i 's/    return 0$/    return 3/'` on a scratch copy, path written out | wrong |
 | 1 | verifier | `sed -n '/^## Every requirement/,$p'`, reading a plugin template | wrong |
 
-**The two wrong ones are one fault: the gate reads a `$` inside a `sed` pattern or address as a shell variable.** Given
-to the 0.3.136 hook again with no model, both are refused, and the same commands without the `$` are allowed.
+**The two wrong ones have different causes.** The `sed -i` script word was taken for a path, so the `$` in it looked
+like a variable. The `sed -n` was refused because the gate counted only line-number ranges as a read, not a `/regex/`
+address; an earlier version of this page blamed its `$`. Given to the 0.3.136 hook with no model, a `/regex/` range with
+no `$` is refused too, and `'10,$p'` is allowed.
 
 Other refusals:
 
