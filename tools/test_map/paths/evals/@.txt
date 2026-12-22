@@ -1,5 +1,6 @@
 test_ai_signals
 test_eval_probes
+test_project_addon
 test_readme_contracts
 test_select_checks
 test_select_tests

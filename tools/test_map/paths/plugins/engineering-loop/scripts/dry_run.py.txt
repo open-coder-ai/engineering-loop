@@ -29,6 +29,7 @@ test_lazy_fetch_direct
 test_loop_gate
 test_model_choice
 test_names_convention
+test_project_addon
 test_project_lead
 test_quick_start
 test_runs_and_witness
