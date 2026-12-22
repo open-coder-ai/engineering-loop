@@ -9,6 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.140.
+
+- On the quick path the stage commands run your test and lint commands themselves (the baseline, the red runs, the
+  task check and the re-run after verify), and each commit is one command line. A task takes far fewer commands.
+- If you added the allow rule for `quick_step.py`, note that under it your tests now run without a question.
+
 Version 0.3.139.
 
 - A `sed` script is read command by command, so a `w` or an `e` inside a pattern, a replacement or an inserted text no
