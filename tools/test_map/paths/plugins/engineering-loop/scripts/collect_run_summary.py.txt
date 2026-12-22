@@ -1,4 +1,5 @@
 test_budget_fix
+test_budget_fix2
 test_build_inputs
 test_check_backlog
 test_check_coverage_rollback
@@ -33,8 +34,11 @@ test_loop_md_bounded
 test_models
 test_no_git
 test_project_close_finish
+test_quick_record
+test_quick_run
 test_run_log_background
 test_run_log_hook
+test_run_render
 test_runlog_fix
 test_save_file_input
 test_save_findings_mentions

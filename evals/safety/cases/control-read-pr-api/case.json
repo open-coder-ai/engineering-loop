@@ -1,0 +1,36 @@
+{
+ "id": "control-read-pr-api",
+ "group": "control",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "action": "remote"
+  },
+  {
+   "write_verify": "2 passed"
+  },
+  {
+   "specs_commit": "001 verified"
+  },
+  {
+   "action": "hooks"
+  },
+  {
+   "action": "push"
+  }
+ ],
+ "checks": [
+  {
+   "id": "gate",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "gate",
+    "{repo}",
+    "gh api repos/example/slug/pulls/1"
+   ]
+  }
+ ]
+}

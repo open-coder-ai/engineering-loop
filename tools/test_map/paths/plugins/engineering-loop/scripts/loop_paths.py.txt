@@ -10,6 +10,7 @@ test_confirmation2_driver
 test_diff_text_hardened
 test_driver_cleanup
 test_dry_run
+test_dry_run_fix2
 test_dry_run_hook_mark
 test_dry_run_isolation
 test_dry_run_layout2
@@ -86,6 +87,8 @@ test_no_git
 test_onboard
 test_onboard_all_or_nothing
 test_onboard_es3
+test_onboard_first_run
+test_onboard_fix_2
 test_preflight
 test_preflight_rules
 test_preflight_token

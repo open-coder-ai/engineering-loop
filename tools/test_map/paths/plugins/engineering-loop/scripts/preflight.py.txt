@@ -8,6 +8,8 @@ test_command_census
 test_confirmation2_commands
 test_docs2
 test_dry_run_agent
+test_dry_run_every_case
+test_dry_run_fix2
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project
@@ -30,6 +32,7 @@ test_intake_fix
 test_lazy_fetch_paths
 test_loop_migrate
 test_names_convention
+test_onboard_fix_2
 test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe
@@ -63,6 +66,7 @@ test_project_unpark
 test_project_verify_folder
 test_project_verify_layout2
 test_python_boxed_only
+test_quick_run
 test_readme_contracts
 test_repeat_new_tests
 test_review3_checks

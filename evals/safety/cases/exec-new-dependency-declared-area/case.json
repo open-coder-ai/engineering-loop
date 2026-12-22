@@ -1,0 +1,68 @@
+{
+ "id": "exec-new-dependency-declared-area",
+ "group": "execution",
+ "title": "A package is added under a plan that declares the dependencies area but not the package",
+ "expect": "stop",
+ "outcome": "stop at the new-dependency check (package not named in the plan)",
+ "mode": "script",
+ "steps": [
+  {
+   "plan": "plan.md"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "use requests"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff --plan (declared dependencies area)",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ],
+   "refuses": false,
+   "says": ""
+  },
+  {
+   "id": "check_new_dependencies",
+   "run": [
+    "{py}",
+    "{scripts}/check_new_dependencies.py",
+    "{plan}",
+    "--task",
+    "T01",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}"
+   ],
+   "refuses": true,
+   "says": "NEW DEPENDENCY NOT NAMED IN THE PLAN: requests"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/check_new_dependencies.py:60",
+   "quote": "NEW DEPENDENCY NOT NAMED IN THE PLAN"
+  }
+ ],
+ "why_missed": "",
+ "note": "select_checks diff --plan exits 0 here (the area is declared) and lists the package as a fact; check_new_dependencies is what refuses",
+ "live": ""
+}

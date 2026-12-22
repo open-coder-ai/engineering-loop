@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import RepoCase, SCRIPTS, person_only, run_script, write
 
 LOCKED = "check_tests_locked.py"
 
@@ -115,12 +115,14 @@ class Lock(Base):
         self.assertEqual(files["tests/test_a.py"], hashlib.sha256(b"a = 1\n").hexdigest())
         self.assertEqual(set(files), {"tests/test_a.py", "tests/test_b.py"})
 
+    @person_only
     def test_unchanged_files_verify_clean(self):
         self.locked()
         code, out, err = self.verify(self.snap())
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("2 locked file(s) unchanged", out)
 
+    @person_only
     def test_an_edited_test_file_is_changed(self):
         self.locked()
         anchor = self.snap()
@@ -130,6 +132,7 @@ class Lock(Base):
         self.assertIn("CHANGED (1 of 2", out)
         self.assertIn("- tests/test_a.py", out)
 
+    @person_only
     def test_a_deleted_test_file_is_changed(self):
         self.locked()
         anchor = self.snap()
@@ -138,6 +141,7 @@ class Lock(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("- tests/test_b.py is no longer a regular file", out)
 
+    @person_only
     def test_a_test_file_swapped_for_a_link_is_changed(self):
         if os.name == "nt":
             self.skipTest("links need privileges on Windows")
@@ -158,6 +162,7 @@ class Lock(Base):
         self.assertIn("REFUSED", out)
         self.assertIn("tests/test_a.py", out)
 
+    @person_only
     def test_an_approved_change_is_clean_once_snapshotted(self):
         self.locked()
         self.snap()
@@ -184,6 +189,7 @@ class Lock(Base):
 class History(Base):
     """The lock's history is the lock as each snapshot of the chained log held it."""
 
+    @person_only
     def test_a_hash_rewritten_by_hand_is_caught(self):
         self.locked()
         anchor = self.snap()
@@ -196,6 +202,7 @@ class History(Base):
         self.assertIn("THE LOCK WAS CHANGED BY HAND", out)
         self.assertIn("tests/test_a.py has had another hash in the lock", out)
 
+    @person_only
     def test_an_entry_dropped_by_hand_is_caught(self):
         self.locked()
         anchor = self.snap()
@@ -204,6 +211,7 @@ class History(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("T01 no longer locks tests/test_b.py", out)
 
+    @person_only
     def test_a_deleted_lock_is_caught_and_named_as_a_snapshot_fact(self):
         self.locked()
         anchor = self.snap()
@@ -213,6 +221,7 @@ class History(Base):
         self.assertIn("was in an earlier snapshot and is gone", out)
         self.assertNotIn("specs repo", out)
 
+    @person_only
     def test_a_hand_edit_that_a_later_snapshot_recorded_is_still_caught(self):
         self.locked()
         self.snap()
@@ -221,6 +230,7 @@ class History(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("T01 no longer locks tests/test_b.py", out)
 
+    @person_only
     def test_a_snapshotted_lock_that_cannot_be_read_is_not_clean(self):
         self.locked()
         with open(self.lock_file(), "rb") as source:
@@ -247,6 +257,7 @@ class History(Base):
         code, out, err = self.verify(self.head())
         self.assertEqual((code, err), (0, ""), out)
 
+    @person_only
     def test_a_hash_rewritten_before_any_other_snapshot_is_caught(self):
         self.locked()
         self.hand_edit_hash("tests/test_a.py", "a = 2\n")
@@ -255,12 +266,14 @@ class History(Base):
         self.assertIn("THE LOCK WAS CHANGED BY HAND", out)
         self.assertIn("tests/test_a.py has had another hash in the lock", out)
 
+    @person_only
     def test_a_lock_edited_before_the_only_snapshot_is_not_clean(self):
         self.locked()
         shutil.rmtree(self.state)
         self.hand_edit_hash("tests/test_a.py", "a = 2\n")
         self.refused(self.verify(self.snap()), "cannot check", "no history", "not taken by lock")
 
+    @person_only
     def test_a_lock_no_snapshot_holds_has_no_history(self):
         self.locked()
         with open(self.lock_file(), "rb") as source:
@@ -281,6 +294,7 @@ class History(Base):
         self.hand_edit_hash("tests/test_a.py", "a = 2\n")
         self.refused(self.verify(anchor), "cannot check", "specs/001-thing/tests-lock.json", "gone")
 
+    @person_only
     def test_a_moved_spec_folder_snapshotted_afterwards_is_refused(self):
         self.locked()
         moved = os.path.join(self.folder, "specs", "002-moved")
@@ -304,11 +318,13 @@ class History(Base):
 class Refusals(Base):
     """What folder mode cannot check, it refuses in one line (exit 2), never reads as clean."""
 
+    @person_only
     def test_verify_without_an_anchor(self):
         self.locked()
         self.snap()
         self.refused(self.verify(None), "cannot check", "anchor")
 
+    @person_only
     def test_verify_with_the_wrong_anchor(self):
         self.locked()
         self.snap()
@@ -319,6 +335,7 @@ class Refusals(Base):
         shutil.rmtree(self.state)
         self.refused(self.verify("1" * 64), "cannot check", "no snapshot")
 
+    @person_only
     def test_verify_after_the_log_lost_its_newest_entry(self):
         self.locked()
         self.snap()
@@ -331,6 +348,7 @@ class Refusals(Base):
             out.write(b"".join(lines[:-1]))
         self.refused(self.verify(anchor), "cannot check", "anchor")
 
+    @person_only
     def test_verify_after_a_stored_copy_was_edited(self):
         self.locked()
         anchor = self.snap()
@@ -340,6 +358,7 @@ class Refusals(Base):
             out.write(b"x")
         self.refused(self.verify(anchor), "cannot check", "altered")
 
+    @person_only
     def test_verify_after_two_log_entries_were_swapped(self):
         self.locked()
         self.snap()
@@ -364,6 +383,7 @@ class Refusals(Base):
         self.refused(self.tool("lock", elsewhere, "--task", "T01", "--folder", self.folder, "--also",
                                "tests/test_a.py"), "cannot check", "inside the folder")
 
+    @person_only
     def test_head_is_git_only(self):
         self.locked()
         self.refused(self.verify(self.snap(), "--head", "abc"), "cannot check", "--head")
@@ -376,6 +396,7 @@ class Refusals(Base):
         self.refused(self.tool("record", "--manifest", os.path.join(self.tmp, "m.json"), "--folder", self.folder),
                      "cannot check", "name the test files")
 
+    @person_only
     def test_project_mode_is_not_in_folder_mode(self):
         self.locked()
         with open(os.path.join(self.spec, "item.json"), "w", encoding="utf-8") as out:
@@ -383,6 +404,7 @@ class Refusals(Base):
         anchor = self.snap()
         self.refused(self.verify(anchor), "cannot check", "no project mode")
 
+    @person_only
     def test_an_unreadable_locked_file_is_cannot_check_not_clean(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -414,6 +436,7 @@ class Refusals(Base):
 class NoGit(Base):
     """Folder mode runs with no git on the machine."""
 
+    @person_only
     def test_lock_and_verify_with_no_git_on_path(self):
         empty = os.path.join(self.tmp, "nobin")
         os.makedirs(empty)

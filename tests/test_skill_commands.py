@@ -16,13 +16,15 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
-    "onboard_project.py", "onboard_fix.py",
+    "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
+    "onboard_detect.py", "onboard_first.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
-    # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
-    "check_size.py",
+    # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
+    "check_coverage_quick.py", "check_size_quick.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
     "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     "project_run_failure.py",  # RUN4-START: the failed-check text of project_run.py; imported by it, no CLI
@@ -88,7 +90,7 @@ HELPERS = {
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
-    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py", "gate_rules_quick.py",
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
@@ -124,6 +126,8 @@ HELPERS = {
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
     "dry_run_repeat_report.py",  # the report of dry_run.py repeat (imported by dry_run_repeat.py)
     "dry_run_home.py",  # a dry run's loop-home and record helpers (DR-ISO-1)
+    "dry_run_state.py",  # what a dry run keeps of itself, imported by dry_run.py (no command line of its own)
+    "dry_run_exec.py",  # dry_run.py's exec and drive commands, imported by dry_run.py (it has no command line of its own)
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
     "verify_record_summaries.py",
@@ -162,7 +166,7 @@ HELPERS = {
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
-    "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
+    "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
     "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",

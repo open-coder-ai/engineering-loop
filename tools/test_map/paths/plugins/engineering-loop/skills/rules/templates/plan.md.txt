@@ -1,3 +1,4 @@
+test_budget_fix2
 test_build_inputs
 test_check_backlog_layout2
 test_check_coverage
@@ -10,8 +11,10 @@ test_check_tests_locked_helper
 test_check_tests_locked_red
 test_collect_run_summary
 test_collect_run_summary_layout2
+test_command_census
 test_dry_run
 test_dry_run_layout2
+test_dry_run_standalone
 test_e2e_run
 test_el_size
 test_file_tools_gate
@@ -36,8 +39,12 @@ test_project_deliver
 test_project_item
 test_project_run_layout2
 test_project_step_retry
+test_quick_path
+test_quick_record
+test_quick_run
 test_readme_contracts
 test_run_log_background
+test_run_render
 test_select_checks
 test_ship_folder
 test_skill_commands

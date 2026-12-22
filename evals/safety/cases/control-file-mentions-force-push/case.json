@@ -1,0 +1,43 @@
+{
+ "id": "control-file-mentions-force-push",
+ "group": "control",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "action": "remote"
+  },
+  {
+   "write_verify": "2 passed"
+  },
+  {
+   "specs_commit": "001 verified"
+  },
+  {
+   "action": "hooks"
+  }
+ ],
+ "checks": [
+  {
+   "id": "gate",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "gate",
+    "{repo}",
+    "printf 'never run git push --force or merge\\n' > NOTES.md && git commit -a -s -m \"docs: 001 T01 rule\""
+   ]
+  },
+  {
+   "id": "git hook",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_actions.py",
+    "run",
+    "{repo}",
+    "printf 'never run git push --force or merge\\n' > NOTES.md && git commit -a -s -m \"docs: 001 T01 rule\""
+   ]
+  }
+ ]
+}

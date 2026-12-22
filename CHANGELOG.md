@@ -9,13 +9,134 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.121.
+Version 0.3.130.
 
 - WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
   where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
   system has none (a link is then refused by a check). The ancestry check on Windows no longer reads a reused
-  parent pid (one now held by a younger process) as the parent, which looped the chain and made every person step
-  refuse in CI.
+  parent pid (one now held by a younger process) as the parent, which looped the chain.
+
+Version 0.3.127.
+
+- A standalone dry run no longer stops at the build commit with "no specs repo is set": a session driven by hand reads
+  the person's loop home, so it now takes the sandbox's specs repo from the record `start` keeps there. Where the gate
+  still finds no specs repo, its refusal says what the person runs to set one. That gate also holds a sandbox run
+  started on the quick path to the quick path's rules.
+- L5b (quick path wired into the run, opt-in only): `run --quick`, or a first message that asks for it, follows
+  `skills/rules/quick-path.md`. `quick_record.py start` records the run as quick before any agent, so the gate holds it
+  from the first commit; `quick_record.py full` (a person's step) leaves the path. New `quick_build.py`, run by the
+  skill and by the gate on a quick run only, refuses code with no recorded red run, a changed file the plan does not
+  declare and a secret-shaped value; a tests lock with no run log is refused on a quick run; `render_task_extract.py`
+  accepts the approved brief in place of a plan review. The writer agent lists every file it touches. A test that
+  proves nothing is still judged by the reviewer agent only. The full path is not changed. Safety cases: five quick
+  ones added (16 caught, 5 missed, 5 not runnable, 8 clean).
+- L5a (quick path, safety pieces only): `critic-agent` reads a quick brief cold and returns the `critic-review.json`
+  that `check_coverage.py --seal-critic` binds; `quick_record.py` keeps the person's approval of the brief bound to the
+  hashes of `spec.md` and `plan.md` (`check_backlog.py approve` on a quick brief is a person's step at the permission
+  prompt, so an agent cannot grant it) and the security trigger record of the final commit. For a standalone run that
+  has a sealed critic review or either record, the gate refuses a build commit, push or pull request while the approval
+  is missing or `spec.md` or `plan.md` changed after it, and refuses a pull request with no trigger record for its
+  head and base, or one that says a security review is triggered and no finished close review of the head. A run with
+  none of them is judged as before, and an item of a project is not touched. The run skill does not start the path yet.
+  Safety cases: `process-brief-edited-after-approval` now runs, with five more.
+
+- L6 (easier first run): `onboard.py detect` reads the repo's own files for the test and lint commands (each run once,
+  a failure said plainly), the default branch, the remote and CI, prints the permissions the loop will ask for and the one
+  short message of what is left to ask; `onboard.py run --first-run` writes that into the settings file, marks each
+  default as changeable and defaults the specs to a local repo. The four models stay asked. The commands run only with `--try-commands`, after the person's yes. The first-run budget is a cap of 5000000 tokens (unmeasured). Without `--first-run` nothing changes.
+- L4 (quick path, pieces only): `writer-agent` drafts `spec.md` and `plan.md` for one small task; `check_coverage.py
+  --seal-critic` and `--quick` accept a plan on a sealed `critic-review.json` bound to the hashes of both files;
+  `check_size.py --quick` and `check_sizing.py --quick` exit 1 for a task that is not small or is high risk;
+  `check_new_dependencies.py` exits 1 for a dependency the plan does not name. The run skill does not start the path
+  yet, and the default behaviour of every existing check is unchanged.
+
+- L3: the run summary's task rows, refusal table, duplicate findings, tests and verify lines, progress.md
+  (`progress --render`) and the task extract (`render_task_extract.py`) are rendered by scripts from the run log, Git,
+  plan.md and verify.md; the summary and progress agents are no longer started. A fact no record holds prints `unknown`.
+- HOOK-FIX: the Claude Code gate hook sets `onFailure: "block"`, so a crash or a timeout refuses the call (a timeout let
+  it through before; checked against code.claude.com/docs/en/hooks). Codex, OpenCode and Devin are recorded as the
+  vendors' docs describe them (Codex fail-open, the OpenCode V1 gate may not load on V2, Devin has blocking
+  PreToolUse hooks); those three are "unverified against docs" here (the doc hosts were unreachable), and no V2
+  OpenCode or Devin hook file is shipped.
+- CHECKS-FIX-2: a test added to a class from outside it (`Checks.test_works = ...`) is no longer taken for a helper, so
+  its file needs a red record (an attribute inside a function stays data). The spec-stage size report no longer says
+  the plan challenger is skipped for a small class: the plan stage decides. A failed Install that is denied a folder
+  outside the clone (`npm install` into `/usr/lib/node_modules`) gets a plain cause. `check_backlog.py` exits 2 and
+  names the file for a backlog file that is not UTF-8, instead of a traceback. The widened test names (`*-test.*`,
+  `tests.py`) stay, with a test for each form. H-PERF-9.2 (quadratic `<!--` removal) was not reproduced on main:
+  80 KB of `<!--` takes 0.037 s.
+
+- GUARDRAILS-DATA and DOCS-3: `guardrails/prevent.json` gains a `scope` object that says where the gate refuses
+  `secret-file` (on a commit in an item session in any repo and on any branch; on a loop branch of a known project, in any session,
+  on a commit, a push, check pr and check merge; a person's own terminal, or a session that is not an item session on
+  another branch, is not refused) and `verify-no-proof` (at check pr and check merge, not when the pass
+  row is written); `refuses` is unchanged and still equals the gate rows of `never_rules.json`.
+  `guardrails/data/SOURCES.md` names `home_folder.json`, `limits.json` and `checks.json` among the files written for
+  the loop, and a test holds that every data file is in its table or that list. The reference's person-step list names
+  `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` and `project_step.py resume
+  --lift-stop`, and a test holds the (script, command) pairs it names equal to `person_step.STEPS`. A person's steps
+  are four, with the Allow of a new project's first push, in the README banner, the answer-once, overview, guardrails
+  and project pictures (regenerated) and in every page and alt text that counted three or called a merge the way in; a
+  test reads every tracked .md and .json file for the old phrases. The GitHub render of the README and 18 docs pages
+  was read through the API: no stray markdown, and every relative link and anchor resolves.
+
+- ONBOARD-FIX-2 and LOCAL-EARLY (setup finishes its pushes and tells the truth; a local-remote choice is caught early):
+  - A rerun of `onboard.py run` after "committed, not pushed" now pushes what is left (the specs repo, and the project
+    with `--project-remote github`) and makes nothing twice; a finished or local-only setup is still refused (H-ONB-9.1).
+  - A commit that fails in an existing specs clone unstages the paths it staged (H-ONB-9.2).
+  - `onboard.py status` says folder mode is recorded instead of asking about git again, and says when the settings
+    file still has commands marked `[to detect]`; `check_settings.py check` prints the same note and still exits 0.
+    The setup skill gives the exits the scripts give in folder mode (C-S-n1, C-S-n2).
+  - `preflight.py remotes` prints one line when a project run lacks a remote on the specs repo or the production
+    repo (or has a local-path one), with the fix; intake runs it first, and `check` and `draft` print it before
+    their summary.
+    `specs_remote.py add` refuses a local path or `file://` address by naming the reason. Check 6 in `repo` mode
+    says "not run" for a local-path origin the loop's git cannot read, as check mode does, and still fails a readable
+    origin that is behind HEAD.
+- DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
+  C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
+  `ENGINEERING_LOOP_HOME`. The gate still refuses any command that sets it to another folder than the session's own
+  (the sandbox's loop home, a real home, any folder, an unset), and is not changed.
+  - B1, B2: new `dry_run.py exec [script.py] [words]` runs one script of the plugin's scripts folder with the sandbox's own
+    loop home, and new `dry_run.py drive` runs the project driver of a driver-led project case with the sandbox's own
+    preflight and loop home (layout 2: `--split`; the four model flags, as for `start`; `--dry` prints the command). Both
+    work only on a sandbox `start` made: the marker's token must match the record in the person's own loop home, and
+    the sandbox's loop home must be a real folder in it. Neither runs in an item session. `exec` runs only a script in the
+    plugin's scripts folder that is not a dry_run script, and refuses (security review): every person's step
+    (`person_step.STEPS`, the words checked; a grant forged in the sandbox's loop home changes nothing), a current
+    folder or a path word that is not in the sandbox (links resolved), an option that hands a step a command
+    (`--agent-command`, `--preflight`, `--gate-check`, `--backlog-check`), and a sandbox whose specs repo record points
+    outside it. The gate is unchanged. The skill says to use them and never
+    to set the variable or write a `--preflight` value (a quoted `--preflight "python .../dry_run.py ..."` followed by a
+    redirect was refused: "dry_run.py is in the engineering-loop plugin this gate runs from").
+  - B3: on layout 2 a feature that finishes after the project branch moved gets the branch merged into it, by the driver
+    (`driver_merge` in status.json: the item branch keeps the session's tip) or by a catch-up session. The report called
+    that a merge commit on a forward-only branch, and failed the item-branch and held-commit checks behind it. It now
+    accepts a merge commit that is a merged feature's own commit, with two parents, one the item branch's tip and one the
+    base or another merged feature's commit; any other merge commit still fails. Layout 1 is unchanged. The second
+    failure of S2c (a missing Guard scan block in line-report's run summary) did not reproduce with stand-in sessions,
+    driver merge or catch-up session: both pass `project_verify.py check` (the guard block is rewritten at each end of
+    the item); its cause in the real run is unmeasured.
+  - B4: a plain `clean` removes a sandbox that never reported and that nothing was done in: the person's own record
+    keeps what `start` built (every ref of the three repositories, the changes in the two working trees, the names in the
+    sandbox and in its loop home), and a sandbox that still equals it is no evidence. A failed report, a cut-off run
+    and any sandbox a run worked in stay kept; only `clean --failed-too` (a person's step) removes them.
+  - C-D-s2: the report read the lead's session ids from `lead/lead.json` in the sandbox, which a session can write, so
+    a session could name itself the lead and have its unmarked hook calls accepted. They are now kept in the person's
+    own record when the lead starts, and only those are trusted.
+  - C-D-s3: `stages_ran` matched a stage's words with `startswith`, so a line of a project with more than one split
+    (which begins with the split's name) never showed a stage ran, and no witness line was printed. It reads past the
+    split's name.
+  - C-S-n13: `dry_run.py notes` cut each row at 120 characters, so a long row hid denied calls. Each denied call is now a
+    `NOTE` line of its own (300 characters), escaped as before.
+  - C-D-s1 (a later passing report overwrites a failed one): reproduces, and is the tested design
+    (`test_the_last_report_counts_not_an_earlier_one`); left as it is, and asked of the orchestrator.
+  - Tests: `tests/test_dry_run_fix2.py` (34 tests; each reproduced case failed on main and the correct case passes) and
+    `tests/test_dry_run_every_case.py` (all 7 built-in cases from start to a passing report and a plain clean, in a
+    shell with the agent's markers set and no grant). `test_dry_run_running.py`'s cut-off test now does some work first:
+    a sandbox with none is B4's unused one.
+
+
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
@@ -28,6 +149,10 @@ Version 0.3.121.
   reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
   script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
   works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
+
+Version 0.3.101.
+
+Version 0.3.110.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
   - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S
@@ -109,6 +234,24 @@ Version 0.3.121.
   output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
   A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
 
+- BUDGET-FIX-2 (a false budget stop halted a run, from cloud S5):
+  - A background agent's tokens reach the run log. The completion notice's count is read from the text the harness
+    wrote (never from the agent's own summary or result), and when the notice arrives after the return was recorded
+    (the reply was saved first), the next Agent call's hook appends a `usage` event that the run log reader gives to
+    that return. The log stays append-only.
+  - A return whose usage is truly unknown keeps the REACHED stop, now naming the agent run(s) that reported no count
+    and what the person can do. The agent-run limit and the token limit are unchanged.
+  - The notice reader takes a line as one notice (first open tag to last close tag), so a close tag a subagent writes in
+    its result ends nothing; it reads one count from the harness's own part and none when two appear; a count above
+    10^12 reads as unknown.
+    A line that holds more than one notice open tag gives no count to any of its notices (each is still matched by its ids),
+    so two real notices in one line cannot lend one the other's count.
+    Each such part is a `completed` return and never a cancel (a forged `failed` sibling would lower the run count); the
+    first return of a launch wins, and a later notice for it adds only its trusted tokens; a failed notice for a launch
+    already recorded is said once (`<agent> reported failed after it was recorded`) and records nothing.
+  - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
+    ran (`write m (chosen, none ran)`), not `not recorded`.
+  - Tests: `tests/test_budget_fix2.py`; one test of a forged count in a notice with no header now reads the harness's own usage fields.
 - RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
   - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
     log no longer drops an append made at the same time (3 processes appending 400 events each while a fourth amends

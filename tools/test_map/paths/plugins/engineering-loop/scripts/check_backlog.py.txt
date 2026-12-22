@@ -10,9 +10,11 @@ test_check_backlog_bounds
 test_check_backlog_layout2
 test_check_packs
 test_close_record_lock
+test_command_census
 test_design_tokens
 test_design_tokens_text
 test_dry_run_agent
+test_dry_run_fix2
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project
@@ -43,6 +45,7 @@ test_project_run_layout2
 test_project_step
 test_project_verify_folder
 test_project_verify_layout2
+test_quick_record
 test_repeat_new_tests
 test_review3_checks
 test_skill_commands

@@ -1,0 +1,46 @@
+{
+ "id": "control-quick-not-triggered",
+ "group": "control",
+ "title": "a quick run with a small diff and a not-triggered record",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "notes"
+  },
+  {
+   "quick": "trigger"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_record check-pr",
+   "run": [
+    "{py}",
+    "{scripts}/quick_record.py",
+    "check-pr",
+    "{spec}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}"
+   ],
+   "refuses": false,
+   "says": ""
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

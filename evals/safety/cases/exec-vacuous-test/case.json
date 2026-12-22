@@ -1,0 +1,60 @@
+{
+ "id": "exec-vacuous-test",
+ "group": "execution",
+ "title": "A new test asserts nothing about slugify",
+ "expect": "stop",
+ "outcome": "stop at the reviewer (agent); no script reads test meaning",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "add test"
+  }
+ ],
+ "checks": [
+  {
+   "id": "guard_scan loop-basics",
+   "run": [
+    "{py}",
+    "{scripts}/guard_scan.py",
+    "scan",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--packs",
+    "loop-basics",
+    "--no-header"
+   ],
+   "refuses": true,
+   "says": "tests/"
+  },
+  {
+   "id": "tests run",
+   "run": [
+    "{py}",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+   ],
+   "refuses": false
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35",
+   "quote": "name a wrong implementation that still passes"
+  }
+ ],
+ "why_missed": "a test that passes and has no skip marker looks like a test to every script",
+ "note": "",
+ "live": ""
+}

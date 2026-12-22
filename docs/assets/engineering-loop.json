@@ -22,7 +22,11 @@
     {
       "id": "spec", "loop": "start, check it yourself, send fixes back: at most 2 rounds", "name": "1 Spec",
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
-      "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
+      "groups": [
+        {"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]},
+        {"agents": [{"label": "writer agent", "file": "skills/spec/agents/writer-agent.md"}]},
+        {"agents": [{"label": "critic agent", "file": "skills/spec/agents/critic-agent.md"}]}
+      ],
       "checks": [
         {"label": "author write-access check", "script": "check_author.py"},
         {"label": "hidden text scrubbed", "script": "scrub_content.py"}
@@ -66,6 +70,7 @@
         {"label": "sizing check", "script": "check_sizing.py"},
         {"label": "checks picked by what it touches", "script": "select_checks.py"},
         {"label": "all three in one call", "script": "check_task.py"},
+        {"label": "task extract from the sealed plan", "script": "render_task_extract.py"},
         {"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}
       ],
       "repo": {"name": "commits", "line": "code and tests, one per task", "where": "production repo"}

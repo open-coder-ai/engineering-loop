@@ -35,6 +35,8 @@ WHAT = {
                 "keep as the anchor where the agent cannot write; read the head it prints",
     "add": "add the remote {target}: the specs repo is pushed to that address from then on, so read the address "
            "first; nothing is contacted now",
+    "full": "take the run of {target} off the quick path: its approval and trigger records are removed and the gate "
+            "judges it as a full-path run from then on",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -55,6 +57,9 @@ def target(words):
         named = [name for name in (value("--features") or "").split(",") if name]
         reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
         return f"{folder}{reads} as {value('--by') or '?'}"
+    if words[0] == "full":
+        folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
+        return f"{folder} as {value('--by') or '?'}"
     if words[0] in ("unpark", "clear-session"):
         return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
     if words[0] == "ship":

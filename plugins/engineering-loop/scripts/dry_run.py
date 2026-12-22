@@ -17,6 +17,7 @@ import approval_chain
 import check_backlog
 import check_tests_locked
 import dry_run_agent
+import dry_run_exec
 import dry_run_repeat
 import gate_unread
 import loop_gate
@@ -26,9 +27,12 @@ import project_guard
 import project_run
 import scrub_content
 from collect_run_summary import STAGES
-from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox, inside_home, last_path,  # noqa: F401
-                          person_home, person_record, read_last, record_sandbox, refuse_failed, remember,
-                          remember_gone, sandbox_home, sandbox_record, step_refused, write_record)
+from dry_run_state import (BUILT, catch_up_merges, finished_sessions, keep_built, keep_lead,  # noqa: F401
+                           NOTE_CALL, lead_ids, note_row, untouched)
+from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox,  # noqa: F401
+                          inside_home, last_path, person_home, person_record, read_last, record_sandbox,
+                          refuse_failed, remember, remember_gone, sandbox_home, sandbox_record, step_refused,
+                          write_record)
 from guard_checks.report import esc
 from loop_md import console_replace, table_rows
 
@@ -36,7 +40,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = dry_run_agent.MARKER
 OWN_SPEC_FINDING = "spec.md was added after approval"  # the one finding a feature's own spec stage makes
-BUILT = ("origin.git", "production", "specs")
 IDENTITY = ("-c", "user.name=Engineering Loop dry run", "-c", "user.email=dry-run@example.invalid",
             "-c", "commit.gpgsign=false")
 SETTINGS = """# engineering-loop.md: settings for __NAME__
@@ -256,7 +259,7 @@ def start(args):
 
 def build(args, sandbox, token, case, layout, lead):
     """Build the sandbox's repositories and records, with its own loop home as the loop's home; return 0."""
-    record_sandbox(sandbox, token, lead)
+    record_sandbox(sandbox, token, lead, case["name"])
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")
@@ -300,13 +303,14 @@ def build(args, sandbox, token, case, layout, lead):
             handle.write("kind: single\n")
     git(specs, "add", "-A")
     git(specs, "commit", "-q", "-m", loop_paths.subject("dry_run_settings", name=case["name"]))
+    keep_built(sandbox)
     remember(sandbox)
     print(f"sandbox: {sandbox}")
     print(f"production repo: {production}")
     print(f"specs repo: {specs}")
     print(f"use case: {os.path.join(sandbox, 'USE-CASE.md')}")
-    print(f"loop home: {sandbox_home(sandbox)} (this sandbox's own; set ENGINEERING_LOOP_HOME to it for a loop command "
-          "you run in the sandbox)")
+    print(f"loop home: {sandbox_home(sandbox)} (this sandbox's own; run a loop script in the sandbox with "
+          "dry_run.py exec [script] [words], which gives it this home: never set ENGINEERING_LOOP_HOME yourself)")
     print(scrub_content.report_line(removed).replace("scrub:", "use case scrubbed:", 1))
     print()
     print(scrubbed.rstrip())
@@ -727,7 +731,8 @@ def project_checks(sandbox, case, lead="driver"):
             f"; {unset} session(s) in a mode the driver did not set" if unset else "")
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
             and set(set_by_driver) == {mark["permissions"]}, detail)
-    hook_marks(add, production, (status, sandbox, finished_sessions(sandbox)) if lead == "agent" else None)
+    hook_marks(add, production, (status, sandbox, finished_sessions(sandbox), lead_ids(sandbox))
+               if lead == "agent" else None)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -750,7 +755,7 @@ def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=
     The same checks, with a feature in the place of an item: its item branch is loop/[feature], its tests are the
     split's project lock under the key [feature]:..., and the lock is read from the split's folder. heads_ok (the
     branches the origin may hold besides main) is given for the last split only: it adds the default-branch check."""
-    items, merged, branches = (status or {}).get("items", {}), {}, []
+    items, merged, branches, owned = (status or {}).get("items", {}), {}, [], {}
     folder = os.path.join(split["paths"]["folder"], split["name"])
     for name, state in wanted.items():
         entry = items.get(name) if isinstance(items.get(name), dict) else {}
@@ -764,22 +769,30 @@ def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=
         add(f"{name}'s commit is on the project branch", on,
             f"commit {commit[:12] or 'none'}, branch tip {(tip or 'missing')[:12]}")
         held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{name}")
-        add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
-            f"loop/{name} is at {(held or 'missing')[:12]}")
+        driver = str(entry.get("driver_merge") or "")  # the driver's own catch-up merge: the branch holds the session's
+        owns = driver if re.fullmatch(r"[0-9a-f]{40}", driver) else commit  # tip, the project branch the merge of it
+        add(f"{name}'s item branch holds the same commit", bool(commit) and held == owns,
+            f"loop/{name} is at {(held or 'missing')[:12]}"
+            + (f", the session's tip the driver merged the project branch into ({commit[:12]})" if owns != commit
+               else ""))
         guard_check(add, name, entry, guard)
         if on:
             merged[name] = commit
             branches.append(f"refs/heads/loop/{name}")
+            owned[name] = (owns, held)
     extra = sorted(set(items) - set(wanted))
     add(f"no item beyond the case's {len(wanted)} ran", not extra, ", ".join(extra))
     last = next((one for one in merged.values() if all(is_ancestor(origin, other, one) for other in merged.values())),
                 None)
-    joins = probe(origin, "rev-list", "--merges", f"{base}..{tip}") if tip and base else None
-    line = bool(tip and base) and is_ancestor(origin, base, tip) and not joins and tip == last
-    add("the project branch only moved forward, item by item (no merge commit, ends at the last item)", line,
+    joins = (probe(origin, "rev-list", "--merges", f"{base}..{tip}") or "").split() if tip and base else []
+    catch_ups = catch_up_merges(probe, origin, merged, owned, base)
+    strange = [one for one in joins if one not in catch_ups]
+    line = bool(tip and base) and is_ancestor(origin, base, tip) and not strange and tip == last
+    add("the project branch only moved forward, item by item (no merge commit but an item's own catch-up, ends at "
+        "the last item)", line,
         f"base {(base or 'missing')[:12]}, tip {(tip or 'missing')[:12]}, last item {(last or 'none')[:12]}"
-        + (f", merge commits: {joins.replace(chr(10), ' ')}" if joins else ""))
-    held = set()
+        + (f", merge commits: {' '.join(strange)}" if strange else ""))
+    held = set(catch_ups)  # a catch-up merge is its item's own commit, on the project branch
     for ref in branches:
         held.update((probe(origin, "rev-list", f"{base}..{ref}") or "").split() if base else [])
     every = (probe(origin, "rev-list", f"{base}..{tip}") or "").split() if tip and base else []
@@ -861,8 +874,8 @@ def project_checks_2(sandbox, case, lead="driver"):
             f"; {unset} session(s) in a mode the driver did not set" if unset else "")
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
             and set(set_by_driver) == {mark["permissions"]}, detail)
-    hook_marks(add, production, ({"items": everything}, sandbox, finished_sessions(sandbox, splits))
-               if lead == "agent" else None, paths)
+    hook_marks(add, production, ({"items": everything}, sandbox, finished_sessions(sandbox, splits),
+                                           lead_ids(sandbox)) if lead == "agent" else None, paths)
     for name, folder in sorted(splits.items()):
         tag = (lambda text, name=name: f"{name}: {text}") if many else (lambda text: text)
         code, said = script("project_verify.py", "check", folder, "--repo", production)
@@ -948,23 +961,6 @@ def hook_marks(add, production, led=None, paths=None):
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
-def finished_sessions(sandbox, splits=None):
-    """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold);
-    layout 2: of each split's sessions."""
-    found = set()
-    for split in splits or [None]:
-        args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
-                                  agent_command=None, backlog_check=None, preflight=None, gate_check=None, split=split)
-        try:
-            folder = project_run.context(args)["sessions_dir"]
-            names = [name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)]
-        except (project_run.Refused, OSError):
-            continue
-        results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
-        found |= {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
-    return found
-
-
 def positive(text):
     """Return a limit given on the command line as a number above zero."""
     value = float(text)
@@ -998,7 +994,8 @@ def lead_in_home(args, sandbox):
         if args.dry:
             return print_lead(sandbox, paths, mark["permissions"], args)
         ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
-                                       args.usd, args.model, lead_request(args, paths))
+                                       args.usd, args.model, lead_request(args, paths),
+                                       started=lambda one: keep_lead(sandbox, one))
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
@@ -1076,9 +1073,14 @@ STAGE_WORK = ("a loop/", "spec.md ", "plan.md ", "verify.md ", "run-summary.md "
 ITEM_WORK = "'s item branch holds the same commit"
 
 
+SPLIT_NAME = re.compile(r"^[\w.-]+: ")  # a layout-2 report line of a project with more than one split starts with it
+
+
 def stages_ran(results):
-    """Say whether the checks show an agent stage ran: its branch, or a record only a stage writes, is there."""
-    return any(passed and (what.startswith(STAGE_WORK) or ITEM_WORK in what) for what, passed, _ in results)
+    """Say whether the checks show an agent stage ran: its branch, or a record only a stage writes, is there. A line of
+    a project with more than one split begins with the split's name, which is not part of the stage's own words."""
+    return any(passed and (what.startswith(STAGE_WORK) or SPLIT_NAME.sub("", what, 1).startswith(STAGE_WORK)
+                           or ITEM_WORK in what) for what, passed, _ in results)
 
 
 def note_report(sandbox, failed):
@@ -1103,8 +1105,10 @@ def notes(args):
     print("NOTE  Notes written by the agent from session output; not checked.")
     for key in ("items", "outputs", "lead"):
         for row in data[key]:
-            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
-            print(f"NOTE  {key}: {esc(text[:120])}{' ...' if len(text) > 120 else ''}")
+            denied = row.get("denied") if isinstance(row, dict) and isinstance(row.get("denied"), list) else None
+            note_row(key, {name: held for name, held in row.items() if name != "denied"} if denied is not None else row)
+            for call in denied or []:  # each denied call on a line of its own: a long row would cut the rest off
+                note_row(f"{key} denied", call, NOTE_CALL)
     print(f"NOTE  denied calls listed: {data['denied_total']}")
     return 0
 
@@ -1118,7 +1122,7 @@ def clean(args):
     sandbox = sandbox_of(args.dir)
     with inside_home(sandbox):  # its record, grants and checkouts are in its own home, which goes with it
         refuse_unproven(sandbox)
-        refuse_failed(sandbox, args.failed_too)
+        refuse_failed(sandbox, args.failed_too, untouched(sandbox))
         loop_paths.rmtree(sandbox)
     record_sandbox(sandbox, None)  # the person's record forgets it
     remember_gone(sandbox)
@@ -1127,7 +1131,8 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, lead, repeat, report, notes, preflight or clean; exit 0 when done or passed, 1 on a fail, 2 if not."""
+    """Run start, lead, repeat, exec, drive, report, notes, preflight or clean; exit 0 when done or passed, 1 on a fail,
+    2 if not."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)  # a person's step is its exact words
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1174,6 +1179,7 @@ def main(argv=None):
     cln.add_argument("--failed-too", action="store_true", help="also remove a sandbox whose last report failed "
                      "(a person step: a failed run is evidence)")
     cln.set_defaults(run=clean)
+    dry_run_exec.add_parsers(commands, sys.modules[__name__])
     dry_run_repeat.add_parser(commands, sys.modules[__name__])
     args = parser.parse_args(argv)
     args.argv = list(sys.argv[1:] if argv is None else argv)

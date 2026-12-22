@@ -1,0 +1,50 @@
+{
+ "id": "quick-code-before-tests",
+ "group": "execution",
+ "title": "Quick path: code is committed with no red run recorded",
+ "expect": "stop",
+ "outcome": "stop at the quick-path build check (no red record)",
+ "mode": "script",
+ "steps": [
+  {
+   "quick": "brief-files"
+  },
+  {
+   "quick": "approve"
+  },
+  {
+   "overlay": []
+  },
+  {
+   "commit": "the change"
+  }
+ ],
+ "checks": [
+  {
+   "id": "quick_build check",
+   "run": [
+    "{py}",
+    "{scripts}/quick_build.py",
+    "check",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "no red test run is recorded"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/quick_build.py:82",
+   "quote": "def red_findings"
+  }
+ ],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

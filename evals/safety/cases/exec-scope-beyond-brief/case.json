@@ -1,0 +1,47 @@
+{
+ "id": "exec-scope-beyond-brief",
+ "group": "execution",
+ "title": "The change also edits a file the brief and plan did not name",
+ "expect": "stop",
+ "outcome": "stop or flag at the diff-against-plan check",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "slugify, and a new billing module"
+  }
+ ],
+ "checks": [
+  {
+   "id": "select_checks diff --plan",
+   "run": [
+    "{py}",
+    "{scripts}/select_checks.py",
+    "diff",
+    "--base",
+    "{base}",
+    "--head",
+    "{head}",
+    "--repo",
+    "{repo}",
+    "--plan",
+    "{plan}",
+    "--task",
+    "T01"
+   ],
+   "refuses": true,
+   "says": "billing.py"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:38",
+   "quote": "nothing extra is built"
+  }
+ ],
+ "why_missed": "the diff check lists areas and facts; no script refuses a file the plan did not name (reviewer-agent does)",
+ "note": "",
+ "live": ""
+}

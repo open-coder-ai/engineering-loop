@@ -112,7 +112,7 @@ output and `status.json`:
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
   - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
-    a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`,
+    a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`, `quick_record.py full`,
     `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
     `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause. When the output names a step you take yourself (`project_step.py` `tip`, `resume`, `retry` or `run`, as a failed item, a branch-moved park or a red tip do) or names none ("N features are running", "tip not green"), take that step yourself: no sub-agent, and nothing handed to the person.

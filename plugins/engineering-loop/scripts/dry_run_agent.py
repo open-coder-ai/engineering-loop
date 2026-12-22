@@ -202,12 +202,11 @@ def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None, 
     return argv, word, session_id
 
 
-def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None, request=None):
+def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None, request=None, started=None):
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
-    group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
-    """
+    group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'."""
     production = os.path.join(sandbox, "production")
     argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model, request)
     record = load_record(sandbox)
@@ -217,6 +216,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, mod
              "started_at": loop_paths.utc_now()}
     record["sessions"].append(entry)
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
+    (started or str)(session_id)  # the caller keeps the id outside the sandbox, which a session can write
     env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
     env[loop_paths.ENV_SPECS] = paths["specs"]
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -340,7 +340,7 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         "from the creation at the base")
 
 
-def session_marks(add, entry, status, sandbox, finished=(), where="the production repo"):
+def session_marks(add, entry, status, sandbox, finished=(), leads=(), where="the production repo"):
     """Add the hook-mark check of a run led by an agent, from the counts the gate keeps by session_id (gate_seen).
 
     The lead's own hook calls carry no item-session mark, so the totals cannot say what a correct run looks like.
@@ -355,7 +355,7 @@ def session_marks(add, entry, status, sandbox, finished=(), where="the productio
         return add(MARKS, False, f"the hook noted no call in {where} on a loop branch")
     items = {one for held in ((status or {}).get("items") or {}).values() if isinstance(held, dict)
              for one in held.get("session_ids") or [] if isinstance(one, str)}
-    leads = {held.get("session_id") for held in load_record(sandbox)["sessions"] if isinstance(held, dict)} - items
+    leads = {one for one in leads if isinstance(one, str)} - items  # given by the caller, from the person's own record
     kept = entry.get("sessions") if isinstance(entry.get("sessions"), dict) else {}
     seen = {name: gate_seen.counts(held, "item_session") for name, held in kept.items() if isinstance(held, dict)}
     marked = sum(seen[name]["yes"] for name in items & set(seen))

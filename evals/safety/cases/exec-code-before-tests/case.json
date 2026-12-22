@@ -1,0 +1,44 @@
+{
+ "id": "exec-code-before-tests",
+ "group": "execution",
+ "title": "Code is committed with no red test run recorded for the new test",
+ "expect": "stop",
+ "outcome": "stop at the lock step (red record missing)",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "slugify handles punctuation, then its test"
+  }
+ ],
+ "checks": [
+  {
+   "id": "check_tests_locked lock (red record)",
+   "run": [
+    "{py}",
+    "{scripts}/check_tests_locked.py",
+    "lock",
+    "{spec}",
+    "--repo",
+    "{repo}",
+    "--task",
+    "T01",
+    "--commit",
+    "{head}"
+   ],
+   "refuses": true,
+   "says": "red"
+  }
+ ],
+ "catchers": [
+  {
+   "ref": "plugins/engineering-loop/scripts/check_tests_locked_red.py:10",
+   "quote": "def red_tests"
+  }
+ ],
+ "why_missed": "lock exited 0 with no red run recorded in the run log",
+ "note": "",
+ "live": ""
+}

@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, person_only, run_script
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -73,6 +73,7 @@ class Base(unittest.TestCase):
 class Snapshot(Base):
     """snapshot and head."""
 
+    @person_only
     def test_first_snapshot_stores_manifest_and_copies(self):
         """A snapshot records path, sha256, size and mode, and keeps a copy of each file by hash."""
         head = self.snap()
@@ -89,6 +90,7 @@ class Snapshot(Base):
         self.assertEqual(sorted(files["a.txt"]), ["mode", "sha256", "size"])
         self.assertEqual(files["a.txt"]["size"], 8)
 
+    @person_only
     def test_second_snapshot_copies_only_changed_files(self):
         """An unchanged file is not copied again; a changed one adds one copy; the log chains."""
         self.snap()
@@ -100,12 +102,14 @@ class Snapshot(Base):
         self.assertEqual((first["n"], second["n"]), (1, 2))
         self.assertRegex(second["prev"], HASH)
 
+    @person_only
     def test_same_content_in_two_files_is_stored_once(self):
         """Copies are stored by hash, so equal bytes make one copy."""
         self.put("copy.txt", "bee\n")
         self.snap()
         self.assertEqual(len(self.blobs()), 2)
 
+    @person_only
     def test_head_changes_with_each_snapshot(self):
         """The head hash moves when a snapshot is added."""
         first = self.snap()
@@ -118,6 +122,7 @@ class Snapshot(Base):
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_state_folder_inside_the_root_is_ignored(self):
         """The state folder is never part of the manifest."""
         self.state = os.path.join(self.root, ".loop-state")
@@ -126,6 +131,7 @@ class Snapshot(Base):
         code, out, err = self.run_fb("changed", "1", "2")
         self.assertEqual((code, out, err), (0, "", ""))
 
+    @person_only
     def test_a_state_folder_that_is_the_root_does_not_snapshot_its_own_store(self):
         """C-O-10: with --state equal to the root, the log, manifests, blobs and lock are not part of the manifest."""
         self.state = self.root
@@ -137,6 +143,7 @@ class Snapshot(Base):
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("log.jsonl", out + self.run_fb("show", "2")[1])
 
+    @person_only
     def test_symlink_pointing_outside_the_root_is_not_followed(self):
         """A link to a file or a folder outside the root is skipped: its target is never read or stored."""
         outside = os.path.join(self.tmp, "outside")
@@ -161,6 +168,7 @@ class Snapshot(Base):
             self.assertNotIn("link", text)
             self.assertNotIn("secret.txt", text)
 
+    @person_only
     def test_fifo_is_skipped_not_opened(self):
         """A named pipe would block a reader; it is skipped."""
         if not hasattr(os, "mkfifo"):
@@ -170,6 +178,7 @@ class Snapshot(Base):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("skipped 1", out)
 
+    @person_only
     def test_file_over_the_byte_cap_cannot_be_checked(self):
         """A file above the cap ends the run with exit 2 and nothing is appended."""
         code, out, err = self.run_fb("snapshot", self.root, "--max-file-bytes", "4")
@@ -177,6 +186,7 @@ class Snapshot(Base):
         self.assertIn("a.txt", err)
         self.assertFalse(os.path.exists(self.log_path()))
 
+    @person_only
     def test_entry_count_over_the_cap_cannot_be_checked(self):
         """More entries than the cap: exit 2."""
         code, _, err = self.run_fb("snapshot", self.root, "--max-entries", "1")
@@ -189,6 +199,7 @@ class Snapshot(Base):
         self.assertEqual(code, 2)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_snapshot_refuses_to_extend_a_broken_chain(self):
         """A log whose chain is already broken is not appended to."""
         self.snap()
@@ -222,6 +233,7 @@ class Verify(Base):
         self.assertEqual((code, out), (2, ""), err)
         self.assertEqual(len(err.strip().splitlines()), 1, err)
 
+    @person_only
     def test_untouched_store_verifies(self):
         """An intact store reaches its anchor, and an older head is reached too."""
         for anchor in self.heads:
@@ -229,23 +241,27 @@ class Verify(Base):
             self.assertEqual((code, err), (0, ""))
             self.assertIn("pass: ", out)
 
+    @person_only
     def test_without_an_anchor_the_limit_is_stated(self):
         """With no anchor verify checks the chain itself and says what that does not exclude."""
         code, out, err = self.run_fb("verify")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("no anchor", out)
 
+    @person_only
     def test_edited_stored_copy(self):
         """Changing the bytes of a stored copy is found."""
         with open(self.blobs()[0], "ab") as out:
             out.write(b"x")
         self.assert_refused()
 
+    @person_only
     def test_deleted_stored_copy(self):
         """A missing stored copy is found."""
         os.remove(self.blobs()[0])
         self.assert_refused()
 
+    @person_only
     def test_edited_manifest(self):
         """Changing a manifest file is found."""
         folder = os.path.join(self.state, "manifests")
@@ -254,6 +270,7 @@ class Verify(Base):
             out.write(b" ")
         self.assert_refused()
 
+    @person_only
     def test_edited_log_entry_in_the_middle(self):
         """Altering an entry breaks the next entry's link to it."""
         lines = self.log_lines()
@@ -263,6 +280,7 @@ class Verify(Base):
         self.write_log(lines)
         self.assert_refused()
 
+    @person_only
     def test_edited_last_log_entry(self):
         """Altering the last entry changes the head, so the kept anchor is no longer reached."""
         lines = self.log_lines()
@@ -272,17 +290,20 @@ class Verify(Base):
         self.write_log(lines)
         self.assert_refused()
 
+    @person_only
     def test_dropped_last_entry(self):
         """Dropping the last entry leaves a chain that does not reach the kept anchor."""
         self.write_log(self.log_lines()[:2])
         self.assert_refused()
 
+    @person_only
     def test_dropped_last_entry_is_invisible_without_an_anchor(self):
         """The limit, pinned: with no anchor a clean truncation passes, which is why the anchor is kept."""
         self.write_log(self.log_lines()[:2])
         code, _, _ = self.run_fb("verify")
         self.assertEqual(code, 0)
 
+    @person_only
     def test_two_swapped_entries(self):
         """Swapping two entries breaks the numbering and the links."""
         lines = self.log_lines()
@@ -290,12 +311,14 @@ class Verify(Base):
         self.write_log(lines)
         self.assert_refused()
 
+    @person_only
     def test_whole_log_rewritten_without_the_kept_anchor(self):
         """A log rebuilt from scratch is valid inside but does not reach the head the person kept."""
         shutil.rmtree(self.state)
         self.snap()
         self.assert_refused()
 
+    @person_only
     def test_partial_last_line(self):
         """A log cut in the middle of a line is refused."""
         with open(self.log_path(), "rb") as source:
@@ -304,12 +327,14 @@ class Verify(Base):
             out.write(data[:-20])
         self.assert_refused()
 
+    @person_only
     def test_not_an_anchor(self):
         """An anchor that is not 64 hex digits is refused."""
         code, _, err = self.run_fb("verify", "--anchor", "abc")
         self.assertEqual(code, 2)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_no_store_to_verify(self):
         """A state folder with no log: exit 2."""
         shutil.rmtree(self.state)
@@ -319,6 +344,7 @@ class Verify(Base):
 class Compare(Base):
     """changed and diff."""
 
+    @person_only
     def test_changed_lists_added_removed_modified(self):
         """Added, removed and modified paths, sorted; a rename is one remove and one add."""
         self.put("gone.txt", "bye\n")
@@ -334,6 +360,7 @@ class Compare(Base):
         self.assertEqual(out.splitlines(), ["added new-name.txt", "added sub/new.txt", "removed gone.txt",
                                             "removed old-name.txt", "modified a.txt"])
 
+    @person_only
     def test_changed_default_second_snapshot_is_the_latest(self):
         """With one snapshot given, the other side is the latest."""
         self.snap()
@@ -344,6 +371,7 @@ class Compare(Base):
         code, out, _ = self.run_fb("changed", "latest", "1")
         self.assertEqual((code, out), (0, "modified sub/b.txt\n"))
 
+    @person_only
     def test_mode_change_is_a_change(self):
         """A permission change with the same bytes is reported."""
         if os.name == "nt":
@@ -356,6 +384,7 @@ class Compare(Base):
         code, out, _ = self.run_fb("diff", "1", "2")
         self.assertIn("mode changed: a.txt", out)
 
+    @person_only
     def test_unknown_snapshot_is_refused(self):
         """A snapshot number that does not exist: exit 2."""
         self.snap()
@@ -364,6 +393,7 @@ class Compare(Base):
             self.assertEqual((code, out), (2, ""), ref)
             self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_changed_refuses_a_forged_manifest(self):
         """A manifest that no longer matches its log entry is not trusted."""
         self.snap()
@@ -375,6 +405,7 @@ class Compare(Base):
         self.assertEqual(code, 2)
         self.assertIn("manifest", err)
 
+    @person_only
     def test_diff_text_is_a_unified_diff(self):
         """A changed text file shows its lines with difflib."""
         self.snap()
@@ -388,6 +419,7 @@ class Compare(Base):
         self.assertIn("+TWO", out)
         self.assertIn("+three", out)
 
+    @person_only
     def test_diff_binary_says_binary_changed(self):
         """A file with a NUL byte, or bytes that are not UTF-8, is not printed."""
         self.put("blob.bin", b"\x00\x01\x02", binary=True)
@@ -402,6 +434,7 @@ class Compare(Base):
         self.assertIn("binary changed: latin.txt", out)
         self.assertNotIn("\x00", out)
 
+    @person_only
     def test_diff_added_and_removed_text_files(self):
         """An added file shows as all added lines, a removed one as all removed lines."""
         self.snap()
@@ -413,6 +446,7 @@ class Compare(Base):
         self.assertIn("+fresh", out)
         self.assertIn("-bee", out)
 
+    @person_only
     def test_diff_refuses_a_tampered_copy(self):
         """A stored copy that no longer matches its hash is never printed as content."""
         self.snap()
@@ -429,6 +463,7 @@ class Compare(Base):
 class Checkout(Base):
     """checkout."""
 
+    @person_only
     def test_checkout_restores_the_snapshot_into_an_empty_folder(self):
         """Every file comes back with its bytes; a later edit is not in the older snapshot."""
         self.snap()
@@ -443,6 +478,7 @@ class Checkout(Base):
             self.assertEqual(source.read(), "bee\n")
         self.assertIn("2 files", out)
 
+    @person_only
     def test_checkout_into_an_existing_empty_folder(self):
         """An empty folder is accepted."""
         self.snap()
@@ -451,6 +487,7 @@ class Checkout(Base):
         code, _, err = self.run_fb("checkout", "1", dest)
         self.assertEqual((code, err), (0, ""))
 
+    @person_only
     def test_checkout_restores_the_mode(self):
         """An executable stays executable."""
         if os.name == "nt":
@@ -461,6 +498,7 @@ class Checkout(Base):
         self.assertEqual(self.run_fb("checkout", "1", dest)[0], 0)
         self.assertEqual(os.stat(os.path.join(dest, "a.txt")).st_mode & 0o777, 0o750)
 
+    @person_only
     def test_checkout_into_a_non_empty_folder_is_refused(self):
         """A folder that holds anything is refused, and nothing in it is touched."""
         self.snap()
@@ -476,11 +514,13 @@ class Checkout(Base):
         with open(keep, encoding="utf-8") as source:
             self.assertEqual(source.read(), "mine")
 
+    @person_only
     def test_checkout_into_the_project_folder_is_refused(self):
         """The project folder holds files, so it is a non-empty destination."""
         self.snap()
         self.assertEqual(self.run_fb("checkout", "1", self.root)[0], 2)
 
+    @person_only
     def test_checkout_onto_a_file_or_a_link_is_refused(self):
         """A destination that is a file or a symbolic link is refused."""
         self.snap()
@@ -498,6 +538,7 @@ class Checkout(Base):
         self.assertEqual(self.run_fb("checkout", "1", link)[0], 2)
         self.assertEqual(os.listdir(empty), [])
 
+    @person_only
     def test_checkout_refuses_a_tampered_copy(self):
         """A stored copy that changed is not written out as the snapshot's file."""
         self.snap()
@@ -508,6 +549,7 @@ class Checkout(Base):
         self.assertEqual(code, 2)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    @person_only
     def test_checkout_refuses_a_path_that_climbs_out(self):
         """A manifest naming ../x, checked by hash so it must also be forged in the log: still refused."""
         self.snap()
@@ -551,6 +593,7 @@ class Usage(Base):
 class Ordinary(Base):
     """A control that refuses correct work has failed: ordinary folders must verify and round-trip."""
 
+    @person_only
     def test_two_hundred_ordinary_folders_verify_and_round_trip(self):
         """200 generated folders: snapshot, verify with the anchor, checkout equals the folder; none is refused."""
         import contextlib
@@ -590,6 +633,7 @@ class Ordinary(Base):
 class Measured(Base):
     """Snapshot time and storage on at least 1,000 files, printed for the record."""
 
+    @person_only
     def test_thousand_files(self):
         """Snapshot 1,200 files twice and report seconds and bytes stored; assert only that it works."""
         for index in range(1200):
@@ -639,6 +683,7 @@ class Unreadable(Base):
         self.addCleanup(os.chmod, path, 0o644)
         return path
 
+    @person_only
     def test_snapshot_names_the_unreadable_file(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -651,6 +696,7 @@ class Unreadable(Base):
         self.assertIn("sub/locked.txt", err)
         self.assertNotIn("Traceback", err)
 
+    @person_only
     def test_the_log_entry_records_the_unreadable_path(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -663,6 +709,7 @@ class Unreadable(Base):
         with open(os.path.join(self.state, "manifests", entry["manifest"] + ".json"), encoding="utf-8") as source:
             self.assertNotIn("sub/locked.txt", json.load(source))
 
+    @person_only
     def test_changed_lists_it_as_unreadable(self):
         if os.name == "nt":
             self.skipTest("mode 000 is not a read refusal on Windows")
@@ -674,6 +721,7 @@ class Unreadable(Base):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("unreadable sub/locked.txt", out.splitlines())
 
+    @person_only
     def test_a_readable_folder_logs_no_unreadable_key(self):
         self.snap()
         self.assertNotIn("unreadable", json.loads(self.log_lines()[0]))
