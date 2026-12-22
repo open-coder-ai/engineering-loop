@@ -87,7 +87,11 @@ def allowed_for(folder):
 
 
 def own_spec(folder):
-    """Say whether the split's status shows this merged feature as one that wrote its own spec.md."""
+    """Say whether the split's status shows this feature as one whose run writes its own spec.md.
+
+    The flag is set when the feature is approved (project_run), so it is true before the feature merges: the run's
+    own spec stage needs it then. A caller that must also know the feature merged asks allowed_for (merged only).
+    """
     status = split_status(os.path.dirname(folder))
     items = status.get("items") if isinstance(status, dict) else None
     item = items.get(os.path.basename(folder)) if isinstance(items, dict) else None

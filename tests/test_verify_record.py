@@ -270,6 +270,13 @@ class VerifyRecord(RepoCase):
             self.record((R1, R2.replace("tests/test_export.py, empty", name)))
             self.assertEqual(self.check("--merge")[0], 0, name)
 
+    def test_a_dotted_name_is_a_test_module_not_any_file_by_its_stem(self):
+        write(self.repo, "docs/README.md", "x\n")
+        self.commit("a doc")
+        for cell, code in (("see app.README", 1), ("tests.test_export", 0)):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.assertEqual(self.check("--merge")[0], code, cell)
+
     def test_without_a_tests_lock_any_tracked_file_still_names_evidence(self):
         self.record((R1, R2.replace("tests/test_export.py, empty", "README.md")))
         self.assertEqual(self.check("--merge")[0], 0)

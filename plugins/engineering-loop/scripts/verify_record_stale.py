@@ -59,7 +59,8 @@ def repeat_state(spec_dir, repo, rev="HEAD"):
     """Return ([why the runs may not stamp], True when k is set and no run names a test).
 
     Each .run/repeat-N.txt starts with 'commit [sha]' (the commit verified) and holds 'pass|fail|skip [test id]' lines;
-    blank lines are ignored and an empty file means the task added no test. Only a test that both passed and failed
+    blank lines are ignored; a file of only the commit line means the task added no test (an empty file is
+    refused). Only a test that both passed and failed
     is flaky; one skipped in some runs and passing in others is not.
     """
     k, problem = repeat_setting(spec_dir)
@@ -75,7 +76,7 @@ def repeat_state(spec_dir, repo, rev="HEAD"):
             return [f"Repeat new tests is {k}: .run/{name} is missing; run the tests the task added {k} times"], False
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         runs.append(set())
-        if lines and lines[0] != f"commit {now}":
+        if not lines or lines[0] != f"commit {now}":  # an empty file names no commit, so it proves none
             return [f".run/{name} is not about commit {now[:12]}: its first line must be 'commit [sha]'; "
                     "run the tests again and rewrite every repeat file"], False
         for line in lines[1:]:

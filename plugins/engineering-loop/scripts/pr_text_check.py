@@ -29,7 +29,8 @@ SESSION_LINKS = (
     # a chat or share id is a UUID (36 characters); 16 or more keeps /chat/new and the like out
     AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)|session[_/])[\w-]",
     AGENT_HOST + r"claude\.(?:ai|com)/(?:chat|share)[_/][\w-]{16}",
-    AGENT_HOST + r"claude\.(?:ai|com)/code/[\w-]{16,}",  # a session id without its prefix
+    # a session id without its prefix holds a digit; a page name does not
+    AGENT_HOST + r"claude\.(?:ai|com)/code/(?=[\w-]*\d)[\w-]{16,}",
     AGENT_HOST + r"(?:chatgpt\.com|chat\.openai\.com)/(?:share|c)/[\w-]",
 )
 # markup GitHub does not show as text: these tags (the tag only, not its words), and a backslash before punctuation

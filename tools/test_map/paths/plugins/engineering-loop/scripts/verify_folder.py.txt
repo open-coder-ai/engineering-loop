@@ -3,4 +3,5 @@ test_gate_snapshot
 test_run_in_worktree
 test_ship_folder
 test_skill_commands
+test_verify_fix2_folder
 test_verify_fix_ship

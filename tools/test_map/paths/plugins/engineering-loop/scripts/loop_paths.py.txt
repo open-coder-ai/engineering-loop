@@ -123,6 +123,8 @@ test_specs_routing
 test_state_gate_branches
 test_state_integrity
 test_verify_checkouts_p5c
+test_verify_fix2_folder
+test_verify_fix2_tree
 test_verify_folder
 test_verify_sweep
 test_windows_audit

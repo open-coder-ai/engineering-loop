@@ -3,6 +3,7 @@ import argparse
 import atexit
 import contextlib
 import datetime
+import errno
 import json
 import os
 import hashlib
@@ -131,11 +132,16 @@ def rmtree(path, ignore_errors=False, until=None):
                 elif not ignore_errors:
                     raise
 
-    _open_up(path)
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=retry)
-    else:
-        shutil.rmtree(path, onerror=retry)
+    try:  # both recurse on the depth; shutil.rmtree never follows a link swapped in, so no walk of ours replaces it
+        _open_up(path)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=retry)
+        else:
+            shutil.rmtree(path, onerror=retry)
+    except RecursionError:
+        if not ignore_errors:
+            deep = "the folder is nested too deep to remove; delete it by hand"
+            raise OSError(errno.ENAMETOOLONG, deep, path) from None
 
 
 def home():

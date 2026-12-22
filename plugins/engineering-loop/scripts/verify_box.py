@@ -126,7 +126,8 @@ def enter(checkout, policy=None, unix=False):
     works and the real one is out of reach; where that cannot be done (no namespaces, or the checkout, the cwd or a
     granted folder is under /tmp) the JVM's java.io.tmpdir points at it instead and /tmp itself is not granted.
     Raises Unsafe when the checkout or the temp
-    folder overlaps a listed secret, or the temp folder lies in a hidden folder of the home folder.
+    folder overlaps a listed secret, the temp folder lies in a hidden folder of the home folder, or the home folder
+    is inside a folder the box grants (the box could not keep it out).
     """
     _, reason = available()
     if reason:
@@ -147,8 +148,8 @@ def enter(checkout, policy=None, unix=False):
     configs = venv_configs(home, secrets, os.environ.get("PATH", ""), policy["secret_words"], policy["secret_names"])
     rules = grants(real, policy, home, version, git, private, on_path, configs)
     reason = refusal(rules, home)
-    if reason:
-        return [f"{PREFIX}not available ({reason}); the command ran without it"]
+    if reason:  # the box could run here but cannot keep the home folder out: no command runs in its place
+        raise Unsafe(f"{reason}; run it again with HOME set to a folder outside that one")
     close_inherited_sockets()
     namespace = private_network_works()
     if namespace:
