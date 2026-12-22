@@ -213,8 +213,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   included, as a text reading. The residuals, each held by the person's prompt and the account's file permissions
   only:
   - Still holds: code run from a script file is not read. A script the command writes through a heredoc is refused
-    only when its text removes or sets a marker (`environ.pop`, `del environ[...]`, `environ[...] =`, `unset`), not
-    when it only names one; a removal built another way is not seen.
+    when it names a marker and does more to an environment than a plain read (`pop`, `del`, `clear`, `update`, `items`,
+    `copy`, `dict(os.environ)`, `**os.environ`, an assignment, `env=`, `putenv`, `unsetenv`, `unset`, `env -`). Naming
+    one in a list or a comment, and reading it, pass. A change made another way is not seen.
   - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
     step script, or joins a path from pieces at run time, is not seen.
   - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.

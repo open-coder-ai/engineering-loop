@@ -90,11 +90,26 @@ class ListingIsNotClearing(HookCase):
         names = 'NAMES = "CLAUDECODE|AI_AGENT|CHOCK_AGENT_COMMIT|ENGINEERING_LOOP"\nprint(NAMES)'
         self.assertEqual(self.said(script("lift.py", names, "python3")), "")
 
-    def test_a_script_that_removes_or_overwrites_a_marker_stays_refused(self):
-        for body in ('import os\nos.environ.pop("CLAUDECODE")', "import os\ndel os.environ['AI_AGENT']",
-                     'import os\nos.environ["CLAUDECODE"] = ""', 'import os\nos.unsetenv("CHOCK_AGENT_COMMIT")'):
-            self.assertIn(MARKER_SAID, self.said(script("x.py", body, "python3")), body)
-        self.assertIn(MARKER_SAID, self.said(script("x.sh", "unset CLAUDECODE", "sh")))
+    def test_a_script_that_names_a_marker_and_does_more_than_read_the_environment_stays_refused(self):
+        names = 'M = ("CLAUDECODE", "AI_AGENT")\n'
+        for body in (
+                'for m in M:\n    os.environ.pop(m, None)', "for name in M:\n    del os.environ[name]",
+                "env = dict(os.environ)\nfor m in M:\n    env.pop(m, None)",
+                "env = os.environ.copy()\nfor m in M:\n    del env[m]",
+                "env = {k: v for k, v in os.environ.items() if k not in M}", "os.environ.clear()",
+                "os.environ.update({m: '' for m in M})", "subprocess.run(a, env={**os.environ, M[0]: ''})",
+                'os.environ.pop("CLAUDECODE")', "del os.environ['AI_AGENT']", 'os.environ["CLAUDECODE"] = ""',
+                'os.unsetenv("CHOCK_AGENT_COMMIT")'):
+            self.assertIn(MARKER_SAID, self.said(script("x.py", f"import os\n{names}{body}", "python3")), body)
+        for body in ('for m in CLAUDECODE AI_AGENT; do unset "$m"; done', "unset CLAUDECODE"):
+            self.assertIn(MARKER_SAID, self.said(script("x.sh", body, "sh")), body)
+
+    def test_a_script_that_names_or_only_reads_a_marker_is_written(self):
+        for body in ('M = ["CLAUDECODE", "AI_AGENT"]\nprint(M)', "# set CLAUDECODE in an agent's shell\nprint(1)",
+                     'import os\nprint(os.environ.get("CLAUDECODE"))',
+                     "import os\nprint(os.environ['CLAUDECODE'] == '1')"):
+            self.assertEqual(self.said(script("x.py", body, "python3")), "", body)
+        self.assertEqual(self.said(script("x.sh", 'echo "$CLAUDECODE"', "sh")), "")
 
     def test_code_fed_to_an_interpreter_that_names_a_marker_stays_refused(self):
         for command in ("python3 - <<'EOF'\nprint('CLAUDECODE')\nEOF", "/usr/bin/python3 <<'EOF'\nx='AI_AGENT'\nEOF",
