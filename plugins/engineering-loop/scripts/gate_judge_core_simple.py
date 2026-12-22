@@ -5,6 +5,7 @@ import gate_launchers
 import gate_options
 import gate_push
 import gate_sed
+import gate_sedscript
 import gate_trust
 import gate_unread
 import gate_wrappers
@@ -64,7 +65,8 @@ class JudgeCoreSimple:
         inner += [finding for line in lines if depth < SCRIPT_DEPTH
                   for finding in self.run(line, folder, depth + 1, hops)]
         listed = program == "for" and gate_sed.READ_LOOP.fullmatch(source)  # its files are only read
-        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word)
+        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word) \
+            and not (program == "sed" and gate_sed.unread_operand(words, source))
         reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
@@ -107,6 +109,14 @@ class JudgeCoreSimple:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
+        if program in gate_sedscript.SED:
+            written, commands, unread = gate_sedscript.acts(tokens[1:])
+            found = self.hook_files("redirect", written, folder) if written else []
+            found += [finding for line in commands if depth < SCRIPT_DEPTH
+                      for finding in self.run(line, folder, depth + 1, hops)]
+            found += self.unreadable(folder, "a sed script runs what it reads") if unread else []
+            if found:
+                return list(dict.fromkeys(found))
         kind = gate_trust.language(program)
         if kind:
             found = self.inline_writes(source, folder)

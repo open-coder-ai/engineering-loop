@@ -1,7 +1,7 @@
 """Gate: the one sed shape that only reads (a line-range print), and the one for loop that does."""
 import re
 
-QUIET = ("-n", "--quiet", "--silent")
+QUIET = ("-n", "--quiet", "--silent", "-E", "-nE", "-En")  # quiet, or extended regular expressions
 LINES = r"(?:\d+|\$)(?:,(?:\d+|\$))?p"  # 1,40p  5p  10,$p  $p: a line range printed
 _ADDRESS = r"(?:\d+|\$|/(?:[^/\\\n]|\\.)*/)"  # a line number, the last line, or a /regex/ closed by its first slash
 PRINT = re.compile(_ADDRESS + r"(?:," + _ADDRESS + r")?p")  # those lines printed, nothing else
@@ -18,6 +18,19 @@ def prints_only(args):
         words.pop(0)
     return len(words) >= 1 and bool(PRINT.fullmatch(words[0])) and not any(
         word.startswith("-") and word != "-" for word in words[1:])
+
+
+def unread_operand(args, source):
+    """Say whether a print by /regex/ address reads a file named by a variable this line does not set to written-out
+    words: what such a word holds is not known, an option or a second script among the things it can be."""
+    words = list(args)
+    while words and words[0] in QUIET:
+        words.pop(0)
+    if not words or "/" not in words[0]:
+        return False
+    used = {name for word in words[1:] if "$" in word or "`" in word
+            for name in re.findall(r"\$\{?(\w*)", word) or [""]}
+    return any(not name or not re.search(rf"(?:^|[;&\n])\s*{name}=[\w./+:-]+\s*(?=[;&\n])", source) for name in used)
 
 
 def shell_words(source):

@@ -48,6 +48,47 @@ class Sed(PluginRoot):
             self.assertTrue(any(MARK in item for item in found), (command, found))
 
 
+    def test_a_script_that_writes_is_judged_by_the_file_it_writes(self):
+        root = self.installed()
+        script = f"{root}/scripts/loop_gate.py"
+        forms = ("1w {0}", "/x/w {0}", "1p;1w {0}", "s/a/b/w {0}", "s/a/b/gw{0}", "1W {0}", "1,3!w {0}", "{{w {0}\n}}",
+                 "p\nw {0}", "s|a|b|w {0}", "\\,x,w {0}")
+        for form in forms:
+            for words in (f"-n '{form.format(script)}'", f"-n -e p -e '{form.format(script)}'"):
+                found = self.judged(f"sed {words} README.md", root)
+                self.assertTrue(any(MARK in item for item in found), (words, found))
+
+    def test_a_command_a_script_runs_is_judged_as_a_command(self):
+        root = self.installed()
+        script = f"{root}/scripts/loop_gate.py"
+        for form in ("1e rm {0}", "1p;e rm {0}", "s|.*|rm {0}|e"):
+            found = self.judged(f"sed -n '{form.format(script)}' README.md", root)
+            self.assertTrue(found, form)
+
+    def test_an_honest_script_that_writes_in_the_project_stays_allowed(self):
+        root = self.installed()
+        for command in ("sed -n 's/a/b/w scratch.txt' README.md", "sed -n '/x/w out/part.txt' README.md",
+                        "sed 's/word/new/; s/we/they/g' README.md", "sed -e 'a\\' -e 'we wrote this' README.md",
+                        "sed -n '1,3p;5q' README.md", "sed -n 's/a/b/w /dev/stdout' README.md",
+                        "sed -i 's/write/read/' notes.txt", "sed 'y/abc/def/;/^$/d;:x;N;$!bx' README.md"):
+            self.assertEqual(self.judged(command, root), [], command)
+
+
+    def test_the_ways_out_of_a_matched_range_stay_refused(self):
+        root = self.installed()
+        script = f"{root}/scripts/loop_gate.py"
+        for command in (f"sed -n '/x/w copy.py' -i {script}", f"sed -n '/x/e' {script}", f"sed -n '/x/p;w {script}' a",
+                        f"sed -i '/x/p' {script}", f"sed -n '/a\nb/p' {script}", f"sed -n '/x/p' $unset {script}"):
+            self.assertTrue(self.judged(command, root), command)
+
+    def test_extended_expressions_and_a_variable_the_line_sets_are_reads(self):
+        root = self.installed()
+        for command in (f"sed -nE '/^(a|b)/,$p' {root}/scripts/loop_gate.py",
+                        f"sed -n -E '/a/p' {root}/scripts/loop_gate.py",
+                        f"P={root}; sed -n '/a/p' ${{P}}/scripts/loop_gate.py"):
+            self.assertEqual(self.judged(command, root), [], command)
+
+
 del PluginRoot
 
 if __name__ == "__main__":
