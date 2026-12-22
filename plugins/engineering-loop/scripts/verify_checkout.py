@@ -169,6 +169,9 @@ def prepare(repo, commit, into):
     token = secrets.token_hex(16)
     loop_paths.trust_checkout(target)  # made here, in a folder this process just created: its own repository
     loop_paths.trust_local(top)  # the driver's own repo: its local path is a remote this process chose
+    link = loop_paths.load()["projects"].get(os.path.realpath(top), {})
+    if link.get("dry_run"):  # a sandbox the person's record names: its origin is the bare repo dry_run.py made
+        loop_paths.trust_local(os.path.join(os.path.dirname(link["specs"]), "origin.git"))
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
@@ -301,4 +304,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    loop_paths.SANDBOX_LINKS = True  # dry_run.py exec runs this with the person's loop home: the sandbox's specs repo
     sys.exit(main())

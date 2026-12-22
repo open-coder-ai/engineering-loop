@@ -17,6 +17,7 @@ test_dry_run_running
 test_dry_run_standalone
 test_dry_run_strict
 test_dry_run_timeouts
+test_dry_run_walk
 test_figure
 test_gate_dry_run_record
 test_gate_git_options
