@@ -36,8 +36,8 @@ def rule_path(folder):
 
 
 def more_rules(tests, specs, project):
-    """Return the further rules a person may add: never push, gh, the approval, an interpreter alone, sed, cp or
-    run_in_checkout.py. A test command that is not plain words gets no rule."""
+    """Return (allow, ask, edit): the further rules a person may add, never push, gh, the approval, an interpreter
+    alone, sed, cp or run_in_checkout.py. `edit` is offered only with `ask`, which keeps the loop's records asking."""
     held = facts()["no_rule"]
     rules = ["Bash(git add -- *)", "Bash(git commit -s -m *)"]
     rules += [f"Bash({one} *)" for one in dict.fromkeys(tests) if PLAIN_COMMAND.fullmatch(one)
@@ -45,20 +45,26 @@ def more_rules(tests, specs, project):
     rules += [f"Bash({script_line(*words)} *)" for words in facts()["read_only"]]
     plugin, own = os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.join(specs, project)
     working = os.path.join(specs, ".run")
-    for tool, folder in (("Read", plugin), ("Read", own), ("Edit", own), ("Read", working), ("Edit", working)):
-        rules += [f"{tool}({rule_path(folder)}/**)"] * bool(rule_path(folder))
-    return rules
+    rules += [f"Read({rule_path(folder)}/**)" for folder in (plugin, own, working) if rule_path(folder)]
+    ask = [f"Edit({rule_path(specs)}/**/.run/{name})" for name in facts()["asked"] if rule_path(specs)]
+    edit = [f"Edit({rule_path(folder)}/**)" for folder in (own, working) if ask and rule_path(folder)]
+    return rules, ask, edit
 
 
 def rules_block(tests, specs, project):
     """Return the lines that offer allow rules: the loop's own three, then the further ones, apart."""
+    allow, ask, edit = more_rules(tests, specs, project)
+    guarded = ["Now add these under ASK, not Allow, and before the Edit rules below. They keep the record of old "
+               "failures and the reviews asking:", *(f"    {rule}" for rule in ask),
+               "Only with the ASK rules above in place, add these under Allow:", *(f"    {rule}" for rule in edit)]
     return ["To be asked less often, you can add allow rules with /permissions; setup never writes your settings.",
             "These three cover the loop's own scripts. The first also runs your tests and lint, so code the agent "
             "wrote then runs without a question:",
             *(f"    Bash({rule})" for rule in allow_rules()),
             "More, if you want. What you give up: when the tests run, code the agent wrote runs too, without a "
             "question first, and commits on your computer and edits of the loop's planning files are not asked about.",
-            *(f"    {rule}" for rule in more_rules(tests, specs, project)),
+            *(f"    {rule}" for rule in allow),
+            *(guarded if edit else []),
             "The brief's approval, every push and every gh command still ask. With all of these, expect about 9 to "
             "16 questions for one small task, and about 40 with none (both estimates). The rules name this plugin "
             "version's folder: add them again after an update."]

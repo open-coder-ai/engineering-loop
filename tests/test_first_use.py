@@ -374,7 +374,7 @@ class Prompts(Walk):
         self.commit_reviewed()
         self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
         rules = onboard_rules.allow_rules() + [rule[len("Bash("):-1] for rule in onboard_rules.more_rules(
-            [CHECKS_TEST], self.specs, "project") if rule.startswith("Bash(")]
+            [CHECKS_TEST], self.specs, "project")[0] if rule.startswith("Bash(")]
         prefixes = [rule[:-len(" *")] for rule in rules]
 
         def covered(part):

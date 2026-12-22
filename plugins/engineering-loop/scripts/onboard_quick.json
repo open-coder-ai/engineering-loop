@@ -25,6 +25,7 @@
   "allow": [["quick_step.py"], ["loop_gate.py", "check"], ["collect_run_summary.py"]],
   "cheaper_writer": {"CLAUDECODE": "sonnet"},
   "read_only": [["verify_record.py", "check"], ["loop_git.py"]],
-  "no_rule": {"first": ["git", "gh", "sed", "cp", "rm"], "alone": ["python", "python3", "py", "node", "bash", "sh"]},
+  "asked": ["handoff/baseline.md", "reply-*", "handoff/**/findings-*", "prompts/**", "critic-review.json"],
+  "no_rule":{"first": ["git", "gh", "sed", "cp", "rm"], "alone": ["python", "python3", "py", "node", "bash", "sh"]},
   "stand_in_walk":{"commands": 14, "still_ask": 5}
 }

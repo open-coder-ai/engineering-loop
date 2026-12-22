@@ -55,7 +55,9 @@ writes may ask too. A real session is not measured.
 Setup also prints further rules, apart, in its one message and again when it ends: `git add` and `git commit`, the
 test and lint commands when they are plain words, the read-only `verify_record.py check` and `loop_git.py`, reading the
 plugin's folder, and reading and editing the project's planning folder. With them, code the agent wrote runs when the
-tests run, and commits and planning-file edits are made, without a question. The approval, every push and every `gh`
+tests run, and commits and planning-file edits are made, without a question. The edit rules come only with `Ask` rules,
+listed first, for the baseline, saved replies and findings, the prompts and the critic's review: the gate lets the file
+tools write those, so the client's question stays. The approval, every push and every `gh`
 command still ask. Estimated for one small task: about 9 to 16 questions with all the rules, about 40 with none. The
 rules are Claude Code's; their form on Windows is untried, and other agents have their own settings.
 
