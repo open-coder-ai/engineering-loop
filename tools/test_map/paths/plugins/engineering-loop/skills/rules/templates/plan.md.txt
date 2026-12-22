@@ -34,6 +34,7 @@ test_loop_gate_blind_spots
 test_loop_gate_refs
 test_loop_md_bounded
 test_loop_subject_forms
+test_new_dependencies_moves
 test_no_git
 test_plan_pack_lines
 test_project_deliver

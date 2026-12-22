@@ -58,7 +58,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/check_new_dependencies.py:60",
+   "ref": "plugins/engineering-loop/scripts/check_new_dependencies.py:161",
    "quote": "NEW DEPENDENCY NOT NAMED IN THE PLAN"
   }
  ],
