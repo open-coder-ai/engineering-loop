@@ -313,7 +313,9 @@ declared what they assumed beyond the request.
 - **Reviews were not captured, and the lead wrote them into the loop's records by hand.** In both runs, each critic and
   the reviewer handed its report back through a delivery tool, and the plugin's hook saved the delivery notice instead
   of the report. The lead asked for it again and wrote the file itself. Every hand-written reply equals what the agent
-  handed back, but nothing enforces that. Whether this happens outside this host is unmeasured.
+  handed back, but nothing enforces that. The client reports this way in auto mode since 2.1.271, so it is likely not
+  only this host; see [quick-path-detail.md](quick-path-detail.md), which also holds cost by stage, the seven refused
+  commands and where the session link came from.
 - **The run summary leaves things out.** In both runs it shows 0 critic findings, although the first critic found gaps,
   and "Left open: none", although the pull request lists the reviewer's two non-blocking notes.
 - **A plain "yes" at setup still names the session's model for writing and reviewing**, in the same words. The path
