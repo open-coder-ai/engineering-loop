@@ -21,6 +21,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; if command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -c \"\" >/dev/null 2>&1; then \"$p\" $a \"${CLAUDE_PLUGIN_ROOT}/scripts/run_log_hook.py\" handback; s=$?; [ \"$s\" -eq 2 ] && exit 2; exit 0; fi; done; echo '{\"systemMessage\":\"Engineering loop: no python, so this agent report was not saved.\"}'; exit 0",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

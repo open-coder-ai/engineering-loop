@@ -1,0 +1,125 @@
+"""Save what a read-only agent of a quick run reports, in either form a client returns it."""
+import json
+import os
+import re
+
+from run_log_background import AGENT_ID, launched_in_background
+from run_log_notice import blocks
+
+REPLIES = ("critic-agent", "reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
+# the client's words in place of a report it delivered as a message (auto mode, Claude Code 2.1.271 and later)
+NOTICE = re.compile(r"report was delivered to you as a message\b.*\bSubagentHandback\b", re.DOTALL)
+NO_REPORT = ("run-log: reply not saved, this client delivered the report in a form this hook does not read; ask the "
+             "same agent for it again")
+SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def text_of(content):
+    """Return the text of a tool response's content: a plain string, or its text blocks joined."""
+    if isinstance(content, str):
+        return content.strip()
+    parts = content if isinstance(content, list) else []
+    return "\n".join(block["text"] for block in parts
+                     if isinstance(block, dict) and isinstance(block.get("text"), str)).strip()
+
+
+def agent_transcript(path, agent_id):
+    """Return where a sub-agent's transcript lies for the session transcript `path`, or None when not to be told."""
+    if not isinstance(path, str) or not isinstance(agent_id, str) or not SAFE_ID.fullmatch(agent_id):
+        return None
+    name = f"agent-{agent_id}.jsonl"
+    if os.path.basename(path) == name:
+        return path
+    return os.path.join(os.path.splitext(path)[0], "subagents", name)
+
+
+def rows(path):
+    """Yield a transcript's parsed lines; nothing when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except (OSError, TypeError):
+        return
+
+
+def handed_back(path):
+    """Return the text of the last SubagentHandback call in a sub-agent's transcript, or ''."""
+    found = ""
+    for row in rows(path):
+        for block in blocks(row):
+            if block.get("type") == "tool_use" and block.get("name") == "SubagentHandback":
+                given = block.get("input")
+                if isinstance(given, dict) and isinstance(given.get("message"), str):
+                    found = given["message"].strip()
+    return found
+
+
+def reply_of(call):
+    """Return the agent's report from an Agent call's PostToolUse input, or ''; never the client's delivery notice.
+
+    A client that returns the report gives it as the response's text. One that delivers it as a message gives a notice
+    there, and the report in `handbackReport.text` or in the sub-agent's own SubagentHandback call."""
+    reply = call.get("tool_response")
+    if isinstance(reply, dict):
+        report = reply.get("handbackReport")
+        if isinstance(report, dict) and isinstance(report.get("text"), str) and report["text"].strip():
+            return report["text"].strip()
+    said = text_of(reply.get("content") if isinstance(reply, dict) else reply)
+    if said and not NOTICE.search(said):
+        return said
+    agent_id = reply.get("agentId") if isinstance(reply, dict) else None
+    agent_id = agent_id or (AGENT_ID.search(said).group(1) if AGENT_ID.search(said) else None)
+    named = re.search(r'as a message from "([A-Za-z0-9_-]+)"', said)
+    return handed_back(agent_transcript(call.get("transcript_path"), agent_id or (named and named.group(1))))
+
+
+def save(fields, text):
+    """On a quick run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
+    import quick_record
+    from loop_md import write_atomic
+    spec = fields["spec"]
+    if not quick_record.is_quick(spec):
+        return []
+    if not text:
+        return [NO_REPORT]
+    name = os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md"
+    path = os.path.join(spec, ".run", "reply-" + name)
+    if os.path.islink(path):
+        return [f"run-log: reply not saved, {path} is a link"]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, text + "\n")
+    return [f"reply saved to {path}"]
+
+
+def replying(fields):
+    """Say whether RUN-LOG fields name an agent whose report is saved, with a spec folder that exists."""
+    return bool(fields) and fields.get("agent") in REPLIES and os.path.isdir(fields.get("spec", ""))
+
+
+def keep_reply(call, hook):
+    """Save what a read-only agent returned to the Agent call, so the lead never types it again."""
+    if call.get("hook_event_name") != "PostToolUse" or launched_in_background(call):
+        return []
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    fields = hook.run_log_line(tool.get("prompt"))
+    return save(fields, reply_of(call)) if replying(fields) else []
+
+
+def keep_handback(call, hook):
+    """Save a report a sub-agent hands back (its SubagentHandback call), a resumed agent's too: the Agent hook sees
+    only the first return. The agent's RUN-LOG line is in the first message of its own transcript."""
+    given = call.get("tool_input")
+    message = given.get("message") if isinstance(given, dict) else None
+    path = agent_transcript(call.get("transcript_path"), call.get("agent_id"))
+    if not isinstance(message, str) or not path:
+        return []
+    first = next((row for row in rows(path) if row.get("type") == "user"), None)
+    prompt = text_of(first["message"].get("content")) if first and isinstance(first.get("message"), dict) else ""
+    fields = hook.run_log_line(prompt)
+    return save(fields, message.strip()) if replying(fields) else []

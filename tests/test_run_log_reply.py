@@ -1,0 +1,100 @@
+"""An agent's report is saved from whichever form the client returns it in, and its delivery notice never is."""
+import json
+import os
+import unittest
+
+from helpers import run_script, write
+from quick_walk import AGENT, CLEAN, Walk, read
+
+NOTICE = ('  This agent\'s report was delivered to you as a message from "a0b1c2d3" (its SubagentHandback call). '
+          "Read it there; it is not repeated here.\n")
+
+
+class Reports(Walk):
+    """The reviewer's report reaches the run in each form, from stand-in hook inputs."""
+
+    def reviewing(self):
+        """Take the run to the reviewer's call; return (spec folder, the call's input, the reply file)."""
+        spec = self.approved()
+        self.build(spec)
+        out = self.q("check-task", "--tests", "Ran 1 test in 0.001s OK")
+        lines = out.splitlines()
+        at = next(i for i, line in enumerate(lines) if line.startswith("Start engineering-loop:reviewer-agent,"))
+        prompt = "\n".join(lines[at + 1:at + 3])
+        call = {"tool_name": "Agent", "tool_input": {"prompt": prompt, "model": "sonnet"}, "cwd": self.repo}
+        self.hook("pre", call, "PreToolUse")
+        return spec, call, os.path.join(spec, ".run", "reply-findings-review.md")
+
+    def hook(self, event, call, name):
+        """Run the run-log hook on one input; return what it printed."""
+        code, out, err = run_script(os.path.join(self.scripts, "run_log_hook.py"), event, env={**self.env, **AGENT},
+                                    cwd=self.repo, stdin=json.dumps({**call, "hook_event_name": name}))
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def returned(self, call, response, **more):
+        """Give the hook the Agent call's return."""
+        return self.hook("post", {**call, **more, "tool_response": {"totalDurationMs": 10, **response}}, "PostToolUse")
+
+    def transcripts(self, prompt, *reports):
+        """Write a session transcript and the sub-agent's, which hands back each report; return the session's path."""
+        folder = os.path.join(self.home, "sessions")
+        rows = [{"type": "user", "message": {"content": prompt}}]
+        rows += [{"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "SubagentHandback", "input": {"message": text}}]}} for text in reports]
+        write(folder, "s1/subagents/agent-a0b1c2d3.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
+        write(folder, "s1.jsonl", "")
+        return os.path.join(folder, "s1.jsonl")
+
+    def test_the_report_beside_the_notice_is_saved(self):
+        _, call, reply = self.reviewing()
+        self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "handbackReport": {"text": CLEAN}})
+        self.assertEqual(read(reply), CLEAN)
+
+    def test_the_report_is_read_from_the_agents_own_transcript(self):
+        _, call, reply = self.reviewing()
+        session = self.transcripts(call["tool_input"]["prompt"], "a first try", CLEAN)
+        self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "agentId": "a0b1c2d3"},
+                      transcript_path=session)
+        self.assertEqual(read(reply), CLEAN)
+
+    def test_a_returned_report_is_saved_as_before(self):
+        _, call, reply = self.reviewing()
+        self.returned(call, {"content": [{"type": "text", "text": CLEAN}]})
+        self.assertEqual(read(reply), CLEAN)
+
+    def test_a_notice_alone_is_never_saved_and_is_said_in_one_sentence(self):
+        _, call, reply = self.reviewing()
+        out = self.returned(call, {"content": [{"type": "text", "text": NOTICE}]})
+        self.assertFalse(os.path.exists(reply))
+        self.assertIn("reply not saved, this client delivered the report in a form this hook does not read", out)
+
+    def test_a_resumed_agents_hand_back_replaces_its_refused_report(self):
+        spec, call, reply = self.reviewing()
+        session = self.transcripts(call["tool_input"]["prompt"], "Looks good.")
+        self.returned(call, {"content": [{"type": "text", "text": NOTICE}], "agentId": "a0b1c2d3"},
+                      transcript_path=session)
+        self.assertIn("REFUSED: nothing saved", self.q("review", code=2))
+        back = {"tool_name": "SubagentHandback", "tool_input": {"message": CLEAN}, "agent_id": "a0b1c2d3",
+                "transcript_path": session, "cwd": self.repo}
+        self.hook("handback", back, "PreToolUse")
+        self.assertEqual(read(reply), CLEAN)
+        self.assertIn("nothing blocking", self.q("review"))
+        self.assertEqual(read(spec, ".run", "handoff", "T01", "findings-review.md").strip(), CLEAN.strip())
+
+    def test_a_hand_back_that_is_not_a_reviewers_is_not_kept(self):
+        _, call, reply = self.reviewing()
+        other = call["tool_input"]["prompt"].replace("agent=reviewer-agent", "agent=builder-agent")
+        back = {"tool_name": "SubagentHandback", "tool_input": {"message": CLEAN}, "agent_id": "a0b1c2d3",
+                "cwd": self.repo}
+        self.hook("handback", {**back, "transcript_path": self.transcripts(other)}, "PreToolUse")
+        self.assertFalse(os.path.exists(reply))
+        session = self.transcripts(call["tool_input"]["prompt"])
+        self.hook("handback", {**back, "agent_id": "../../x", "transcript_path": session}, "PreToolUse")
+        self.assertFalse(os.path.exists(reply))
+
+
+del Walk  # not this module's tests
+
+if __name__ == "__main__":
+    unittest.main()
