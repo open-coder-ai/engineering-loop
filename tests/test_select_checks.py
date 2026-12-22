@@ -1,5 +1,6 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ sys.path.insert(0, SCRIPTS)
 import select_checks
 import select_checks_diff
 import select_checks_read
+from test_quick_path import critic, folder_with
 
 SYMLINKS_OK = can_symlink()
 
@@ -106,6 +108,120 @@ def run_measured(*args, env=None):
             first, _, jumps = handle.read().partition("\n")
         peak, own, kids, before = (int(word) for word in first.split())
     return result.returncode, result.stdout, result.stderr, seconds, Peak(peak, own, kids, before, jumps)
+
+
+# one added line per security signal of check_areas.json, so a test can walk every signal
+SIGNAL_LINES = (
+    "password = form['password']", "api_key = settings.key_name", "secret_key = load()", "private_key = load()",
+    "claims = jwt.decode(token)", "client = oauth_client()", "digest = bcrypt.hash(value)", "kdf = argon2",
+    "mac = hmac.new(key, body)", "token = csrf.issue()", "response.headers['Set-Cookie'] = value",
+    "if not authorized(user):", "user = authenticate(request)", "skip_before_action :verify_authenticity_token", "os.system(command)",
+    "subprocess.run(command, shell=True)", "eval(expression)", "exec(source)", "data = pickle.loads(body)",
+    "data = yaml.load(body)", "node.innerHTML = text", "<div dangerouslySetInnerHTML={{__html: text}}/>",
+    "requests.get(url, verify=False)", 'cursor.execute(f"select {name}")',
+)
+
+# (file, added line, a real security change, security reviewer before this change, after it)
+SIGNAL_DIFFS = (
+    ("src/app.py", "password = form['password']", True, True, True),
+    ("src/app.py", "user = authenticate(request)", True, True, True),
+    ("src/app.py", "if not user.authenticated:", True, True, True),
+    ("src/app.js", "child_process.exec(command)", True, True, True),
+    ("src/app.py", "exec(open(path).read())", True, True, True),
+    ("src/app.py", "result = eval(request.args['q'])", True, True, True),
+    ("src/app.js", "window.eval(payload)", True, True, True),
+    ("src/app.py", "redis.eval(script, 1, key)", True, True, True),
+    ("src/app.js", "database.exec(statement)", True, True, True),
+    ("src/app.js", "require('child_process').exec(command)", True, True, True),
+    ("src/app.py", "subprocess.run(command, shell=True)", True, True, True),
+    ("src/app.py", "data = pickle.loads(body)", True, True, True),
+    ("src/app.js", "element.innerHTML = input", True, True, True),
+    ("src/app.py", "requests.get(url, verify=False)", True, True, True),
+    ("src/app.rb", "skip_before_action :verify_authenticity_token", True, False, True),
+    ("src/app.js", "const found = re.exec(line);", False, True, False),
+    ("src/app.js", "const hit = urlPattern.exec(path);", False, True, False),
+    ("src/app.js", r"const size = /(\d+)px/g.exec(style);", False, True, False),
+    ("src/app.py", "model.eval()", False, True, False),
+    ("src/app.py", "encoder.eval().to(device)", False, True, False),
+    ("src/app.py", "# an authentic Neapolitan pizza recipe", False, True, False),
+    ("src/app.py", "author = book.author_name", False, False, False),
+    ("src/app.py", "# the title may hold a password reset subject", False, True, True),
+)
+
+
+class SecuritySignals(RepoCase):
+    """A security signal in the diff: which lines select the reviewer, and that a quick run is not stopped by one."""
+
+    def setUp(self):
+        """Commit an empty production repo and write a brief whose plan declares no security check."""
+        super().setUp()
+        self.specs, self.project = self.specs_repo()
+        self.spec = folder_with(os.path.join(self.project, "slug"))
+        self.env = {"ENGINEERING_LOOP_SPECS": "", "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
+        write(self.repo, "slug.py", "x = 1\n")
+        self.base = self.commit("existing code")
+
+    def diff(self):
+        """Run the diff selection for the plan's task, as the quick path and check_task.py do."""
+        return run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, "--plan",
+                          os.path.join(self.spec, "plan.md"), "--task", "T01", env=self.env)
+
+    def test_every_security_signal_has_a_sample_line(self):
+        areas = select_checks.load_areas(select_checks.AREAS_FILE)
+        for signal in areas["security"]["signals"]:
+            with self.subTest(signal=signal):
+                self.assertTrue(any(re.search(signal, line, re.IGNORECASE) for line in SIGNAL_LINES))
+
+    def test_on_a_quick_run_every_signal_starts_the_security_reviewer_and_stops_nothing(self):
+        self.assertEqual(critic(self.spec), 0)
+        for line in SIGNAL_LINES:
+            with self.subTest(line=line):
+                write(self.repo, "slug.py", f"x = 1\n{line}\n")
+                code, out, err = self.diff()
+                self.assertEqual(code, 0, (out, err))
+                self.assertIn("security reviewer agent: yes (security)", out)
+                self.assertNotIn("UNDECLARED", out)
+        _, out, _ = run_script("check_task.py", self.spec, "--task", "T01", "--base", self.base, "--repo", self.repo,
+                               env=self.env, cwd=self.repo)
+        self.assertRegex(out, r"(?m)^select_checks: .*security reviewer agent: yes \(security\)")
+
+    def test_on_a_quick_run_the_ship_trigger_still_asks_for_the_close_security_review(self):
+        write(self.repo, "slug.py", "x = 1\n# the title may hold a password reset subject\n")
+        head = self.commit("a comment")
+        code, out, err = run_script("quick_record.py", "trigger", self.spec, "--repo", self.repo, "--base",
+                                    self.base, "--head", head, env=self.env)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("TRIGGERED (security)", out)
+
+    def test_on_the_full_path_an_undeclared_signal_is_still_refused(self):
+        write(self.repo, "slug.py", "x = 1\n# the title may hold a password reset subject\n")
+        code, out, _ = self.diff()
+        self.assertEqual(code, 1, out)
+        self.assertIn("UNDECLARED by the plan for T01: security", out)
+
+    def test_on_a_quick_run_another_undeclared_area_is_still_refused(self):
+        self.assertEqual(critic(self.spec), 0)
+        write(self.repo, "slug.py", 'x = 1\nQUERY = "DELETE FROM users"  # password\n')
+        code, out, _ = self.diff()
+        self.assertEqual(code, 1, out)
+        self.assertIn("UNDECLARED by the plan for T01: data\n", out)
+        self.assertIn("security reviewer agent: yes (security)", out)
+
+    def test_the_listed_diffs_select_the_security_reviewer_as_recorded(self):
+        areas = select_checks.load_areas(select_checks.AREAS_FILE)
+        self.assertGreaterEqual(len(SIGNAL_DIFFS), 15)
+        for name, line, real, _, after in SIGNAL_DIFFS:
+            with self.subTest(line=line):
+                path = write(self.repo, name, f"{line}\n")
+                found = select_checks.areas_of_diff(areas, self.repo, self.base, None)
+                os.remove(path)
+                self.assertEqual("security" in found, after)
+                self.assertTrue(after or not real, "a real security change has no reviewer")
+
+    def test_a_word_that_holds_author_selects_nothing(self):
+        areas = select_checks.load_areas(select_checks.AREAS_FILE)
+        write(self.repo, "src/author.py", "authors = [author.name for author in book.authored_by]\n")
+        self.assertNotIn("security", select_checks.areas_of_diff(areas, self.repo, self.base, None))
 
 
 class SelectChecks(RepoCase):
