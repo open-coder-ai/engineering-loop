@@ -22,7 +22,7 @@ from gate_layout2_state import (  # noqa: F401
     is_layout2, parts_of, state_file, split_settings, names_of_project, name_in_use, own_folder, state_names,
     split_names, project_files, split_records, ITEM_KEYS, parse_item, content_of, lock_untouched, loop_names)
 from gate_layout2_carried import CARRIED_REFUSAL, carried_findings  # noqa: F401
-from gate_programtext import data_reaching
+from gate_programtext import data_reaching, separated
 from gate_layout2_specs import (  # noqa: F401
     SPECS_READS, SPECS_WRITES, BRANCH_LISTING, is_specs_repo, checkout_feature, SPECS_COMMAND_REFUSAL,
     CONFIG_READS, reads_config, INIT_WORDS, in_specs, specs_command_refusal, GIT_FOLDER, GIT_REFUSAL, NESTED_REFUSAL,
@@ -290,8 +290,8 @@ def home_named(tokens, folder, how="a command", data=()):
         """Say whether a resolved path is a loop home or a folder above one."""
         return any(same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
                    for home in places)
-    hit = words_reaching(tokens[1:], "", folder, wanted, skip=lambda path: inside(path, work_folder()),
-                         data=data)
+    hit = words_reaching(separated(program, tokens[1:]), "", folder, wanted,
+                         skip=lambda path: inside(path, work_folder()), data=data)
     place = os.path.realpath(folder)
     if not hit and any(inside(place, home) for home in places) and not inside(place, work_folder()) \
             and not any(inside(place, specs) for specs in gate_folders.known_specs()):
