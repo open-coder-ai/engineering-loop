@@ -47,6 +47,8 @@ test_quick_start
 test_readme_contracts
 test_red_reach
 test_retro_skill
+test_safe_git
+test_safe_git_honest
 test_select_checks
 test_select_tests
 test_skill_commands

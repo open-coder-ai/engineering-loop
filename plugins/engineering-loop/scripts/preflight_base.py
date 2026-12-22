@@ -1,6 +1,5 @@
 """The base of preflight: its folder, its text readers and the one bounded way it runs a command."""
 import os
-import shutil
 import subprocess
 
 import interpreter
@@ -57,7 +56,9 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     end, finished = loop_paths.ender(made), []
     try:
         try:
-            process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            started = None if shell else interpreter.started(argv)
+            process = subprocess.Popen(argv, executable=started, cwd=cwd, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, text=True,
                                        encoding="utf-8", errors="replace", env=env, shell=shell,
                                        **flags)
@@ -86,7 +87,7 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
 
 def no_gh(ctx):
     """Say whether the default `gh` is absent from PATH; a `--gh` the person named that fails is not this."""
-    return ctx["gh"] == ["gh"] and shutil.which("gh") is None
+    return ctx["gh"] == ["gh"] and interpreter.present("gh") is None
 
 
 def no_origin(repo):

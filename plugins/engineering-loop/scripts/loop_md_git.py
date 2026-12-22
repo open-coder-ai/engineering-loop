@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 
+import interpreter
 from loop_md_base import GIT_SECONDS, NO_GIT, GitMissing, git_failed, shown, stop
 from loop_md_gitenv import READ, no_programs, read_env
 
@@ -83,7 +84,8 @@ def git(repo, *args):
             loop_paths.check_deadline()  # the caller's own time (the gate's clock) may be spent already
             limit = min(GIT_SECONDS, loop_paths.time_left(GIT_SECONDS))
             with tempfile.TemporaryFile() as errors:
-                process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
+                process = subprocess.Popen(argv, executable=interpreter.started(argv), stdout=subprocess.PIPE,
+                                           stderr=errors, env=env)
 
                 def expire():
                     late.set()

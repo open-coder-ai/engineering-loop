@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 
+import interpreter
 import loop_paths_snapfiles as snapfiles
 
 GITLINK = b"160000"
@@ -69,9 +70,9 @@ def git_out(snap, args, index=None, data=None):
     env = {**loop_paths.specs_env(), "XDG_CONFIG_HOME": os.devnull, **snap.env(), **loop_paths.LOCAL_ONLY}
     if index:
         env["GIT_INDEX_FILE"] = index
-    done = loop_paths.RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C",
-                               snap.top, *args], capture_output=True, check=False, timeout=loop_paths.GIT_LIMIT,
-                              env=env, input=data)
+    argv = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", snap.top, *args]
+    done = loop_paths.RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, check=False,
+                              timeout=loop_paths.GIT_LIMIT, env=env, input=data)
     return done.stdout if done.returncode == 0 else None
 
 

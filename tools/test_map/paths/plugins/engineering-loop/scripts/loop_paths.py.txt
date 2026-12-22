@@ -115,6 +115,8 @@ test_repin_gate_layout2
 test_run_in_worktree
 test_run_render
 test_runlog_fix
+test_safe_git
+test_safe_git_honest
 test_session_environment
 test_skill_commands
 test_skill_eval

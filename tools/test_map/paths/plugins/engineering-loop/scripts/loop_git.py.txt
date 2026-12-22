@@ -12,6 +12,7 @@ test_loop_git
 test_loop_md_no_filters
 test_no_git
 test_on_demand_rules
+test_safe_git
 test_skill_commands
 test_special_git_files
 test_specs_hooks

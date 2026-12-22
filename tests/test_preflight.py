@@ -15,6 +15,7 @@ from helpers import PY, RepoCase, SCRIPTS, allow_remote, run_script, script_comm
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
+import interpreter  # noqa: E402
 import preflight  # noqa: E402
 import preflight_agent  # noqa: E402
 import preflight_files  # noqa: E402
@@ -1143,9 +1144,8 @@ class NoGh(Case):
     def setUp(self):
         """Hide the default gh from this process, as an absent gh is."""
         super().setUp()
-        real = shutil.which
-        hide = mock.patch.object(preflight.shutil, "which", lambda name, *a, **k: None if name == "gh" else real(
-            name, *a, **k))
+        real = interpreter.present
+        hide = mock.patch.object(interpreter, "present", lambda name: None if name == "gh" else real(name))
         hide.start()
         self.addCleanup(hide.stop)
 

@@ -1,5 +1,6 @@
 test_figure
 test_gate_confread
 test_git_routing
+test_safe_git_honest
 test_skill_commands
 test_step_ancestry

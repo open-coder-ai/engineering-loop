@@ -444,6 +444,8 @@
   "test_run_trace_agents": 3.4,
   "test_runlog_fix": 16.3,
   "test_runs_and_witness": 2.1,
+  "test_safe_git": 36.1,
+  "test_safe_git_honest": 3.7,
   "test_safety_cases": 16.5,
   "test_save_file_input": 1.8,
   "test_save_findings_mentions": 0.0,

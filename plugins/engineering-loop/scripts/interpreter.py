@@ -17,20 +17,104 @@ def same_file(one, other):
     return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
 
 
-def find(name):
+IMAGES = (".com", ".exe")  # Windows: what subprocess starts as given; a .cmd or .bat goes to cmd.exe, by its own name
+
+
+def find(name, outside=(), images=False):
     """Return the full path of a program in an absolute folder of PATH, else None. Never the current folder or a
-    relative entry: Windows' own search looks in the current folder first, and a hook's is the person's project."""
+    relative entry: Windows' own search looks in the current folder first, and a hook's is the person's project. A
+    program in a folder of `outside`, or a link that leads into one, is passed over. With `images`, on Windows only a
+    program of IMAGES counts."""
     suffixes = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if os.name == "nt" else [""]
-    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        folder = entry.strip('"') if os.name == "nt" else entry
-        rooted = os.path.isabs(folder) and (os.sep == "/" or os.path.splitdrive(folder)[0])  # not `\bin`, no drive
-        if not rooted or same_file(folder, os.getcwd()):
+    if images and os.name == "nt":
+        suffixes = [suffix for suffix in suffixes if suffix.lower() in IMAGES]
+    for folder in folders(os.environ.get("PATH", os.defpath)):
+        if same_file(folder, os.getcwd()):
             continue
         for suffix in suffixes:
             path = os.path.join(folder, name + suffix)
-            if os.path.isfile(path) and os.access(path, os.X_OK):
+            if os.path.isfile(path) and os.access(path, os.X_OK) \
+                    and not any(inside(root, one) for root in outside for one in (folder, path)):
                 return path
     return None
+
+
+def folders(path):
+    """Return the absolute folders of a PATH value, in order: no empty or relative entry."""
+    found = []
+    for entry in path.split(os.pathsep):
+        folder = entry.strip('"') if os.name == "nt" else entry
+        if os.path.isabs(folder) and (os.sep == "/" or os.path.splitdrive(folder)[0]):  # not `\bin`, no drive
+            found.append(folder)
+    return found
+
+
+def inside(root, path):
+    """Say whether a path is a folder or lies in it (real paths)."""
+    root, path = (os.path.normcase(os.path.realpath(one)) for one in (root, path))
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def project_roots(*named):
+    """Return the folders whose programs are the project's: the current folder, the one the agent's client names, each
+    folder named, and the top of the work tree each is in. The person's home folder, or one above it, is none of them:
+    a repository of dotfiles there does not make the person's own programs a project's."""
+    home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
+    found = []
+    for start in (os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"), *named):
+        if not start:
+            continue
+        folder = top = os.path.realpath(start)
+        while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
+            top = os.path.dirname(top)
+        for root in (folder, top if os.path.exists(os.path.join(top, ".git")) else folder):
+            if root not in found and not (home and inside(root, home)):
+                found.append(root)
+    return found
+
+
+FOUND = {}  # (name, PATH, the project's folders, images) -> the path, one process's answer
+
+
+def tool(name, *named, images=False):
+    """Return the full path of git or gh that is not the project's (project_roots, with any folder the command acts
+    in), or raise FileNotFoundError with the one sentence that says so."""
+    roots = tuple(project_roots(*named))
+    key = (name, os.environ.get("PATH"), os.environ.get("PATHEXT"), roots, images)
+    if key not in FOUND or not os.path.isfile(FOUND[key]):
+        found = find(name, roots, images)
+        if not found:
+            raise FileNotFoundError(f"{name} was not found in an absolute folder of PATH outside this project: "
+                                    f"install {name}, then open a new terminal")
+        FOUND[key] = found
+    return FOUND[key]
+
+
+def present(name):
+    """Return tool(name), or None where there is none."""
+    try:
+        return tool(name)
+    except FileNotFoundError:
+        return None
+
+
+def started(argv):
+    """Return what subprocess is to start for a command (its `executable`): the full path of git or gh when the first
+    word is that bare name, else None (the first word as written). The command itself stays as it is. On Windows only
+    git.exe or gh.exe, what a bare name reaches: a launcher is started by giving its full path as the first word."""
+    word = argv[0] if argv and not isinstance(argv, str) else None
+    if word not in ("git", "gh"):
+        return None
+    at = argv.index("-C") + 1 if "-C" in argv else 0
+    return tool(word, *([argv[at]] if 0 < at < len(argv) else []), images=True)
+
+
+def clean_path():
+    """Return PATH with only the absolute folders outside the project: what a program that git starts by name
+    searches."""
+    roots = project_roots()
+    return os.pathsep.join(folder for folder in folders(os.environ.get("PATH", os.defpath))
+                           if not any(inside(root, folder) for root in roots))
 
 
 def runs(words):

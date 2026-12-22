@@ -59,6 +59,7 @@ test_record_placeholders
 test_review3_checks
 test_review3_driver
 test_run_in_checkout
+test_safe_git_honest
 test_select_tests
 test_skill_commands
 test_specs_hooks

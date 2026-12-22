@@ -166,7 +166,7 @@ LIBRARIES = (
     "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
     # R1 project_guard (#485)
     "project_guard_blocks.py",
-    "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py",
+    "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
     "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py",
     "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",

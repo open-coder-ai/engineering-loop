@@ -9,6 +9,7 @@ from helpers import SCRIPTS, run_script, write
 from test_state_integrity import MARKER, StateGateBase
 
 sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 import loop_gate  # noqa: E402
 
 NUMBER = "is already the number of"
@@ -104,14 +105,14 @@ class GhProgram(unittest.TestCase):
 
     def test_gh_is_resolved_and_a_missing_gh_is_unknown(self):
         judge = loop_gate.Judge()
-        with mock.patch.object(loop_gate.shutil, "which", return_value=None) as which, \
+        with mock.patch.object(interpreter, "present", return_value=None) as which, \
                 mock.patch.object(loop_gate.subprocess, "run") as run:
             self.assertIsNone(judge.head_of(".", "12", None))
             self.assertIsNone(judge.base_of(".", "12", None))
         run.assert_not_called()
         which.assert_called_with("gh")
         done = types.SimpleNamespace(returncode=0, stdout="loop/001-x\n")
-        with mock.patch.object(loop_gate.shutil, "which", return_value="/tools/gh.cmd"), \
+        with mock.patch.object(interpreter, "present", return_value="/tools/gh.cmd"), \
                 mock.patch.object(loop_gate.subprocess, "run", return_value=done) as run:
             self.assertEqual(loop_gate.Judge().head_of(".", "13", None), "loop/001-x")
             self.assertEqual(loop_gate.Judge().base_of(".", "13", None), "loop/001-x")

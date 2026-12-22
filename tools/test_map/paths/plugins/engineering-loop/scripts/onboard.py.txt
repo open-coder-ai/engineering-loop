@@ -11,6 +11,7 @@ test_onboard_first_run
 test_onboard_fix
 test_onboard_fix_2
 test_quick_start
+test_safe_git
 test_skill_commands
 test_skills_es8
 test_skills_text_2

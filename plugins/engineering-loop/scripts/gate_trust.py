@@ -128,14 +128,15 @@ def git_places(folder):
                                      encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
         except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
             return None
-        return done.stdout.splitlines() if done.returncode == 0 else None
+        echoed = "--path-format=absolute"  # a git before 2.31 prints the option it does not know, and exits 0
+        return [line for line in done.stdout.splitlines() if line != echoed] if done.returncode == 0 else None
 
     def compute():
         lines = ask("--absolute-git-dir", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
         lines = lines or ask("--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
         if not lines or len(lines) < 2:
             return None, None, None, None
-        gitdir, common = os.path.realpath(lines[0]), os.path.realpath(lines[1])
+        gitdir, common = os.path.realpath(lines[0]), os.path.realpath(os.path.join(folder, lines[1]))  # may be relative
         main = os.path.dirname(common) if os.path.basename(common).casefold() == ".git" else None
         top = os.path.realpath(lines[2]) if len(lines) > 2 and lines[2] else main
         return gitdir, common, top, main

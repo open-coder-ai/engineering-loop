@@ -1,7 +1,8 @@
 """The gh credential helper in a specs repo's git: which spellings are passed, and the config folder gh needs there."""
 import os
 import shlex
-import shutil
+
+import interpreter
 
 GH_HELPERS = ("!gh auth git-credential", "!gh auth git-credential ")  # what `gh auth setup-git` once wrote
 WINDOWS = os.name == "nt"
@@ -31,7 +32,7 @@ def is_gh_helper(value):
     words = [word.strip("\"'") for word in words]
     if len(words) != 3 or words[1:] != ["auth", "git-credential"] or not os.path.isabs(words[0]):
         return False
-    found = shutil.which("gh")
+    found = interpreter.present("gh")
     return found is not None and same_file(words[0], found)
 
 

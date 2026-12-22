@@ -2,7 +2,6 @@
 clone's remote, or (a labelled last choice) a local repository with no remote."""
 import os
 import re
-import shutil
 import subprocess
 
 import interpreter
@@ -51,10 +50,10 @@ class RemoteKept(Exception):
 
 def gh(*args):
     """Run gh with an explicit argument list and no folder (a GitHub question, never a git repository); return
-    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is the one PATH
-    finds (on Windows a bare name reaches only gh.exe, never a gh installed as a .cmd launcher)."""
+    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is interpreter.tool's:
+    the first on an absolute folder of PATH outside the project."""
     try:
-        done = subprocess.run([shutil.which("gh") or "gh", *args], capture_output=True, text=True, encoding="utf-8",
+        done = subprocess.run([interpreter.tool("gh"), *args], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return 127, "", "gh did not answer"
@@ -123,9 +122,48 @@ def readable(folder, address):
         argv = ["git", *lead, "-C", folder, "ls-remote", address]
         env = {**loop_paths.specs_env(), "XDG_CONFIG_HOME": os.devnull, **extra,
                **loop_paths.git_transports(argv, folder)}
-        return subprocess.run(argv, env=env, **options).returncode == 0
+        env["PATH"] = interpreter.clean_path()  # the ssh and the helper git starts by name are not the project's
+        return subprocess.run(argv, executable=interpreter.started(argv), env=env, **options).returncode == 0
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return False
+
+
+# the settings that name a program git starts to sign in or to connect
+CONNECTS = re.compile(r"^(?:core\.(?:askpass|sshcommand|gitproxy)|credential\.(?:.+\.)?helper"
+                      r"|remote\..+\.(?:uploadpack|vcs))$", re.IGNORECASE)
+
+
+def own_way(folder):
+    """Return the first setting of the repository's own config that names a program for signing in or connecting,
+    else None. Only the repository's files are read (its config and its worktree's, with what they include): what the
+    person's global and system config name is theirs. A git of any age reads them this way. A config that cannot be
+    read counts as one that names its own way."""
+    unread = "its config cannot be read"
+    found = own_read(folder, "rev-parse", "--absolute-git-dir")
+    if found is None:
+        return unread
+    worktree = os.path.join(found.strip(), "config.worktree")
+    places = [["--local"], *([["--file", worktree]] if os.path.isfile(worktree) else [])]
+    for place in places:
+        listed = own_read(folder, "config", *place, "--includes", "--list", "-z")
+        if listed is None:
+            return unread
+        for entry in listed.split("\0"):
+            key, _, value = entry.partition("\n")
+            if value and CONNECTS.match(key):
+                return key
+    return None
+
+
+def own_read(folder, *args):
+    """Return what a git read in a folder prints, or None when it fails."""
+    try:
+        argv, env = loop_paths.harden(["git", "-C", folder, *args])
+        done = subprocess.run(argv, executable=interpreter.started(argv), env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=20)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def is_github_helper_key(key):
@@ -141,9 +179,9 @@ def gh_helper_missing():
     setup-git` writes it): the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote
     needs it. A helper scoped to another host does not count."""
     try:
-        done = subprocess.run(["git", "config", "--global", "--includes", "--get-regexp",
-                               r"^credential\..*helper$"], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=20)
+        argv = ["git", "config", "--global", "--includes", "--get-regexp", r"^credential\..*helper$"]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
     rows = (row.partition(" ") for row in done.stdout.splitlines())

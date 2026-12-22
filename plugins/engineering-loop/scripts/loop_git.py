@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 
+import interpreter
 import loop_paths
 from loop_md import (
     NO_GIT,
@@ -57,7 +58,7 @@ def git(repo, *args):
         argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env, snapshot="lenient", programs=(repo, args))
         end = loop_paths.ender(made)
         try:
-            done = subprocess.run(argv, capture_output=True, text=True,
+            done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False, env=env,
                                   timeout=loop_paths.GIT_LIMIT)
         except BaseException:

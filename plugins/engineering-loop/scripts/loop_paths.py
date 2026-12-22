@@ -21,6 +21,7 @@ import uuid
 import gate_plain_folder as folder_context
 import loop_paths_below as below
 import loop_md
+import loop_unasked
 import interpreter
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
@@ -292,9 +293,9 @@ def parsed_config(data, name="config"):
         copy = os.path.join(scratch, name)
         with open(copy, "wb") as handle:
             handle.write(data)
-        done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "config", "--file", copy, "--list", "-z"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
-                       env=specs_env())
+        argv = ["git", "-c", "core.fsmonitor=false", "config", "--file", copy, "--list", "-z"]
+        done = RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", check=False, timeout=30, env=specs_env())
     return None if done.returncode != 0 else [tuple(entry.partition("\n")[::2]) for entry in done.stdout.split("\0")
                                               if entry.partition("\n")[0]]
 
@@ -375,9 +376,9 @@ def account_args(top):
         account_files_regular(top)
         env = {name: value for name, value in specs_env().items() if name != "GIT_CONFIG_GLOBAL"}
         try:
-            done = RAW_RUN(["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes",
-                            "--list", "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           check=False, timeout=10, env=env)
+            argv = ["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes", "--list", "-z"]
+            done = RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", check=False, timeout=10, env=env)
         except subprocess.TimeoutExpired as error:  # a pipe reached through an include.path of the account's config
             raise NotSet(SPECIAL.format(path="the account's git config", top=top,
                                         what="not readable in 10 seconds (a pipe in an include?)")) from error
@@ -518,7 +519,8 @@ def remote_settings(folder):
         return GIT_CACHE[key]
     argv = ["git", "-C", folder, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
             "--no-replace-objects", "config", "-z", "--get-regexp", ERE_REMOTE_VALUES]
-    done = RAW_RUN(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
+    done = RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, text=True, encoding="utf-8",
+                   errors="replace", check=False, timeout=30,
                    stdin=subprocess.DEVNULL,  # the system and global config count too: a remote may be named there
                    env=remotes.reader_env(os.environ))
     found = set()
@@ -1183,8 +1185,10 @@ class Snapshot:
         """Undo a merge, rebase, cherry-pick or revert that stopped, in the private folder."""
         word = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert"}.get(state, "rebase")
         env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
-        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, word,
-                 "--abort"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+        argv = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, word,
+                "--abort"]
+        RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, check=False, timeout=GIT_LIMIT,
+                env=env)
         self.restore_modes()
 
     def private_config(self):
@@ -1204,8 +1208,9 @@ class Snapshot:
             for key, value in parsed_config(written) or []:
                 flag = "--add" if key in seen else "--replace-all"
                 seen.add(key)
-                done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "config", "--file", copy, flag, key, value],
-                               capture_output=True, check=False, timeout=30, env=specs_env())
+                argv = ["git", "-c", "core.fsmonitor=false", "config", "--file", copy, flag, key, value]
+                done = RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, check=False,
+                               timeout=30, env=specs_env())
                 if done.returncode != 0:
                     raise NotSet(f"git config could not apply {key} from the command; nothing was applied.")
             with open(copy, "rb") as handle:
@@ -1252,8 +1257,10 @@ class Snapshot:
     def undo_unmerged(self):
         """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
         env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
-        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, "reset",
-                 "--merge", "-q"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+        argv = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, "reset",
+                "--merge", "-q"]
+        RAW_RUN(argv, executable=interpreter.started(argv), capture_output=True, check=False, timeout=GIT_LIMIT,
+                env=env)
         self.restore_modes()
 
     def finish(self):
@@ -1398,10 +1405,12 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+        args, off, bare = (args, [], ()) if programs else loop_unasked.before_yes(repo, args, GIT_CACHE)
+        argv, full = harden(["git", *flags, *off, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
         try:
-            return subprocess.run(argv, env=full, **options)
+            done = subprocess.run(argv, executable=interpreter.started(argv), env=full, **options)
+            return loop_unasked.lfs_unchanged(repo, args, done, bare)
         except FileNotFoundError:
             raise loop_md.GitMissing(loop_md.NO_GIT) from None
     started = time.monotonic()
@@ -1415,7 +1424,8 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
         end = ender(made)
         try:
             check_deadline()
-            done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
+            done = subprocess.run(argv, executable=interpreter.started(argv), env=full,
+                                  timeout=max(until - time.monotonic(), 0.001), **options)
         except FileNotFoundError:
             end(False)
             raise loop_md.GitMissing(loop_md.NO_GIT) from None

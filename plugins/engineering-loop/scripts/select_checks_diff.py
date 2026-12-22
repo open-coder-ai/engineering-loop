@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 
+import interpreter
 import loop_folder
 import loop_md
 import loop_paths
@@ -54,7 +55,8 @@ def bounded_git(argv, env=None):
     """
     late = threading.Event()
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
+        process = subprocess.Popen(argv, executable=interpreter.started(argv), stdout=subprocess.PIPE, stderr=errors,
+                                   env=env)
 
         def expire():
             late.set()

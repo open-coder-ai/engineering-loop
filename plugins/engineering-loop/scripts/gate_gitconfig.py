@@ -3,6 +3,7 @@ import functools
 import gate_commands
 import gate_config
 import gate_trust
+import interpreter
 import re
 import subprocess
 from gate_base import BARE_REFUSAL, UNREAD_WORD
@@ -170,7 +171,8 @@ def widens_config(args):
 @functools.lru_cache(maxsize=None)
 def builtins():
     """Return the names of git's own commands, which no alias can replace."""
-    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True,
+    argv = ["git", "--list-cmds=builtins"]
+    result = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
                             encoding="utf-8", errors="replace", check=False, timeout=30)
     listed = result.stdout.split() if result.returncode == 0 else []
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}

@@ -67,8 +67,8 @@ def pending(folder):
 def ask(folder, *args):
     """Run git in a folder with the cleaned environment; return (exit code, output, error)."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, env=environment(),
-                              timeout=GIT_SECONDS, check=False)
+        done = subprocess.run(argv := ["git", "-C", folder, *args], executable=interpreter.started(argv),
+                              capture_output=True, env=environment(), timeout=GIT_SECONDS, check=False)
     except subprocess.TimeoutExpired as error:
         raise Unreadable("git timed out", hard=True) from error
     except (OSError, subprocess.SubprocessError) as error:
@@ -84,7 +84,7 @@ def readback(folder):
     scopes. Raises Unreadable when git cannot answer for the repo (a config it cannot read, a folder it will not open).
     """
     code, out, error = ask(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if code != 0 and ("path-format" in error or code == 129):  # git before 2.31: no such option; resolve it here
+    if code != 0 and ("path-format" in error or code == 129) or out.startswith("--"):  # git before 2.31 (may echo it)
         code, out, error = ask(folder, "rev-parse", "--git-common-dir")
         if code == 0:  # a relative answer is relative to the folder git ran in
             out = os.path.join(os.path.realpath(folder), out.strip())

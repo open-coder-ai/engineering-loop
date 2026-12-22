@@ -53,6 +53,7 @@ test_quick_ship_honest
 test_readme_contracts
 test_run_log_background
 test_run_render
+test_safe_git_honest
 test_select_checks
 test_ship_folder
 test_skill_commands

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 
+import interpreter
 import loop_git
 import loop_paths
 from guard_checks import report
@@ -72,8 +73,8 @@ def data_digest():
 def commits_of(tree, base, head):
     """Return the commits of base..head, oldest first, each as (sha, its parents), or why they could not be listed."""
     try:
-        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"],
-                              capture_output=True,
+        argv = ["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60, env=git_environment(),
                               check=False)
     except (OSError, subprocess.SubprocessError) as error:
@@ -90,8 +91,9 @@ def auto_merge(tree, parents):
 
     def git(*args):
         """Run git in the scan's checkout with a fixed identity and the scan's environment."""
-        return subprocess.run(["git", "-c", "user.name=guard-scan", "-c", "user.email=guard-scan@invalid", "-C", tree,
-                               *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        argv = ["git", "-c", "user.name=guard-scan", "-c", "user.email=guard-scan@invalid", "-C", tree, *args]
+        return subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
                               timeout=60, env=git_environment(), check=False)
     try:
         merged = git("merge-tree", "--write-tree", "--no-messages", *parents)

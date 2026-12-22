@@ -15,6 +15,7 @@ test_git_hook_py_launcher
 test_git_routing
 test_interpreter
 test_loop_gate
+test_onboard
 test_onboard_es3
 test_onboard_fix
 test_preflight
@@ -23,9 +24,12 @@ test_project_trust_more
 test_python_version
 test_quick_lead_paths
 test_run_in_checkout
+test_safe_git_honest
 test_skill_commands
 test_skills_es8
+test_state_gate_branches
 test_step_ancestry
 test_toolchain
 test_verify_fix2_tree
+test_windows_gh
 test_windows_small_path

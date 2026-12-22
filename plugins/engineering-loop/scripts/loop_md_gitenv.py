@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 
+import interpreter
 from loop_md_base import GIT_SECONDS, NO_GIT, GitMissing, git_failed, shown, stop
 
 # a repo's core.fsmonitor names a command git would run on a read, and so does a hook under core.hooksPath (status
@@ -44,7 +45,8 @@ def read_env(repo):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
     try:
-        found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+        argv = [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"]
+        found = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, check=False,
                                timeout=GIT_SECONDS, env=bare)
     except FileNotFoundError:
         raise GitMissing(NO_GIT) from None
@@ -57,7 +59,7 @@ def read_env(repo):
     if "GIT_INDEX_FILE" in own and not inside(held, os.path.realpath(os.path.join(repo, own["GIT_INDEX_FILE"]))):
         return bare
     if "GIT_CEILING_DIRECTORIES" in own and subprocess.run(
-            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+            argv, executable=interpreter.started(argv), capture_output=True, check=False,
             timeout=GIT_SECONDS, env={**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
         return {name: value for name, value in safe.items() if name != "GIT_CEILING_DIRECTORIES"}
     return safe
@@ -101,8 +103,9 @@ def filters_off(repo, env, args, prefix=READ):
     if args and args[0] == "config" and any(word in ("-e", "--edit") for word in args):
         stop(f"cannot check git {shown(' '.join(args))}: an editor is a program the repository's config names")
     try:
-        done = subprocess.run([*prefix, "-C", repo, "config", "-z", "--name-only", "--list"], capture_output=True,
-                              check=False, timeout=GIT_SECONDS, env=env)
+        argv = [*prefix, "-C", repo, "config", "-z", "--name-only", "--list"]
+        done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, check=False,
+                              timeout=GIT_SECONDS, env=env)
     except subprocess.TimeoutExpired:
         stop(f"cannot check {shown('git ' + ' '.join(args))}: it took over {GIT_SECONDS} s")
     if done.returncode != 0:

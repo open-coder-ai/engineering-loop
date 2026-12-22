@@ -1,8 +1,9 @@
 """Answers git need not be asked for twice: a repo question outside every repo, and a config parsed once."""
 import functools
 import os
-import shutil
 import subprocess
+
+import interpreter
 
 
 NEEDS_A_REPO = ("--show-toplevel", "--absolute-git-dir", "--git-dir", "--git-common-dir", "--abbrev-ref")
@@ -20,7 +21,7 @@ def outside_a_repo(folder, args):
     word = args[0] if args else ""
     asks = word == "symbolic-ref" or word == "rev-parse" and any(arg in NEEDS_A_REPO for arg in args)
     if not asks or not os.path.isdir(folder) or any(name.startswith(PLACE_VARIABLES) for name in os.environ) \
-            or not shutil.which("git"):
+            or not interpreter.present("git"):
         return None
     top = os.path.realpath(folder)
     while True:

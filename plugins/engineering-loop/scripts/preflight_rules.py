@@ -2,10 +2,10 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 import urllib.parse
 
+import interpreter
 import loop_paths
 from preflight_base import no_gh
 
@@ -18,7 +18,7 @@ def gh_json(gh, path):
     """Return the parsed answer of `gh api <path>`, or None when GitHub could not be asked."""
     argv = [*gh, "api", path] if isinstance(gh, list) else [gh, "api", path]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True,
+        result = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", check=False, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -97,7 +97,7 @@ def requires_checks(key, branch):
     base, why = github_base(key)
     if base is None:
         return False, why
-    gh = shutil.which("gh")
+    gh = interpreter.present("gh")
     if gh is None:
         return False, "no gh: the gh command is not on PATH, so GitHub was not asked"
     quoted = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
