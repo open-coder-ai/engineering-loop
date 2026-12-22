@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.130.
+Version 0.3.131.
 
 - A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
   lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
@@ -22,6 +22,13 @@ Version 0.3.130.
   `feature.md`. A folder that `quick_record.py start` recorded is now taken as a brief.
 - Fix: on a quick run the writer agent's start was not recorded or budget-checked: it runs before `spec.md`, in a
   feature folder named for the feature. The run-log hook now takes a folder with `feature.md` as a spec folder.
+
+Version 0.3.130.
+
+- WIN-H: the ancestry check says why a parent process could not be read (its program and the system's reason),
+  where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
+  system has none (a link is then refused by a check). The ancestry check on Windows no longer reads a reused
+  parent pid (one now held by a younger process) as the parent, which looped the chain.
 
 Version 0.3.129.
 

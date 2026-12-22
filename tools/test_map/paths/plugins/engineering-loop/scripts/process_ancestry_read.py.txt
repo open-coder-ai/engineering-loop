@@ -1,2 +1,3 @@
 test_figure
+test_process_ancestry_reuse
 test_skill_commands

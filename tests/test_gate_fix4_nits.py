@@ -75,7 +75,10 @@ class WindowsScriptWord(unittest.TestCase):
         with mock.patch.object(gate_trust, "PLUGIN_ROOT", os.path.join(ROOT, "plugins", "engineering-loop")):
             plain = os.path.join(scripts, "loop_gate.py")
             self.assertEqual(gate_trust_scripts.plugin_script(plain, ""), os.path.realpath(plain))
-            for word in (plain.replace("loop_gate", "loop\\_gate"), plain.replace("scripts", "scripts\\")):
+            words = [plain.replace("loop_gate", "loop\\_gate")]
+            if os.sep == "/":  # where a backslash is a separator too (Windows), a doubled one is the same file
+                words.append(plain.replace("scripts", "scripts\\"))
+            for word in words:
                 self.assertIsNone(gate_trust_scripts.plugin_script(word, ""), word)
 
 
