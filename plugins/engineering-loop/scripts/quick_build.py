@@ -7,8 +7,10 @@ reads what a test means, so it stays with the reviewer agent.
 """
 import argparse
 import os
+import re
 import sys
 
+import loop_paths
 from check_coverage import task_entry
 from check_sizing import DOCUMENT, changed_files, is_test, parse_block, sizing_line, task_id
 from check_tests_locked_red import red_tests
@@ -56,6 +58,43 @@ def pending_change(repo, files, staged, old):
     """Return the pending files as change rows: their text at old, and in the index (staged) or the work tree."""
     return [changed_row(name, blob(repo, f"{old}:{name}"), blob(repo, f":{name}") if staged else on_disk(repo, name))
             for name in files]
+
+
+def git_sha(repo, ref):
+    """Return the full commit id a ref names."""
+    from gate_base import git
+
+    return git(repo, "rev-parse", "--verify", ref + "^{commit}").strip()
+
+
+def default_ref(repo):
+    """Return origin's default branch as this clone tracks it (the settings' Default branch, else origin's HEAD, else
+    main), or None. Never a local branch."""
+    from gate_base import git
+
+    try:
+        path = loop_paths.locate(repo)["settings"]
+        settings = read_text(path) if os.path.isfile(path) else ""
+    except loop_paths.NotSet:
+        settings = ""
+    found = re.search(r"Default branch:\s*\[?([\w./-]+)", settings)
+    head = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", check=False) or ""
+    for ref in [f"refs/remotes/origin/{found.group(1)}" if found else "", head.strip(), "refs/remotes/origin/main"]:
+        if ref and git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
+            return ref
+    return None
+
+
+def present_base(repo, recorded, head="HEAD"):
+    """Return the run's base now: the merge base of head and origin's default branch when the recorded base is its
+    ancestor, else the recorded base. Only commits already on origin's default branch ever leave the run's diff."""
+    from gate_base import git
+
+    ref = default_ref(repo)
+    merged = (git(repo, "merge-base", head, ref, check=False) or "").strip() if ref else ""
+    if merged and git(repo, "merge-base", recorded, merged, check=False).strip() == recorded:
+        return merged
+    return recorded
 
 
 def plan_tasks(plan_text):
@@ -151,8 +190,10 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="the commit the run left the default branch at")
     parser.add_argument("--head", help="judge base..head; omit to judge base to the working tree")
     args = parser.parse_args(argv)
-    files = changed_files(args.repo, args.base, args.head)
-    found = findings(args.spec_dir, args.repo, files, args.base, args.head)
+    base = git_sha(args.repo, args.base)
+    base = present_base(args.repo, base, args.head or "HEAD")
+    files = changed_files(args.repo, base, args.head)
+    found = findings(args.spec_dir, args.repo, files, base, args.head)
     for finding in found:
         print(f"REFUSED: {finding}")
     print("quick_build check: " + ("refused" if found else "pass"))

@@ -18,6 +18,9 @@ HELPERS = {
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
+    # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
@@ -352,7 +355,9 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_the_extractor_finds_invocations_of_every_runnable_script(self):
         invoked = {script for _, script, words in self.found if words}
-        self.assertEqual(invoked, set(shipped_scripts()) - HELPERS)
+        # C0: the quick path's lead no longer types these; quick_step.py runs them. They still answer --help below.
+        by_stages = {"check_size.py", "check_new_dependencies.py", "quick_build.py"}
+        self.assertEqual(invoked, set(shipped_scripts()) - HELPERS - by_stages)
         self.assertGreater(len(self.found), 25)
 
     def test_every_subcommand_flag_and_fixed_word_is_accepted_by_the_script(self):

@@ -27,6 +27,9 @@ LIBRARIES = (
     "check_coverage_quick.py", "check_size_quick.py",
     # L5b: scripts of the opt-in quick path (rules/quick-path.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
+    # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py",
+    "quick_ship.py", "quick_step.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
@@ -552,6 +555,13 @@ class Palette(unittest.TestCase):
     def test_every_text_colour_reads_on_every_fill_it_is_drawn_on(self):
         for text, fill, what in text_pairs(self.palette):
             self.assertGreaterEqual(contrast(text, fill), 4.5, what)
+
+    def test_the_banners_words_read_on_its_night_sky(self):
+        sky = load(ASSETS, "palette-banner.json")
+        for name in ("top", "middle", "node"):
+            for text, what in ((self.palette["ink"], "ink"), (self.palette["soft"], "soft"), (sky["gold"], "gold"), (sky["star"], "star")):
+                self.assertGreaterEqual(contrast(text, sky[name]), 4.5, f"{what} on the sky's {name}")
+        self.assertGreaterEqual(contrast(sky["mark_ink"], sky["mark"]), 4.5, "the words on the mark")
 
     def test_the_renderer_has_no_colour_of_its_own(self):
         with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:

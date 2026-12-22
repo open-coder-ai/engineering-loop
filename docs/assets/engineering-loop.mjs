@@ -16,8 +16,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NAME = process.argv[2] || 'engineering-loop';
 if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
-// Every colour comes from palette.json, the one palette of all the figures.
+// Every colour comes from palette.json, the one palette of all the figures; the banner adds palette-banner.json.
 const C = JSON.parse(readFileSync(path.join(HERE, 'palette.json'), 'utf8'));
+const SKY = JSON.parse(readFileSync(path.join(HERE, 'palette-banner.json'), 'utf8'));
 const P = { paper: C.paper, ink: C.ink, soft: C.soft, line: C.muted, border: C.edge, accent: C.accent, grey: C.muted, chip: C.deep, band: C.band, fill: C.fill };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -274,49 +275,57 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
   return { HTML, DRAW };
 };
 
-// The banner: one SVG. Left, the name, an eyebrow, the headline, a description and the project's path; right, a
-// dotted ring of what one run step does for one item. Fonts are the machine's own; nothing is fetched.
+// The banner: one SVG in the Horizon look the three products share (night sky, sunrise, gold). Left, the name, an
+// eyebrow, the headline, a description and the project's path; right, a dotted ring of what one run step does for one
+// item. Fonts are the machine's own; nothing is fetched.
 const heroBanner = () => {
-  const W = F.width, H = F.height, R = F.ring, cx = 690, cy = 166, r = 84, n = R.nodes.length;
-  const SANS = 'Inter,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif', MONO = 'JetBrains Mono,ui-monospace,DejaVu Sans Mono,Menlo,Consolas,monospace';
+  const W = F.width, H = F.height, R = F.ring, S = SKY, cx = 690, cy = 158, r = 84, n = R.nodes.length, half = W / 2, rim = H - 26;
+  const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif', MONO = 'ui-monospace,SFMono-Regular,DejaVu Sans Mono,Menlo,Consolas,monospace';
   const at = (deg, rad = r) => [cx + rad * Math.cos(deg * Math.PI / 180), cy + rad * Math.sin(deg * Math.PI / 180)];
   const angle = (i) => -90 + i * 360 / n;
   const spans = (line, on) => line.map((s) => `<tspan${on(s)}>${esc(s.t)}</tspan>`).join('');
   const end = angle(R.lit - 1) + 180 / n, a0 = at(-90), a1 = at(end);
   const nodes = R.nodes.map((label, i) => {
     const [x, y] = at(angle(i)), lit = i < R.lit, side = i === 0 ? 0 : x > cx ? 1 : -1;
-    const text = side === 0 ? `x="${x}" y="${y - 22}" text-anchor="middle"` : `x="${x + side * 20}" y="${y + 4}" text-anchor="${side > 0 ? 'start' : 'end'}"`;
-    return `<circle cx="${x}" cy="${y}" r="12" fill="${C.paper}" stroke="${lit ? C.accent : C.muted}" stroke-width="${lit ? 2 : 1.5}"/>`
-      + `<text x="${x}" y="${y + 4}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${lit ? C.accent : C.soft}">${i + 1}</text>`
-      + `<text ${text} font-family="${SANS}" font-size="12" font-weight="600" fill="${lit ? C.ink : C.soft}">${esc(label)}</text>`;
+    const text = side === 0 ? `x="${x}" y="${y - 20}" text-anchor="middle"` : `x="${x + side * 20}" y="${y + 4}" text-anchor="${side > 0 ? 'start' : 'end'}"`;
+    return `<circle cx="${x}" cy="${y}" r="12" fill="${S.node}" stroke="${lit ? S.gold : C.muted}" stroke-width="${lit ? 2 : 1.5}"/>`
+      + `<text x="${x}" y="${y + 4}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${lit ? S.gold : C.soft}">${i + 1}</text>`
+      + `<text ${text} font-family="${SANS}" font-size="12.5" font-weight="700" fill="${lit ? C.ink : C.soft}">${esc(label)}</text>`;
   }).join('');
-  const steps = F.steps.map((s) => `<tspan fill="${s.you ? C.warm : C.soft}"${s.you ? ' font-weight="700"' : ''}>${esc(s.t)}</tspan>`).join(`<tspan fill="${C.accent}"> → </tspan>`);
-  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${C.paper}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
+  const steps = F.steps.map((s) => `<tspan fill="${s.you ? S.gold : C.ink}"${s.you ? ' font-weight="700"' : ''}>${esc(s.t)}</tspan>`).join(`<tspan fill="${S.star}"> → </tspan>`);
+  const stop = (at_, colour, seen = 1) => `<stop offset="${at_}" stop-color="${colour}" stop-opacity="${seen}"/>`;
+  const radial = (id, y, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${y}) scale(${rx} ${ry})">${inner}</radialGradient>`;
+  const stars = [[2, 60], [9, 20], [22, 24], [38, 14], [47, 70], [53, 26], [58, 118], [55, 190], [61, 44], [97, 30], [98, 210], [94, 96], [51, 246], [1, 260], [60, 252]]
+    .map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${y}" r=".8" fill="${i % 2 ? S.star : C.ink}"/>`).join('');
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${S.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.raised}"/><stop offset=".45" stop-color="${C.paper}"/><stop offset="1" stop-color="${C.deep}"/></linearGradient>
-<linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.accent}"/><stop offset="1" stop-color="${C.accent2}"/></linearGradient>
-<radialGradient id="halo"><stop offset="0" stop-color="${C.accent}" stop-opacity=".16"/><stop offset="1" stop-color="${C.accent}" stop-opacity="0"/></radialGradient>
+${radial('night', H, W * 0.82, H * 0.6, stop(0, S.low) + stop(0.66, S.middle) + stop(1, S.top))}
+${radial('sun', rim, W * 0.35, 50, stop(0.04, S.sun[0]) + stop(0.16, S.sun[1]) + stop(0.4, S.sun[2], 0.4) + stop(0.78, S.sun[2], 0))}
+${radial('earth', rim, W * 0.51, 28, S.earth.map((c, i) => stop([0, 0.1, 0.27, 0.52, 1][i], c)).join(''))}
 <filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="rim" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
-<rect width="${W}" height="${H}" fill="url(#bg)"/>
-<circle cx="${cx}" cy="${cy}" r="${r + 70}" fill="url(#halo)"/>
-<circle cx="52" cy="44" r="9" fill="none" stroke="url(#mark)" stroke-width="3.2" stroke-dasharray="42 15" stroke-linecap="round" transform="rotate(-60 52 44)"/>
-<circle cx="52" cy="44" r="2.6" fill="${C.accent}"/>
-<text x="72" y="49" font-family="${SANS}" font-size="15" font-weight="700" fill="${C.ink}">${esc(F.name)}</text>
-<text x="40" y="92" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2.6" fill="${C.highlight}">${esc(F.eyebrow)}</text>
-${F.headline.map((line, i) => `<text x="40" y="${138 + i * 44}" font-family="${SANS}" font-size="38" font-weight="800" letter-spacing="-.8" fill="${C.ink}">${spans(line, (s) => (s.accent ? ` fill="${C.accent}"` : ''))}</text>`).join('')}
-${F.description.map((line, i) => `<text x="40" y="${220 + i * 22}" font-family="${SANS}" font-size="14.5" fill="${C.muted}">${spans(line, (s) => (s.em ? ` fill="${C.ink}" font-weight="600"` : ''))}</text>`).join('')}
+<rect width="${W}" height="${H}" fill="url(#night)"/><g opacity=".55">${stars}</g>
+<rect width="${W}" height="${H}" fill="url(#sun)"/>
+<ellipse cx="${half}" cy="${rim + 62}" rx="${W * 0.85}" ry="64" fill="${S.rim}" filter="url(#rim)" opacity=".9"/>
+<ellipse cx="${half}" cy="${rim + 64}" rx="${W * 0.85}" ry="64" fill="url(#earth)" stroke="${C.ink}" stroke-width="1.2"/>
+<rect x="40" y="28" width="28" height="28" rx="8" fill="${S.mark}" stroke="${S.mark_line}" stroke-width="1"/>
+<circle cx="54" cy="42" r="7" fill="none" stroke="${S.mark_ink}" stroke-width="2.4" stroke-dasharray="33 11" stroke-linecap="round" transform="rotate(-60 54 42)"/>
+<circle cx="54" cy="42" r="2" fill="${S.mark_ink}"/>
+<text x="78" y="47.5" font-family="${SANS}" font-size="16" font-weight="700" fill="${C.ink}">${esc(F.name)}</text>
+<text x="40" y="86" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="1.6" fill="${S.gold}">${esc(F.eyebrow)}</text>
+${F.headline.map((line, i) => `<text x="40" y="${127 + i * 41}" font-family="${SANS}" font-size="38" font-weight="700" letter-spacing="-1.1" fill="${C.ink}">${spans(line, (s) => (s.accent ? ` fill="${S.gold}"` : ''))}</text>`).join('')}
+${F.description.map((line, i) => `<text x="40" y="${200 + i * 21}" font-family="${SANS}" font-size="14.5" fill="${C.soft}">${spans(line, (s) => (s.em ? ` fill="${C.ink}" font-weight="700"` : ''))}</text>`).join('')}
 <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.muted}" stroke-width="1.6" stroke-dasharray="1 7" stroke-linecap="round"/>
-<path d="M${a0} A${r} ${r} 0 ${end + 90 > 180 ? 1 : 0} 1 ${a1}" fill="none" stroke="${C.accent}" stroke-width="3.4" stroke-linecap="round" filter="url(#soft)"/>
-<circle cx="${a1[0]}" cy="${a1[1]}" r="5" fill="${C.highlight}" filter="url(#glow)"/>
+<path d="M${a0} A${r} ${r} 0 ${end + 90 > 180 ? 1 : 0} 1 ${a1}" fill="none" stroke="${S.gold}" stroke-width="3.4" stroke-linecap="round" filter="url(#soft)"/>
+<circle cx="${a1[0]}" cy="${a1[1]}" r="5" fill="${S.sun[0]}" filter="url(#glow)"/>
 ${nodes}
-<text x="${cx}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="800" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
-${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 22 + i * 13}" text-anchor="middle" font-family="${SANS}" font-size="10" fill="${C.muted}">${esc(line)}</text>`).join('')}
-<path d="M40 292 H${W - 40}" stroke="${C.line}" stroke-width="1"/>
-<text x="40" y="320" font-family="${MONO}" font-size="12.5" xml:space="preserve">${steps}</text>
-<text x="40" y="344" font-family="${MONO}" font-size="11.5" fill="${C.muted}">${esc(F.aside)}</text>
+<text x="${cx + 2}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
+${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 21 + i * 13}" text-anchor="middle" font-family="${SANS}" font-size="10" fill="${C.soft}">${esc(line)}</text>`).join('')}
+<text x="40" y="285" font-family="${MONO}" font-size="12.5" xml:space="preserve">${steps}</text>
+<text x="40" y="307" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(F.aside)}</text>
 </svg></div></body></html>`;
   return { HTML, DRAW: '0' };
 };

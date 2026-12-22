@@ -9,6 +9,27 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.132.
+
+- A smaller lead on the quick path (opt-in; the full path is not changed). `skills/rules/quick-path.md` is now the
+  lead's whole text, under a size check of 12,000 characters, and `run --quick` leaves for it before any other skill
+  loads. `quick_step.py` has one command per stage (`open`, `brief`, `build`, `red`, `lock`, `check-task`, `review`,
+  `verify`, `sealed`, `evidence`, `ship`, `ci`, `done`, `status`): each works out paths and flags from the record,
+  writes the sub-agent's inputs to a file and prints the next step. None commits or pushes in the production repo or
+  takes a person's step. On a quick run the Agent hook saves what a read-only agent returns, so the lead does not type
+  it again; a refused or missing reply is never read as a clean result.
+- Fix: `check_backlog.py approve` refused every quick brief in a reserved feature folder, because the folder holds
+  `feature.md`. A feature folder of a single split that `quick_record.py start` recorded is now taken as a
+  brief.
+- Fix: since 0.3.129, a quick run in a named folder did not record its writer agent: it runs before `spec.md`, so
+  the budget did not count it. The run-log hook now takes a folder with `feature.md` as a spec folder.
+- A quick run no longer counts work merged by others as its own: the stage commands, `quick_build.py` and the gate's
+  quick rules take the merge base with origin's default branch once it holds the recorded base.
+- `review` and `verify` refuse a diff changed since the reviewers were asked to read it; a clean merge of the default
+  branch is no change, and a CI fix is checked and verified without a new task review.
+- The quick path's printed commands quote every path and use the python that starts here (`py -3` too), and the pull
+  request body names the spec folder inside the specs repo, never a path of this computer.
+
 Version 0.3.131.
 
 - VERIFY-FIX-2: eleven faults left by review C-V: ten fixed, one answered with a clear message. The verify box refuses to start (exit 2) where it cannot keep the home
@@ -32,7 +53,6 @@ Version 0.3.130.
   where it said only the pid. The verify box reads a pyvenv.cfg without O_NONBLOCK, O_NOFOLLOW or O_CLOEXEC where the
   system has none (a link is then refused by a check). The ancestry check on Windows no longer reads a reused
   parent pid (one now held by a younger process) as the parent, which looped the chain.
-
 
 Version 0.3.129.
 
