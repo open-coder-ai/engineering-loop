@@ -15,6 +15,7 @@
     "dry_run_project": "{name}: the project before the dry run",
     "dry_run_settings": "{name}: settings for the dry run",
     "guard_scan": "guard scan",
+    "notes": "notes {project} {feature} {what}",
     "onboard_settings": "{name}: settings and project claim"
   }
 }
