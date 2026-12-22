@@ -108,7 +108,7 @@ def baseline_text(results):
 def cited(root, verify_path):
     """Return the lines verify.md cites in its Tests and Code columns, read from the checkout's tracked files only."""
     names = git(root, "ls-files", "-z").split("\0")
-    held = set(names) - set(secret_paths(names))
+    held = set(names) - set(secret_paths(names)) - {""}  # ls-files -z ends with an empty name: no file
     out, missed = [], []
     rows = table_rows(section(read_text(verify_path), "Every requirement"))
     for part in (part.strip() for cells in rows if len(cells) > 6

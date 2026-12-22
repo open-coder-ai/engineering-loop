@@ -425,14 +425,17 @@ def reads_only(program, args, git_word=None):
 
 @functools.lru_cache(maxsize=None)
 def declared(path):
-    """Return the subcommand names a script declares with a literal add_parser("name") or add_parser('name')."""
+    """Return the subcommand names a script declares: a literal add_parser("name") or add_parser('name'), or a key of
+    a top-level STAGES table, from which quick_step.py makes its own."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
     except OSError:
         return frozenset()
-    return frozenset(double or single for double, single in
-                     re.findall(r"""add_parser\(\s*(?:"([^"\n]+)"|'([^'\n]+)')""", text))
+    table = re.search(r"(?m)^STAGES = \{([^{}]*)\}", text)
+    named = re.findall(r'"([\w-]+)"\s*:', table[1]) if table else []
+    return frozenset(named) | {double or single for double, single in
+                               re.findall(r"""add_parser\(\s*(?:"([^"\n]+)"|'([^'\n]+)')""", text)}
 
 
 def subcommand_slot(args, folder):
