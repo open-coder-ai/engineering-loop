@@ -44,7 +44,8 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 
 ### Fewer permission prompts on a quick run
 
-Setup's message and its last line say how to be asked less. When you say "show me the rules", the session runs
+Under Claude Code, setup's message and its last line say how to be asked less (another agent gets one line and no
+rule text). When you say "show me the rules", the session runs
 `quick_step.py rules`, which works before and after setup, writes nothing, and prints Claude Code permission rules that
 you may add with `/permissions`; the loop never edits your settings.
 
