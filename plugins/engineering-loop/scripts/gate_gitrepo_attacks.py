@@ -28,7 +28,8 @@ PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exe
 
 
 REMOTE_REFUSAL = ("git fetch, pull, push or ls-remote of a URL or a path: name a remote the repo has (origin), "
-                  "never an address.")
+                  "never an address. A remote a script adds itself cannot be read: name it origin, or push in a "
+                  "command of its own.")
 
 
 FILE_REFUSAL = "git commit -F, --file or --template of a file outside the repo reads a file git does not track."
