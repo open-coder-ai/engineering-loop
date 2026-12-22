@@ -1,0 +1,172 @@
+"""What every quick-path stage command needs, worked out from the record: repo, spec folder, base, settings, models.
+
+The stage commands (quick_step.py) take no paths: the branch `loop/[feature]` names the spec folder, and the record
+`quick_record.py start` made names the base.
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import interpreter
+import loop_paths
+import model_choice
+import quick_build
+import quick_record
+import run_models
+from gate_base import git
+from loop_md import is_build_output, read_text, stop, tracked_at
+
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.dirname(SCRIPTS)
+
+
+def shown_path(*parts):
+    """Return a path as a command or prompt writes it: forward slashes."""
+    return os.path.join(*parts).replace("\\", "/")
+
+
+def process(argv, cwd, timeout=600, stdin=None):
+    """Start a program in a folder, hardened as every start of the loop is; return the finished process."""
+    argv, env = loop_paths.harden(argv, cwd)
+    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          input=stdin, check=False, timeout=timeout)
+
+
+def raw(repo, *args):
+    """Return the bytes a git command prints."""
+    argv, env = loop_paths.harden(["git", "-C", repo, *args])
+    return subprocess.run(argv, env=env, capture_output=True, check=True, timeout=120).stdout
+
+
+def run(script, *args, repo, stdin=None):
+    """Run a plugin script in the production repo; return (exit code, what it printed)."""
+    done = process([sys.executable, shown_path(SCRIPTS, script), *args], repo, stdin=stdin)
+    return done.returncode, done.stdout + done.stderr
+
+
+def path_word(*parts):
+    """Return a path as one shell word, quoted when it holds a space or anything a shell reads."""
+    return shlex.quote(shown_path(*parts))
+
+
+def command(script, *words):
+    """Return a command line for the lead to run, with the interpreter that starts here."""
+    return " ".join([shlex.join(interpreter.words()), path_word(SCRIPTS, script), *words])
+
+
+def stage_command(*words):
+    """Return the next stage command."""
+    return command("quick_step.py", *words)
+
+
+def head(repo):
+    """Return the full hash of HEAD."""
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def setting(path, label):
+    """Return the text of a `- label: value` line of the settings file, comments and backticks dropped, or ''."""
+    if not os.path.isfile(path):
+        return ""
+    found = re.search(rf"(?m)^-\s*{re.escape(label)}:\s*(.*)$", read_text(path))
+    return found.group(1).split("<!--")[0].strip().strip("`") if found else ""
+
+
+def settings_models(path):
+    """Return the groups the settings file's Models line answers."""
+    line = setting(path, "Models")
+    named = {group: found.group(1) for group in model_choice.ALL
+             if (found := re.search(rf"\b{group}\b\s*[:=]?\s*\[?([^\]\s·,]+)", line))}
+    return model_choice.clean(named)
+
+
+def branch_of(repo):
+    """Return the branch the production repo is on."""
+    return git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+
+
+def load(repo=".", feature=None):
+    """Return the run's context for the feature (default: the loop branch's); stop when there is none."""
+    repo = git(repo, "rev-parse", "--show-toplevel").strip()
+    branch = branch_of(repo)
+    if feature is None:
+        on = loop_paths.FEATURE_BRANCH.match(branch)
+        if not on:
+            stop(f"not on a loop branch ({branch}); start with: {stage_command('open', '[feature]')}")
+        feature = on.group(1)
+    paths = loop_paths.locate(repo)
+    spec = loop_paths.feature_dir(paths, feature)
+    record = quick_record.entry(spec, quick_record.STARTED) if spec else None
+    if not record:
+        stop(f"no quick run for {feature}; start with: {stage_command('open', feature)}")
+    default = setting(paths["settings"], "Default branch").strip("[]") or "main"
+    return SimpleNamespace(
+        repo=repo, branch=branch, feature=feature, spec=spec, plan=os.path.join(spec, "plan.md"),
+        base=quick_build.present_base(repo, record["base"]),
+        settings=paths["settings"], specs=paths["specs"], project=paths["project"], default=default,
+        models={**settings_models(paths["settings"]), **run_models.load(spec)}, checkout=None)
+
+
+def pending(ctx):
+    """Return the uncommitted files of the work tree, build output left out."""
+    held = tracked_at(ctx.repo)
+    out = git(ctx.repo, "status", "--porcelain", "-z", "--untracked-files=all")
+    return [name for name in (entry[3:] for entry in out.split("\0") if entry)
+            if not is_build_output(name, tracked=held)]
+
+
+def words(names):
+    """Return file names as shell words."""
+    return " ".join(shlex.quote(name) for name in names)
+
+
+def title(ctx):
+    """Return the title of spec.md, with nothing a quoted shell word cannot hold."""
+    found = re.search(r"(?m)^# Spec [^:\n]*:\s*(.+)$", read_text(os.path.join(ctx.spec, "spec.md")))
+    return re.sub(r"[^\w .,:/()+-]", "", found.group(1) if found else ctx.feature).strip()
+
+
+def subject(ctx, what=""):
+    """Return `[type]: [feature] [what][title]`, the type from the plan's task."""
+    found = re.search(r"(?m)^\s*-\s*Type:\s*(\w+)", read_text(ctx.plan))
+    return f"{found.group(1) if found else 'feat'}: {ctx.feature} {what}{title(ctx)}"
+
+
+def commit_specs(ctx, word, *names):
+    """Commit the named files of the spec folder in the specs repo, directly on its branch, and push when it can."""
+    files = [os.path.join(ctx.spec, name) for name in names]
+    files = [path for path in files if os.path.exists(path)]
+    if not files or not os.path.isdir(os.path.join(ctx.specs, ".git")):
+        return
+    git(ctx.specs, "add", "--", *files)
+    if not git(ctx.specs, "status", "--porcelain", "--", *files).strip():
+        return
+    message = loop_paths.subject("notes", project=ctx.project, feature=ctx.feature, what=word)
+    git(ctx.specs, "commit", "-q", "-s", "-m", message, "--", *files)
+    if git(ctx.specs, "remote").strip():
+        push = process(["git", "-C", ctx.specs, "push", "-q"], ctx.specs)
+        if push.returncode:
+            print(f"specs repo: push refused ({push.stderr.strip()[:200]}); pull --no-rebase there and push again")
+
+
+def progress(ctx, stage):
+    """Render progress.md for the stage, as every stage of the loop does."""
+    run("collect_run_summary.py", "progress", ctx.spec, "--repo", ctx.repo, "--render", "--stage", stage,
+        repo=ctx.repo)
+
+
+def events(ctx, kind, **match):
+    """Return the run log's events of a kind that hold these fields."""
+    import collect_run_summary_log as log
+    return [event for event in log.load_or_empty(ctx.spec) if event["kind"] == kind
+            and all(event.get(key) == value for key, value in match.items())]
+
+
+def record(ctx, *words):
+    """Record one event in the run log; stop when it is refused."""
+    code, out = run("collect_run_summary.py", "record", ctx.spec, *words, repo=ctx.repo)
+    if code:
+        stop(out.strip())
