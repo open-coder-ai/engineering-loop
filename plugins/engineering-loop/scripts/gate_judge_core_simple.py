@@ -111,12 +111,13 @@ class JudgeCoreSimple:
         if kind:
             found = self.inline_writes(source, folder)
             if program in EDITORS or kind == "ruby":
-                return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program,
-                                                                  tokens[1:], folder)))
+                args = gate_sed.literal_dollars(tokens[1:], source) if program == "sed" else tokens[1:]
+                return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program, args, folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
         if program in ("rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS, *EDITORS):
-            return self.hook_files(program, tokens[1:], folder)
+            args = gate_sed.literal_dollars(tokens[1:], source) if program == "sed" else tokens[1:]
+            return self.hook_files(program, args, folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if gate_wrappers.runs_later(tokens, program_name):
