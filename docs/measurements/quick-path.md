@@ -1,8 +1,8 @@
 # The quick path in a live run
 
-Measured 2026-12-22. **The small task did not take the small path.** The one case run, `word-count`, stopped at the
-brief: the writer agent ruled it not small because it adds a command-line option. No spec, code, commit or pull request
-was made. By the rule for this measurement there was no second run, so `csv-totals` was not run, and the cost of a
+Measured 2026-12-22. **The small task did not take the small path: it stopped at the brief, before any code.** The one
+case run, `word-count`, was ruled not small by the writer agent because it adds a command-line option. No spec, code,
+commit or pull request was made. This page claims no pass mark. By the rule for this measurement there was no second run, so `csv-totals` was not run, and the cost of a
 completed small change is unmeasured.
 
 The earlier pages, [baseline-standalone.md](baseline-standalone.md) and
@@ -99,7 +99,7 @@ not quick: the request adds a `--top` option, with a new exit status 2 error, to
 public command as one, so this needs the full path even though the code change is small (nothing written)
 ```
 
-**The stop was right by the written rule.** `writer-agent.md` says to write nothing when "the task changes a public
+**The stop was right by the written rule, and so was not answering the offer of the full path.** `writer-agent.md` says to write nothing when "the task changes a public
 interface, data or a migration, or config or CI", and the rules' sizing says the same. The consequence:
 
 - **The plugin's own small example case cannot take the small path.** `csv-totals` also adds a command-line option, so
