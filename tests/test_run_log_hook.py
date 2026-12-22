@@ -420,6 +420,15 @@ class SpecMustBeASpecFolder(Case):
         self.assertIn("is not a spec folder", self.said(out))
         self.assertFalse(os.path.exists(os.path.join(other, ".run")))
 
+    def test_the_quick_paths_writer_is_recorded_in_a_numbered_folder_before_spec_md_exists(self):
+        folder = os.path.join(os.path.dirname(self.spec), "004-slug")
+        os.makedirs(folder)
+        prompt = f"Do it.\nRUN-LOG: spec={folder.replace(os.sep, '/')} stage=spec agent=writer-agent\n"
+        code, out, err = self.run_hook("pre", self.call(agent="writer-agent", prompt=prompt))
+        self.assertEqual(code, 0, err)
+        self.assertIn("writer started", self.said(out))
+        self.assertTrue(os.path.isfile(os.path.join(folder, ".run", "run-log.jsonl")))
+
     def test_the_real_spec_folder_is_still_recorded(self):
         code, out, err = self.run_hook("pre", self.call())
         self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model sonnet)"), err)

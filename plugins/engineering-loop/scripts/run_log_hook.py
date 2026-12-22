@@ -53,6 +53,14 @@ def run_log_line(prompt, windows=os.name == "nt"):
     return {key: value for key, _, value in pairs if key in KEYS and value}
 
 
+def spec_folder(path):
+    """Say whether spec= names a spec folder: one with spec.md or item.json, or a numbered feature folder (the quick
+    path's writer agent runs before spec.md is written)."""
+    import loop_paths
+    return (any(os.path.isfile(os.path.join(path, name)) for name in ("spec.md", "item.json"))
+            or bool(loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.normpath(path)))) and os.path.isdir(path))
+
+
 def taken(seconds):
     """Return a duration as 45s, 12m30s or 1h02m."""
     seconds = max(0, int(seconds))
@@ -191,9 +199,9 @@ def main(argv=None, stdin=None):
         import collect_run_summary_log as log
         if fields["stage"] not in log.STAGES:
             return notice(f"{label} run-log: stage {fields['stage']!r} is not one of {', '.join(log.STAGES)}")
-        if not any(os.path.isfile(os.path.join(fields["spec"], name)) for name in ("spec.md", "item.json")):
-            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json); "
-                          "not recorded")
+        if not spec_folder(fields["spec"]):
+            return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md or item.json, "
+                          "no number in its name); not recorded")
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if event == ["pre"] and code == 0:
