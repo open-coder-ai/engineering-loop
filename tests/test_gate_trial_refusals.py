@@ -62,9 +62,11 @@ class SedPrintsOfThePlugin(reach.PluginReach):
     def test_the_print_shape_is_exact(self):
         self.assertTrue(gate_sed.prints_only(["-n", "1,40p", "a.md"]))
         self.assertTrue(gate_sed.prints_only(["--silent", "$p", "a.md", "b.md"]))
+        self.assertTrue(gate_sed.prints_only(["-n", "/x/p", "a.md"]))  # a matched range is printed, nothing else
+        self.assertTrue(gate_sed.prints_only(["-nE", "1p", "a.md"]))
         for args in ([], ["-n"], ["-n", "1,40p", "-i", "a.md"], ["-n", "-e", "1p", "a.md"], ["-i", "1p", "a.md"],
-                     ["-n", "1,40pw", "a.md"], ["-n", "1,40p;1d", "a.md"], ["-n", "/x/p", "a.md"],
-                     ["-n", "1~2p", "a.md"], ["-nE", "1p", "a.md"]):
+                     ["-n", "1,40pw", "a.md"], ["-n", "1,40p;1d", "a.md"], ["-n", "/x/w a.md"],
+                     ["-n", "1~2p", "a.md"], ["-ni", "1p", "a.md"]):
             self.assertFalse(gate_sed.prints_only(args), args)
 
 
