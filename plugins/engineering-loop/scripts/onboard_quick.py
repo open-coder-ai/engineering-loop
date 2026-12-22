@@ -64,7 +64,7 @@ def say_fixes(results, quick):
 
 def done_lines(later):
     """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
-    return "\n".join([ask_less()] +([SIGN_IN] if later else []))
+    return "\n".join([ask_less()] + ([SIGN_IN] if later else []))
 
 
 def python_word():

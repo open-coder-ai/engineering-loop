@@ -8,7 +8,10 @@ import os
 import check_tests_locked
 import loop_paths
 import quick_context as context
+import quick_prompt
 from check_sizing import is_test
+from collect_run_summary_findings import blocking_lines
+from loop_md import clean_text, read_text
 
 
 def changed(ctx):
@@ -30,23 +33,46 @@ def specs_line(ctx):
     return " && ".join(parts)
 
 
+def on_file(ctx):
+    """Return `file: row` of each blocking [behaviour] finding of the latest saved reviews."""
+    saved = [quick_prompt.findings_path(ctx, role, False) for role in ("review", "security")]
+    return [f"{os.path.basename(path)}: {clean_text(row)}" for path in saved if os.path.exists(path)
+            for row in blocking_lines(read_text(path)) if "[behaviour]" in row]
+
+
+def spend(ctx, rounds):
+    """Count the fix round of a change no finding on file asked for, or say the rounds are used; return 1."""
+    if len(context.events(ctx, "fix-round", stage="build", task="T01")) >= rounds:
+        print(f"{rounds} fix rounds are used. Stop and ask the person in plain words.")
+    else:
+        context.record(ctx, "fix-round", "--stage", "build", "--task", "T01")
+    return 1
+
+
 def say(ctx):
-    """Print who approves the changed locked test and the lines that record it; return False when none changed."""
+    """Print the undoing of a changed locked test, then the way to its approval. Return None when none changed, else
+    whether a finding on file asks for the change."""
     names, gone = changed(ctx)
     if not names:
-        return False
+        return None
     print("LOCKED TEST CHANGED: " + ", ".join(names))
     if gone:
         print("A locked test was removed or replaced: stop and ask the person. Nothing here records that.")
-        return True
+        return True  # the person's: no round is counted
     fresh = [name for name in context.pending(ctx) if is_test(name) and name not in names]
     files = context.words(sorted(names + fresh))
     manifest = context.path_word(ctx.spec, ".run", "handoff", "T01", "correction.json")
-    print("Someone who did not write the change approves it first. Send the reviewer agent (the same one where there "
-          f"is one, SendMessage) this line: Run `git diff HEAD -- {files}` and read new files. Reply APPROVE or "
-          "REFUSE and why: is each change right, with no check weakened?")
+    print("Nobody asked for this change (no [behaviour] finding, no TEST DISPUTE)? Then it is not approved: send the "
+          f"builder (SendMessage): put {files} back as at HEAD and fix the code instead. Then: "
+          + context.stage_command("check-task"))
+    found = on_file(ctx)
+    print("Only if it answers a [behaviour] finding or a TEST DISPUTE does someone who did not write it approve it.",
+          *(f"On file: {row}" for row in found), sep="\n")
+    print("Send the reviewer agent (the same one where there is one, SendMessage): Run "
+          f"`git diff HEAD -- {files}` and read new files. Reply APPROVE or REFUSE and why: is each change right, with "
+          "no check weakened?")
     print("On REFUSE stop and ask the person. On APPROVE, first record the red run of a new test (red --test), then "
-          "run these, in order, [why] in a few plain words:")
+          "run these, in order; [why] names the finding's file and row, or the dispute:")
     record = context.command("check_tests_locked.py", "record", "--manifest", manifest, files)
     lock = context.command("check_tests_locked.py", "lock", context.path_word(ctx.spec), "--task", "T01",
                            "--manifest", manifest, "--reason", "'[why]'", "--approved-by", "reviewer-agent")
@@ -57,4 +83,4 @@ def say(ctx):
                        f"git commit -s -m 'test: {ctx.feature} T01 tests corrected'"]))
     print("Then, where the code is still to change, send the builder that work (SendMessage); after it: "
           + context.stage_command("check-task"))
-    return True
+    return bool(found)

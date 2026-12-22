@@ -185,7 +185,7 @@ def red(args):
               "it does fail and only its line was not found, record it with its failing line:\n"
               + context.stage_command("red", "--test", "[file::name]", "--output", "'[its failing line]'"))
         return 1
-    if not quick_correct.say(ctx):
+    if quick_correct.say(ctx) is None:
         lock_line(ctx)
     return 0
 

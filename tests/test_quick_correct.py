@@ -29,8 +29,7 @@ class ChangedLockedTest(Walk):
         spec = self.changed()
         out = self.q("check-task", code=1)
         self.assertIn("LOCKED TEST CHANGED: tests/test_slug.py", out)
-        self.assertIn("Someone who did not write the change approves it first", out)
-        self.assertNotIn("Send the same builder agent (SendMessage): Read", out)  # no fix round is spent on it
+        self.assertNotIn("Send the same builder agent (SendMessage): Read", out)
         lock, specs, commit = self.lines(out)
         self.assertIn("--approved-by reviewer-agent", lock)
         for line in (lock.replace("[why]", "a second case of the same requirement"), specs, commit):
@@ -42,6 +41,35 @@ class ChangedLockedTest(Walk):
         self.assertEqual(self.git("diff", "HEAD", "--name-only", "--", "tests").strip(), "")
         self.code_files()
         self.assertIn("quick_build check: pass", self.q("check-task"))
+
+    def rounds(self, spec):
+        events = [json.loads(line) for line in read(spec, ".run", "run-log.jsonl").splitlines()]
+        return sum(event["kind"] == "fix-round" for event in events)
+
+    def test_with_no_finding_on_file_the_undoing_comes_first_and_counts_as_a_round(self):
+        spec = self.changed()
+        out = self.q("check-task", code=1)
+        undo = out.index("Nobody asked for this change (no [behaviour] finding, no TEST DISPUTE)? Then it is not approved")
+        self.assertIn("put tests/test_slug.py back as at HEAD", out)
+        self.assertLess(undo, out.index("Only if it answers a [behaviour] finding or a TEST DISPUTE"))
+        self.assertLess(undo, out.index("--approved-by"))
+        self.assertNotIn("On file:", out)
+        self.assertEqual(self.rounds(spec), 1)
+
+    def test_a_behaviour_finding_on_file_is_named_and_its_change_is_no_round(self):
+        spec = self.approved()
+        self.build(spec)
+        finding = "blocking: [behaviour] slug.py:2 two spaces give two hyphens (proven)\nfindings: 1 blocking, 0 non-blocking\n"
+        self.agent(self.q("check-task"), "reviewer-agent", finding)
+        self.q("review", code=1)
+        self.q("review", "--fix", code=1)
+        before = self.rounds(spec)
+        write(self.repo, "tests/test_slug.py", TEST_FILE + MORE)
+        out = self.q("check-task", code=1)
+        self.assertIn("On file: findings-review.md: blocking: [behaviour] slug.py:2", out)
+        self.assertLess(out.index("Nobody asked for this change"), out.index("--approved-by"))
+        self.assertIn("[why] names the finding's file and row, or the dispute", out)
+        self.assertEqual(self.rounds(spec), before)
 
     def test_red_prints_the_same_lines_for_a_new_test_in_a_locked_file(self):
         self.changed()

@@ -155,7 +155,7 @@ def check(args):
         print(f"New since the run began, not in the plan: {', '.join(map(clean_text, new))}. If the task needs it, "
               "stop and ask the person; else leave it out.")
     if failed:
-        if quick_correct.say(ctx):
+        if asked := quick_correct.say(ctx):
             return 1
         code, out = context.run("collect_run_summary.py", "fingerprint", ctx.spec, "--task", "T01", repo=ctx.repo,
                                 stdin=said)
@@ -166,7 +166,7 @@ def check(args):
             print("More than the brief: stop and ask the person. They change the brief (then critic, seal, approve "
                   "again), take the full path, or stop. Never widen it yourself.")
             return 1
-        return fix_message(ctx, "fix-checks", said)
+        return fix_message(ctx, "fix-checks", said) if asked is None else quick_correct.spend(ctx, ROUNDS)
     unread = [line for line in said.splitlines() if line.startswith("new dependencies: NOT CHECKED")]
     quick_prompt.agent(ctx, "review", "\n".join([note, *unread]))
     expected = ["review"]

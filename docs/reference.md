@@ -50,9 +50,9 @@ stays your choice: the quick path never changes it.
 - **Auto mode**, where an interactive session in a terminal or VS Code starts since Claude Code 2.1.283 (unless a
   setting, the model or your organization says otherwise): you are asked for the brief's approval and for real
   questions, not for each step. The push and the pull request then run without a question, because you asked for a pull
-  request. Measured in two small runs: one or two permission prompts for each, the brief's approval among them. To be
-  asked before them, add `Bash(git push *)` and `Bash(gh pr create *)` under `Ask` with `/permissions`: an ask rule
-  that names a command asks in auto mode too.
+  request. Measured in two small runs in auto mode: the app's prompt reached the person once in one and twice in the
+  other, the approval among them. To be asked before them, add `Bash(git push *)` and `Bash(gh pr create *)` under
+  `Ask` with `/permissions`: an ask rule that names a command asks in auto mode too.
 - **Manual mode** (the mode named `default`; `claude -p` and the Agent SDK start in it): each step asks. The allow
   rules below are for this mode. One measured run with them offered still asked 62 times.
 
