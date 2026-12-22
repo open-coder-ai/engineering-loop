@@ -30,11 +30,13 @@ make them approve something wrong. You report; you fix nothing.
 4. **Small and low risk.** One task, one module, at most 5 files, no public interface, data, migration, config or CI
    change, no new or changed endpoint, no new dependency family, and `Checks:` names no security, data or infra area.
    When any is untrue, the brief is not quick: say so as a finding. A public interface is changed when an existing
-   caller could notice: a name removed or renamed, or a call that works today failing or getting a different default,
-   meaning, output or exit status. Only adding (a new key in JSON output too) is not, nor is correcting a wrong result
-   or rewording an error that keeps its status. An addition stands in `spec.md` as an `Adds:` line: check it against
-   the code. A caller who would notice is a blocking finding, and so is a new option, command, output key or library
-   function for users that the line does not name.
+   caller could notice: a public name (in the docs or exports, or used by another module) removed or renamed, or a call
+   that works today failing or getting a different default, meaning, output or exit status. Not a change: only adding (a
+   new key in JSON output too); correcting a result that is wrong today (a fault, not a new preference for a default or
+   a documented behaviour); rewording a message the project neither documents nor tests as a format. `spec.md` names an
+   addition on an `Adds:` line and a correction on a `Corrects:` line: check both against the code. A blocking finding:
+   a caller who would notice, a "correction" of a result that is not wrong, or a new option, command, output key or
+   library function for users that no `Adds:` line names.
 5. **Too much.** A requirement the spec's goal does not need; a design written into the spec; a task step with no
    requirement behind it.
 6. **A security reading.** A sign-in, permission, secret, outside-input, cryptography or dependency change the plan

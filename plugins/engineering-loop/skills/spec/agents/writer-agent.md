@@ -34,11 +34,13 @@ these holds, so that the orchestrator agent takes the full path:
 - it needs a new runtime dependency family or service, or any other choice with architectural impact.
 When a fact is unclear, the answer is "yes", and the answer is "not quick".
 
-A public interface is changed when an existing caller could notice: something is removed or renamed, or a call that
-works today fails or gets a different default, meaning, output or exit status. Only adding (an option, a function, a
-command, a field nobody has to send, a new key in JSON output) is not a change; nor is correcting a wrong result, or
-rewording an error message that keeps its status. When the work adds such a thing, say it in `spec.md` on one line
-under the goal (``Adds: `--top N` ``), and in the sizing block write `public interface [no (adds: --top N)]`: names
+A public interface is changed when an existing caller could notice: something public is removed or renamed, or a call
+that works today fails or gets a different default, meaning, output or exit status. A name is public when the project's
+docs or exports use it, or another module (the sizing block's sense) does. Not a change: only adding (an option, a
+function, a command, a field nobody has to send, a new key in JSON output); correcting a result that is wrong today (a
+fault, not a new preference for a default or a documented behaviour); rewording a message the project neither documents
+nor tests as a format. Say what is added or corrected in `spec.md` on a line under the goal (``Adds: `--top N` `` or
+`Corrects: [the wrong result]`). For an addition the sizing block says `public interface [no (adds: --top N)]`: names
 only, with no `·`, `→` or `->`.
 
 ## Do
