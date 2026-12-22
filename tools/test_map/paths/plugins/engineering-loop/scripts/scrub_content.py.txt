@@ -1,7 +1,6 @@
 test_figure
 test_scrub_content
 test_scrub_definitions
-test_scrub_visible
 test_ship_after_open
 test_skill_commands
 test_untrusted_request
