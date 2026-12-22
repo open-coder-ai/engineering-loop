@@ -520,7 +520,7 @@
   "test_yagni_sm2": 24.5,
   "test_run_log_reply": 84.3,
   "test_quick_lead_report": 43.5,
-  "test_gate_sed": 20.5,
+  "test_gate_sed": 34.9,
   "test_pr_text_gate": 4.0
  },
  "tests": {
@@ -9471,7 +9471,8 @@
   "test_pr_text_gate.PullRequestText.test_a_link_or_a_trailer_given_on_the_line_is_refused": 1.464,
   "test_gate_sed.Long.test_long_scripts_are_read_in_time": 0.095,
   "test_gate_sed.Long.test_long_lines_around_a_script_are_read_in_time": 0.064,
-  "test_gate_sed.Sed.test_words_inside_a_pattern_a_replacement_or_a_text_are_not_commands": 10.485,
-  "test_gate_sed.Sed.test_a_command_behind_a_pattern_or_a_text_is_still_read": 1.374
+  "test_gate_sed.Sed.test_words_inside_a_pattern_a_replacement_or_a_text_are_not_commands": 10.984,
+  "test_gate_sed.Sed.test_a_command_behind_a_pattern_or_a_text_is_still_read": 1.391,
+  "test_gate_sed.Long.test_no_repeated_unit_makes_the_reader_go_back": 1.962
  }
 }

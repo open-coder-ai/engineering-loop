@@ -1,4 +1,5 @@
 """A $ that the shell cannot expand in a sed script is text, and a sed that only prints a matched range is a read."""
+import itertools
 import os
 import time
 import unittest
@@ -159,6 +160,18 @@ class Long(unittest.TestCase):
                 written, lines, unread = gate_sed.acts(["-n", text + "\n1w gate.py", "a"])
                 self.assertLess(time.process_time() - before, 5, repr(text[:8]))
                 self.assertTrue(unread if len(text) > gate_sed.LONGEST else "gate.py" in written, repr(text[:8]))
+
+    def test_no_repeated_unit_makes_the_reader_go_back(self):
+        """A reader that tries a text two ways takes twice as long with every unit, and never ends here."""
+        alphabet = ("[", "]", "^", "\\", "/", ":", ".", "s", "e", "w", "a", ",", ";", " ", "\n")
+        units = {"".join(unit) for size in (1, 2, 3) for unit in itertools.product(alphabet, repeat=size)}
+        units |= {"[[:x]", "[^]", "[]", "[[.", "[[=a=]"}
+        before = time.process_time()
+        for unit in sorted(units):
+            run = unit * (1500 // len(unit))
+            for prefix in ("s/", "/", "a", ""):
+                gate_sed.follow(prefix + run)
+        self.assertLess(time.process_time() - before, 60)
 
     def test_long_lines_around_a_script_are_read_in_time(self):
         words = [f"$v{number}" for number in range(20000)]
