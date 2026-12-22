@@ -123,8 +123,7 @@ def model_name(name):
 
 
 def person_named_claude(name, address):
-    """Say whether a trailer is the given name alone with an address of its own: a person, as no version, product or
-    vendor address says otherwise."""
+    """Say whether a trailer is the given name alone with its own address: a person (no version or vendor address)."""
     address = address.strip().lower()
     return (name.strip().strip("\"'`").strip().lower() == "claude" and "@" in address and "[bot]" not in address
             and address.rsplit("@", 1)[1] not in VENDOR_DOMAINS)
