@@ -24,6 +24,7 @@ SESSION_LINKS = (
 # markup GitHub does not show as text: these tags (the tag only, not its words), and a backslash before punctuation
 KNOWN_TAG = (r"</?(?:a|abbr|b|big|br|cite|code|del|div|em|font|i|ins|kbd|mark|p|q|s|small|span|strong|sub|sup|tt|u)"
              r"\b[^<>]*>")
+COMMENT = r"<!--.*?(?:-->|$)"  # an unclosed one hides the rest
 ESCAPE = r"\\([!-/:-@\[-`{-~])"
 INVISIBLE = {"\u115f", "\u1160", "\u3164", "\uffa0"}  # Hangul fillers: letters that draw nothing
 
@@ -38,7 +39,7 @@ def shown(line):
     character that draws nothing (format characters, combining marks, variation selectors) gone."""
     if line.isascii() and "&" not in line and "<" not in line and "\\" not in line:
         return line
-    line = "".join(text for _, text in logical([line])) if "<!--" in line else line
+    line = re.sub(COMMENT, "", line, flags=re.DOTALL)
     line = re.sub(ESCAPE, r"\1", re.sub(KNOWN_TAG, "", html.unescape(line), flags=re.IGNORECASE))
     return "".join(char for char in line
                    if unicodedata.category(char) not in ("Cf", "Mn", "Me") and char not in INVISIBLE)
@@ -48,35 +49,6 @@ def plain(line):
     """Return shown(line) without emphasis marks and percent codes, so a marked-up word reads as the word."""
     line = re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", re.sub(r"[*`~]", "", shown(line)))
     return urllib.parse.unquote(line) if "%" in line else line
-
-
-def logical(lines):
-    """Return (first line number, text) for each line of the body with its HTML comments cut out, as GitHub shows
-    it: a comment that spans lines joins the text around it into the first of them. An unclosed one hides the rest."""
-    out, buffer, first, hidden = [], None, 1, False
-    for number, line in enumerate(lines, 1):
-        at, parts = 0, []
-        while True:
-            if hidden:
-                end = line.find("-->", at)
-                if end < 0:
-                    break
-                at, hidden = end + 3, False
-            start = line.find("<!--", at)
-            if start < 0:
-                parts.append(line[at:])
-                break
-            parts.append(line[at:start])
-            at, hidden = start + 4, True
-        if buffer is None:
-            buffer, first = "", number
-        buffer += "".join(parts)
-        if not hidden:
-            out.append((first, buffer))
-            buffer = None
-    if buffer is not None:
-        out.append((first, buffer))
-    return out
 
 
 def version_token(token):
