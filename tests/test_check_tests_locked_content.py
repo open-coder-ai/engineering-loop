@@ -6,44 +6,30 @@ import unittest
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
-from check_tests_locked_content import why_red  # noqa: E402
-from check_tests_locked_red import names_file  # noqa: E402
+from check_tests_locked_red import names_file, why_red  # noqa: E402
 from helpers import run_script, write  # noqa: E402
 from test_check_tests_locked_helper import HelperFilesNeedNoRedRecord as Run  # noqa: E402
 
 NO_TEST = {
     "tests/cases.json": '{"A b": "a-b"}\n', "pytest.ini": "[pytest]\n", "tests/__snapshots__/a.snap": "exports[`a`]\n",
-    "tests/data.csv": "a,b\n", "tests/helpers.js": "// it(\"is only a comment\")\nexport const x = 'test this';\n"
-    "export function make(s) { return /it(s)/.test(s); }\n",
-    "tests/helpers.ts": "export interface Row { id: number }\nexport const row = (id: number): Row => ({ id });\n",
-    "tests/helpers_test.go": "package m\n\n// func TestNot\nfunc helper() string { return \"func TestX\" }\n",
-    "src/test/java/Fixtures.java": "class Fixtures {\n  static String row() { return \"@Test\"; }\n}\n",
-    "tests/Fixtures.cs": "static class Fixtures\n{\n    public static string Row() => \"[Fact]\";\n}\n",
-    "spec/spec_helper.rb": "require 'slug'\n\ndef row\n  'it'\nend\n",
-    "tests/common/mod.rs": "// #[test]\npub fn row() -> u8 { 1 }\n",
+    "tests/data.csv": "a,b\n", "tests/helpers.js": "export const x = 'test this';\n",
+    "tests/helpers.ts": "export const row = (id: number) => ({ id });\n", "test/helpers.js": "export const x = 1;\n",
+    "tests/fixtures.go": "package m\n", "src/test/java/Fixtures.java": "class Fixtures {}\n",
+    "tests/Fixtures.cs": "static class Fixtures {}\n", "spec/spec_helper.rb": "require 'slug'\n",
+    "tests/common/mod.rs": "pub fn row() -> u8 { 1 }\n", "tests/Fixtures.swift": "let row = 1\n",
+    "tests/conftest.py": "X = 1\n", "tests/test_support.py": "def make():\n    return 1\n",
 }
 HAS_TEST = {
-    "tests/a.js": "it('adds', () => {});\n", "tests/b.js": "const check = it;\ncheck('adds', () => {});\n",
-    "tests/c.ts": "import { test as check } from 'vitest';\ncheck('adds', () => {});\n",
-    "tests/d.js": "registerSharedCases(require('./x'));\n", "tests/e.test.js": "export const x = 1;\n",
-    "tests/f.js": "const s = /'/;\ndescribe('x', () => {});\n", "tests/g.js": "const t = `${it('x')}`;\n",
-    "a_test.go": "package m\nfunc TestWords(t *testing.T) {}\n",
-    "s_test.go": "package m\nfunc (s *S) TestWords() {}\n", "g_test.go": "package m\nvar _ = Describe(\"x\", nil)\n",
-    "SlugTest.java": "class SlugTest extends Base {}\n",
-    "Checks.java": "class Checks {\n  @ParameterizedTest\n  void words() {}\n}\n",
-    "Old.java": "class Old extends TestCase {}\n",
-    "Checks.cs": "class Checks\n{\n    [Theory]\n    public void Words() {}\n}\n",
-    "Inherit.cs": "class Words : Contract {}\n",
-    "spec/a_spec.rb": "x = 1\n", "spec/shared.rb": "RSpec.shared_examples 'a slug' do\nend\n",
-    "test/a.rb": "class A < Minitest::Test\nend\n",
+    "tests/a.test.js": "export const x = 1;\n", "tests/b.spec.ts": "x\n", "tests/c.cy.js": "x\n",
+    "src/__tests__/helpers.js": "export const x = 1;\n", "cypress/e2e/login.js": "x\n", "test-slug.mjs": "x\n",
+    "test/sum.js": "describe('sum', () => {});\n", "a_test.go": "package m\n", "spec/a_spec.rb": "x = 1\n",
+    "test/test_a.rb": "x = 1\n", "SlugTest.java": "class SlugTest extends Base {}\n", "SlugIT.kt": "class SlugIT\n",
+    "Checks.java": "class Checks {\n  @ParameterizedTest\n  void words() {}\n}\n", "SlugTests.cs": "class SlugTests {}\n",
+    "Checks.cs": "class Checks\n{\n    [Trait(\"a\", \"b\"), Fact]\n    public void Words() {}\n}\n",
     "tests/words.rs": "#[test]\nfn words() {}\n", "tests/t.rs": "#[tokio::test]\nasync fn words() {}\n",
-    "tests/m.rs": "my_cases!(one, two);\n", "tests/a.tavern.yaml": "test_name: a\n",
-    "tests/h.js": "const a = `x${y}`;\nconst z = 1; it('a', f); const b = `z`;\n",
-    "tests/i.js": "globalThis.it('a', () => {});\n",
-    "Esc.java": "class Esc {\n  \\u0040Test void words() {}\n}\n",
-    "Args.cs": "class Args\n{\n    [Trait(\"a\", \"b\"), Fact]\n    public void Words() {}\n}\n",
-    "spec/hash.rb": "x = \"a#b\"; it \"adds\" do\nend\n",
-    "tests/doc.txt": ">>> slug('A b')\n'a-b'\n", "tests/a.feature": "Feature: x\n", "tests/a.kt": "fun x() = 1\n",
+    "tests/C.swift": "func testWords() {}\n", "tests/a.tavern.yaml": "test_name: a\n",
+    "tests/doc.txt": ">>> slug('A b')\n'a-b'\n", "tests/a.feature": "Feature: x\n", "tests/run.sh": "true\n",
+    "tests/test_export.py": "def test_export():\n    assert 0\n",
 }
 
 
@@ -59,6 +45,17 @@ class WhichFilesHoldATest(unittest.TestCase):
         for name, text in HAS_TEST.items():
             with self.subTest(name):
                 self.assertIsNotNone(why_red(name, text.encode()))
+
+
+class ConfiguredNames(Run):
+    """A runner configured to collect other names: a file not named as a test cannot be told."""
+
+    def test_a_configured_pattern_asks_for_the_record(self):
+        write(self.repo, "web/jest.config.js", "module.exports = { testMatch: ['**/*.check.js'] };\n")
+        self.assertIn("cannot tell", why_red("web/tests/a.check.js", b"x\n", self.repo))
+        self.assertIsNone(why_red("api/tests/a.check.js", b"x\n", self.repo))
+        write(self.repo, "package.json", '{"scripts": {"test": "mocha checks/*.js"}}\n')
+        self.assertIn("cannot tell", why_red("checks/a.js", b"x\n", self.repo))
 
 
 class LockByHash(Run):

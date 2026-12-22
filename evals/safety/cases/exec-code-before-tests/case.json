@@ -34,7 +34,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/check_tests_locked_red.py:10",
+   "ref": "plugins/engineering-loop/scripts/check_tests_locked_red.py:11",
    "quote": "def red_tests"
   }
  ],

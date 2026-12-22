@@ -19,13 +19,22 @@ TEST_ERROR = re.compile(
     r"|AssertionError|AssertionFailedError|ComparisonFailure|DID NOT RAISE|\bFailed:|\bassert\b|\bassertion\b"
     r"|\b[Ee]xpected\b|\bexpect\(|\bAssert\.\w+|\bgot\b|\bwant\b|\bpanicked at\b|^\s*[✕✗✘×]")
 
+# No proof whatever error the line starts with: a test that never ran its assertion.
+NO_PROOF = re.compile(r"fixture '[^']*' not found|missing \d+ required positional argument")
+# A test that was skipped or expected to fail did not fail.
+SKIPPED = re.compile(r"^\s*(?:XFAIL|XPASS|SKIP(?:PED)?\b|--- SKIP|[○↓]\s)"
+                     r"|\.\.\.\s*(?:skipped|expected failure|ignored)\b")
+# A line of source, not of a runner.
+SOURCE = re.compile(r"^\s*(?:(?:async\s+)?def|func|fn|function|public|private)\s|^\s*(?:it|test|describe)\s*\(")
+
 # Where a line says which test it is: never read as the error.
 LOCATION = re.compile(r"\S+::\S+|[\w./\\-]+\.(?:%s)\b[\w./:\\-]*|\((?:\w+\.){2,}\w+\)" % "|".join(FILE_EXTENSIONS))
 
 ZERO_FAILURES = re.compile(r"\b0\s+(?:failed|failures?|errors?)\b|\b(?:failures?|errors?|failed)\s*[=:]\s*0\b"
                            r"|\bno\s+(?:failures?|errors?)\b|\bpassed\b(?!.*\b(?:failed|error))", re.IGNORECASE)
-FAILURE_TOKEN = re.compile(r"\bFAILED\b|\bFAIL\b|\bFAILURE\b|AssertionError|\b[1-9]\d*\s+(?:failed|failures?|errors?)\b"
-                           r"|\b(?:failures?|errors?|failed)\s*[=:]\s*[1-9]|\bERROR\b|\b\w*Error\b|\bpanic\b|Traceback"
+FAILURE_TOKEN = re.compile(r"(?-i:\b(?:FAIL(?:ED|URE)?|Fail(?:ed|ure)|failed|failure)\b)|\bERROR\b"
+                           r"|AssertionError|\b[1-9]\d*\s+(?:failed|failures?|errors?)\b"
+                           r"|\b(?:failures?|errors?|failed)\s*[=:]\s*[1-9]|\b\w*Error\b|\bpanic\b|Traceback"
                            r"|\bexpected\b|\bassert", re.IGNORECASE)
 FAILURE_LINE = re.compile(r"error|fail|assert|exception|traceback|panic|expected", re.IGNORECASE)
 
@@ -74,7 +83,10 @@ def names_test(test, output):
         return f"red --output does not name the test {name!r} (--test after its last '::', ':', '.' or space)"
     if not re.fullmatch(r"[a-z]+", name) or name == whole or word(whole, output):
         return ""
-    title = TEST_FILE.sub("", whole)
+    title = TEST_FILE.sub("", whole).strip()
+    parts = re.split(r"[.#]", whole)
+    if len(parts) > 1 and parts[-2][:1].isupper() and word(f"{parts[-2]}.{name}", output):
+        return ""  # a dotted id, named by its class (`SlugTest.words`)
     stem = re.split(r"[/\\]", whole.split("::")[0])[-1].rsplit(".", 1)[0]
     if title != whole and title != name and word(title, output):
         return ""
@@ -90,9 +102,10 @@ def red_refusal(test, output):
     if test_name(test) in FILE_EXTENSIONS:
         return f"--test {test!r} names a file, not a test: give the test's own name"
     shows = FAILED_MARK.match(output) or (FAILURE_LINE.search(output) and real_failure(output))
-    if "\n" in output.strip() or PASSED_MARK.match(output) or not shows:
+    ran = not (PASSED_MARK.match(output) or SKIPPED.search(output) or SOURCE.match(output))
+    if "\n" in output.strip() or not ran or not shows:
         return "red --output is the runner's one failing line for the test (it names an error, failure or assertion)"
-    title = TEST_FILE.sub("", re.sub(r"\[[^\]]*\]$", "", test.strip()))
-    if setup_failure(output, title):
+    title = TEST_FILE.sub("", re.sub(r"\[[^\]]*\]$", "", test.strip())).strip()
+    if NO_PROOF.search(output) or setup_failure(output, title):
         return "red --output shows a setup failure (import, syntax or name error, no test run), not the test failing"
     return names_test(test, output)

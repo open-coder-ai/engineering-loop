@@ -1,9 +1,10 @@
 """The red-record check of check_tests_locked.py lock: each locked file that may hold a test needs a red run."""
+import ast
 import hashlib
 import os
 import re
 
-from check_tests_locked_content import is_helper_file, why_red  # noqa: F401  (is_helper_file: its old home)
+from check_tests_locked_content import why_collected
 from collect_run_summary_log import load, log_path
 
 
@@ -42,7 +43,68 @@ def dotted_names(head, path, others):
     return False
 
 
-def asked(files, read):
+HELPER_STATEMENTS = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef,
+                     ast.ClassDef)
+
+
+def is_helper_file(data):
+    """Say whether a test file's bytes hold no test: Python that parses, whose only top-level statements are imports,
+    assignments, defs, classes and a docstring, and in which no function or assigned name starts with "test"."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    for statement in tree.body:
+        docstring = isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+        if not (docstring or isinstance(statement, HELPER_STATEMENTS)):
+            return False
+    for node in ast.walk(tree):
+        names = [node.name] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) \
+            else []
+        for target in targets:
+            names += target_names(target, adds_test(node, tree) if node in tree.body else None)
+        if any(name.lower().startswith("test") for name in names):
+            return False
+    return True
+
+
+def adds_test(node, tree):
+    """Return a function that says whether an attribute target of this top-level assignment adds a test: the class is
+    a TestCase, or the value is a function or lambda. `Cfg.test_mode = True` on a plain class sets data."""
+    functions = {each.name for each in tree.body if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    cases = {each.name for each in tree.body if isinstance(each, ast.ClassDef) and any(
+        (getattr(base, "id", None) or getattr(base, "attr", "")).endswith("TestCase") for base in each.bases)}
+    value = getattr(node, "value", None)
+    callable_value = isinstance(value, ast.Lambda) or (isinstance(value, ast.Name) and value.id in functions)
+
+    def counts(target):
+        return callable_value or (isinstance(target.value, ast.Name) and target.value.id in cases)
+    return counts
+
+
+def target_names(target, attributes):
+    """Return the names an assignment target binds. `attributes` is None inside a function (an attribute there is
+    data: `self.test_dir = ...`), else adds_test's answer for an attribute target."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Attribute):
+        return [target.attr] if attributes and attributes(target) else []
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [name for each in target.elts for name in target_names(each, attributes)]
+    if isinstance(target, ast.Starred):
+        return target_names(target.value, attributes)
+    return []
+
+
+def why_red(name, data, repo=None):
+    """Return None when the file is known to hold no test, else why its red record is asked for."""
+    if name.lower().endswith(".py"):
+        return None if is_helper_file(data) else "it holds a test, or more than definitions"
+    return why_collected(name, data, repo)
+
+
+def asked(files, read, repo=None):
     """Return {file: why its red record is asked for} for the files not known to hold no test: read(name) gives the
     bytes that were hashed, and only a read that matches the locked hash counts, so what was read is what is locked."""
     found = {}
@@ -51,7 +113,7 @@ def asked(files, read):
         if data is None or hashlib.sha256(data).hexdigest() != digest:
             found[name] = "cannot tell whether it holds a test: the locked bytes cannot be read"
             continue
-        why = why_red(name, data)
+        why = why_red(name, data, repo)
         if why:
             found[name] = why
     return found
@@ -121,7 +183,7 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
               "of the task's requirements (plan.md); fix the plan, or record a red run for the test.")
         return 1
     fresh = [name for name in files if name not in known]
-    why = asked({name: files[name] for name in fresh if name not in pins}, read)
+    why = asked({name: files[name] for name in fresh if name not in pins}, read, repo)
     others = repo_files(repo) if repo else ()
     missing = missing_red(spec_dir, task, fresh, set(pins), set(fresh) - set(why), others)
     if not missing:

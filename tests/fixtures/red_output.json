@@ -1,6 +1,8 @@
 {
   "about": "Failing lines copied from runs of each runner on 2026-12-22 (paths shortened); the runner and version are in source.",
   "accept": [
+    {"source": "written for the case (Maven form)", "test": "com.acme.SlugTest.words", "line": "[ERROR] SlugTest.words:12 expected: <a-b> but was: <A b>"},
+    {"source": "written for the case (RSpec form)", "test": "spec/slug_spec.rb: joins words", "line": "rspec ./spec/slug_spec.rb:4 # Slug joins words"},
     {"source": "real run: pytest 9.1.1", "test": "tests/test_slug.py::T::test_words", "line": "FAILED tests/test_slug.py::T::test_words - AssertionError: 'a b' != 'a-b'"},
     {"source": "real run: pytest 9.1.1", "test": "tests/test_r.py::test_raises", "line": "FAILED tests/test_r.py::test_raises - Failed: DID NOT RAISE ImportError"},
     {"source": "real run: pytest 9.1.1", "test": "tests/test_slug.py::T::test_import_message", "line": "FAILED tests/test_slug.py::T::test_import_message - AssertionError: 'x' != 'ImportError'"},
@@ -34,6 +36,14 @@
     {"source": "written for the case", "test": "test/a.mjs::loads", "line": "1) loads Error [ERR_MODULE_NOT_FOUND]: Cannot find module"}
   ],
   "refused": [
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "tests/t.py::test_x ... skipped 'expected failure'"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "XFAIL tests/t.py::test_x - AssertionError (expected)"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "test_x (t.T.test_x) ... expected failure"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "--- SKIP: test_x expected"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "ERROR tests/t.py::test_x - fixture 'db' not found"},
+    {"source": "written for the case", "test": "tests/t.py::test_x", "line": "FAILED tests/t.py::test_x - TypeError: test_x() missing 1 required positional argument: 'db'"},
+    {"source": "written for the case", "test": "tests/t.py::test_words", "line": "def test_words(): assert slug('A b') == 'a-b'"},
+    {"source": "written for the case", "test": "tests/t.py::test_words", "line": "I expect test_words to fail"},
     {"source": "real run: Jest 30.5.2 (the header of a file names no test)", "test": "tests/jest_sum.test.js::adds two numbers", "line": "FAIL tests/jest_sum.test.js"},
     {"source": "real run: Jest 30.5.2, verbose reporter", "test": "tests/jest_sum.test.js::works", "line": "    ✓ works (1 ms)"},
     {"source": "written for the case", "test": "tests/a.test.js::handles errors", "line": "✓ handles errors"},
