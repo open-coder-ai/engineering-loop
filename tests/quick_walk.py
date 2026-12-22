@@ -42,6 +42,29 @@ CLEAN = "none: the diff does what the plan says and the test fails on a single-s
         "findings: 0 blocking, 0 non-blocking\n"
 
 
+GH = """#!{python}
+import os, sys
+words = " ".join(sys.argv[1:])
+made = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "opened")
+if words.startswith("pr create"):
+    open(made, "w").close()
+    print("https://github.com/acme/tool/pull/7")
+elif words.startswith("pr list"):
+    print("7" if os.path.exists(made) else "")
+elif words.startswith("pr checks"):
+    found = os.environ.get("FAKE_GH_CHECKS", "")
+    print(found.replace(" ", chr(10))) if found else sys.exit("no checks reported on the branch")
+else:
+    sys.exit(1)
+"""
+
+
+def body_file(create):
+    """Return the pull request body file the printed `gh pr create` line names."""
+    words = shlex.split(create)
+    return words[words.index("--body-file") + 1]
+
+
 def read(*parts):
     """Return a text file."""
     with open(os.path.join(*parts), encoding="utf-8") as handle:
@@ -52,6 +75,7 @@ class Walk(RepoCase):
     """A run from open to the pull request. Stand-in agents do the writing; the lead's commands are the printed ones."""
 
     scripts, python = SCRIPTS, ["python3"]  # where the stage commands run from, and how the interpreter is spelled
+    asked = None  # what the commit line's `verify` printed, until the verifier is started
 
     def setUp(self):
         super().setUp()
@@ -64,7 +88,7 @@ class Walk(RepoCase):
         self.addCleanup(home.cleanup)
         self.home = home.name
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
-        fake_gh(self, self.env)
+        stand_in(fake_gh(self, self.env), "gh", GH)
         for repo in (self.repo, self.specs):
             self.git("config", "user.name", "Pat", repo=repo)  # the person who approves
             self.git("config", "user.email", "test@example.com", repo=repo)
@@ -85,20 +109,10 @@ class Walk(RepoCase):
     def shell(self, line, extra=None):
         """Run one command line as the lead types it, after the gate's hook has read it; return (exit code, output)."""
         self.typed.append(line)
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
-                   "cwd": self.repo, "session_id": SESSION}
-        env = {**self.env, **AGENT, **(extra or {})}
-        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=env, cwd=self.repo,
-                                    stdin=json.dumps(payload))
-        self.assertEqual(code, 0, err)
+        out = self.judge(line, extra)
         if "check_backlog.py" not in line:
             self.assertNotIn('"deny"', out, line)
-        words = shlex.split(line)
-        if words[0].startswith("python"):
-            words[0] = sys.executable
-        done = subprocess.run(words, cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=300, env={**os.environ, **env})
-        return done.returncode, done.stdout + done.stderr
+        return self.run_words(shlex.split(line), extra)
 
     def q(self, *words, code=0):
         """Run one stage command; assert its exit code; return the output."""
@@ -112,6 +126,38 @@ class Walk(RepoCase):
         lines = [line.strip() for line in out.splitlines() if line.strip().startswith(start)]
         self.assertTrue(lines, f"no `{start}` command in: {out}")
         return lines
+
+    def run_line(self, out, start):
+        """Run the printed line that starts so (after a `then: `), its parts in order as `&&` does; return all
+        output. The gate's hook reads the whole line, once, as the lead's one shell call."""
+        line = next(line.split("then: ", 1)[-1].strip() for line in out.splitlines()
+                    if line.split("then: ", 1)[-1].strip().startswith(start))
+        self.typed.append(line)
+        self.assertNotIn('"deny"', self.judge(line), line)
+        said = ""
+        for part in line.split(" && "):
+            words = shlex.split(part)
+            code, out = self.run_words(words)
+            self.assertEqual(code, 0, f"{part}: {out}")
+            said += out
+        return said
+
+    def judge(self, line, extra=None):
+        """Return what the gate's hook answers to one command line of the lead."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
+                   "cwd": self.repo, "session_id": SESSION}
+        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook",
+                                    env={**self.env, **AGENT, **(extra or {})}, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return out
+
+    def run_words(self, words, extra=None):
+        """Run one command's words as the lead's shell does; return (exit code, output)."""
+        words = [sys.executable, *words[1:]] if words[0].startswith("python") else words
+        done = subprocess.run(words, cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=300,
+                              env={**os.environ, **self.env, **AGENT, **(extra or {})})
+        return done.returncode, done.stdout + done.stderr
 
     def run_printed(self, out, start):
         """Run each printed command that starts so."""
@@ -195,20 +241,11 @@ class Walk(RepoCase):
     def build(self, spec):
         """Take the approved brief to code that passes, with a red run and locked tests."""
         out = self.q("build")
-        self.assertIn("Baseline first", out)
-        write(spec, ".run/handoff/baseline.md", "none\n")
-        out = self.q("build")
+        self.assertIn("baseline (", out)
         given = self.agent(out, "builder-agent", work=lambda _: write(self.repo, "tests/test_slug.py", TEST_FILE))
         self.assertIn("Part 1, tests only", given)
-        done = subprocess.run([sys.executable, "-B", *CHECKS_TEST.split()[1:]], cwd=self.repo, capture_output=True,
-                              text=True, check=False, timeout=60)
-        self.assertNotEqual(done.returncode, 0)
-        self.q("red", "--test", "tests/test_slug.py::test_words", "--output", "FAIL: test_words AssertionError")
-        out = self.q("lock")
-        self.run_printed(out, self.gate_script())
-        self.run_printed(out, "git add")
-        self.run_printed(out, "git commit")
-        out = self.q("lock")
+        out = self.q("red", "--test", "tests/test_slug.py::test_words")
+        self.run_line(out, "git add")
         self.assertIn("Part 2", read(spec, ".run", "prompts", "code.md"))
         self.code_files()
 
@@ -226,29 +263,30 @@ class Walk(RepoCase):
                 "| --- | --- | --- | --- | --- | --- | --- |\n" + rows
                 + "\n## Scope\n- Built but not in the plan: none\n")
 
-    def commit_reviewed(self, reply=CLEAN):
-        """Check the task, have the reviewer answer, and commit with the printed commands."""
-        out = self.q("check-task", "--tests", "Ran 1 test in 0.001s OK")
+    def reviewed(self, reply=CLEAN):
+        """Check the task, have the reviewer answer; return what `review` printed."""
+        out = self.q("check-task")
         self.assertIn("quick_build check: pass", out)
         self.assertIn("new dependencies: pass", out)
         given = self.agent(out, "reviewer-agent", reply)
         self.assertIn("git diff", given)
-        out = self.q("review")
-        self.run_printed(out, self.gate_script())
-        self.run_printed(out, "git add")
-        self.run_printed(out, "git commit")
+        return self.q("review")
 
+    def commit_reviewed(self, reply=CLEAN):
+        """Commit the reviewed code with the printed line, which also starts verify."""
+        self.asked = self.run_line(self.reviewed(reply), "git add")
+        return self.asked
 
     def verified(self, spec):
-        """Take the committed task through the verifier, whose return seals its table."""
-        out = self.q("verify")
-        self.agent(out, "verifier-agent", "written", lambda _: write(spec, "verify.md", self.table(spec)))
-        self.assertIn("verified", self.q("sealed"))
+        """Take the committed task through the verifier, whose return seals its table; return `sealed`'s output."""
+        asked, self.asked = self.asked, None
+        self.agent(asked or self.q("verify"), "verifier-agent", "written",
+                   lambda _: write(spec, "verify.md", self.table(spec)))
+        out = self.q("sealed")
+        self.assertIn("verified", out)
+        return out
 
-    def open_pr(self):
-        """Push and get to the printed `gh pr create`; return it."""
-        out = self.q("ship")
-        self.run_printed(out, "git push")
-        out = self.q("ship")
-        create = self.printed(out, "gh pr create")[0]
-        return create
+    def open_pr(self, sealed=None):
+        """Push and ship with the printed line; return the printed `gh pr create` line."""
+        out = self.run_line(sealed or self.q("sealed"), "git push")
+        return self.printed(out, "gh pr create")[0]

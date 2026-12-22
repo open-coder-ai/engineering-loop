@@ -65,7 +65,8 @@ def say_fixes(results, quick):
 
 def done_lines(later):
     """Return what follows a quick setup: the allow rules a person may add, then what GitHub will need."""
-    lines = ["To be asked less often, add these three rules with /permissions."]
+    lines = ["To be asked less often, add these three rules with /permissions. The first also runs your tests and lint: "
+             "code the agent wrote then runs without a question."]
     lines += [f"    Bash({rule})" for rule in allow_rules()]
     return "\n".join(lines + ([SIGN_IN] if later else []))
 

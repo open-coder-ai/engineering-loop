@@ -10,6 +10,7 @@ import unittest
 
 from helpers import SCRIPTS, run_script, stand_in, write
 from quick_walk import AGENT, Walk, read
+from quick_walk import body_file as body_file_of
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
@@ -45,6 +46,8 @@ class Spaced(Walk):
         stand_in(fakes.name, "py", "#!{python}\nimport os, sys\nos.execv(sys.executable, [sys.executable, "
                                    "*[word for word in sys.argv[1:] if word != '-3']])\n")
         self.env["PATH"] = fakes.name + os.pathsep + self.env["PATH"]
+        settings = os.path.join(self.project, "engineering-loop.md")
+        write(self.project, "engineering-loop.md", read(settings).replace("`python3 -m", "`py -3 -m"))
 
     def table(self, spec, fail=()):
         row = f"| unit tests in {self.repo} | 1 passed, log in {os.path.expanduser('~')}/logs | |\n"
@@ -67,7 +70,7 @@ class Spaced(Walk):
         self.build(spec)
         self.commit_reviewed()
         self.verified(spec)
-        body_file = shlex.split(self.open_pr())[-1]
+        body_file = body_file_of(self.open_pr())
         self.assertEqual(body_file, os.path.join(spec, ".run", "pr-body.md"))
         body = read(body_file)
         for path in (self.repo, self.specs, self.home, os.path.expanduser("~"), tempfile.gettempdir() + "/"):

@@ -29,8 +29,7 @@ class Close(Walk):
         self.agent(out, "reviewer-agent", CLEAN)
         self.agent(out, "security-reviewer-agent", CLEAN)
         out = self.q("review")
-        for start in ("python3", "git add", "git commit"):
-            self.run_printed(out, start if start != "python3" else self.gate_script())
+        self.run_line(out, "git add")
         self.verified(spec)
         self.run_printed(self.q("ship"), "git push")
         return spec, self.q("ship", code=1)

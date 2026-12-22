@@ -327,12 +327,11 @@ class Prompts(Walk):
         spec = self.approved()
         self.build(spec)
         self.commit_reviewed()
-        self.verified(spec)
-        create = self.open_pr()
-        self.q("done", "--pr", "7", "--ci", "not-run", "--ci-detail", "no workflow")
-        commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))] + [create]
+        self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
+        commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))]
         prefixes = [rule[:-len(" *")] for rule in onboard_quick.allow_rules()]
-        asks = [line for line in commands if not any(line.startswith(prefix + " ") for prefix in prefixes)]
+        asks = [line for line in commands
+                if not all(any(part.startswith(prefix + " ") for prefix in prefixes) for part in line.split(" && "))]
         measured = onboard_quick.facts()["stand_in_walk"]
         self.assertEqual((len(commands), len(asks)), (measured["commands"], measured["still_ask"]), asks)
 

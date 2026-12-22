@@ -10,6 +10,7 @@ import re
 import quick_check
 import quick_context as context
 import quick_prompt
+import quick_runs
 import quick_seal
 from gate_base import git
 from loop_md import read_text, stop
@@ -69,7 +70,7 @@ def verify(args):
     failed, said = quick_check.checks(ctx)
     if failed:
         print(said)
-        stop(f"the diff does not pass its checks; run: {context.stage_command('check-task', '--tests', '[line]')}")
+        stop(f"the diff does not pass its checks; run: {context.stage_command('check-task')}")
     expected = os.path.join(ctx.spec, ".run", "prompts", "expected")
     roles = read_text(expected).split() if os.path.exists(expected) else []
     if not roles or not all(os.path.exists(quick_prompt.target_path(ctx, role)) for role in roles):
@@ -109,7 +110,7 @@ def verify_fail(ctx, why):
         said = (f"Send the same builder agent (SendMessage): Read {context.shown_path(ctx.spec, 'verify.md')}; fix "
                 "only the failing rows, inside the plan's files; a test first where none proves the row.\n"
                 "A row the brief does not cover (a plan gap): stop and ask the person; never widen it.\n"
-                f"then: {context.stage_command('check-task', '--tests', '[line]')}, review, commit, verify")
+                f"then: {context.stage_command('check-task')}, review, commit, verify")
     quick_seal.note(ctx.spec, said=said)
     print(said)
     return 1
@@ -150,7 +151,17 @@ def sealed(args):
              "above says otherwise; record a wrong report: collect_run_summary.py end ... --amend --wrong-report")
     quick_check.take_snapshot(ctx)  # verified as it is: a later change needs a review or a CI round again
     context.commit_specs(ctx, "verify", "verify.md")
-    print(f"verified. Re-run the full suite once yourself in {context.shown_path(ctx.checkout)} and open the tests and "
-          "code lines verify.md cites. A red test not failing the same way in baseline.md is a regression: tell the "
-          f"person it is a fail.\nthen: {context.stage_command('ship')}")
+    results = quick_runs.run(ctx, ctx.checkout, quick_runs.TESTS)
+    baseline = os.path.join(ctx.spec, ".run", "handoff", "baseline.md")
+    ran, red = quick_runs.judge_runs(results, baseline)
+    if red:
+        print(*red, "REGRESSION: not failing this way in baseline.md. Tell the person it is a fail.", sep="\n")
+        return 1
+    if not ran:
+        print(f"Run the full suite once yourself in {context.shown_path(ctx.checkout)}: a red test not failing the "
+              "same way in baseline.md is a fail.")
+    print("What verify.md cites, from the verified commit. Read it: is each test about its requirement?")
+    print(quick_runs.cited(ctx.checkout, os.path.join(ctx.spec, "verify.md")))
+    push = f"git push -u origin {ctx.branch} && " if git(ctx.repo, "remote").strip() else ""
+    print(f"then: {push}{context.stage_command('ship')}")
     return 0

@@ -3,5 +3,6 @@ test_first_use
 test_quick_brief_build
 test_quick_lead
 test_quick_record
+test_quick_runs
 test_safe_git
 test_skill_commands
