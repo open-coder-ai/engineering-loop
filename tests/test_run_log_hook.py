@@ -429,6 +429,18 @@ class SpecMustBeASpecFolder(Case):
         self.assertIn("writer started", self.said(out))
         self.assertTrue(os.path.isfile(os.path.join(folder, ".run", "run-log.jsonl")))
 
+    def test_only_feature_md_makes_a_named_folder_a_spec_folder(self):
+        for marker, recorded in (("feature.md", True), ("split.md", False), ("notes.md", False)):
+            with self.subTest(marker):
+                folder = os.path.join(os.path.dirname(self.spec), "greet-" + marker[:-3])
+                write(folder, marker, "x\n")
+                prompt = f"Do it.\nRUN-LOG: spec={folder.replace(os.sep, '/')} stage=spec agent=writer-agent\n"
+                code, out, err = self.run_hook("pre", self.call(agent="writer-agent", prompt=prompt))
+                self.assertEqual(code, 0, err)
+                self.assertEqual(os.path.exists(os.path.join(folder, ".run", "run-log.jsonl")), recorded)
+                if not recorded:
+                    self.assertIn("no spec.md, item.json or feature.md", self.said(out))
+
     def test_the_real_spec_folder_is_still_recorded(self):
         code, out, err = self.run_hook("pre", self.call())
         self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model sonnet)"), err)

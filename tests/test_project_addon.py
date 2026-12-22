@@ -15,7 +15,7 @@ from helpers import RepoCase, write
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADD_ON = os.path.join(ROOT, "tests", "project_addon_files.json")
 PLUGIN = os.path.join("plugins", "engineering-loop")
-QUICK = ("test_quick_path", "test_quick_record", "test_quick_run", "test_quick_start")
+QUICK = ("test_quick_lead", "test_quick_path", "test_quick_record", "test_quick_run", "test_quick_start")
 SAID = "the project add-on of engineering-loop is not installed"
 
 
