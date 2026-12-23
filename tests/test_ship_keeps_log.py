@@ -33,7 +33,7 @@ class ShipText(unittest.TestCase):
     def setUp(self):
         """Read the ship skill and cut out its step 7."""
         self.ship = read("ship", "SKILL.md")
-        self.step7 = self.ship.split("8. **End of the run**")[1].split("9. Report")[0]
+        self.step7 = read("ship", "references", "end-of-run.md")
 
     def test_step_one_no_longer_says_the_log_is_never_committed(self):
         self.assertNotIn("it is never committed", self.ship)
@@ -72,7 +72,7 @@ class ShipText(unittest.TestCase):
 
     def test_a_run_that_stopped_early_keeps_run_for_resume(self):
         self.assertIn("If the run stopped for any other reason, keep `.run/` on this machine so the run can resume here",
-                      self.step7)
+                      self.ship)
 
     def test_ship_points_at_the_rule_and_does_not_restate_the_fields_or_the_path(self):
         self.assertIn("(`run-log-ship.md`, Kept log)", self.step7)

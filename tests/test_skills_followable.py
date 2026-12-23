@@ -32,6 +32,8 @@ class Ship(unittest.TestCase):
 
     def test_ci_is_watched_in_the_background_and_never_with_a_foreground_command_past_the_ceiling(self):
         step = between(flat("ship"), "4. **Watch CI**", "**While the pull request is open**")
+        with open(os.path.join(SKILLS, "ship", "references", "watch-ci.md"), encoding="utf-8") as handle:
+            step += " " + " ".join(handle.read().split())
         self.assertIn("in the background, never in one foreground call", step)
         self.assertIn("Monitor tool, with a 30-minute timeout", step)
         self.assertIn("pending; do sleep 60; done; gh pr checks [N]", step)
@@ -42,7 +44,8 @@ class Ship(unittest.TestCase):
     def test_ci_is_watched_again_for_every_new_head_and_the_handover_names_the_run_it_watched(self):
         text = flat("ship")
         self.assertIn("After every push in this step, step 5 included, watch CI again for the new head", text)
-        self.assertIn("verify, push, watch CI for the new head (step 4)", text)
+        with open(os.path.join(SKILLS, "ship", "references", "close-review.md"), encoding="utf-8") as handle:
+            self.assertIn("verify, push, watch CI for the new head (step 4)", " ".join(handle.read().split()))
         self.assertIn("the CI line names the run you watched for that head", text)
 
     def test_ship_stops_with_progress_written_at_ship(self):

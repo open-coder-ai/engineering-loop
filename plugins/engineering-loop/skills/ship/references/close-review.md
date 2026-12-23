@@ -1,4 +1,4 @@
-# Ship step 5: run the close security review
+# Ship step 5: run the close security review and act on it
 
 Start `engineering-loop:close-security-reviewer-agent`, its RUN-LOG line with
 `findings=[spec-folder]/.run/handoff/close/findings-close-security.md` and `head=[the commit it reviews]`,
@@ -10,4 +10,8 @@ and Review sections of the security pack and of the dependencies pack when a dep
 for a later round, named on that round's RUN-LOG line), and on a later round also its earlier file; no other agent's
 findings.
 
-Then go back to ship step 5 for what to do with the findings.
+Then test each blocking finding as build step 6
+does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
+the head: `close_review.py check` names each row. So you never hand over a pull request with one that is neither
+fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then
+verify, push, watch CI for the new head (step 4) and review the new whole diff, and run a close review for the new head), or stop and report it.

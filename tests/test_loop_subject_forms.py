@@ -25,7 +25,7 @@ class SkillText(unittest.TestCase):
         build, ship, rules = skill("build", "SKILL.md"), skill("ship", "SKILL.md"), skill("rules", "SKILL.md")
         self.assertIn('"test: [nnn] T[nn] tests: title"', build)
         self.assertIn('"[type]: [nnn] T[nn] title"', build)
-        self.assertIn('title "[type]: [nnn] [title]"', ship)
+        self.assertIn('title "[type]: [nnn] [title]"', skill("ship", "references", "pull-request.md"))
         self.assertIn('commit -m "chore: notes [project] [nnn] [stage word]"', rules)
 
     def test_the_old_subject_forms_are_gone_from_the_skills(self):

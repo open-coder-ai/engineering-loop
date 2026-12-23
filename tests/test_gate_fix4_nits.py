@@ -96,7 +96,7 @@ class ShellDeleteOfRun(test_loop_gate.LoopGate):
                                     f'{self.spec} --remove-run', cwd=self.repo))
 
     def test_the_text_says_where_the_gate_refuses(self):
-        with open(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "ship", "SKILL.md"),
+        with open(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "ship", "references", "end-of-run.md"),
                   encoding="utf-8") as handle:
             ship = handle.read()
         with open(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md"),
