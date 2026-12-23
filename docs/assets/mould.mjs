@@ -1,5 +1,5 @@
 // The README's pictures from one mould: the covers' night sky, mark, type and white cards. engineering-loop.mjs calls
-// these with a figure's JSON and palette.json. A wide form ("cover", "cards") and a narrow one for phones
+// these with a figure's JSON, palette.json and mould-colors.json (C.mould).A wide form ("cover", "cards") and a narrow one for phones
 // ("cover-narrow", "cards-narrow") share their words. Every text carries the width it may use (data-w), and the page
 // throws when a text is wider or leaves the picture. Nothing is loaded from outside.
 const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
@@ -68,8 +68,8 @@ const badge = (C, x, y, n, step) => {
 
 const stepCard = (C, x, y, w, h, n, step) => rect(x, y, w, h, 17, C.mould.card, ' filter="url(#shade)"')
   + badge(C, x + 16, y + 36, n, step)
-  + text(x + 16, y + 92, 21, C.mould.title, esc(step.name), w - 26, `${bold} letter-spacing="-.5"`)
-  + step.lines.map((line, i) => text(x + 16, y + 123 + i * 25, 17.5, C.mould.text, esc(line), w - 26)).join('');
+  + text(x + 16, y + 93, 22.5, C.mould.title, esc(step.name), w - 24, `${bold} letter-spacing="-.6"`)
+  + step.lines.map((line, i) => text(x + 16, y + 127 + i * 27, 19, C.mould.text, esc(line), w - 24)).join('');
 
 // The steps of one path, side by side.
 export const cards = (C, F, T) => {
@@ -77,13 +77,13 @@ export const cards = (C, F, T) => {
   return page(C, W, H, mark(C, left, 34)
     + text(left + 50, 59, 18, C.accent, esc(T.eyebrow), 500, '', MONO)
     + text(left, 130, 44, C.ink, spans(C, T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line))), W - 2 * left, `${bold} letter-spacing="-1.2"`)
-    + T.steps.map((step, i) => stepCard(C, left + i * (w + gap), 164, w, 180, i + 1, step)).join('')
-    + (T.footer ? text(left, 378, 17, C.soft, esc(T.footer), W - 2 * left) : ''));
+    + T.steps.map((step, i) => stepCard(C, left + i * (w + gap), 164, w, 184, i + 1, step)).join('')
+    + (T.footer ? text(left, 384, 19, C.soft, esc(T.footer), W - 2 * left) : ''));
 };
 
 // The same steps one under the other, for a phone.
 export const cardsNarrow = (C, F, T) => {
-  const W = F.width, left = 24, w = W - 2 * left, top = 92 + T.headline.length * 38, row = 180;
+  const W = F.width, left = 24, w = W - 2 * left, top = 92 + T.headline.length * 38, row = 186;
   const footer = T.footer_narrow || [];
   const end = top + T.steps.length * row;
   const H = end + footer.length * 22 + 100;
@@ -97,37 +97,37 @@ export const cardsNarrow = (C, F, T) => {
 const labels = (C, list, x, y, columns) => list.map((l, i) => {
   const w = 134, at = x + (i % columns) * (w + 12), down = y + Math.floor(i / columns) * 44;
   return rect(at, down, w, 34, 17, l.you ? C.mould.tag_you : C.mould.tag)
-    + text(at + w / 2, down + 23, 16, l.you ? C.accent : C.soft, esc(l.t), w - 16, middle);
+    + text(at + w / 2, down + 23, 17.5, l.you ? C.accent : C.soft, esc(l.t), w - 12, middle);
 }).join('');
 
 // The example card: what the person approves, what they get, and the command that starts it.
 const example = (C, E, x, y, w, lines) => {
   const M = C.mould, inner = w - 52;
   let at = y + 104, out = rect(x + 26, y + 24, 150, 28, 14, M.you_fill)
-    + text(x + 101, y + 43, 15, M.you_ink, esc(E.tag), 134, middle)
+    + text(x + 101, y + 43, 16, M.you_ink, esc(E.tag), 138, middle)
     + text(x + 26, y + 86, 26, M.title, esc(E.title), inner, `${bold} letter-spacing="-.5"`);
   for (const [block, ink, fill] of [[E.approve, M.quiet, M.quiet_fill], [E.get, M.get_ink, M.get_fill]]) {
     const shown = lines(block);
     const tall = 56 + shown.length * 22;
     out += rect(x + 26, at, inner, tall, 14, fill)
-      + text(x + 44, at + 26, 13, ink, esc(block.label), inner - 36, `${bold} letter-spacing="1"`)
-      + shown.map((line, i) => text(x + 44, at + 53 + i * 22, 16.5, M.title, esc(line), inner - 30)).join('');
+      + text(x + 44, at + 27, 15.5, ink, esc(block.label), inner - 36, `${bold} letter-spacing="1"`)
+      + shown.map((line, i) => text(x + 44, at + 54 + i * 22, 18, M.title, esc(line), inner - 30)).join('');
     at += tall + 12;
   }
   const height = at - y + 52;
   return rect(x, y, w, height, 19, M.card, ' filter="url(#shade)"') + out
-    + text(x + 26, at + 24, 15, M.quiet, esc(E.start), 80)
-    + rect(x + 108, at + 6, 204, 26, 6, M.quiet_fill)
-    + text(x + 210, at + 24, 14, M.code_ink, esc(E.command), 192, ' text-anchor="middle"', MONO);
+    + text(x + 26, at + 25, 17, M.quiet, esc(E.start), 84)
+    + rect(x + 116, at + 6, 224, 28, 6, M.quiet_fill)
+    + text(x + 228, at + 25, 16, M.code_ink, esc(E.command), 214, ' text-anchor="middle"', MONO);
 };
 
 export const cover = (C, F, T) => {
   const W = F.width, H = F.height;
   return page(C, W, H, mark(C, 64, 44)
     + text(114, 71, 23, C.ink, esc(T.name), 600, `${bold} letter-spacing="-.5"`)
-    + text(64, 122, 16, C.accent, esc(T.eyebrow), 600, '', MONO)
+    + text(64, 122, 18, C.accent, esc(T.eyebrow), 600, '', MONO)
     + T.headline.map((line, i) => text(64, 180 + i * 58, 54, C.ink, spans(C, line), 660, `${bold} letter-spacing="-1.6"`)).join('')
-    + T.description.map((line, i) => text(64, 275 + i * 25, 19, C.mould.lede, esc(line), 660)).join('')
+    + T.description.map((line, i) => text(64, 276 + i * 27, 21.5, C.mould.lede, esc(line), 660)).join('')
     + labels(C, T.labels, 64, 324, 4)
     + example(C, T.card, 764, 40, 452, (block) => [block.lines.join(' ')]));
 };

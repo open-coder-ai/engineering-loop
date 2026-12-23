@@ -2,7 +2,7 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
  "layout": "catalog",
  "width": 880,
- "height": 927,
+ "height": 966,
  "title": "Skills and agents",
  "counts": {
   "skills": 14,
@@ -16,7 +16,7 @@
  },
  "key": {
   "x": 702,
-  "y": 110,
+  "y": 676,
   "w": 164,
   "h": 146
  },
@@ -31,7 +31,7 @@
    "checks": 8
   },
   "x": 14,
-  "y": 801,
+  "y": 840,
   "w": 852,
   "h": 34
  },
@@ -96,11 +96,10 @@
   },
   {
    "n": 4,
-   "name": "project-lead",
+   "name": "quick",
    "lines": [
-    "Lead an approved",
-    "split from this",
-    "session"
+    "Take one small task",
+    "with low risk"
    ],
    "x": 530,
    "y": 110,
@@ -110,6 +109,20 @@
   },
   {
    "n": 5,
+   "name": "project-lead",
+   "lines": [
+    "Lead an approved",
+    "split from this",
+    "session"
+   ],
+   "x": 702,
+   "y": 110,
+   "w": 164,
+   "h": 101,
+   "fill": "agent"
+  },
+  {
+   "n": 6,
    "name": "spec",
    "lines": [
     "Turn an idea or",
@@ -123,7 +136,7 @@
    "fill": "spec"
   },
   {
-   "n": 6,
+   "n": 7,
    "name": "plan",
    "lines": [
     "Turn spec.md into",
@@ -137,7 +150,7 @@
    "fill": "plan"
   },
   {
-   "n": 7,
+   "n": 8,
    "name": "build",
    "lines": [
     "Build the tasks in",
@@ -151,7 +164,7 @@
    "fill": "build"
   },
   {
-   "n": 8,
+   "n": 9,
    "name": "verify",
    "lines": [
     "A fresh verifier",
@@ -165,7 +178,7 @@
    "fill": "verify"
   },
   {
-   "n": 9,
+   "n": 10,
    "name": "ship",
    "lines": [
     "Push the verified",
@@ -179,19 +192,6 @@
    "fill": "ship"
   },
   {
-   "n": 10,
-   "name": "quick",
-   "lines": [
-    "Take one small task",
-    "with low risk"
-   ],
-   "x": 14,
-   "y": 676,
-   "w": 164,
-   "h": 101,
-   "fill": "agent"
-  },
-  {
    "n": 11,
    "name": "dry-run",
    "lines": [
@@ -199,7 +199,7 @@
     "loop end to end on a",
     "built-in use case"
    ],
-   "x": 186,
+   "x": 14,
    "y": 676,
    "w": 164,
    "h": 101,
@@ -213,7 +213,7 @@
     "engineering loop",
     "itself is performing"
    ],
-   "x": 358,
+   "x": 186,
    "y": 676,
    "w": 164,
    "h": 101,
@@ -226,7 +226,7 @@
     "Draft the intake",
     "folder of a project"
    ],
-   "x": 530,
+   "x": 358,
    "y": 676,
    "w": 164,
    "h": 101,
@@ -240,7 +240,7 @@
     "the engineering-loop",
     "plugin"
    ],
-   "x": 702,
+   "x": 530,
    "y": 676,
    "w": 164,
    "h": 101,

@@ -151,7 +151,7 @@ For a single feature, with no intake, in any project:
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |
 | `.claude-plugin/`, `.cursor-plugin/`, `.factory-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
-| `docs/assets/` | the five pictures: the hero and the overview and the guardrails above, and the project flow and one run of the loop in `docs/architecture.md`: their text (`hero.json`, `overview.json`, `guardrails.json`, `project-loop.json`, `engineering-loop.json`), the script that draws them all (`engineering-loop.mjs`) and the images (`.png`) |
+| `docs/assets/` | the pictures: the README's cover and steps (`hero.json`, `small-task.json`, `bigger-work.json`, drawn by `mould.mjs`), the overview, guardrails and skills pictures above, and the project flow and one run of the loop in `docs/architecture.md`: their text (`.json`), the script that draws them all (`engineering-loop.mjs`) and the images (`.png`) |
 | `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`, never with `--check`). A rebuild removes only the folders it copies, under the absolute path made from `--out`, clearing read-only bits as it goes |
 | `tools/skill_eval.py` | tests what an agent does with a skill, run once without the skill and once with it, graded on the state the run leaves; `check` and `run --dry` start no model (`run --dry` with no `--scenario` prints the 45 sessions of the rule arms: the gate only, the gate with the Never lines, the gate with the raw JSON); the paid arms (`run --confirm-paid`) are the owner's command, so no result is claimed here. See [`docs/SKILL_EVALS.md`](SKILL_EVALS.md) |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
@@ -178,6 +178,10 @@ Linux is supported; macOS is untested. Native Windows is supported for small tas
 for a small task, the full path with `--full`. `/engineering-loop:idea-to-pr`
 adds interactive intake, a hashed approval and the guard scan at merge; the table is in
 [Getting started](getting-started.md#two-ways-to-start).
+
+## Skills and agents
+
+<p><img src="assets/skills-and-agents.png" width="100%" alt="The plugin's 14 skills in the order a person meets them, with its 17 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
 
 ## Supported agents
 

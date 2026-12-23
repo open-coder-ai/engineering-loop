@@ -319,7 +319,8 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
 };
 
 // The README's cover and step pictures are drawn by mould.mjs. A figure with "words" takes its text from that file.
-const mould = (draw) => () => draw(C, F, F.words ? JSON.parse(readFileSync(path.join(HERE, `${F.words}.json`), 'utf8')) : F);
+const figure = (name) => JSON.parse(readFileSync(path.join(HERE, `${name}.json`), 'utf8'));
+const mould = (draw) => () => draw({ ...C, mould: figure('mould-colors') }, F, F.words ? figure(F.words) : F);
 const MOULD = { cover: mould(cover), 'cover-narrow': mould(coverNarrow), cards: mould(cards), 'cards-narrow': mould(cardsNarrow) };
 
 // The skills-and-agents picture: one SVG from skills-and-agents.json, which tools/gen_skills_picture.py writes with

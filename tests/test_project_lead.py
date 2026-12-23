@@ -124,7 +124,7 @@ class ProjectLead(unittest.TestCase):
     def test_the_park_step_is_named_as_the_figures_name_it(self):
         self.assertIn("lift a park (the prompt)", self.text)
         self.assertNotIn("approve a park", self.text)
-        for name in ("hero.json", "overview.json"):
+        for name in ("bigger-work.json", "overview.json"):
             with open(os.path.join(ROOT, "docs", "assets", name), encoding="utf-8") as handle:
                 self.assertIn("lift a park", handle.read(), name)
 
