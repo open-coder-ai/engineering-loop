@@ -21,6 +21,7 @@ import uuid
 import gate_plain_folder as folder_context
 import loop_paths_below as below
 import loop_md
+import loop_run_ended
 import loop_unasked
 import interpreter
 from loop_md import console_replace, stop, write_atomic
@@ -161,7 +162,7 @@ def is_home_or_records(path):
     return path == top or path == run or path.startswith(run + os.sep)
 
 
-RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subprocess.run for its bounded one
+RAW_RUN = loop_run_ended.bounded(subprocess.run)  # as imported: the gate swaps subprocess.run while it runs
 REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
 HOOK_VERBS = ("commit", "merge")  # these keep the transport too: the specs repo's own hooks run beneath them
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it

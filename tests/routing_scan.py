@@ -10,7 +10,7 @@ STARTERS = ("subprocess.run", "subprocess.call", "subprocess.check_call", "subpr
             "os.exec*", "os.spawn*", "os.posix_spawn*", "os.startfile", "pty.spawn", "pty.fork",
             "asyncio.create_subprocess_*", "asyncio.subprocess.create_subprocess_*", "webbrowser.open*",
             "_posixsubprocess.fork_exec")
-ALIASES = ("RAW_RUN", "RUN_PROCESS")  # names this repo binds to subprocess.run in one module and calls from others
+ALIASES = ("RAW_RUN", "RUN_PROCESS", "run_ended")  # names this repo binds to subprocess.run in one module and calls from others
 STARTER_METHODS = ("subprocess_exec", "subprocess_shell")  # loop.subprocess_exec(...) on any object
 MODULES = {"subprocess", "os", "pty", "asyncio", "webbrowser", "multiprocessing", "_posixsubprocess", "_subprocess"}
 DYNAMIC = ("__import__", "import_module", "getattr")

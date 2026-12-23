@@ -9,10 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.146.
+Version 0.3.147.
 
 - A script that writes to a path built from `$1` is no longer refused when the words for it are written out on the
   line that runs it, or on the lines that call its function.
+- On native Windows, a git or other program that runs out of time is now ended together with what it started, so the
+  loop no longer waits for it. Not yet run on Windows.
+- A pull request body file named as a Git Bash path (`/c/...`) is now read by the check of the pull request's text,
+  and a path cited with backslashes finds its file.
 
 Version 0.3.145.
 
