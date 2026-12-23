@@ -67,6 +67,8 @@ More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.
 
 <p><img src="docs/assets/skills-and-agents.png" width="100%" alt="The plugin's 14 skills in the order a person meets them, with its 17 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
 
+### What you get
+
 After you approve the plan, it waits for you only at an Allow prompt, a merge, or one of these stops: a budget reached or unmeasurable, several failed or parked items in a row, a red project branch after a repair, a blocking security finding, a check or approval that no longer holds, a change made outside the driver, a network outage that lasts, or your own stop.
 
 ## Limits
