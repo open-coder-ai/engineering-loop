@@ -8,6 +8,7 @@ import loop_gate_hook
 import quick_context as context
 from onboard_rules import settings_commands
 import suite_clone
+from check_sizing import is_test
 from collect_run_summary_red import test_name
 from gate_base import git, secret_paths
 from loop_md import clean_text, read_text, section, table_rows
@@ -126,3 +127,18 @@ def cited(root, verify_path):
     if missed:
         out.append("Open these yourself: " + clean_text("; ".join(dict.fromkeys(missed))))
     return "\n".join(out)
+
+
+TEST_DEF = re.compile(r"(?m)^\s*(?:async\s+)?def\s+(test\w*)\s*\(")
+
+
+def new_tests(ctx):
+    """Return `file::name` of each Python test the changed, declared test files hold and the base did not."""
+    found = []
+    for name in context.pending(ctx):
+        path = os.path.join(ctx.repo, name)
+        if is_test(name) and os.path.isfile(path):
+            before = git(ctx.repo, "show", f"{ctx.base}:{name}", check=False) or ""
+            had = set(TEST_DEF.findall(before))
+            found += [f"{name}::{test}" for test in dict.fromkeys(TEST_DEF.findall(read_text(path))) if test not in had]
+    return found

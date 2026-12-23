@@ -38,7 +38,7 @@ def alive(pid):
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
             return handle.read().rsplit(b")", 1)[1].split()[0] != b"Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # ProcessLookupError: it ended between the open and the read
         if os.path.isdir("/proc/self"):
             return False
     try:

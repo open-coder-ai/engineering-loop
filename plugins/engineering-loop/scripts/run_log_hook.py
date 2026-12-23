@@ -212,9 +212,11 @@ def main(argv=None, stdin=None):
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
+            import quick_late
             import quick_seal
-            said = quick_seal.on_call(event[0], call, args.spec_dir)
-            text += f"; {said}" if said else ""
+            said = [quick_seal.on_call(event[0], call, args.spec_dir)]
+            said += [quick_late.moved(call, args.spec_dir, fields)] if event == ["post"] else []
+            text += "".join(f"; {one}" for one in said if one)
         if event == ["pre"] and code == 0:
             try:
                 back.note_lead(call, args.spec_dir, quiet)

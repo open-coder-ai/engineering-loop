@@ -7,6 +7,7 @@ test_quick_brief_build
 test_quick_lead
 test_quick_record
 test_quick_run
+test_run_small_default
 test_select_checks
 test_skill_commands
 test_windows_small_path

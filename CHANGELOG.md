@@ -9,8 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.148.
+Version 0.3.147.
 
+- A small task now takes the small path by itself: `/engineering-loop:run <request>` needs no `--quick`. A request
+  plainly bigger than one small task is asked about first; `--full` takes the full path.
+- On the quick path a verifier or reviewer that Claude Code moves to the background is still recorded. Setup's one
+  command line ends with `open`, and `red` finds the new Python tests itself.
+- The README now leads with one small task, with a picture of it.
+- A script that writes to a path built from `$1` is no longer refused when the words for it are written out on the
+  line that runs it, or on the lines that call its function.
 - On native Windows, a git or other program that runs out of time is now ended together with what it started, so the
   loop no longer waits for it. Not yet run on Windows.
 - A pull request body file named as a Git Bash path (`/c/...`) is now read by the check of the pull request's text,

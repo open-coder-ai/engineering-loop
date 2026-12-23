@@ -24,7 +24,7 @@ HELPERS = {
     "onboard_detect.py", "onboard_first.py",
     "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
     "quick_runs.py", "onboard_rules.py", "quick_seal.py",
     "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
@@ -80,6 +80,8 @@ HELPERS = {
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
     "gate_programtext.py", "gate_trust_scripts.py", "gate_layout2_carried.py",
+    # EL-LIVE-4: a script's $1 read as the words written for it; imported by the gate, no CLI
+    "gate_script_words.py",
     # H5b gate_wrappers split
     "gate_wrappers_specs.py",
     # H5b gate_gitconfig split

@@ -21,6 +21,7 @@ import preflight_commands  # noqa: E402
 import preflight_commands_new  # noqa: E402
 import preflight_commands_why  # noqa: E402
 import toolchain  # noqa: E402
+import verify_box  # noqa: E402
 from test_check6_cause import PRE, Project  # noqa: E402
 
 BACKLOG = ("# Backlog: demo\n\n## M1: first\n\n### W001: skeleton\n- Goal: the package\n\n"
@@ -242,6 +243,7 @@ class RealNpm(Folder):
     """The same, with the npm of this machine."""
 
     @unittest.skipUnless(shutil.which("npm"), "npm is not installed here")
+    @unittest.skipUnless(verify_box.available()[0], "no verify box on this system, so nothing cuts Install off the network")
     def test_a_real_install_of_an_unreachable_package_fails_with_the_cause(self):
         """Measured end to end: the box gives Install no network, so a package the cache lacks cannot come."""
         write(self.root, "package.json", '{"name": "d", "version": "1.0.0", "private": true, "dependencies": '

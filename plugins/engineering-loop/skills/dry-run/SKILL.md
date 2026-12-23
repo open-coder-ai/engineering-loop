@@ -31,7 +31,7 @@ sandbox's only remote is a bare repository on this disk.
    loop home, only for a sandbox `start` made, and nothing else changes; `verify_checkout.py`, `run_in_checkout.py`
    and `loop_gate.py` it runs with your own loop home, where your hook and a direct call look. `exec` runs no person's step (it refuses `check_backlog.py approve`, `project_run.py accept` and the rest),
    nothing outside the sandbox (its folder, and every path it is given), and no option that hands a step a command.
-3. **Run the loop.** Follow the `engineering-loop:run` skill for that use case with `--no-questions` and
+3. **Run the loop.** Follow the `engineering-loop:run` skill for that use case with `--full`, `--no-questions` and
    `--pr-only`: reserve, spec, plan, build, verify. Skip nothing and shorten nothing because this is a dry run;
    the point is to see every stage, agent, check and limit work here.
 4. **Ship without a git host.** Follow the `engineering-loop:ship` skill with these differences only:
