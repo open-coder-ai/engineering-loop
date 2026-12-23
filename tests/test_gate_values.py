@@ -78,6 +78,7 @@ SUBSTITUTED = (
     "echo x | tee $(echo __P__)",
     "rm $(ls __P__)",
     "P=__P__; Q=$P; rm $Q",
+    "P=__P__; Q=/tmp/x; Q+=/../..$P; rm $Q",
 )
 
 ASSIGNED = (
@@ -106,6 +107,8 @@ HONEST_CHECKOUT = (
 HONEST_ANYWHERE = (
     "GIT_COMMITTER_DATE=$(date) git commit -m x",
     "PATH+=:/opt/bin; git status",
+    # a folder the gate reads from its own assignment stays a variable: written out, it would look like a write of it
+    "M=__M__ && python3 $M/collect_run_summary.py write /tmp/feat x && python3 -c \"open('/tmp/x.txt','w')\"",
 )
 
 
@@ -124,6 +127,7 @@ class Values(Layout2Base):
         for key, value in {
                 "__S__": self.specs, "__A__": os.path.relpath(self.mine_folder, self.specs),
                 "__B__": os.path.relpath(self.theirs_folder, self.specs), "__CO__": self.co,
+                "__M__": os.path.join(gate_trust.PLUGIN_ROOT, "scripts"),
                 "__P__": os.path.join(gate_trust.PLUGIN_ROOT, "scripts", "loop_gate.py")}.items():
             line = line.replace(key, value.replace(os.sep, "/"))
         return line
