@@ -103,11 +103,12 @@ A few more exist only for a fault or an amendment (`accept`, `amend`, `amend --c
 `resume --lift-stop`, `resume --approval`, `reopen`): they are Allow prompts too, shown the same way in the same
 session, so changing an approved split is not a command you type either; [Reference](reference.md) lists each.
 
-**6. Windows.** Use WSL: its live runs are the ones recorded on Windows machines (see [docs/runs.json](runs.json)). In
-PowerShell run `wsl --install` once, then `wsl`, and do the steps above inside it: install Claude Code, `git` and `gh`
-there as on any Linux and sign `gh` in. Native Windows is not supported yet: the setup command runs its
-platform check first and, where this system cannot run the loop, stops before anything is made and names WSL; where it
-passes, setup runs, but the Windows test suite and strict mode are not green yet (see [Compatibility](compatibility.md)).
+**6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do the
+steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). Native Windows, with
+Git for Windows, is for small tasks only: the small path passes its test walk on GitHub's Windows machines, with
+stand-ins for `gh` and the agents (0.3.148, DATE, N of M tests), and no person has used it there. Projects
+(`idea-to-pr`) and `--full` are not supported there, and nothing stops you from starting them. Strict mode needs Linux
+(see [Compatibility](compatibility.md)).
 
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
 

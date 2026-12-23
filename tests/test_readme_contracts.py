@@ -105,17 +105,18 @@ class CarbonReview3(unittest.TestCase):
 class PlatformSupport(unittest.TestCase):
     """Owner decision 2026-12-01: Linux is supported, macOS is untested, and Windows is not supported yet."""
 
-    def test_each_page_that_states_platform_support_says_windows_is_not_supported_yet(self):
+    def test_each_page_that_states_platform_support_says_windows_is_for_small_tasks_only(self):
         for name in ("docs/overview.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
                      "docs/installation.md", "docs/getting-started.md"):
             text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
             self.assertNotRegex(text, r"Linux (and|or) macOS", name)
-            self.assertRegex(text, r"Windows is not supported yet[^.]*test suite and strict mode are not green", name)
+            self.assertRegex(text, r"Native Windows is supported for small tasks only \(the small path\); projects and "
+                                   r"`--full` are not[^.]*test suite and strict mode are not green", name)
 
     def test_the_one_screen_readme_points_windows_users_at_wsl(self):
         text = re.sub(r"\s+", " ", read(os.path.join(ROOT, "README.md")))
-        self.assertIn("Linux and Windows via WSL are supported; macOS is untested; native Windows is not supported yet.",
+        self.assertIn("Linux and Windows via WSL are supported; macOS is untested. Native Windows: the small path passes its test walk on GitHub's Windows machines, with stand-ins for `gh` and the agents (0.3.148, DATE, N of M tests); no person has used the small path there. Projects (`idea-to-pr`) and `--full` are not supported there.",
                       text)
         self.assertNotRegex(text, r"Linux (and|or) macOS")
 

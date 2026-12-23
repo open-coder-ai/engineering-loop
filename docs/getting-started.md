@@ -1,8 +1,8 @@
 # Getting started
 
 Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is
-untested; Windows is not supported yet, because its test suite and strict mode are not
-green there.
+untested. Native Windows is supported for small tasks only (the small path); projects and `--full` are not, because
+the whole test suite and strict mode are not green there.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |

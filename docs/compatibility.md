@@ -77,8 +77,8 @@ The "Two parts are Claude Code only today" list above still holds: no hook has r
 
 ## Operating systems
 
-Linux is supported; macOS is untested; Windows is not supported yet, because its test
-suite and strict mode are not green there. The Windows notes and code paths below stay; Windows is unsupported for now.
+Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects
+and `--full` are not, because the whole test suite and strict mode are not green there. Their notes and code paths stay.
 The tiers below are the evidence, not the support decision.
 
 | System | Tier | Evidence |
