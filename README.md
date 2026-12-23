@@ -15,7 +15,7 @@ Type these in Claude Code, in your project's folder:
 
     /engineering-loop:run make slugify join words with hyphens
 
-You need Claude Code on Linux or Windows via WSL (macOS is untested; native Windows is not supported yet), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and sends you one message with its questions.
+You need Claude Code on Linux or Windows via WSL (native Windows: small tasks only; macOS is untested), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and sends you one message with its questions.
 
 ## What happens
 
@@ -73,6 +73,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested; native Windows is not supported yet. Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows is supported for small tasks (the small path): its test walk passes on GitHub's Windows machines; nobody has used it there yet. [Details](docs/quick-start.md). Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)

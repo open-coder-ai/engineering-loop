@@ -9,6 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.149.
+
+- The pages say what native Windows is for now: small tasks on the small path. Projects and `--full` are not
+  supported there yet.
+- A refusal that runs out of the hook's time now names the question that got no answer.
+
 Version 0.3.148.
 
 - On native Windows the gate no longer refuses a script named by a quoted drive path with `push` after it, calls made

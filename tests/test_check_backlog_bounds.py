@@ -587,11 +587,15 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
         sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
-        with self.reads_of(os.path.join(folder, "notes", "huge.bin")) as read:  # work done, not seconds
+        with self.reads_of(os.path.join(folder, "notes", "huge.bin")) as read:  # work done, on every system
+            start = time.monotonic()  # and seconds, which a read the count does not see would still spend
             code, out = self.in_process("approve", folder, "--by", "Ann")
+            seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
         self.assertEqual(read, [], self.sizes(os.path.join(folder, "notes"), "huge.bin"))
+        if os.name != "nt":  # a hosted Windows machine takes over 11 s for the calls around it
+            self.assertLess(seconds, QUICK, self.sizes(os.path.join(folder, "notes"), "huge.bin"))
     @contextlib.contextmanager
     def reads_of(self, path):
         """Yield a list that gets every os.read of the file while the block runs; it is known by its size, which no
