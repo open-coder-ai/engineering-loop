@@ -1,8 +1,16 @@
 """The second reading of a command on Windows: as Git Bash runs it, with a backslash as an escape and ~ as $HOME."""
 import contextlib
 import os
+import re
 
 READING = {"git_bash": False}
+WINDOWS = os.name == "nt"
+
+
+def own_backslashes(word):
+    """Return a word with a Windows drive or UNC path written with slashes, as its backslashes are the path's own; any
+    other word, and every word elsewhere, as it is."""
+    return word.replace("\\", "/") if WINDOWS and re.match(r"[A-Za-z]:\\|\\\\", word) else word
 
 
 @contextlib.contextmanager

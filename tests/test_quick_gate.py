@@ -1,8 +1,30 @@
 """The gate's quick rules: the brief and the scope say what the loop-file and spec-first rules say."""
+import sys
 import unittest
+from unittest import mock
 
-from helpers import write
+from helpers import SCRIPTS, write
 from quick_walk import Walk, read
+
+sys.path.insert(0, SCRIPTS)
+import gate_readings  # noqa: E402
+import gate_wrappers  # noqa: E402
+from gate_shell import program_name  # noqa: E402
+
+
+class WindowsScriptPath(unittest.TestCase):
+    """A script named by its Windows path, quoted, with `push` after it, is read as one named by a POSIX path is."""
+
+    def test_a_drive_path_is_literal_on_windows_and_nothing_else_is(self):
+        def found(word, windows=True):
+            with mock.patch.object(gate_readings, "WINDOWS", windows):
+                return gate_wrappers.hidden(["python3", word, "check", "push"], program_name)
+
+        for word in ("D:\\a\\plugin\\scripts\\loop_gate.py", "\\\\host\\share\\loop_gate.py"):
+            self.assertIsNone(found(word), word)
+            self.assertEqual(found(word, windows=False), ("unread", 1), word)
+        for word in ("D:\\a\\$x\\loop_gate.py", "D:\\a\\`x`", "D:\\a b\\x.py", "a\\b.py", "gi\\t"):
+            self.assertEqual(found(word), ("unread", 1), word)
 
 
 class Gate(Walk):

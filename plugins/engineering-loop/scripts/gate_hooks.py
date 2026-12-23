@@ -2,7 +2,7 @@
 import datetime
 import gate_seen
 import gate_unread
-from gate_hooks_lock import break_stale_lock, holder_gone, lock_holder, not_a_file  # noqa: F401
+from gate_hooks_lock import break_stale_lock, holder_gone, lock_holder, not_a_file, open_lock  # noqa: F401
 import json
 import loop_paths
 import os
@@ -123,7 +123,7 @@ def release(lock, owner):
     tried again, for 2 seconds in all; a lock still there names this process, and is passed over once it has gone."""
     for _ in range(RELEASE_TRIES):
         try:
-            with open(lock, encoding="ascii") as held:
+            with open_lock(lock) as held:
                 if held.read() != owner:
                     return
             os.remove(lock)

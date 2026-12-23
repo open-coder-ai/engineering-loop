@@ -3,17 +3,22 @@ the same time each count once."""
 import io
 import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, run_script, write
 from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+import gate_hooks_lock  # noqa: E402
+import loop_paths_win  # noqa: E402
+from win_fakes import FakeKernel  # noqa: E402
 from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 
@@ -301,6 +306,21 @@ class HookSeenCount(StateGateBase):
                     thread.join(timeout=300)
             self.assertEqual(failed, [], round_number)
             self.assertEqual(self.entry()["calls"], 8, round_number)
+
+
+class WindowsLockRead(unittest.TestCase):
+    """A waiter reads the lock with delete shared, so the holder can remove it meanwhile (the Windows calls on fakes)."""
+
+    def test_the_lock_is_opened_with_delete_shared_and_read(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        lock = write(folder, "hook-seen.json.lock", "4321:abc")
+        kernel = FakeKernel()
+        with mock.patch.object(gate_hooks_lock, "WINDOWS", True), \
+                mock.patch.object(gate_hooks_lock, "Kernel", return_value=kernel):
+            self.assertEqual(gate_hooks_lock.lock_holder(lock), "4321:abc")
+            self.assertIsNone(gate_hooks_lock.lock_holder(lock + ".gone"))
+        self.assertTrue(kernel.opened[0][2] & loop_paths_win.SHARE_DELETE)
 
 
 if __name__ == "__main__":
