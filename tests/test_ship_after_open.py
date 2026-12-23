@@ -94,7 +94,7 @@ class ShipAfterOpen(unittest.TestCase):
         reviewer = read("build", "agents", "reviewer-agent.md")
         self.assertIn("(`findings-format.md`, Branch review)", reviewer)
         self.assertNotIn("report each as `blocking:`", reviewer)
-        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "SKILL.md"))
+        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "after-last-task.md"))
 
     def test_the_run_log_says_a_re_run_is_not_a_fix_round(self):
         log = read("rules", "run-log.md")

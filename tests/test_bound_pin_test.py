@@ -4,7 +4,7 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILD = os.path.join(ROOT, "plugins", "engineering-loop", "skills", "build", "SKILL.md")
+BUILD = os.path.join(ROOT, "plugins", "engineering-loop", "skills", "build", "tests-first.md")
 SCOPE = "A pin test that asserts a time, size or memory bound is locked only"
 FAILING_RUN = "with a recorded failing run on a deliberately broken variant"
 NO_WALL_CLOCK = "never compares an absolute wall-clock bound"
@@ -14,7 +14,7 @@ CLAUSES = (SCOPE, FAILING_RUN, NO_WALL_CLOCK, RELATIVE, UNCHANGED)
 
 
 def step3():
-    """Return build/SKILL.md step 3 with line breaks inside a paragraph joined."""
+    """Return build/tests-first.md step 3 with line breaks inside a paragraph joined."""
     with open(BUILD, encoding="utf-8") as handle:
         text = handle.read()
     part = text.split("3. **Tests first.**", 1)[1].split("\n4. ", 1)[0]
@@ -27,7 +27,7 @@ def missing(text):
 
 
 class BoundPinTest(unittest.TestCase):
-    """skills/build/SKILL.md step 3."""
+    """skills/build/tests-first.md step 3."""
 
     def test_a_bound_pin_test_is_locked_only_after_a_failing_run_on_a_broken_variant(self):
         text = step3()

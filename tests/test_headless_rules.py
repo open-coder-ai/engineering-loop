@@ -345,7 +345,7 @@ class RunThreeDenials(unittest.TestCase):
         self.assertEqual(asked, [])
 
     def test_the_build_skill_writes_baseline_log_with_the_write_tool(self):
-        text = " ".join(read("skills", "build", "SKILL.md").split())
+        text = " ".join(read("skills", "build", "before-first-task.md").split())
         self.assertIn("`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection", text)
         self.assertNotRegex(text, r"baseline\.log[^.]{0,40}2>&1")
 
