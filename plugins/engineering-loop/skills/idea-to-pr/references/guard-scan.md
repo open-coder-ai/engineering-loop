@@ -1,7 +1,7 @@
 # The guard scan
 
 A person can scan a commit range with the guardrail packs at any time, in their own terminal:
-`python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo [production repo] --base [sha] --head [sha]
+`python [plugin scripts path]/guard_scan.py scan --repo [production repo] --base [sha] --head [sha]
 --packs [packs]`; the index of packs is `guardrails/packs.json`. Every pack ships report-only, and no feature session runs it.
 
 At merge the run step itself runs the guard scan on every commit of each feature, from the plugin's own directory with the

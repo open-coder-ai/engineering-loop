@@ -1,6 +1,6 @@
 ## `finish`
 If the input is `finish [split]`, run only this. It starts no session, opens nothing and merges nothing.
-1. From the production repo, run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish`, adding
+1. From the production repo, run `python [plugin scripts path]/project_step.py finish`, adding
    `--split [split]` when more than one split is started (it refuses and lists them; never pick one yourself). Exit 2 or a refusal: report its text, change nothing. Exit 1 means the split is incomplete or stopped (the reason
    is in `status.json`); the record is written when the branch is green and no blocking close finding is open, so
    carry on and say so. With a blocking close finding open for the branch head, `finish` prints `finish: refused` and

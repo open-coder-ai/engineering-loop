@@ -225,7 +225,7 @@ class RemotesAtOnce(Project):
         self.assertIn("preflight.py\" remotes", text)
         self.assertLess(text.index("preflight.py\" remotes"), text.index("1. **The idea.**"))
         with open(os.path.join(SKILLS, "idea-to-pr", "references", "repository-features.md"), encoding="utf-8") as handle:
-            self.assertIn("preflight.py\" repo", handle.read())
+            self.assertIn("preflight.py repo", handle.read())
 
 
 class CheckAndDraftSayIt(Folder):

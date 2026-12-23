@@ -1076,7 +1076,7 @@ class Command(Case):
                 skill += f.read()
         with open(os.path.join(references, "new-repository.md"), encoding="utf-8") as f:
             bootstrap = f.read()
-        repo =skill.find('scripts/preflight.py" repo [specs repo]/[project]')
+        repo = skill.find('[plugin scripts path]/preflight.py repo [specs repo]/[project]')
         backlog = skill.find("`backlog.md`")
         self.assertGreater(repo, 0)
         self.assertLess(repo, backlog)

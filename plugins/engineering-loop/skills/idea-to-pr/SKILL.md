@@ -28,6 +28,7 @@ Input: $ARGUMENTS
 - Any edit to the folder after approval needs a new approval (`project-mode.md`).
 - Do not start the driver's own loop, `project_run.py start`, and start no feature session's work yourself.
   Do not run the guard scan in a feature session.
+- Load `engineering-loop:project-lead` only after the approvals were verified and preflight passed (step 11).
 - The summary you show for approval (step 10) tells the person:
   - that nothing merges into the default branch;
   - that at the end `finish` prints the final pull request command, and only the person opens and merges that pull request.
@@ -37,8 +38,8 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 ## Steps
 
 Load `engineering-loop:rules` first, then read `project-mode.md`, `project-split.md` and `findings-format.md` beside it
-now (and `models.md` before the agent starts). Where a file under `references/` writes the CLAUDE_SKILL_DIR variable,
-put `${CLAUDE_SKILL_DIR}` in its place.
+now (and `models.md` before the agent starts). `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it
+out in full in every command.
 
 **Find where you are, then Read that row's file with Read before you act.** Naming a file is not reading it, and none
 is read before its step. Part way through intake, do not start over at `## Intake`.
@@ -56,7 +57,7 @@ is read before its step. Part way through intake, do not start over at `## Intak
 | step 8, preflight: key names, budget, guardrail packs | `references/preflight.md` |
 | step 9, check and the reviewers | `references/check.md` |
 | step 10, approval at two levels | `references/approval.md` |
-| step 11, lead the project | `references/lead.md` |
+| step 11, after the approvals are committed: verify them, run preflight, then lead | `references/lead.md` |
 | the person asks about the guard scan, or a feature parks on it | `references/guard-scan.md` |
 
 In a layout-1 project, until P8 migrates it: where step 11 says run --feature [feature], use `run --item [W00N]` as a
