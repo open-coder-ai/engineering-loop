@@ -111,7 +111,7 @@ class Settings(unittest.TestCase):
 
     def test_run_checks_the_settings_at_step_0_for_a_standalone_run_and_setup_checks_what_it_wrote(self):
         run = flat("run")
-        with open(os.path.join(PLUGIN, "skills", "setup", "settings.md"), encoding="utf-8") as handle:
+        with open(os.path.join(PLUGIN, "skills", "setup", "references", "settings.md"), encoding="utf-8") as handle:
             setup = " ".join(handle.read().split())
         self.assertIn("check_settings.py\" check` before anything is written", run)
         self.assertIn("not with `--feature` or `--item`", run)

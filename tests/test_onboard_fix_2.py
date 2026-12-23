@@ -149,7 +149,7 @@ class StatusIsTrue(Base):
 
     def test_the_setup_skill_gives_the_exits_the_scripts_give_in_folder_mode(self):
         code, out, err = run_script("loop_paths.py", "show", cwd=self.project, env=self.env)
-        with open(os.path.join(SKILLS, "setup", "reference.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SKILLS, "setup", "references", "folder-mode-setup.md"), encoding="utf-8") as handle:
             text = re.sub(r"\s+", " ", handle.read())
         self.assertNotIn("each stop with exit 2", text)
         self.assertIn("exit 0, \"not applicable in folder mode\"", text)

@@ -9,7 +9,7 @@ argument-hint: "[--new repo-name --template owner/template]"
 Input: $ARGUMENTS
 
 Set a repo up for the loop, once: a specs repo, a complete settings file and, on a yes, the git hooks.
-You are the orchestrator agent; no sub-agents are needed here. Load `engineering-loop:rules` first.
+Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load `engineering-loop:rules` first.
 
 ## Musts
 
@@ -25,14 +25,12 @@ You are the orchestrator agent; no sub-agents are needed here. Load `engineering
 - **Merges into the default branch.** Merge policy: pr-only. Always, for a new settings file: the loop stops at an
   open, verified pull request. Do not write auto, and do not offer it: only a person merges into the default branch,
   whatever the line says. An existing settings file keeps what it says.
-- **Changes what is enforced.** Chock is the enforcement layer; the loop's own rules are only instructions, and you
-  never push Chock. Do not unset the agent marker to get round a refusal. What you may run: `chock status`,
-  `chock check`, `chock doctor` and `chock sync --check`. Arming a clone is the person's; an item session never does it
-  (`guardrails.md`, rules skill: read it now before anything about Chock).
+- **Changes what is enforced** (Chock). You never push Chock. Do not unset the agent marker to get round a refusal.
+  What you may run: `chock status`, `chock check`, `chock doctor` and `chock sync --check`. Arming a clone is the
+  person's; an item session never does it.
 - **Runs the Chock repo block**: the one block a person types in their own terminal in the whole first run, because only
-  a person changes what is enforced and no permission prompt carries it (`docs/quick-start.md`, "What you type" says
-  so). The person runs the block when they choose; the loop does not wait for it and never runs it for them.
-- **Allows `onboard.py doctor --fix`** at the app's permission prompt (`doctor.md`, step 0).
+  a person changes what is enforced and no permission prompt carries it. The person runs the block when they choose; the loop does not wait for it and never runs it for them.
+- **Allows `onboard.py doctor --fix`** at the app's permission prompt (step 0).
 - **Sets the git identity** (step 6). Never set `user.name` or `user.email` yourself, never commit with an identity
   passed on the command line.
 
@@ -52,15 +50,13 @@ You are the orchestrator agent; no sub-agents are needed here. Load `engineering
 - On the reference path each of these is asked once: `git init` or folder mode, the specs repo, the sensitive paths,
   the Chock level, the git hooks.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on.
+After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
 ## 0. One step (the default path)
-Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; the person types nothing for it.
-1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. It checks the platform
-   first, before anything is created. Exit 2: print its line to the person word for word and stop (it names WSL and
-   the command to open it). Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
-   A check of this machine fails, or the person finds that gh's own sign-in report and `doctor` disagree: read
-   `${CLAUDE_SKILL_DIR}/doctor.md` now.
+Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run.
+1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. Exit 2: print its line to the person word for word and stop. Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
+   Before you act on a failed machine check, or when the person finds that gh's own sign-in report and `doctor`
+   disagree, read `references/doctor.md`.
    Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes nothing and runs nothing: it reads
    the repo's own files for the test and lint commands, the default branch, the remote and CI, prints the permissions
    the loop will ask for (show them to the person in those words before the questions), and ends with the one short
@@ -102,9 +98,9 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
    unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
-   who edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (read `${CLAUDE_SKILL_DIR}/settings.md` now; step 3, the commands; **run each once**
+   who edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
-   level they chose: read `${CLAUDE_SKILL_DIR}/chock.md` now and give the block in step 4. Then report as step 6 says and go back to the stage that called you,
+   level they chose: before you give the block in step 4, read `references/chock.md`. Then report as step 6 says and go back to the stage that called you,
    with no further question: the person's next message is the first intake question.
 
 ## Reference path: a case the script does not take
@@ -112,20 +108,24 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
 they name. Then take steps 1 to 6 in order.
 
 ## 1. The repo
-Read `${CLAUDE_SKILL_DIR}/reference.md` now (steps 1 and 2: the repo, GitHub access, folder mode, where the specs go).
+- With `--new` or a template: before you create the repo, read `references/new-repo.md`.
+- Otherwise: before you touch the current repo or GitHub, read `references/current-repo.md`.
+- Not a git repository, or no commit yet: before you do anything in it, read `references/no-git.md`.
+- The person takes *folder mode*: before you record it, read `references/folder-mode-setup.md`.
 
 ## 2. Where the specs go
-Nothing of the loop is written into the production repo. The steps are in `reference.md` (read at step 1).
+Before you set or ask for a specs repo, read `references/existing-specs.md`.
 
 ## 3. Settings
-Read `${CLAUDE_SKILL_DIR}/settings.md` now, then write the settings file. **Run each command once** and record only
-commands that work.
+Before you write the settings file, read `references/settings.md`. **Run each command once** and record only commands
+that work.
 
 ## 4. Guardrails (Chock)
-Read `guardrails.md` (rules skill) and `${CLAUDE_SKILL_DIR}/chock.md` now: check both levels, offer at most once.
+Before you check a level or offer one (at most once), read `guardrails.md` (rules skill) and `references/chock.md`.
 
 ## 5. Git hooks (recommended; only with the person's yes)
-Read `${CLAUDE_SKILL_DIR}/git-hooks.md` now.
+Only if the hooks are not installed: before you show or install them, read `gate-layers.md` (rules skill, the gate's
+known limits) and `references/git-hooks.md`.
 
 ## 6. Commit and report
 **Identity first.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" identity` in the production repo.
