@@ -73,6 +73,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows: the small path passes its test walk on GitHub's Windows machines, with stand-ins for `gh` and the agents (0.3.148, 2026-12-23: 2 of 9,341 tests failed there, both project mode); nobody has used the small path there yet. Projects (`idea-to-pr`) and `--full` are not supported on native Windows yet: 2 of their tests are still red there. Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows: the small path passes its test walk on GitHub's Windows machines, with stand-ins for `gh` and the agents (0.3.148, 2026-12-23: 8,434 of the 8,436 tests that run there pass; 903 more are skipped on Windows, most because they use POSIX shell scripts or signals); nobody has used the small path there yet. Projects (`idea-to-pr`) and `--full` are not supported on native Windows yet: 2 of their tests are still red there. Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)
