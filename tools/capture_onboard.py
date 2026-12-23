@@ -98,8 +98,10 @@ def gate_refusal(command):
 
 def masked(text):
     """Return text as compared between machines: the platform, interpreter and git lines blanked whole (their words
-    and states differ on Windows and macOS), version numbers blanked, and the folder separator made a slash."""
+    and states differ on Windows and macOS), a passing shell line (Windows only) dropped, version numbers blanked, and
+    the folder separator made a slash."""
     text = re.sub(r"^(doctor: )\w+(: (?:platform|interpreter|git): ).*$", r"\1*\2X", text, flags=re.M)
+    text = re.sub(r"^doctor: pass: shell: .*\n", "", text, flags=re.M)  # a line doctor prints on Windows only
     return VERSION.sub("N", text.replace("\\", "/"))
 
 

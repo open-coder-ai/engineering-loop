@@ -150,7 +150,8 @@ class Helper(RepoCase):
     def test_a_signal_death_exits_128_plus_the_signal_and_a_plain_exit_is_kept(self):
         log = self.spec_log("T03/kill.log")
         code, _, err = self.run_logged(log, EXE, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)")
-        self.assertEqual(code, 143, err)
+        # Windows has no signal death: os.kill ends the process with the signal's number as its code
+        self.assertEqual(code, int(signal.SIGTERM) if os.name == "nt" else 143, err)
         code, _, err = self.run_logged(self.spec_log("T04/ok.log"), EXE, "-c", "raise SystemExit(5)")
         self.assertEqual(code, 5, err)
 

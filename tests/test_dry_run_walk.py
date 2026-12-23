@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, bashed, mark_reported, run_script, write
+from helpers import BASH, SCRIPTS, bashed, mark_reported, run_script, write
 from test_dry_run import PLAN, SPEC, TEST, VERIFY
 
 PY = "python3"
@@ -58,7 +58,7 @@ class Session(unittest.TestCase):
     def shell(self, step, command, cwd=None):
         """A Bash call: the hook, then the command itself."""
         self.allowed(step, command)
-        done = subprocess.run(["bash", "-c", command], cwd=cwd or self.production, capture_output=True, text=True,
+        done = subprocess.run([BASH, "-c", command], cwd=cwd or self.production, capture_output=True, text=True,
                               check=False, env={**os.environ, **self.env})
         self.note(step, done.returncode == 0, done.stdout + done.stderr)
         return done.stdout

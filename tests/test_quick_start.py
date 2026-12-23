@@ -128,7 +128,7 @@ class TheOneCommandRuns(unittest.TestCase):
         (line,) = self.readme_lines("onboard.py doctor")
         code, said = self.run_shown(line)
         self.assertEqual(code, 0, said)
-        self.assertEqual(len(re.findall(r"^doctor: pass: ", said, re.M)), 7, said)
+        self.assertEqual(len(re.findall(r"^doctor: pass: ", said, re.M)), 7 + (os.name == "nt"), said)  # Windows adds the shell line
         self.assertEqual(os.listdir(self.project), [])
 
     def test_the_command_names_every_flag_the_setup_message_answers(self):

@@ -12,7 +12,7 @@ from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, run_script, write
 import test_quick_path as pieces
-from helpers import stand_in
+from helpers import exe_stand_in, stand_in
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
@@ -89,7 +89,9 @@ class Walk(RepoCase):
         self.addCleanup(home.cleanup)
         self.home = home.name
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
-        stand_in(fake_gh(self, self.env), "gh", GH)
+        tools = fake_gh(self, self.env)
+        stand_in(tools, "gh", GH)
+        exe_stand_in(tools, "gh")  # the printed `gh` commands and the scripts start it by the bare name
         for repo in (self.repo, self.specs):
             self.git("config", "user.name", "Pat", repo=repo)  # the person who approves
             self.git("config", "user.email", "test@example.com", repo=repo)

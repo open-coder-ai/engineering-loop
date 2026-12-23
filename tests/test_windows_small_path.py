@@ -41,6 +41,8 @@ def bytes_run(script, args, data, env):
                           env={**os.environ, **env}, check=False)
     return done.returncode, done.stdout, done.stderr.decode("utf-8", "replace")
 
+PYTHON3 = "python3.exe" if os.name == "nt" else "python3"  # Windows finds a program only with its suffix
+
 
 class Console(unittest.TestCase):
     """F3: the console code page decides neither what is read nor whether a line can be printed."""
@@ -180,15 +182,15 @@ class Lookup(unittest.TestCase):
             os.remove(os.path.join(self.tools, name))
 
     def test_the_one_found_is_started_by_its_full_path_and_named_by_its_word(self):
-        self.plant(self.project, "python3")
-        self.plant(self.tools, "python3")
+        self.plant(self.project, PYTHON3)
+        self.plant(self.tools, PYTHON3)
         path = os.pathsep.join([".", self.tools])
-        self.assertEqual(self.started(path), [os.path.join(self.tools, "python3")])
+        self.assertEqual(self.started(path), [os.path.join(self.tools, PYTHON3)])
         with mock.patch.dict(os.environ, {"PATH": path}):
             self.assertEqual(interpreter.command(), "python3")
 
     def test_the_python_already_running_is_not_started_again(self):
-        os.symlink(sys.executable, os.path.join(self.tools, "python3"))
+        os.symlink(sys.executable, os.path.join(self.tools, PYTHON3))
         self.assertEqual(self.started(self.tools), [])
         with mock.patch.dict(os.environ, {"PATH": self.tools}), \
                 mock.patch.object(interpreter.subprocess, "run", side_effect=AssertionError("started")):

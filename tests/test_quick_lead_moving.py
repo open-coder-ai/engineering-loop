@@ -1,5 +1,6 @@
 """The default branch moves during a quick run: only what origin's default branch holds leaves the run's diff."""
 import os
+import shlex
 import tempfile
 import unittest
 
@@ -43,7 +44,7 @@ class Moving(Walk):
         self.verified(spec)
         create = self.open_pr()
         self.assertIn("gh pr create", create)
-        code, said = self.shell("python3 " + os.path.join(SCRIPTS, "loop_gate.py") + " check pr")
+        code, said = self.shell(f"python3 {shlex.quote(os.path.join(SCRIPTS, 'loop_gate.py'))} check pr")
         self.assertEqual(code, 0, said)
 
     def test_a_clean_merge_into_a_file_of_the_run_is_no_change_to_review(self):

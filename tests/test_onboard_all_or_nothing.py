@@ -12,6 +12,7 @@ import test_onboard
 import test_onboard_es3
 
 sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 import onboard
 import onboard_make
 import onboard_remote
@@ -52,15 +53,15 @@ class SpecsPushFails(Base):
         self.assertIn("Initial commit", self.git(project, "log", "--format=%s", "-1", "HEAD"))
         self.assertIn("proj-specs", said)
         self.assertIn("octo/proj", said)
-        self.assertIn(f"git -C {os.path.join(self.top, 'proj-specs')} push -u origin HEAD", said)
+        self.assertIn(f"git -C {interpreter.path_word(os.path.join(self.top, 'proj-specs'))} push -u origin HEAD", said)
         self.assertNotIn("all of it was removed", said)
 
     def test_when_both_pushes_fail_the_message_names_both_repositories_and_both_commands(self):
         self.fake_gh()
         code, said = self.main(*self.both, fail_push=[os.path.join(self.top, "proj-specs"), self.project])
         self.assertEqual(code, 1, said)
-        self.assertIn(f"git -C {os.path.join(self.top, 'proj-specs')} push -u origin HEAD", said)
-        self.assertIn(f"git -C {self.project} push -u origin HEAD", said)
+        self.assertIn(f"git -C {interpreter.path_word(os.path.join(self.top, 'proj-specs'))} push -u origin HEAD", said)
+        self.assertIn(f"git -C {interpreter.path_word(self.project)} push -u origin HEAD", said)
         self.assertIn("octo/proj", said)
         self.assertIn("proj-specs", said)
 

@@ -84,7 +84,7 @@ class Run(Walk):
         body = read(body_file(create))
         self.assertIn("R1", body)
         self.assertIn("**pass**", body)
-        code, said = self.shell("python3 " + os.path.join(SCRIPTS, "loop_gate.py") + " check pr")
+        code, said = self.shell(f"python3 {shlex.quote(os.path.join(SCRIPTS, 'loop_gate.py'))} check pr")
         self.assertEqual(code, 0, said)
 
         out = self.run_line(create, "gh pr create")
