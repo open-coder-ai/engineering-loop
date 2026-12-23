@@ -3,6 +3,8 @@ import os
 import re
 import unittest
 
+from helpers import skill_text
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 
@@ -58,7 +60,7 @@ class RootCauseBeforeAFix(unittest.TestCase):
         self.assertIn("## Routes to [the row of the table in build, \"When a task keeps failing\", and why]", text)
 
     def test_verify_hands_the_planner_the_failing_output(self):
-        text = read("verify", "SKILL.md")
+        text = re.sub(r"\s+", " ", skill_text("verify"))
         self.assertIn("the planner agent is also given each failed requirement's failing output and the line it "
                       "cites, so the fix task's approach names the cause;", text)
 

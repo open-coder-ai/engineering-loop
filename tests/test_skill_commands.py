@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unittest
 import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+from helpers import skill_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -521,7 +522,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def text(self, stage):
         """Return a skill's text with its whitespace collapsed."""
-        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+        return " ".join(skill_text(stage).split())
 
     def test_the_specs_repo_is_staged_by_file_never_as_a_project_or_everything(self):
         rules = self.text("rules")
@@ -687,7 +688,7 @@ class StepOneFixes(unittest.TestCase):
 
     def text(self, stage):
         """Return a stage's SKILL.md with its whitespace collapsed."""
-        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+        return " ".join(skill_text(stage).split())
 
     def test_setup_tests_github_with_an_api_call_and_never_with_auth_status(self):
         text = self.text("setup")
@@ -712,7 +713,7 @@ class StepOneFixes(unittest.TestCase):
         self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
-        verify = self.text("verify") + " " + " ".join(read(os.path.join(SKILLS, "verify", "check-record.md")).split())
+        verify = self.text("verify")
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertNotIn("Run the full suite yourself.", verify)
         self.assertEqual(verify.count("re-run the full suite once yourself"), 1)
@@ -859,7 +860,7 @@ class SaveFromFileText(unittest.TestCase):
         self.assertNotIn("the reply as a whole on stdin", rule)
 
     def test_verify_step_5a_saves_the_evidence_through_a_written_file(self):
-        text = " ".join(read(os.path.join(SKILLS, "verify", "SKILL.md")).split())
+        text = " ".join(skill_text("verify").split())
         step = text[text.index("5a. **Diff evidence.**"):text.index("With `0 items listed`")]
         self.assertIn("with the Write tool", step)
         self.assertIn("save-evidence [spec-folder] --file", step)

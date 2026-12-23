@@ -82,6 +82,7 @@ PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "proj
 
 def fill(text, shape, skill):
     """Return a command with ${CLAUDE_SKILL_DIR} and each [placeholder] swapped for a realistic value."""
+    text = text.replace("[plugin scripts path]", "${CLAUDE_SKILL_DIR}/../../scripts")
     text = text.replace("${CLAUDE_SKILL_DIR}", f"{shape['root']}/skills/{skill}")
     inner = re.compile(r"\[([^\[\]]*)\]")
     while inner.search(text):

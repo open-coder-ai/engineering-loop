@@ -4,6 +4,7 @@ import re
 import unittest
 
 from guard_fixtures import ALL, AWS, GitCase
+from helpers import skill_text
 from test_skill_commands import SKILLS, read
 
 STEPS = (("build", "5a. **Guard scan.**", "--repo . --base [base]", "(step 7)"),
@@ -14,12 +15,9 @@ ROW = r"starts `{}`"
 
 def step(name, marker):
     """Return the skill's guard scan step as one line of text."""
-    text = read(os.path.join(SKILLS, name, "SKILL.md"))
+    text = skill_text(name)
     start = text.index(marker)
-    found = " ".join(re.split(r"\n\d+[a-z]?\. \*\*", text[start:], maxsplit=1)[0].split())
-    if "`guard-scan.md`" in found:  # verify's step names the file that holds it
-        found = " ".join(read(os.path.join(SKILLS, name, "guard-scan.md")).split())
-    return found
+    return " ".join(re.split(r"\n\d+[a-z]?\. \*\*", text[start:], maxsplit=1)[0].split())
 
 
 def sentences(text):

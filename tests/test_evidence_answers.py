@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, skill_text, write
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
@@ -18,6 +18,8 @@ FINDINGS = ".run/handoff/branch/findings-evidence.md"
 
 def read(*parts):
     """Return the text of a file under the skills folder, line breaks folded to single spaces."""
+    if parts == ("verify", "SKILL.md"):
+        return re.sub(r"\s+", " ", skill_text("verify"))
     with open(os.path.join(SKILLS, *parts), encoding="utf-8") as handle:
         return re.sub(r"\s+", " ", handle.read())
 

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, review_plan, run_script, write
+from helpers import SCRIPTS, review_plan, run_script, skill_text, write
 
 sys.path.insert(0, SCRIPTS)
 import check_size
@@ -238,7 +238,7 @@ class SkillText(unittest.TestCase):
         self.assertIn("a copy is refused", text("plan", "agents", "planner-agent.md"))
         self.assertIn("by ID only, and no ID the spec does not have", text("plan", "agents", "plan-reviewer-agent.md"))
         self.assertIn("`-` in the wording column", text("verify", "agents", "verifier-agent.md"))
-        self.assertIn("`-` in its wording column", text("verify", "SKILL.md"))
+        self.assertIn("`-` in its wording column", skill_text("verify"))
         self.assertIn("write `-` in the second column", text("rules", "templates", "verify.md"))
 
     def test_no_critic_or_challenger_round_follows_a_round_with_no_blocking_finding(self):
