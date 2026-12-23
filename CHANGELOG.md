@@ -9,6 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.151.
+
+- A small change that the request asks for no longer takes the full path: a public interface now means that something
+  outside the repository would break, and the brief says what would look different on a `Compatibility:` line.
+- Quick setup writes all four models, so going on to the full path asks for none again.
+
 Version 0.3.150.
 
 - The plugin's README shows the overview and guardrails figures as SVG with real text at real size.
