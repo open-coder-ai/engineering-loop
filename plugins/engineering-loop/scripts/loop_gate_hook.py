@@ -14,7 +14,10 @@ import gate_trust
 import gate_unread
 import gate_values
 import loop_paths
-from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, phase, spent_line, within
+from gate_base import (
+    CLOCK, TIMEOUT_ADVICE, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, late_note, more_time, phase, spent_note,
+    within,
+)
 from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
@@ -27,25 +30,20 @@ from loop_gate_judge import Judge
 from loop_md import stdin_text
 
 
-TIMEOUT_ADVICE = ("Do not send this command again: the same command takes the same time. Write the text it carries "
-                  "(a heredoc body or a long argument) to a file with the Write tool and pass the file (a path, or "
-                  "stdin from it with <), or split the command into shorter ones.")
+SPLIT_SECONDS, PERSON_SECONDS, UNLINKED_SECONDS = 2, 3, 3  # each cheap check's own, after the hook's time is used
 
 
-def spent_note():
-    """Return the words that say where the hook's time went, for a timeout refusal (empty when nothing was counted)."""
-    line = spent_line()
-    return f" Where the hook's {HOOK_BUDGET} s went: {line}." if line else ""
-
-
-def late_note():
-    """Return the words for a refusal where one question ran into its own limit and the hook's time is not spent, else
-    "": sending the command again may then answer."""
-    late, deadline = CLOCK["late"], CLOCK["deadline"]
-    if not late or deadline is None or time.monotonic() >= deadline:
-        return ""
-    return (f"One question the gate asked did not answer in time ({late}), so it could not finish checking. Try the "
-            "command once more; if it stays so, run the question yourself and see why.")
+def still_asked(payload, tool, command, repo):
+    """The later, cheap checks after a judging that failed where the loop does not judge: the failure itself is a pass
+    there, and these still have their say."""
+    reason = ""
+    if tool in (None, "Bash"):
+        with more_time(PERSON_SECONDS), phase("checking a person's step"):
+            reason = person_step_answer(payload, command, repo)
+    if not reason and tool in (None, "Bash", "Monitor"):
+        with more_time(UNLINKED_SECONDS):
+            reason = unlinked_refusal(command, repo)
+    return reason
 
 
 def judge(command, cwd):
@@ -143,7 +141,7 @@ def hook_event_judged(payload=None):
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
         return 0
-    reason, timed_out = "", False
+    reason, timed_out, unjudged = "", False, False
     try:
         with within(HOOK_BUDGET):
             with phase("counting the call"):
@@ -185,28 +183,30 @@ def hook_event_judged(payload=None):
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
                 missing = isinstance(error, gate_has_project.AddOnMissing)  # never a reason to let a call through
                 must = guarded or missing or isinstance(error, (RecursionError, MemoryError))
-                if tool not in FILE_TOOLS and not (must or watching_command(command, repo)):
-                    return 0
-                reason = f"Engineering loop: refused. {error}" if missing else (
+                with more_time(SPLIT_SECONDS):  # a spent clock must not read as "a folder the loop judges"
+                    unjudged = tool not in FILE_TOOLS and not (must or watching_command(command, repo))
+                reason = "" if unjudged else f"Engineering loop: refused. {error}" if missing else (
                     "Engineering loop: refused. The gate could not finish checking this command "
                     f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
-                    "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
+                    "it refuses. " + (TIMEOUT_ADVICE + spent_note(HOOK_BUDGET) if CLOCK["expired"] else
                                       "Run it again, or ask a person."))
                 if not missing and late_note():
                     reason = f"Engineering loop: refused. {late_note()}"
                 timed_out = bool(CLOCK["expired"])
             gate_bootstrap.ACTIVE["facts"] = None
-            if not reason and tool in (None, "Bash"):
+            if unjudged:
+                reason = still_asked(payload, tool, command, repo)
+            if not (unjudged or reason) and tool in (None, "Bash"):
                 with phase("checking a person's step"):
                     reason = person_step_answer(payload, command, repo)
-            if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
+            if not (unjudged or reason) and CLOCK["expired"]:  # a question out of time is no answer to allow on
                 reason = "Engineering loop: refused. " + (late_note() or (
                     "The gate ran out of time while it checked this command. Where the loop judges commits, what it "
-                    "cannot check it refuses. " + TIMEOUT_ADVICE + spent_note()))
+                    "cannot check it refuses. " + TIMEOUT_ADVICE + spent_note(HOOK_BUDGET)))
                 timed_out = True
-            if not reason and not guarded and tool in (None, "Bash", "Monitor"):
+            if not (unjudged or reason) and not guarded and tool in (None, "Bash", "Monitor"):
                 reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for
-            if not reason and facts:  # the bootstrap push goes to the person's prompt, after every refusal had its say
+            if not (unjudged or reason) and facts:  # the bootstrap push goes to the prompt, after every refusal
                 reason = bootstrap_answer(facts)
     except gate_has_project.AddOnMissing as error:
         reason = f"Engineering loop: refused. {error}"
@@ -214,7 +214,7 @@ def hook_event_judged(payload=None):
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
         refuse(reason, repo, payload, ["timeout"] if timed_out else gate_seen.rule_ids(reason) or ["gate-refusal"])
-    elif tool in (None, "Bash"):
+    elif tool in (None, "Bash") and not unjudged:
         late_end(payload, command, repo)
     return 0
 
