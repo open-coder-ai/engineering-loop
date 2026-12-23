@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, skill_text, write
 
 sys.path.insert(0, SCRIPTS)
 import collect_run_summary_agent as agent  # noqa: E402
@@ -422,9 +422,7 @@ class Evidence(Case):
             self.assertIn("0 items listed by the shapes below.", handle.read())
 
     def test_the_skill_names_the_refusal_and_the_empty_file(self):
-        path = os.path.join(os.path.dirname(SCRIPTS), "skills", "verify", "SKILL.md")
-        with open(path, encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
+        text = " ".join(skill_text("verify").split())
         self.assertIn("is refused with nothing written: write an empty file at that path", text)
         self.assertNotIn("is saved as an empty one", text)
 

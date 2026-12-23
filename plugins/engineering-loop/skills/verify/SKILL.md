@@ -6,18 +6,20 @@ argument-hint: "[feature]"
 
 # Engineering loop: verify
 
-Stage 4: a fresh verifier agent proves every requirement in spec.md against the exact commit that will be shipped,
-by running the tests and reading the code, and writes a stamped verify.md.
+For: proving every requirement in spec.md against the exact commit that will be shipped, ending in a stamped verify.md.
+Not for: writing or fixing code (the plan and build stages do that).
 
 ## Musts of this stage
 
 - You are the orchestrator agent. The agents that built the code take no part here.
 - Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 - Everything after step 2's checkout runs in that folder, never in the original checkout. No such checkout: every requirement is "cannot tell", never a pass.
-- A fresh `engineering-loop:verifier-agent`, **in the foreground**, is given nothing from the build but what step 4 lists, and verifies **every** requirement.
+- A fresh `engineering-loop:verifier-agent`, **in the foreground**, is given nothing else from the build (no loop notes, no agent findings), and verifies **every** requirement.
 - Never write or edit the stamp line by hand, and never seal a table you did not get from the verifier.
 - A red suite never passes.
 - Nothing is committed to the production branch after step 1 without verifying again.
+- A non-zero checkout status discards the result: nothing is stamped, the checkout is kept as evidence, verify again.
+- A refused record check goes back to the same verifier agent as a fix round.
 - Any fail, scope finding or `blocking:` guard-scan row goes back to plan. After the second failed cycle stop and report to the person: there is never a third.
 - Never copy an earlier result forward, and never remove evidence of a failure.
 
@@ -28,92 +30,51 @@ by running the tests and reading the code, and writes a stamped verify.md.
 - Mark a requirement pass when no test proves it (pass needs evidence): refused by the gate.
 <!-- never:end -->
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on.
+After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
 ## Steps
 
-Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-packs.md`, `run-log.md` and `evidence.md` now. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
-`conflicted-merge.md`, `verifier-run.md`, `check-record.md` and `guard-scan.md` are in this skill's folder, `${CLAUDE_SKILL_DIR}`.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
+`references/` is in this skill's folder, `${CLAUDE_SKILL_DIR}`.
+
+Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-packs.md`, `run-log.md` and `evidence.md`. Only if this stage is used on its own: before step 1, read the rules skill's `references/specs-repo.md`, "A stage used on its own", to find `[spec-folder]`.
 
 **Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Otherwise read the `verify` section of `folder-mode.md` in the rules skill, and follow it with this stage.
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch (an item: its project branch, `project-mode.md`, Stages in item mode) into the branch with a merge
-   commit (never rebase pushed history). If the merge conflicts, read `conflicted-merge.md` now; a clean merge needs no review. Do not run the suite here: the verifier
-   runs it once in the fresh checkout (step 4). Nothing
-   is committed to the production branch after this step without verifying again.
+   commit (never rebase pushed history). Only if the merge conflicts: before you touch a conflict, read `references/conflicted-merge.md`. A clean merge needs no review. Do not run the suite here: the verifier
+   runs it once in the fresh checkout (step 4).
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
    fresh checkout of the current commit outside the working tree, with none of its staged, unstaged or untracked
-   files, and prints `checkout: [folder]` and `commit: [sha]`. Everything below runs in that folder, never in the
-   original checkout. If the host cannot make it, or it refuses (a submodule, or a symbolic link that leaves the
+   files, and prints `checkout: [folder]` and `commit: [sha]`. If the host cannot make it, or it refuses (a submodule, or a symbolic link that leaves the
    checkout), every requirement is "cannot tell" with that reason, never a pass; give the person the sentence it
    printed.
 3. **Stamp.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" stamp [spec-folder]`. It prints the
-   header line for the current commit, spec.md and the lock file. Never write or edit that line by hand. If the
+   header line for the current commit, spec.md and the lock file. If the
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
-4. **Verify.** Read `verifier-run.md` now: how the verifier runs commands and looks at another repo, and the script
-   paths to give it. Then pick the check packs for the whole branch:
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
-   Put a RUN-LOG line in its prompt (the rules, Run log; `stage=verify agent=verifier-agent`; the hook records the
-   start). Then start
-   `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
+4. **Verify.** Before you pick packs or start the verifier, read `references/verifier-run.md`: the packs command, what the
+   verifier is given, and how it runs commands. Then start `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
    session) never `run_in_background`, never end your turn while it or any other subagent or background command is
    live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify
-   run takes 14 to 29 minutes. Wait for its reply, then go on. Start it
-   with the spec folder's path (it writes `[spec-folder]/verify.md` there, never into the checkout), spec.md,
-   plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
-   sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
-   stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
-   `collect_run_summary.py red-runs [spec-folder]`.
-   When preflight.md has `Repeat new tests: k`, give it k.
-   Give it nothing else from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
-   the spec's wording (verify.md names each requirement by ID only, `-` in its wording column), and runs install, setup and every test command for real in the checkout folder.
-   Test output, logs and its working files go to the spec folder's `.run/`, never into
-   either checkout's tree: run through `--log` they are saved already; anything else it saves with the Write tool, never a shell redirection, `cp` or `rm`, which an item
-   session is not allowed. It runs the program only through a command the project's preflight allows (`python -m [package] [arguments]` when
-   that is listed), never `python` and the path of the package's main file, and never a command the preflight does not
-   list; otherwise it relies on the tests' own runs. A scratch copy (to break a behaviour and see its test go red) is a file the Write tool makes
-   under `build/scratch/` in the checkout folder; it is never removed, `status` lists it as build output, and `clean` removes it with the checkout.
-   Its tests run through the same script with a command that names the copy, which runs only when the preflight
-   allows a command it starts with; for Python: `python "${CLAUDE_SKILL_DIR}/../../scripts/run_in_checkout.py"
-   [checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch`. A fixed suite command
-   (npm's test script, an exact entry point) cannot be pointed at the copy: the verifier records that limit for the
-   requirement instead of running `cd` or the command directly.
-5. **Check it yourself.** When the verifier returns, read `check-record.md` now and do it: the checkout's status, the
+   run takes 14 to 29 minutes. Wait for its reply, then go on.
+5. **Check it yourself.** When the verifier returns, before you use its result, read `references/check-record.md` and do it: the checkout's status, the
    seal and the record check, and your own run of the full suite.
-5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (a RUN-LOG line,
-   `stage=verify`, no `findings=`; Run log, `run-log.md`) with the commit where the branch left the default branch,
-   the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
-   escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
-   missing or unreadable is refused with nothing written: write an empty file at that path with the Write tool, run the
-   command on it (it saves `0 items listed`) and note the missing reply in the run summary; an item the lister left out
-   is not refused. With `0 items listed` go on to step 6. Otherwise start a
-   second `engineering-loop:reviewer-agent` (a RUN-LOG line,
-   `stage=verify findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
-   file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
-   answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
-   reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
-5b. **Guard scan.** Read `guard-scan.md` now and do it before step 6.
+5a. **Diff evidence.** Before you list the evidence, read `references/diff-evidence.md` and do it.
+5b. **Guard scan.** Before step 6, read `references/guard-scan.md` and do it (it says when the scan is skipped).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and go straight on to ship; asking whether to continue is a stop the rules do not allow;
-   - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
-     requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
-     amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
-     none. Then the build stage builds them, then this whole stage again with a **fresh**
-     verifier agent, and record the cycle (step 8). After the second failed cycle stop and report to the person: there is
-     never a third;
+   - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: before you start anyone on the fix, read `references/failed-cycle.md`;
    - "cannot tell" (only a production environment or a person could show it) (with `item.json` it fails the item) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
-6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
+6a. Only with `item.json`: "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
 6b. A spec that adds network requests per page or flow but states no request budget is "cannot tell": it keeps its reason in verify.md and goes in the pull request body under "Not proven by the loop", never as a "fail" or a block.
-7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
+7. Only if Chock is at the repo level: run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, update
-   progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and
+   progress.md for stage verify (the `.run/` entry under Files, the rules skill's `references/specs-repo.md`) with cycle n, the number of this cycle (1, then 2), and
    verification current, and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. After a failure, an
    interruption or a non-zero status, keep the checkout, record its path in progress.md and tell the person where it
-   is: never remove evidence of a failure.
+   is.
 
 **Verifying again.** When the record goes stale (the rules, rule 4), run steps 1 to 8 again with a fresh verifier
-agent. Never copy an earlier result forward.
+agent.

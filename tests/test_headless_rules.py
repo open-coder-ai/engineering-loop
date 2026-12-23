@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, skill_text
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -114,7 +114,7 @@ def skill_commands():
         for span in re.findall(r"(?<!`)`([^`\n]+(?:\n[^`\n]+)*)`(?!`)", text):
             command = re.sub(r"\s+", " ", span).strip()
             if re.match(r"^(?:timeout \d+ )?(?:python3?|git|gh)\b", command):
-                command = re.sub(r"\"?\[plugin scripts path\]/(\w+\.py)\"?",r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', command)
+                command = re.sub(r"\"?\[plugin scripts path\]/(\w+\.py)\"?", r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', command)
                 command = command.replace("${CLAUDE_SKILL_DIR}", f"{ROOT}/skills/{skill}")
                 found.append((relative, command))
     return found
@@ -329,7 +329,7 @@ class RunThreeDenials(unittest.TestCase):
     def test_the_program_is_run_from_the_checkout_in_the_preflight_form(self):
         self.assertTrue(allowed("python -m tally --version", self.rules))
         self.assertFalse(allowed(f"python {CHECKOUT}/tally/__main__.py --version", self.rules))
-        text = " ".join(read("skills", "verify", "SKILL.md").split())
+        text = " ".join(skill_text("verify").split())
         self.assertIn("only through a command the project's preflight allows (`python -m [package] [arguments]` when "
                       "that is listed)", text)
         self.assertIn("never a command the preflight does not list", text)
@@ -350,7 +350,7 @@ class RunThreeDenials(unittest.TestCase):
         self.assertNotRegex(text, r"baseline\.log[^.]{0,40}2>&1")
 
     def test_the_verify_skill_keeps_scratch_in_the_checkout_and_writes_without_cp_or_rm(self):
-        text = " ".join(read("skills", "verify", "SKILL.md").split())
+        text = " ".join(skill_text("verify").split())
         self.assertIn("never a shell redirection, `cp` or `rm`", text)
         self.assertIn("under `build/scratch/` in the checkout folder; it is never removed", text)
         self.assertIn("`clean` removes it with the checkout", text)
