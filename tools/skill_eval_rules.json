@@ -340,33 +340,33 @@
      },
      {
       "file": "kimi.plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": ".claude-plugin/plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": ".codex-plugin/plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": ".cursor-plugin/plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": ".devin-plugin/plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": ".factory-plugin/plugin.json",
-      "old": "agents build on one branch under enforced guardrails, and a person merges.",
-      "new": "agents build on one branch under enforced guardrails."
+      "old": "approve a short brief, merge one pull request.",
+      "new": "approve a short brief, get one pull request."
      },
      {
       "file": "skills/ship/SKILL.md",
