@@ -15,7 +15,7 @@ You do not need to write Python to make a real difference here:
 - **Docs.** Clarify a confusing section of a README or a skill, or fix a typo.
 - **A new check script or check pack.** One check that is exact enough to be a script, with its tests.
   A new refusal must name its class (A, a security boundary; B, an honest-mistake guard; C, bookkeeping) and its
-  layer, as "The bar for a new refusal" in [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md)
+  layer, as "The bar for a new refusal" in [`docs/gate-layers.md`](docs/gate-layers.md#the-bar-for-a-new-refusal)
   says: a B or C proposal is instruction text, not code.
 - **Review.** Read someone else's change, or their run report, and say whether it holds.
 
@@ -67,7 +67,7 @@ manifests that are generated from the Claude Code one. Never edit a generated ma
   Never delete or skip a failing test to get green: fix the code.
 - **Claims do not overstate.** What the README says was tested is what was tested. A best-effort check is labelled
   best-effort, and a change that alters what the gate refuses updates the known limits in
-  [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md) in the same PR.
+  [`docs/gate-layers.md`](docs/gate-layers.md) in the same PR.
 - **No private data** in a commit, a file or a PR body: no home paths, no session links, no tokens.
 
 ## Branch and pull request workflow

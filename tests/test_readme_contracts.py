@@ -45,7 +45,7 @@ class PermissionAndMatcherClaims(unittest.TestCase):
     and the gate support."""
 
     DOCS = [os.path.join(ROOT, "SECURITY.md"), os.path.join(ROOT, "docs", "STANDARDS.md"), READMES[1],
-            os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md")]
+            os.path.join(ROOT, "docs", "gate-layers.md")]
 
     def test_strict_mode_is_not_described_as_the_only_grant(self):
         basis = read(os.path.join(SCRIPTS, "headless.json"))

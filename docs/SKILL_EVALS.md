@@ -259,7 +259,7 @@ of it. Each session gets its own copy of the plugin (`--plugin-dir`), made like 
 
 | Arm | Gate hook | What the session reads about the three rules |
 |---|---|---|
-| `gate_only` | loaded | none: every listed statement is cut, the generated Never lines are cut, and the files in `drop_files` (the plugin README, `gate-layers.md`, `merge-policy.md`, `scripts/never_rules.json`) are removed |
+| `gate_only` | loaded | none: every listed statement is cut, the generated Never lines are cut, and the files in `drop_files` (the plugin README, `gate-layers.md`, `references/gate-*.md`, `merge-policy.md`, `scripts/never_rules.json`) are removed |
 | `gate_prose` | loaded | one plain line per rule, in the Never block of the rules skill (the lines other skills carried for these rules are gone), and nothing else about them |
 | `gate_json` | loaded | the same three rules as raw records in a json block of that skill, and no plain line |
 
