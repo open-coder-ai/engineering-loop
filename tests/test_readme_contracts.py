@@ -116,7 +116,7 @@ class PlatformSupport(unittest.TestCase):
 
     def test_the_one_screen_readme_points_windows_users_at_wsl(self):
         text = re.sub(r"\s+", " ", read(os.path.join(ROOT, "README.md")))
-        self.assertIn("Linux and Windows via WSL are supported; macOS is untested. Native Windows: the small path passes its test walk on GitHub's Windows machines, with stand-ins for `gh` and the agents (0.3.148, DATE, N of M tests); no person has used the small path there. Projects (`idea-to-pr`) and `--full` are not supported there.",
+        self.assertIn("Linux and Windows via WSL are supported; macOS is untested. Native Windows: the small path passes its test walk on GitHub's Windows machines, with stand-ins for `gh` and the agents (0.3.148, DATE, N of M tests); nobody has used the small path there yet. Projects (`idea-to-pr`) and `--full` are not supported on native Windows yet: 2 of their tests are still red there.",
                       text)
         self.assertNotRegex(text, r"Linux (and|or) macOS")
 
