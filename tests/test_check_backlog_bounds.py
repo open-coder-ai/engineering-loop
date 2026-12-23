@@ -426,6 +426,8 @@ def sparse_truncate(path, size):
 
 
 MB = 2 ** 20
+# past the hash cap; on Windows only just, so a file NTFS did not keep sparse cannot fill the runner's disk
+HUGE = check_backlog.HASH_CAP + 1 if os.name == "nt" else 2 ** 40
 BIG_FILES = {  # review-217 H1: single files over 2 MB that main approved and verified
     "a 5 MB PNG": {"notes/mock.png": 5 * MB},
     "2 MB and 1 byte": {"notes/x.bin": 2 * MB + 1},
@@ -586,7 +588,7 @@ class Edges(Runs):
     def test_files_past_the_hash_cap_stop_the_walk_without_reading(self):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
-        sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        sparse_truncate(os.path.join(folder, "notes", "huge.bin"), HUGE)
         with self.reads_of(os.path.join(folder, "notes", "huge.bin")) as read:  # work done, on every system
             start = time.monotonic()  # and seconds, which a read the count does not see would still spend
             code, out = self.in_process("approve", folder, "--by", "Ann")
@@ -623,7 +625,7 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/grown.bin", b"")
         path = os.path.join(folder, "notes", "grown.bin")
-        sparse_truncate(path, 2 ** 40)
+        sparse_truncate(path, HUGE)
         entry = next(entry for entry in os.scandir(os.path.dirname(path)) if entry.name == "grown.bin")
         self.assertEqual(entry.stat(follow_symlinks=False).st_size, os.lstat(path).st_size,
                          f"listing {entry.stat(follow_symlinks=False).st_size}, lstat {os.lstat(path).st_size}")

@@ -1,5 +1,6 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
 import atexit
+import hashlib
 import json
 import os
 import pathlib
@@ -269,7 +270,33 @@ EXE_LAUNCHER = r'''class Launcher {
     return child.ExitCode;
   }
 }'''
-BUILT = []  # the one compiled launcher, once per process
+BUILT = []  # the compiled launcher this process uses
+
+
+def compiled_launcher():
+    """Return the launcher's .exe. On a hosted runner it is compiled once per job and kept in RUNNER_TEMP, which the
+    job's end removes: the test processes share it, so they do not all start a compiler at once. Elsewhere it is once
+    per process."""
+    code = EXE_LAUNCHER.replace("__PYTHON__", sys.executable)
+    shared = os.environ.get("RUNNER_TEMP")
+    final = shared and os.path.join(shared, f"el-launcher-{hashlib.sha256(code.encode()).hexdigest()[:16]}.exe")
+    if final and os.path.isfile(final):
+        return final
+    built = tempfile.mkdtemp(prefix="el-launcher-", dir=shared or None)
+    atexit.register(shutil.rmtree, built, True)
+    source, exe = os.path.join(built, "launcher.cs"), os.path.join(built, "launcher.exe")
+    with open(source, "w", encoding="utf-8") as handle:
+        handle.write(code)
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -Path '{source}' -OutputType "
+                    f"ConsoleApplication -OutputAssembly '{exe}'"], check=True, timeout=120)
+    if not final:
+        return exe
+    try:
+        os.rename(exe, final)  # whole or not at all; on Windows it never replaces one another process put there
+    except OSError:
+        if not os.path.isfile(final):
+            raise
+    return final
 
 
 def exe_stand_in(folder, name):
@@ -278,14 +305,7 @@ def exe_stand_in(folder, name):
     if os.name != "nt":
         return
     if not BUILT:
-        built = tempfile.mkdtemp(prefix="el-launcher-")
-        atexit.register(shutil.rmtree, built, True)
-        source, exe = os.path.join(built, "launcher.cs"), os.path.join(built, "launcher.exe")
-        with open(source, "w", encoding="utf-8") as handle:
-            handle.write(EXE_LAUNCHER.replace("__PYTHON__", sys.executable))
-        subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -Path '{source}' -OutputType "
-                        f"ConsoleApplication -OutputAssembly '{exe}'"], check=True, timeout=120)
-        BUILT.append(exe)
+        BUILT.append(compiled_launcher())
     shutil.copy(BUILT[0], os.path.join(folder, name + ".exe"))
 
 
