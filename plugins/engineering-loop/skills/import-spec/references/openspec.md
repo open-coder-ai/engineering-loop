@@ -22,7 +22,7 @@
 - **Items, from `tasks.md`:** each `## ` group with checkbox tasks (leading numbers like `1.2` removed) is an item
   titled by the group (number removed; the change name when the tasks have no group), goal `[title]: every task of this
   group is done.`, `Must` the task texts, size the task count. It proves each requirement whose name shares a word of
-  four letters or more with the group's title and tasks. Over 6 tasks: rule 11 and ask `W[nnn] has [n] tasks, over the
+  four letters or more with the group's title and tasks. Over 6 tasks: rule 14 and ask `W[nnn] has [n] tasks, over the
   limit of 6: split it`. No `tasks.md` or no tasks: ask `tasks.md is missing or lists no task: one item per
   requirement, sized by its number of Must lines`, and make one item per requirement: title its name, goal its text,
   `Must` its scenarios (the name when none), proving that requirement.
