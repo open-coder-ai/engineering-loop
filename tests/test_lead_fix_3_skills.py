@@ -27,10 +27,10 @@ def between(text, start, end):
     return text.split(start, 1)[1].split(end, 1)[0]
 
 
-LEAD = text_of("project-lead/SKILL.md")
+LEAD = text_of("project-lead/references/stops.md")  # read before anything is done about an exit 1
 FAILED = between(LEAD, "- exit 1 with the item failed", "- exit 1 with the feature parked because the project branch moved")
-STOPS = between(LEAD, "- exit 1, a stop it names.", "- exit 2: refused.")
-NEXT = between(LEAD, "- When project_run.py or project_step.py exits 1 or 2", "Overlaps (a split only")
+STOPS = between(LEAD, "- exit 1, a stop it names.", "- When project_run.py or project_step.py exits 1 or 2")
+NEXT = LEAD.split("- When project_run.py or project_step.py exits 1 or 2", 1)[1]
 
 
 class ParkedRetry(unittest.TestCase):
@@ -65,7 +65,8 @@ class NextCommand(unittest.TestCase):
         """Control: the person's steps and the unchanged hand-over stay."""
         self.assertIn("Pass the command to the person unchanged.", NEXT)
         self.assertIn("It writes next-command.json", NEXT)
-        self.assertIn("`project_run.py` `accept`", NEXT)
+        self.assertIn("stands in the skill's musts", NEXT)
+        self.assertIn("`project_run.py` `accept`", text_of("project-lead/SKILL.md"))
 
 
 class BranchReviewSave(unittest.TestCase):

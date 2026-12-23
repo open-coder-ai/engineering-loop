@@ -156,8 +156,9 @@ class LeadTextMatchesTheCode(unittest.TestCase):
     def test_the_overlap_fetch_is_the_named_exception_to_run_nothing_else(self):
         text = read("project-lead", "SKILL.md")
         self.assertIn("run `git fetch origin` in the production repo", text)
-        self.assertIn("run nothing else in the production or specs repo while a `run` is going, except the overlap "
-                      "check's `git fetch origin` below", text)
+        self.assertIn("run nothing else in the production or specs repo while a `run` is going, except "
+                      "`project_step.py tip` (step 2; it takes the project lock) and the overlap check's "
+                      "`git fetch origin` below", text)
         self.assertIn("is unmeasured", text)  # whether two fetches collide was not measured, and the text says so
 
     def test_a_deleted_status_file_is_a_refusal_and_the_skill_calls_it_one(self):

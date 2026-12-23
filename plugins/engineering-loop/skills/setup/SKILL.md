@@ -23,8 +23,8 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 
 **Only a person**
 - **Merges into the default branch.** Merge policy: pr-only, always, for a new settings file: the loop stops at an
-  open, verified pull request. Never write or offer auto. An existing file keeps what it says; only a person merges
-  whatever it says.
+  open, verified pull request. Never write or offer auto. An existing file keeps what it says; only a person merges into the default branch,
+  whatever the line says.
 - **Changes what is enforced** (Chock). You never push Chock. Do not unset the agent marker to get round a refusal.
   What you may run: `chock status`, `chock check`, `chock doctor` and `chock sync --check`. Arming a clone is the
   person's; an item session never does it.
@@ -65,7 +65,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
    default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
    conventional commit subjects, 80 agent runs, a cap of 5000000 tokens, a local
    specs repo). Ask only what that last line names (always the four models, never defaulted), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
-   `detect`, to see the result). Item 2 is the full list, for a case `detect` does not cover.
+   `detect`, to see the result). Item 2 is the full list.
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (as `status`'s
    `remote:` line allows: with gh signed in, recommend **a private GitHub repo `<owner>/<project>-specs` made with gh**;
    else a clone with an ssh remote; `--remote local`, no remote, only as the labelled offline choice, good for one direct
@@ -78,7 +78,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
    budget per run, its default shown (80 agent runs, a cap of 5000000 tokens); Chock guardrails (recommended: none to start, or
    repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
    not a git repository, `git init` (recommended: yes); and, only when `idea-to-pr` started setup (a project intake),
-   which split this work belongs to, with `release-1` as the recommended answer (`idea-to-pr` step 0; never asked again;
+   which split this work belongs to, with `release-1` as the recommended answer (`idea-to-pr` step 0; never again;
    `run` has no split and leaves it out).
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
@@ -93,7 +93,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
    person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
-   unit, integration, end-to-end, lint, run locally, CI): that line is for you: the person edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
+   unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: before you give the block in step 4, read `references/chock.md`. Then report as step 6 says and go back to the stage that called you,
    with no further question.

@@ -155,12 +155,11 @@ class Permissions(unittest.TestCase):
 
 
 class Refusals(unittest.TestCase):
-    """A refusal sends the reader to one entry of the gate file."""
+    """A refusal sends the reader to the gate's index."""
 
-    def test_build_and_ship_say_the_refusal_text_first_and_search_the_gate_file(self):
+    def test_build_and_ship_open_the_gate_index_on_a_refusal(self):
         for stage in ("build", "ship"):
-            self.assertIn("search `gate-layers.md`" if stage == "build" else "search the file for the refusal's first words",
-                          flat(stage))
+            self.assertIn("If the gate refuses, open `gate-layers.md` (rules skill)", flat(stage))
 
 
 if __name__ == "__main__":

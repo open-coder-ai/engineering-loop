@@ -20,8 +20,8 @@ Input: $ARGUMENTS
 - The person's steps are: read and approve
   the split and its features (the prompt), approve a park (the prompt), and open and merge the final pull request; for a fault, lifting a stop and clearing a killed run's launch; for a split, `accept`, `reopen`, `ship`,
   and for a started split `amend`, `amend --cancel` and `resume --approval HASH` (each at the app's permission prompt).
-- You push to the default branch once only, step 7's bootstrap of a new repository, before any split of the project is
-  approved; any other such push stays refused.
+- The one push to the default branch you run, step 7's bootstrap of a new repository, is allowed only before any split
+  of the project is approved; any other push to the default branch stays refused.
 - Never run `approve` in a permission mode that does not prompt (the gate refuses it there) and never with an agent
   marker unset; a refusal is reported, not worked around. Never set an environment variable to get past a check.
 - Any edit to the folder after approval needs a new approval (`project-mode.md`).
@@ -121,7 +121,7 @@ the templates'. Ask in batches, one recommendation with every question; an answe
 6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its features; with a design, one
    per screen, tied to the features that build it.
 
-Steps 7 to 11: Read the step's file (table above) first. These are its commands.
+Steps 7 to 11: read the step's file first. Commands:
 
 7. **Repository, then features.** `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [specs repo]/[project]/[split]`, then for
    each feature `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`.

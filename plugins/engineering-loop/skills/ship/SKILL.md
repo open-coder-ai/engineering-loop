@@ -6,7 +6,7 @@ argument-hint: "[feature] [--pr-only]"
 
 # Engineering loop: ship
 
-Ship a verified branch to a person. Not for an unverified one: run the verify stage first.
+Ship a verified branch to a person. Not for an unverified one: run verify first.
 
 ## Musts of this stage
 
@@ -46,7 +46,7 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
 
 1. **Run summary.** Record that this stage ran:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
-   Each CI fix agent is recorded as the rules say, and each CI fix round with `fix-round --stage ship`. Write
+   Record each CI fix agent as the rules say, each CI fix round with `fix-round --stage ship`. Write
    `run-summary.md` in two parts:
    (a) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`. It counts what the
    log holds: the heading, Started and Finished, Questions and Decisions, every stage row, the Models,
@@ -84,7 +84,7 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
    person with what is pending. Only if a check failed: before you act on it, read `references/ci-failure.md`.
    **After every push in this step, step 5 included, watch CI again
    for the new head as above**; the three-round limit counts the rounds of both. At most three rounds.
-   **While the pull request is open** (standalone runs only), do these before step 5 and again whenever a push is next:
+   **While the pull request is open** (standalone runs only; project mode is unchanged), do these before step 5 and again whenever a push is next:
    - **Before every push.** (a) Before any `git fetch` in this step, run `git rev-parse origin/loop/[nnn]-[slug]`
      (layout 1 only, until P8 migrates it; in a split: `git rev-parse origin/loop/[feature]`) and keep that value as the expected remote head. Before each push, compare `git ls-remote origin loop/[nnn]-[slug]`
      with the kept value (layout 1 only; in a split: `git ls-remote origin loop/[feature]`); if they differ, stop and report, and never force. Update the kept value only after your own

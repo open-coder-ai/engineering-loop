@@ -137,6 +137,7 @@ test_safe_git
 test_select_tests
 test_skill_commands
 test_skill_eval
+test_skill_layout
 test_special_git_files
 test_specs_remote
 test_specs_round7
