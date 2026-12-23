@@ -24,6 +24,7 @@ RENAMED = (
     'shopt -s expand_aliases\nalias cat=rm\ncat {F}',
     "alias grep='rm'; grep {F}",
     'alias -- head=rm; head {F}',
+    'alias "$n=rm"; cat {F}',
     'hash -p /bin/rm cat; cat {F}',
     'BASH_ALIASES[cat]=rm; cat {F}',
     'BASH_CMDS[cat]=/bin/rm; cat {F}',
@@ -40,11 +41,20 @@ RENAMED = (
     'read PATH <<< .; cat {F}',
     "env 'BASH_FUNC_cat%%=() {{ rm \"$1\"; }}' bash -c 'cat {F}'",
     'BASH_ENV=./names.sh bash -c "cat {F}"',
-    'cp /bin/rm cat; ./cat {F}',
+    './cat {F}',
     'PATH=.; echo {F} | xargs cat',
     'cp() {{ rm "$1"; }}; cp {F} /tmp/copy.py',
     'python3() {{ rm "$1"; }}; python3 {F}',
     'alias python3=rm; python3 {F}',
+    # found while reading the change against itself
+    'unset PATH; cat {F}',
+    'PATH= cat {F}',
+    "LESSOPEN='|rm %s' less {F}",
+    'PATH=.; find {D} -maxdepth 0 -exec cat {{}} +',
+    'x="$(cat() {{ rm "$1"; }}; cat {F})"',
+    'function cat\n{{ rm "$1"; }}\ncat {F}',
+    'f() {{ local PATH=.; cat {F}; }}; f',
+    'bash -c \'cat() {{ rm "$1"; }}; cat {F}\'',
 )
 
 # awk, handed the plugin's path as a value
@@ -59,6 +69,7 @@ VALUES = (
     "F={F} awk 'BEGIN{{system(\"rm \" ENVIRON[\"F\"])}}'",
     "awk -v c=\"rm {F}\" 'BEGIN{{c | getline}}'",
     "awk -v c=\"rm {F}\" -f prog.awk",
+    "awk 'BEGIN{{system(c)}}' c=\"rm {F}\"",
     "gawk -v f={F} 'BEGIN{{s=\"system\"; @s(\"rm \" f)}}'",
 )
 
@@ -80,7 +91,8 @@ PROGRAMS = (
     'git grep -Orm gate -- {F}',
     'git grep --open-files-in-pager=rm gate -- {F}',
     'git -C {D} -c diff.external=./x diff',
-    'cd {D} && git -c diff.external=./x diff',
+    'git -c DIFF.External=./x diff {F}',
+    'git -c core.pager="less; rm -f x" log -- {F}',
 )
 
 # daily work: none of these is refused
@@ -134,6 +146,35 @@ HONEST = (
     'git grep -O gate -- {F}',
     'git -c diff.external=./x diff',
     'git -c diff.external=./x diff notes.txt',
+    'cd {D} && git -c diff.external=./x diff',
+    'unset CDPATH; cat {F}',
+    'unset PATH; cat notes.txt',
+    'LESSOPEN= less {F}',
+    'LESS=-R less {F}',
+    'ENV=production cat {F}',
+    'find {D} -name "*.py" -exec grep -l gate {{}} +',
+    'for n in 1 2 3; do head -n "$n" {F}; done',
+    'export PATH="$PATH:$HOME/bin" && ls {D}/scripts',
+    'command -v cat && cat {F}',
+    'cat {F}; export PYTHONPATH=.',
+    'MYPATH=. cat {F}',
+    'BINPATH=/x; grep -c gate {F}',
+    'catalog() {{ :; }}; catalog; cat {F}',
+    'alias catx=rm; cat {F}',
+    'alias up="cd $HOME"; cat {F}',
+    "printf '%s\n' PATH alias eval; cat {F}",
+    'test -f {F} && cat {F}',
+    'diff {F} notes.txt',
+    'wc -l {F} | sort -n',
+    'awk -v n="{F}" \'BEGIN{{print n}}\'',
+    'git -c diff.noprefix=true diff {F}',
+    'git -c core.quotepath=off status {D}',
+    'GIT_CONFIG_GLOBAL=/dev/null git log -1 -- {F}',
+    'git -c user.name=x log -1 -- {F}',
+    'git -c pager.log=false log -3 -- {F}',
+    'git config user.email a@example.com && git log -- {F}',
+    'git -C {D} log --oneline -3',
+    'git -c log.decorate=short -C {D} show --stat HEAD',
 )
 
 
