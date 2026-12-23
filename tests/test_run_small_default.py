@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS
 from quick_walk import FEATURE, SKILLS, Walk, read
@@ -31,30 +32,20 @@ class WhichPath(unittest.TestCase):
     def test_project_mode_takes_the_full_path(self):
         self.assertEqual(cases()[0], "`--feature` or `--item` (project mode): the full path, below.")
 
-    def test_the_full_path_is_taken_when_the_person_asks(self):
-        self.assertEqual(cases()[1],
-                         "`--full`, or the message asks for the full path or the full loop: the full path, below.")
+    def test_the_full_path_is_taken_when_the_person_asks_or_nobody_can_approve(self):
+        self.assertEqual(cases()[1], "`--full`, the message asks for the full path or the full loop, or you know no "
+                         "person can answer a permission prompt (the small path needs an approval): the full path, "
+                         "below.")
         self.assertIn("[--quick | --full]", RUN)
 
-    def test_an_unfinished_full_run_is_resumed_on_the_full_path(self):
-        case = cases()[2]
-        self.assertIn("An unfinished run of this request on the full path: resume it, below.", case)
-        self.assertIn('loop_paths.py" show', case)
-        self.assertIn(".run/progress.md", case)
-        self.assertIn(f"`request.md` or `critic-review.json` and no `{quick_record.LEFT}`", case)
+    def test_a_run_on_the_full_path_is_resumed_on_the_full_path(self):
+        self.assertEqual(cases()[2], "The person asks to go on with a run on the full path: resume it, below.")
 
     def test_everything_else_takes_the_small_path_and_reads_only_its_text(self):
         case = cases()[3]
         self.assertIn("Everything else, with `--quick` or without: the small path (the quick path)", case)
         self.assertIn("do not load the rules skill or follow anything below", case)
         self.assertIn("read `${CLAUDE_SKILL_DIR}/../quick/SKILL.md` and follow only it", case)
-
-    def test_only_the_quick_path_writes_the_file_the_resume_case_looks_for(self):
-        for name in ("run", "rules", "spec", "plan", "build", "verify", "ship"):
-            for folder, _, files in os.walk(os.path.join(SKILLS, name)):
-                for file in files:
-                    if (name, file) != ("run", "SKILL.md"):
-                        self.assertNotIn("request.md", read(folder, file), f"{name}/{file}")
 
 
 class TheLeadText(unittest.TestCase):
@@ -97,11 +88,41 @@ class FromRunWithoutAFlag(Walk):
         self.assertIn("`Q open [feature]`", lead)
         spec = self.approved()
         self.assertTrue(os.path.isfile(os.path.join(spec, ".run", "progress.md")), FEATURE)
-        self.assertTrue(os.path.isfile(os.path.join(spec, ".run", "request.md")))  # case 3 reads it as small
         self.build(spec)
         self.commit_reviewed()
         out = self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
         self.assertIn("Done.", out)
+
+
+class OpenOnAFeatureThatExists(Walk):
+    """`open` looks at the folder of the one name it was given, before it reserves or changes anything."""
+
+    FLAGS = ("--model-write", "sonnet", "--model-review", "sonnet")
+
+    def state(self):
+        """Return what `open` could change: the branch, its head, the specs repo's head and files."""
+        specs = os.path.dirname(os.path.dirname(self.spec_folder()))
+        return (self.git("rev-parse", "--abbrev-ref", "HEAD"), self.git("rev-parse", "HEAD"),
+                self.git("rev-parse", "HEAD", repo=specs),
+                self.git("status", "--porcelain", "--untracked-files=all", repo=specs))
+
+    def test_an_unfinished_run_on_the_full_path_stops_it_and_nothing_changes(self):
+        self.q("open", FEATURE, *self.FLAGS)
+        spec = self.spec_folder()
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
+            quick_record.forget(spec)  # what a full run's folder is: progress, and no quick record or review
+        self.git("checkout", "-q", "main")
+        before = self.state()
+        out = self.q("open", FEATURE, *self.FLAGS, code=2)
+        self.assertIn("has an unfinished run on the full path", out)
+        self.assertIn("`/engineering-loop:run --full ...`, or take another name", out)
+        self.assertEqual(self.state(), before)
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
+            self.assertFalse(quick_record.is_quick(spec))
+
+    def test_an_unfinished_quick_run_is_opened_again_as_before(self):
+        self.q("open", FEATURE, *self.FLAGS)
+        self.assertIn("quick run open:", self.q("open", FEATURE, *self.FLAGS))
 
 
 if __name__ == "__main__":

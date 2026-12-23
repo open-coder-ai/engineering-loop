@@ -114,6 +114,11 @@ def issue_request(repo, spec, number):
     write_atomic(os.path.join(spec, ".run", "request.md"), f"Issue #{number}\n\n" + "\n\n---\n\n".join(parts) + "\n")
 
 
+def full_run_unfinished(spec):
+    """Say whether the feature's folder holds a run of the full path that has not ended: progress, and not quick."""
+    return bool(spec) and os.path.exists(os.path.join(spec, ".run", "progress.md")) and not quick_record.is_quick(spec)
+
+
 def open_run(args):
     """Steps 0 to 1: settings, models, feature, branch, the quick record and the guardrails."""
     import loop_paths
@@ -132,6 +137,9 @@ def open_run(args):
              "then run open again")
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, args.feature)
+    if full_run_unfinished(spec):  # before anything is reserved, checked out or recorded
+        stop(f"{args.feature} has an unfinished run on the full path; go on with it by `/engineering-loop:run --full "
+             "...`, or take another name")
     models = person_models(args, spec, paths["settings"])
     default = context.setting(paths["settings"], "Default branch").strip("[]") or "main"
     spec = reserve(repo, args.feature)

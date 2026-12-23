@@ -18,6 +18,9 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
 | `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10), what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
+Without a person at the permission prompt (`claude -p`, `dontAsk`, a schedule) give `--full`: the small path needs an
+approval.
+
 Flags of `run`: `--full`, `--quick`, `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,
 `--model-review`, `--model-lead` (all four are required; none has a default), `--model-agents <model>` (explore, write and review only).

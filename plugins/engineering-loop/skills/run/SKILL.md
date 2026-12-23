@@ -11,11 +11,9 @@ Input: $ARGUMENTS
 ## Which path
 Decide from the person's first message, before loading any skill or rules. The first line that holds wins:
 1. `--feature` or `--item` (project mode): the full path, below.
-2. `--full`, or the message asks for the full path or the full loop: the full path, below.
-3. An unfinished run of this request on the full path: resume it, below. `python
-   "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, names the project folder (an
-   error: nothing to resume); a feature folder there that holds `.run/progress.md` is unfinished. It is a small-path run
-   only when its `.run/` holds `request.md` or `critic-review.json` and no `critic-review.left.json`.
+2. `--full`, the message asks for the full path or the full loop, or you know no person can answer a permission
+   prompt (the small path needs an approval): the full path, below.
+3. The person asks to go on with a run on the full path: resume it, below.
 4. Everything else, with `--quick` or without: the small path (the quick path); do not load the rules skill or follow
    anything below: read `${CLAUDE_SKILL_DIR}/../quick/SKILL.md` and follow only it. With no setup, the quick path's
    `open` prints the one setup command and message: load no other skill.
