@@ -12,6 +12,7 @@ from unittest import mock
 from helpers import SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_paths_gh  # noqa: E402
 import onboard_doctor as doctor  # noqa: E402
@@ -54,7 +55,6 @@ class Fallback(AccountConfig):
         loop_paths.ACCOUNT.clear()
         loop_paths.REPORTED.clear()
         loop_paths_gh.PASSED.clear()
-        import interpreter
         interpreter.FOUND.clear()
 
     def lead(self):
@@ -183,6 +183,67 @@ class Fallback(AccountConfig):
 
     def test_a_session_that_turns_checking_off_gets_no_login_of_gh(self):
         self.assertEqual(self.passed_to_ls_remote(environment={"GIT_SSL_NO_VERIFY": "1"}), [])
+
+
+def real_gh():
+    """Return this machine's gh as the loop finds it, or None."""
+    try:
+        return interpreter.tool("gh", images=True)
+    except FileNotFoundError:
+        return None
+
+
+class RealGh(AccountConfig):
+    """The machine's own gh, on every system that has one, answers git through the words the loop builds. Its login is
+    made up, in a config folder of the test's own; nothing goes to the network."""
+
+    USER = "-".join(("made", "up", "user"))
+    PASSWORD = "-".join(("made", "up", "login", "for", "this", "test"))
+
+    def setUp(self):
+        super().setUp()
+        self.gh = real_gh()
+        if not self.gh:
+            self.skipTest("no gh in an absolute folder of PATH outside this project")
+        folder = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        write(folder, "hosts.yml", f"github.com:\n    user: {self.USER}\n    oauth_token: {self.PASSWORD}\n"
+                                   f"    git_protocol: https\n    users:\n        {self.USER}:\n"
+                                   f"            oauth_token: {self.PASSWORD}\n")
+        write(folder, "config.yml", 'version: "1"\n')  # current layout: gh then asks GitHub nothing to move it
+        patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": folder, "GIT_TERMINAL_PROMPT": "0"})
+        patched.start()
+        self.addCleanup(patched.stop)
+        for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GIT_ASKPASS", "SSH_ASKPASS"):
+            os.environ.pop(name, None)  # patched: put back at the end
+        self.account_config("[user]\n\tname = a\n")
+        loop_paths.ACCOUNT.clear()
+        loop_paths.REPORTED.clear()
+        loop_paths_gh.PASSED.clear()
+        self.addCleanup(loop_paths_gh.PASSED.clear)
+
+    def filled(self, host):
+        """Return (exit code, output) of the loop's own git asked for a login for https://<host>."""
+        done = loop_paths.run_in(self.specs, ["credential", "fill"], input=f"protocol=https\nhost={host}\n\n",
+                                 capture_output=True, text=True, check=False, timeout=60, env={**os.environ})
+        return done.returncode, done.stdout
+
+    def test_it_gives_github_the_made_up_login_and_another_host_nothing(self):
+        spaced = " " in os.path.dirname(self.gh)
+        print(f"\nreal gh: {self.gh} ({'in' if spaced else 'NOT in'} a folder with a space)", file=sys.stderr)
+        lead = loop_paths.specs_git(self.specs)[0]
+        self.assertTrue([word for word in lead if word.startswith(KEY)], lead)
+        code, out = self.filled("github.com")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"username={self.USER}\n", out)
+        self.assertIn(f"password={self.PASSWORD}\n", out)
+        code, out = self.filled("example.com")  # no helper answers and no prompt is allowed: git gives up at once
+        self.assertNotEqual(code, 0, out)
+        self.assertNotIn("password=", out)
+
+
+for inherited in [name for name in dir(AccountConfig) if name.startswith("test")]:
+    setattr(RealGh, inherited, None)  # AccountConfig's own tests run in their module, not again with this login
 
 
 class DoctorFixTellsTheTruth(unittest.TestCase):
