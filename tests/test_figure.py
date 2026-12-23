@@ -1,8 +1,10 @@
 """Tests that the README figure names exactly what the plugin ships, and that both READMEs show it."""
+import hashlib
 import json
 import os
 import re
 import unittest
+from xml.etree import ElementTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -280,8 +282,8 @@ class Figure(unittest.TestCase):
         self.assertEqual(len(self.figure["rules"]), 5)
 
     def test_both_readmes_show_the_image(self):
-        self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.png"),):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.svg")))
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.svg"),):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
             self.assertTrue(f'src="{link}"' in text or f"]({link})" in text, link)
@@ -349,7 +351,7 @@ class ProjectFigure(unittest.TestCase):
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
-        self.assertIn("project-loop.png", single["project_note"])
+        self.assertIn("project-loop.svg", single["project_note"])
         drawn = {check["script"] for stage in single["stages"] for check in stage["checks"]}
         self.assertFalse(drawn & {"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py"})
         self.assertNotIn("skills/idea-to-pr/agents/backlog-challenger-agent.md",
@@ -357,8 +359,8 @@ class ProjectFigure(unittest.TestCase):
                           for agent in group["agents"]})
 
     def test_both_readmes_show_the_project_image_with_an_alt_text(self):
-        self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.png"),):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.svg")))
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.svg"),):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
             found = (re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
@@ -378,47 +380,48 @@ class OverviewFigure(unittest.TestCase):
     def setUp(self):
         """Read the overview's text."""
         self.figure = load(ASSETS, "overview.json")
-        self.ids = {box["id"] for box in self.figure["boxes"]}
+        self.ids = {box["id"] for box in self.figure["cards"]}
 
-    def test_arrows_join_boxes_that_exist_on_a_side_that_exists(self):
+    def test_arrows_join_cards_that_exist_in_a_direction_the_renderer_draws(self):
         for arrow in self.figure["arrows"]:
             self.assertIn(arrow["from"], self.ids)
             self.assertIn(arrow["to"], self.ids)
-            self.assertIn(arrow["fs"], "lrtb")
-            self.assertIn(arrow["ts"], "lrtb")
-            if arrow.get("route") in ("hvh", "vhv"):
-                self.assertIn("mid", arrow)
+            self.assertIn(arrow["dir"], ("down", "right", "both", "back"))
+        for band in self.figure["bands"]:
+            self.assertLessEqual({band["from"], band["to"]}, self.ids)
 
     def test_it_names_no_script_file_and_no_agent_file(self):
-        for box in self.figure["boxes"]:
+        for box in self.figure["cards"]:
             for chip in box.get("chips", []):
                 self.assertNotIn(".py", chip["label"])
                 self.assertIn(chip["kind"], ("gate", "script", "loop"))
 
     def test_each_stage_it_draws_is_a_stage_skill_and_each_loop_names_a_limit(self):
-        names = {box["name"].split(",")[0].lower() for box in self.figure["boxes"]}
+        names = {box["name"].split(",")[0].lower() for box in self.figure["cards"]}
         for stage in ("spec", "plan", "build", "verify"):
             self.assertIn(stage, names)
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", stage, "SKILL.md")), stage)
-        loops = [chip["label"] for box in self.figure["boxes"] for chip in box.get("chips", []) if chip["kind"] == "loop"]
+        loops = [chip["label"] for box in self.figure["cards"] for chip in box.get("chips", []) if chip["kind"] == "loop"]
         self.assertEqual(len(loops), 5)
         for label in loops:
             self.assertRegex(label, r"at most")
 
     def test_the_lead_agent_and_the_run_step_are_drawn_each_with_its_actor(self):
-        boxes = {box["id"]: box for box in self.figure["boxes"]}
+        boxes = {box["id"]: box for box in self.figure["cards"]}
         self.assertEqual(boxes["lead"]["actor"], ["AGENT"])
         self.assertEqual(boxes["step"]["actor"], ["SCRIPT"])
         self.assertIn("project_step.py run", boxes["step"]["line"])
         self.assertNotIn("driver", boxes)
         joined = {(arrow["from"], arrow["to"]) for arrow in self.figure["arrows"]}
-        self.assertLessEqual({("lead", "step"), ("step", "lead"), ("step", "pbranch"), ("step", "spec")}, joined)
+        self.assertLessEqual({("lead", "step"), ("step", "lead"), ("verify", "pbranch"), ("step", "spec")}, joined)
+        delivery = next(arrow for arrow in self.figure["arrows"] if arrow["to"] == "pbranch")
+        self.assertEqual(delivery["label"], "the run step delivers")
 
     def test_the_overview_page_shows_the_overview_then_the_guardrails(self):
-        self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.svg")))
         with open(os.path.join(ROOT, "docs", "overview.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["assets/overview.png", "assets/guardrails.png", "assets/skills-and-agents.png"])
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["assets/overview.svg", "assets/guardrails.svg", "assets/skills-and-agents.svg"])
 
 
 class GuardrailsFigure(unittest.TestCase):
@@ -427,7 +430,7 @@ class GuardrailsFigure(unittest.TestCase):
     def setUp(self):
         """Read the figure's text."""
         self.figure = load(ASSETS, "guardrails.json")
-        self.ids = {box["id"] for box in self.figure["boxes"]}
+        self.ids = {box["id"] for box in self.figure["cards"]}
 
     def test_arrows_join_boxes_that_exist(self):
         for arrow in self.figure["arrows"]:
@@ -438,34 +441,37 @@ class GuardrailsFigure(unittest.TestCase):
         text = json.dumps(self.figure)
         for name in re.findall(r"[a-z_]+\.py", text):
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", name)), name)
-        for box in self.figure["boxes"]:
+        for box in self.figure["cards"]:
             for chip in box.get("chips", []):
                 self.assertIn(chip["kind"], ("gate", "script", "client"))
 
     def test_the_hook_matcher_it_describes_is_the_one_in_the_hooks_file(self):
         hooks = load(PLUGIN, "hooks", "claude-hooks.json")["hooks"]["PreToolUse"][0]["matcher"]
-        hook_line = next(box["line"] for box in self.figure["boxes"] if box["id"] == "hook")
+        hook_line = next(box["line"] for box in self.figure["cards"] if box["id"] == "hook")
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
 
     def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
-        names = {box["id"]: box["name"] for box in self.figure["boxes"]}
+        names = {box["id"]: box["name"] for box in self.figure["cards"]}
         self.assertEqual([names[one][0] for one in ("approve", "unpark", "allow", "merge")], ["1", "2", "3", "4"])
-        self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
-        gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
+        self.assertIn("project_step.py run", next(box["line"] for box in self.figure["cards"] if box["id"] == "driver"))
+        gate = next(box for box in self.figure["cards"] if box["id"] == "gate")
         self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])
+        for card in self.figure["cards"]:
+            if card["id"] in ("p1", "p2", "p3", "p4", "p5", "p6"):  # what the gate guards, said on each
+                self.assertIn(card["chips"][0]["label"], ("the gate guards it", "the gate guards them"), card["id"])
 
     def test_the_plugin_readme_shows_the_overview_and_the_guardrails(self):
         with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
-                         ["../../docs/assets/overview.png", "../../docs/assets/guardrails.png"])
+                         ["../../docs/assets/overview.svg", "../../docs/assets/guardrails.svg"])
 
     def test_the_image_exists_and_three_places_show_it(self):
-        self.assertTrue(os.path.exists(os.path.join(ASSETS, "guardrails.png")))
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "guardrails.svg")))
         for parts in (("docs", "overview.md"), ("SECURITY.md",), ("docs", "architecture.md")):
             with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
-                self.assertIn("guardrails.png", handle.read(), parts)
+                self.assertIn("guardrails.svg", handle.read(), parts)
 
 
 def words(lines):
@@ -481,12 +487,12 @@ def text_of(*parts):
 
 def alt_of(name):
     """Return the alt text of the README picture with this png."""
-    return re.search(rf'<img src="docs/assets/{name}\.png" width="100%" alt="([^"]+)"', text_of("README.md")).group(1)
+    return re.search(rf'<img src="docs/assets/{name}\.svg" width="100%" alt="([^"]+)"', text_of("README.md")).group(1)
 
 
 SMALL_STEPS = [
-    ("You approve a short brief", "What changes and how it is tested. Nothing is built before that.", True),
-    ("Agents build it", "Tests first, then the code. Fresh agents review and check it.", False),
+    ("You approve a brief", "What changes, how it is tested. Nothing is built before that.", True),
+    ("Agents build it", "Tests first, then the code. Fresh agents review it.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
 BIGGER_STEPS = [
@@ -532,7 +538,7 @@ class CoverFigure(unittest.TestCase):
 
     def test_the_root_readme_shows_it_first_with_an_alt_text_that_says_every_word(self):
         figure, card = self.figure, self.figure["card"]
-        for name in ("hero.png", "hero-narrow.png"):
+        for name in ("hero.svg", "hero-narrow.svg"):
             self.assertTrue(os.path.exists(os.path.join(ASSETS, name)), name)
         alt = alt_of("hero").lower()
         shown = [figure["name"], figure["eyebrow"], *words(figure["headline"]), *figure["description"],
@@ -555,7 +561,7 @@ class StepFigures(unittest.TestCase):
         self.assertEqual((figure["eyebrow"], " ".join(words(figure["headline"]))), (eyebrow, headline))
         self.assertEqual(wide["words"], name)
         self.assertFalse({"steps", "headline", "eyebrow", "footer"} & set(wide), "the wide form has no words of its own")
-        for image in (name + ".png", name + "-wide.png"):
+        for image in (name + ".svg", name + "-wide.svg"):
             self.assertTrue(os.path.exists(os.path.join(ASSETS, image)), image)
         alt = alt_of(name + "-wide")
         self.assertIn(f"{eyebrow}. {headline}", alt)
@@ -567,7 +573,7 @@ class StepFigures(unittest.TestCase):
         self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
         listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
-                         [("1", "You approve a short brief"), ("2", "Agents build it"), ("3", "You merge")])
+                         [("1", "You approve a brief"), ("2", "Agents build it"), ("3", "You merge")])
         for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
                      "deny it and say what to change", "The new tests must fail first. Then they are locked",
                      "A reviewer reads the change", "A verifier that did not build it checks each requirement",
@@ -606,8 +612,15 @@ def text_pairs(palette):
     """Return (text, fill, what) for every text colour the renderer draws on every fill."""
     pairs = [(palette[text], fill, f"{text} on fill {name}") for name, fill in palette["fill"].items()
              for text in ("ink", "soft")]
-    mould = load(ASSETS, "mould-colors.json")
-    pairs += [(mould[text], mould[fill], f"{text} on {fill}") for text, fill in (
+    mould = palette["mould"]
+    pairs += [(mould[text], palette[fill], f"{text} on {fill}") for fill in ("card_specs", "card_production")
+              for text in ("title", "text", "quiet")]
+    pairs += [(palette["gate_ink"], palette["gate_fill"], "a refusal on a card")]
+    pairs += [(palette["on_accent"], palette[fill], f"icon glyph on {fill}")
+              for fill in ("agent_sign", "explore_sign")]
+    pairs += [(palette[text], palette["sky"][foot], f"{text} on the sky's {foot}")
+              for foot in ("top", "middle") for text in ("agent_sign", "gate_sign", "flow", "soft", "accent")]
+    pairs +=[(mould[text], mould[fill], f"{text} on {fill}") for text, fill in (
         ("title", "card"), ("text", "card"), ("quiet", "card"), ("quiet", "quiet_fill"), ("title", "quiet_fill"),
         ("you_ink", "you_fill"), ("get_ink", "get_fill"), ("title", "get_fill"), ("code_ink", "quiet_fill"))]
     pairs += [(palette["accent"], mould["tag_you"], "gold on a person's label"), (palette["soft"], mould["tag"], "soft on a label"),
@@ -670,6 +683,171 @@ class Palette(unittest.TestCase):
     def test_every_fill_a_figure_names_is_in_the_palette(self):
         named = {card["fill"] for card in load(ASSETS, "project-loop.json")["cards"]}
         for name in ("overview", "guardrails"):
-            named |= {box["fill"] for box in load(ASSETS, name + ".json")["boxes"]}
+            named |= {card["fill"] for card in load(ASSETS, name + ".json")["cards"]}
         named |= {stage["id"] for stage in load(ASSETS, "engineering-loop.json")["stages"]} | {"you", "orchestrator"}
         self.assertLessEqual(named, set(self.palette["fill"]))
+
+    def test_gold_is_the_persons_and_nothing_else_is_drawn_in_it(self):
+        golds = {self.palette[name] for name in ("accent", "highlight", "warm")}
+        others = ("agent_sign", "explore_sign", "gate_sign", "flow", "arrow", "agent_ink", "script_ink", "gate_ink",
+                  "ok", "unsure")
+        for name in others:
+            self.assertNotIn(self.palette[name], golds, name)
+        for group in load(ASSETS, "skills-and-agents.json")["groups"].values():
+            self.assertNotIn(self.palette[group], golds, group)
+        code = text_of("docs", "assets", "engineering-loop.mjs")
+        self.assertIn(".ico.human{--c:${C.accent}}", code)
+        self.assertIn(".ico.agent{--c:${C.agent_sign}}", code)
+        for name in ("overview", "guardrails"):
+            for box in load(ASSETS, name + ".json")["cards"]:
+                if box.get("actor") == ["HUMAN"]:
+                    self.assertIn(box["fill"], ("human", "you"), box["id"])
+
+
+def drawings():
+    """Return {picture: the files it is drawn from} for every picture the renderer records in hashes.json."""
+    found = {}
+    for entry in sorted(os.listdir(ASSETS)):
+        if not entry.endswith(".json") or entry in ("hashes.json", "palette.json", "skills-and-agents.hash.json"):
+            continue
+        figure, name = load(ASSETS, entry), entry[:-len(".json")]
+        if figure.get("layout") == "catalog":
+            continue
+        words = [figure["words"] + ".json"] if figure.get("words") else []
+        found[name] = [entry, *words, "engineering-loop.mjs", "mould.mjs", "to-svg.mjs", "palette.json"]
+    return found
+
+
+README_PICTURES = ("hero", "hero-narrow", "small-task", "small-task-wide", "bigger-work", "bigger-work-wide")
+BOARDS = ("overview", "guardrails", "project-loop", "project-loop-item", "project-loop-finish", "engineering-loop",
+          "skills-and-agents")
+
+
+class SharpPictures(unittest.TestCase):
+    """Every picture is an SVG with real text, shown in GitHub's column without being shrunk into a blur."""
+
+    def test_each_is_real_text_and_loads_nothing(self):
+        self.assertEqual(sorted(entry for entry in os.listdir(ASSETS) if entry.endswith((".svg", ".png", ".gif"))),
+                         sorted(name + ".svg" for name in README_PICTURES + BOARDS))
+        for name in README_PICTURES + BOARDS:
+            code = text_of("docs", "assets", name + ".svg")
+            ElementTree.fromstring(code)
+            self.assertIn("<text ", code, name)
+            for banned in ("foreignObject", "<image", "@import", "@font-face", "href=", "data-w", "https://"):
+                self.assertNotIn(banned, code, name)
+            self.assertNotIn("http://", code.replace("http://www.w3.org/2000/svg", ""), name)
+
+    def test_at_838_px_and_at_390_no_word_is_under_its_least_size(self):
+        """A README picture: 17 px for reading and 14 for a label; a board: 15 and 13."""
+        for name in README_PICTURES + BOARDS:
+            drawing = ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))
+            width = float(drawing.get("width"))
+            self.assertIn(width, (838, 358) if name in README_PICTURES else (838,), name)
+            shown = min(838, width) / width
+            words = [element for element in drawing.iter() if element.tag.endswith("}text")]
+            self.assertTrue(words, name)
+            for element in words:
+                label = element.get("class") == "label"
+                least = (14 if label else 17) if name in README_PICTURES else (13 if label else 15)
+                self.assertGreaterEqual(float(element.get("font-size")) * shown, least, (name, "".join(element.itertext())))
+
+    def test_every_box_and_word_stands_on_a_whole_pixel(self):
+        def placed(element):  # an icon's own drawing inside the picture has its own units
+            for child in element:
+                if not child.tag.endswith("}svg"):
+                    yield child
+                    yield from placed(child)
+
+        for name in README_PICTURES + BOARDS:
+            for element in placed(ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))):
+                if element.tag.endswith(("}text", "}rect")):
+                    for said in ("x", "y", "width", "height", "font-size"):
+                        self.assertRegex(element.get(said, "0"), r"^-?\d+$", (name, said))
+
+    def test_a_wide_cards_own_line_breaks_say_the_same_words(self):
+        for step in load(ASSETS, "small-task.json")["steps"]:
+            self.assertEqual(" ".join(step.get("wide", step["lines"])), " ".join(step["lines"]), step["name"])
+
+    def test_no_star_stands_beside_a_letter(self):
+        mould = text_of("docs", "assets", "mould.mjs")
+        for said in ("const CLEARANCE = 6;", "a star beside a letter", "${STARFREE};"):
+            self.assertIn(said, mould)
+
+    def test_the_renderer_refuses_small_text_and_a_box_with_less_than_6_percent_spare(self):
+        mould = text_of("docs", "assets", "mould.mjs")
+        self.assertIn("t.classList.contains('label') ? 14 : 17", mould)
+        self.assertIn("off the pixel grid: ", mould)
+        self.assertIn("wide > 0.94 * t.dataset.w", mould)
+
+
+class Drawings(unittest.TestCase):
+    """Every picture in docs/assets is the drawing of the json beside it, small enough and in the mould's look."""
+
+    def test_a_picture_belongs_to_its_words_and_to_the_renderer(self):
+        record = load(ASSETS, "hashes.json")
+        self.assertEqual(sorted(record), sorted(drawings()))
+        for name, sources in drawings().items():
+            redraw = f"run node docs/assets/engineering-loop.mjs {name}"
+            said = "\0".join(text_of("docs", "assets", source) for source in sources)
+            self.assertEqual(record[name]["source"], hashlib.sha256(said.encode("utf-8")).hexdigest(),
+                             f"{name} was not drawn from these words or this renderer: {redraw}")
+            # text: a checkout may write its line ends another way
+            drawn = text_of("docs", "assets", name + ".svg").encode("utf-8")
+            self.assertEqual(record[name]["picture"], hashlib.sha256(drawn).hexdigest(), redraw)
+
+    def test_no_picture_is_left_without_words_and_none_is_over_100_kb(self):
+        pictures = sorted(entry for entry in os.listdir(ASSETS) if entry.endswith((".png", ".svg")))
+        self.assertEqual(pictures, sorted(name + ".svg" for name in [*drawings(), "skills-and-agents"]))
+        for name in pictures:
+            self.assertLess(os.path.getsize(os.path.join(ASSETS, name)), 100_000, name)
+
+    def test_every_board_has_the_moulds_heading_with_its_last_part_in_gold(self):
+        figures = [load(ASSETS, name + ".json") for name in ("overview", "guardrails", "engineering-loop",
+                                                             "skills-and-agents")]
+        figures += [load(ASSETS, name + ".json")["part"] for name in PARTS]
+        for figure in figures:
+            self.assertTrue(figure["eyebrow"])
+            self.assertEqual([span.get("accent", False) for span in figure["headline"]][-1], True, figure["eyebrow"])
+        self.assertEqual(load(ASSETS, "overview.json")["eyebrow"], "Bigger work, in detail")
+
+    def test_the_renderer_loads_nothing_from_outside_and_refuses_small_text_and_covered_arrows(self):
+        code = text_of("docs", "assets", "engineering-loop.mjs")
+        for banned in ("https://", "<link", "@import", "Instrument", "JetBrains"):
+            self.assertNotIn(banned, code)
+        self.assertIn("const COLUMN = 838, LEAST = 15, LEAST_LABEL = 13;", code)
+        for refusal in ("text under ' + least + ' px at 838: ", "headline too wide: ", "label on something: ",
+                        "tag on something: ", "arrow head under: ", "on a dashed line: "):
+            self.assertIn(refusal, code)
+        for run in ("await page.evaluate(SHADES)", "await page.evaluate(CLEAR)", "await page.evaluate(TO_SVG)",
+                    "await page.evaluate(STARFREE)"):
+            self.assertIn(run, code)
+        self.assertNotIn("foreignObject", text_of("docs", "assets", "to-svg.mjs").split("export const", 1)[1])
+
+
+PARTS = ("project-loop", "project-loop-item", "project-loop-finish")
+
+
+class ProjectParts(unittest.TestCase):
+    """The project figure is drawn in three parts, and no card and no arrow's words are lost between them."""
+
+    def test_the_parts_show_every_card_once(self):
+        shown = [card for name in PARTS for card in load(ASSETS, name + ".json")["part"]["cards"]]
+        self.assertEqual(sorted(shown), sorted(card["id"] for card in load(ASSETS, "project-loop.json")["cards"]))
+
+    def test_an_arrow_between_two_parts_is_said_under_the_part_it_leaves(self):
+        parts = [load(ASSETS, name + ".json")["part"] for name in PARTS]
+        cut = []
+        for arrow in load(ASSETS, "project-loop.json")["arrows"]:
+            if not any({arrow["from"], arrow["to"]} <= set(part["cards"]) for part in parts):
+                leaves = next(part for part in parts if arrow["from"] in part["cards"])
+                self.assertIn(arrow["label"], leaves["footer"])
+                cut.append(arrow["label"])
+        self.assertEqual(cut, ["approval verified, then", "no item left"])
+
+    def test_the_architecture_page_shows_each_part_under_its_own_heading_with_an_alt_text(self):
+        text = text_of("docs", "architecture.md")
+        section = text.split("## The whole flow in detail")[1].split("\n## ")[0]
+        found = re.findall(r"^### .+\n\n!\[([^\]]+)\]\(assets/([\w-]+)\.svg\)$", section, re.M)
+        self.assertEqual([name for _, name in found], list(PARTS))
+        for alt, name in found:
+            self.assertGreater(len(alt), 200, name)

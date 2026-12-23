@@ -17,14 +17,16 @@ ROOT = os.path.dirname(HERE)
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 ASSETS = os.path.join(ROOT, "docs", "assets")
 GUARDRAILS = os.path.join(ROOT, "plugins", "engineering-loop", "guardrails")
-GUARDS_H = 34
+GUARDS_H = 36
 SUNRISE_H = 84  # the strip under all words where the renderer draws the sunrise
 PACK = "loop-basics"  # the guard-scan pack whose checks are counted (the tests name it through this, not by id)
 NAME = "skills-and-agents"
-WIDTH, MARGIN, GAP, COLUMNS = 880, 14, 8, 5
-SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 17, 26, 6, 42
-LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 20, 16, 3, 146
-GROUPS = {"explore": "ok", "write": "accent", "review": "unsure", "lead": "ink"}  # palette colour of each group
+WIDTH, MARGIN, GAP, COLUMNS = 838, 9, 6, 5
+SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 57, 19, 30, 6, 46
+LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 17, 13, 4, 170
+TOP = 128  # where the first section starts, under the heading
+# palette colour of each group; none is gold, which means the person
+GROUPS = {"explore": "explore_sign", "write": "agent_sign", "review": "unsure", "lead": "agent_ink"}
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
 ROWS = (("start here", ("setup", "idea-to-pr", "run", "quick", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
@@ -140,7 +142,7 @@ def build():
     if sorted(ordered) != sorted(skills):
         raise SystemExit(f"the rows name {sorted(ordered)}, the plugin has {sorted(skills)}: update ROWS")
     width = (WIDTH - 2 * MARGIN - (COLUMNS - 1) * GAP) // COLUMNS
-    boxes, chips, sections, y, key = [], [], [], 96, None
+    boxes, chips, sections, y, key = [], [], [], TOP, None
     number = 0
     for label, row in ROWS:
         sections.append({"label": label, "x": MARGIN, "y": y})
@@ -168,10 +170,11 @@ def build():
     text = f"{guards} always-on guards \u00b7 {checks} scan checks"
     band = {"text": text, "counts": {"guards": guards, "checks": checks},
             "x": MARGIN, "y": y, "w": WIDTH - 2 * MARGIN, "h": GUARDS_H}
-    return {"_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by "
+    return {"_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by "
                  "tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; "
-                 "tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
-            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 8 + SUNRISE_H, "title": "Skills and agents",
+                 "tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
+            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 8 + SUNRISE_H, "eyebrow": "Skills and agents",
+            "headline": [{"t": f"{len(skills)} skills. "}, {"t": f"{len(agents)} agents.", "accent": True}],
             "counts": {"skills": len(skills), "agents": len(agents)}, "groups": GROUPS,
             "key": key, "legend": {"agents": "agent model group", "lead": "lead, runs skills"},
             "guards": band, "sections": sections, "skills": boxes, "agents": chips}
@@ -183,10 +186,15 @@ def digest(path):
         return hashlib.sha256(handle.read()).hexdigest()
 
 
+def text_digest(path):
+    """Return the sha256 of a text file, however a checkout wrote its line ends."""
+    return hashlib.sha256(read(path).encode("utf-8")).hexdigest()
+
+
 def source_hash():
-    """Return the sha256 of what the png is drawn from: the json, the renderer and the palette."""
+    """Return the sha256 of what the picture is drawn from: the json, the renderer and the palette."""
     both = hashlib.sha256()
-    for name in (NAME + ".json", "engineering-loop.mjs", "palette.json"):
+    for name in (NAME + ".json", "engineering-loop.mjs", "mould.mjs", "to-svg.mjs", "palette.json"):
         both.update(digest(os.path.join(ASSETS, name)).encode())
     return both.hexdigest()
 
@@ -197,7 +205,8 @@ def main(argv):
     text = json.dumps(build(), indent=1, ensure_ascii=False) + "\n"
     if "--record" in argv:
         with open(os.path.join(ASSETS, NAME + ".hash.json"), "w", encoding="utf-8") as handle:
-            json.dump({"source": source_hash(), "png": digest(os.path.join(ASSETS, NAME + ".png"))}, handle, indent=1)
+            drawn = text_digest(os.path.join(ASSETS, NAME + ".svg"))
+            json.dump({"source": source_hash(), "picture": drawn}, handle, indent=1)
             handle.write("\n")
         return 0
     if "--check" in argv:

@@ -1,7 +1,7 @@
 {
- "_": "Every word of the picture of bigger work (bigger-work.png for phones, bigger-work-wide.png). mould.mjs draws it (node docs/assets/engineering-loop.mjs bigger-work) with the colours of palette.json; overview.json and project-loop.json hold the detail.",
+ "_": "Every word of the picture of bigger work (bigger-work.svg for phones, bigger-work-wide.svg). mould.mjs draws it (node docs/assets/engineering-loop.mjs bigger-work) with the colours of palette.json; overview.json and project-loop.json hold the detail.",
  "layout": "cards-narrow",
- "width": 440,
+ "width": 358,
  "eyebrow": "Bigger work",
  "headline": [
   [{"t": "One idea. One plan."}],

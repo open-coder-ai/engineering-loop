@@ -3,9 +3,7 @@
 You need `git` with your name and email set, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
 pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
 
-<p><a href="videos/install.mp4"><img src="videos/install.gif" width="100%" alt="Install and set up"></a></p>
-
-▶ Full video: click to open it.
+<p><a href="videos/install.mp4"><img src="videos/install.svg" width="100%" alt="Install and set up"></a></p>
 
 **1. Install, in Claude Code (two lines):**
 
@@ -20,12 +18,12 @@ The first time, setup starts by itself: one message with four questions (the mod
 every default. Specs, plans and records go to a new local git repository beside your
 project; nothing of it is published. Then:
 
-1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
-2. **You approve it** at an Allow prompt. Nothing is built before that. The approval needs a person: without one at the
-   prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
-3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
-4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
-5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
+1. **You approve a brief.** What will change, how it will be tested, which files. A second agent reads it
+   critically. You approve it at an Allow prompt; nothing is built before that. The approval needs a person: without one
+   at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
+2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the
+   change. A verifier that did not build it checks each requirement.
+3. **You merge.** The pull request is on a `loop/<name>` branch, and the loop watches CI.
 
 Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
 data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
@@ -42,9 +40,7 @@ To try the loop first without touching any repo of yours, run `/engineering-loop
 
 The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
 
-<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.gif" width="100%" alt="Start a project"></a></p>
-
-▶ Full video: click to open it.
+<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.svg" width="100%" alt="Start a project"></a></p>
 
 **2. Start, in the folder of your project (or an empty one):**
 

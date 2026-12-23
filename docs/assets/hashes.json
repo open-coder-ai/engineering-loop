@@ -1,0 +1,50 @@
+{
+ "bigger-work": {
+  "source": "e4658d936ec46730c0d82fd3a41a03a2b8967545261de02045dc70059cb6b2c2",
+  "picture": "ab84e65a06a611fdecf7b775b727948604ae60d8b91656eb67dce91a6dcc46a0"
+ },
+ "bigger-work-wide": {
+  "source": "2e2a5645f8e1c301bb043fc30fe70f254bdd7f25807224b2963a84d9de963598",
+  "picture": "e946b43effdd9b47773b7b4d40f6d4fdcd9d37c5c313a3b46fa042546973b33c"
+ },
+ "engineering-loop": {
+  "source": "9d0df89a77adb1ede393272e278432bebac0fbf57749c5a99c065aba0057c768",
+  "picture": "360d4cefdf8395f3bca2bf72e7031c7052f333fea7c2b281e5aec0cff1012398"
+ },
+ "guardrails": {
+  "source": "f4a48b38bbcdc35e110cfabf826f7027f89419d865da4728b196d6459dc9a069",
+  "picture": "d8bacf2007a8a9051d991d0edaeb5605118d4d3d017123b5e97bd6e6f04bf3d9"
+ },
+ "hero": {
+  "source": "287584de621e563c643300c31f61b113de7718e2b61fb33c25c9f9ca948bc73e",
+  "picture": "683f6ba72fb3b9058f9b78333d00c3f96ec58fa061be4f661cb7d36cbaa19e3f"
+ },
+ "hero-narrow": {
+  "source": "4ed67c52a0efc92f5ec0a5c6c072ce04101bd33da416c42945dd993490c8e39a",
+  "picture": "24ca2a934d8db2995babe6becacbbf68b63a50177ff381d7c78b983e9dc9b1db"
+ },
+ "overview": {
+  "source": "46b6918d856e666096551f3ee86da128df6543f521f39ae1d99204bec2263549",
+  "picture": "367e430fcdb31fb12ff6329614bc5d809ce509fdf83be27c6b6b668f9d484f78"
+ },
+ "project-loop": {
+  "source": "ddb943673a04f2c986061eb58b4af15747ee9cea8b50da6a2e236accd9498c83",
+  "picture": "fc1ed717b10688fc30d1a0b0c3549121bcab493821a35047c8931e768c6afc61"
+ },
+ "project-loop-finish": {
+  "source": "00c3c0c10c13b4de4af2b60985ce5f7b10b1780acb381ae6fe7da8b7b3164a20",
+  "picture": "86d40be861109054719b6af26af44cf9e6b292abce6c946e33dc4f0816dc95d6"
+ },
+ "project-loop-item": {
+  "source": "7e7790e083d1313d9cde17e2ddebd950c46b1a99ac09774522b849c71495b505",
+  "picture": "c07c82dd19d9636ebe1a3ea205b0b1d973aa06eb11ee1f8393be8f54bd9c6f08"
+ },
+ "small-task": {
+  "source": "8bf970f5245d23a625627ec09817079dbc1f44b06f88fd5593792ed6eaa8c6c4",
+  "picture": "867df7f6d4fecd35d185943325bc318503ee186506390b838fe7ef4a4a999f6d"
+ },
+ "small-task-wide": {
+  "source": "665227865618d3df1ddef4879186d40dafd427fdcd79fba86e57aa586be97069",
+  "picture": "1aabefe968d01f37e23a2104fe88956b1bd406c2ad0a86f248046bd63611b878"
+ }
+}
