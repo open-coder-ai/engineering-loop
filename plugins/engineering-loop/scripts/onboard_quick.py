@@ -208,10 +208,10 @@ def offer(repo, feature, issue=None):
     print("This project is not set up for the loop yet, so nothing was started.")
     print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
     print(message(plan["root"], feature, plan["specs"], known))
-    print("\nAfter their answer, run this one command line, changing only what the answer changed; its last part opens "
-          "the run:")
+    print("\nAfter their answer, run this one line, changing only what the answer changed; it then opens the run:")
     named = [feature, *(["--issue", str(issue)] if issue else [])]
-    print(f"{setup_command(plan['root'])} && {script_line(facts()["stages"], "open", *named)}")
+    opens = script_line(facts()["stages"], "open", *named)
+    print(f"{setup_command(plan['root'])} && {opens}")
     print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
     return 1
 

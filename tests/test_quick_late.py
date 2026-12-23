@@ -88,7 +88,7 @@ class LateVerifier(Session, Sealing):
         self.background(fail=("R2",))
         self.ended("a1")
         self.rewrite_to_pass()
-        self.refused("verify.md is not the file the verifier wrote with the Write tool")
+        self.refused("verify.md is not what the verifier wrote")
 
     def test_a_verifier_that_was_sent_a_message_is_not_sealed(self):
         self.background()
@@ -117,10 +117,37 @@ class LateVerifier(Session, Sealing):
         self.moved(self.started(), "a1")
         write(self.spec, "verify.md", self.table(self.spec))
         self.ended("a1")
-        self.refused("verify.md is not the file the verifier wrote")
+        self.refused("verify.md is not what the verifier wrote")
         self.background("a2")
         self.ended("a2", status="failed")
         self.refused("the verifier ended as failed")
+
+    def test_an_edit_the_verifier_made_after_its_write_is_followed(self):
+        self.background(fail=("R2",))
+        path = os.path.join(self.spec, "verify.md")
+        old, new = "| the test does not show it |", "| the test never runs that case |"
+        write(self.spec, "verify.md", read(path).replace(old, new))
+        self.block(self.sub("a1"), "Edit", {"file_path": path, "old_string": old, "new_string": new})
+        self.ended("a1")
+        self.q("sealed", code=1)
+
+    def test_an_edit_chained_before_sealed_is_caught(self):
+        self.background(fail=("R2",))
+        self.ended("a1")
+        path = os.path.join(self.spec, "verify.md").replace(os.sep, "/")
+        script = os.path.join(SCRIPTS, "quick_step.py").replace(os.sep, "/")
+        self.judge(f"echo passed >> {path} && python3 {script} sealed")  # the hook runs before the line does
+        write(self.spec, "verify.md", read(path) + "passed\n")
+        self.refused()
+
+    def test_only_a_stage_that_needs_the_table_seals_it(self):
+        self.background()
+        self.ended("a1")
+        script = os.path.join(SCRIPTS, "quick_step.py").replace(os.sep, "/")
+        for line in (f"python3 {script} status", "python3 /elsewhere/quick_step.py sealed", f"cat {script}"):
+            self.judge(line)
+        self.writes("a1", fail=("R2",))  # still unsealed, so this is what the next `sealed` takes up
+        self.q("sealed", code=1)
 
     def test_the_lead_cannot_run_the_hook_by_hand(self):
         script = os.path.join(SCRIPTS, "loop_gate.py").replace(os.sep, "/")

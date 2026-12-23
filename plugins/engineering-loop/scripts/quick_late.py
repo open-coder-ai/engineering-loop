@@ -1,10 +1,11 @@
 """A quick run's sub-agent that the client moved to the background: what its end still does.
 
 The Agent hook's `post` sees only the move, with the agent's id, which is noted for the repository. When the lead next
-runs a stage command, the gate's `PreToolUse` hook calls at_stage(): an agent the client has reported as completed has
-its verifier's table sealed, or its report saved, once, and only the latest agent of its kind.
+runs a stage command that needs it, the gate's `PreToolUse` hook calls at_stage(): for an agent the client has reported
+as completed, the verifier's table is sealed, or the report saved, once, and only the latest agent of its kind.
 """
 import os
+import shlex
 
 import loop_paths
 import quick_record
@@ -16,6 +17,7 @@ from run_log_notice import blocks, notices
 
 KEY, HERE = "quick_late", "quick_late_run"
 VERIFIER = "verifier-agent"
+WAITING = ("sealed", "seal", "brief", "review")  # the stages that need what a sub-agent left
 
 
 def latest(spec_dir):
@@ -56,7 +58,7 @@ def awaited(call, spec_dir, agent):
     if record.get("sealed") or record.get("armed") != str(call.get("tool_use_id") or "") \
             or not quick_seal.theirs(record, tool):
         return False
-    quick_seal.note(spec_dir, awaiting=agent, armed=None)
+    quick_seal.note(spec_dir, awaiting=agent, armed=None, launch=str(call.get("tool_use_id") or ""))
     return True
 
 
@@ -71,7 +73,8 @@ def moved(call, spec_dir, fields):
             return "verifier launched in the background, so its table is not sealed"
         said = "the verifier is in the background; `sealed` seals its table once it has ended"
     elif agent and fields.get("agent") in run_log_reply.REPLIES:
-        quick_record.save(spec_dir, KEY, {**latest(spec_dir), name_of(fields): [agent, False, fields]})
+        noted = {**fields, "launch": str(call.get("tool_use_id") or "")}
+        quick_record.save(spec_dir, KEY, {**latest(spec_dir), name_of(fields): [agent, False, noted]})
         said = "its report is taken up by the next stage command after it ends"
     else:
         return ""
@@ -79,10 +82,12 @@ def moved(call, spec_dir, fields):
     return said
 
 
-def ending(path, agent):
-    """Return the status of the client's own completion notice of an agent, or '' while there is none."""
+def ending(path, launch, agent):
+    """Return the status of the client's own completion notice of a launch, or '' while there is none (the test the
+    run log closes a background start by)."""
     lines = back.read_transcript(path)[0]
-    return next((one["status"] for one in reversed(notices(lines)) if one["task"] == agent), "")
+    return next((one["status"] for one in reversed(notices(lines))
+                 if back.matches(launch, {"agent_id": agent}, one)), "")
 
 
 def messaged(path, agent):
@@ -93,14 +98,19 @@ def messaged(path, agent):
 
 
 def written(transcript, path):
-    """Return the text of the last Write of the file in a sub-agent's transcript, or None."""
+    """Return the text a sub-agent's transcript leaves in the file: its last Write and each Edit after it, or None."""
     found = None
     for row in run_log_reply.rows(transcript):
         for block in blocks(row):
             given = block.get("input")
-            if block.get("type") == "tool_use" and block.get("name") == "Write" and isinstance(given, dict) \
-                    and os.path.realpath(str(given.get("file_path"))) == os.path.realpath(path):
+            if block.get("type") != "tool_use" or not isinstance(given, dict) \
+                    or os.path.realpath(str(given.get("file_path"))) != os.path.realpath(path):
+                continue
+            if block.get("name") == "Write":
                 found = given.get("content")
+            elif block.get("name") == "Edit" and isinstance(found, str):
+                old, new = str(given.get("old_string")), str(given.get("new_string"))
+                found = found.replace(old, new, -1 if given.get("replace_all") else 1) if old else found
     return found
 
 
@@ -120,7 +130,7 @@ def seal_late(spec_dir, path):
     byte for byte, and not when the lead sent it a message."""
     record = quick_seal.held(spec_dir)
     agent = record.get("awaiting")
-    status = ending(path, agent) if agent and not record.get("sealed") else ""
+    status = ending(path, record.get("launch"), agent) if agent and not record.get("sealed") else ""
     if not status:
         return ""
     quick_seal.note(spec_dir, awaiting=None)  # one look: what it finds stands until a new `verify`
@@ -134,7 +144,7 @@ def seal_late(spec_dir, path):
                 same = isinstance(wrote, str) and handle.read() == wrote.encode("utf-8")
         except OSError:
             same = False
-        why = "" if same else "verify.md is not the file the verifier wrote with the Write tool"
+        why = "" if same else "verify.md is not what the verifier wrote with the Write and Edit tools"
     if why:
         quick_seal.note(spec_dir, late=why)
         return f"table not sealed: {why}"
@@ -145,7 +155,7 @@ def save_late(spec_dir, path):
     """Save the report of each background reviewer or critic that has ended; return the lines."""
     said = []
     for name, (agent, _, fields) in latest(spec_dir).items():
-        status = ending(path, agent)
+        status = ending(path, fields["launch"], agent)
         if not status:
             continue
         forget(spec_dir, name)
@@ -156,10 +166,21 @@ def save_late(spec_dir, path):
     return said
 
 
+def asks(command):
+    """Say whether a command line runs this plugin's stage script for a stage that needs a sub-agent's work."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    mine = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), facts()["stages"]))
+    return any(word.endswith(facts()["stages"]) and after in WAITING and os.path.realpath(word) == mine
+               for word, after in zip(words, words[1:]))
+
+
 def at_stage(payload, command, repo):
-    """The gate's hook lets a command through that names the stage commands: take up what has ended meanwhile."""
+    """The gate's hook lets such a command through: take up what has ended meanwhile."""
     path = payload.get("transcript_path")
-    if not isinstance(path, str) or facts()["stages"] not in command:
+    if not isinstance(path, str) or not asks(command):
         return
     held = quick_record.entry(top(repo), HERE)
     if held:
