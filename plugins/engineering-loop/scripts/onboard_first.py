@@ -40,8 +40,8 @@ def add(commands, run_parser, project):
                             "command is run once), mark each default as changeable, default the specs to a local repo")
     run_parser.add_argument("--try-commands", action="store_true", help="with --first-run, run each detected test and "
                             "lint command once (only after the person said yes)")
-    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: only --model-write and "
-                            "--model-review are needed; implies --first-run; the test command runs once")
+    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: --model-write, "
+                            "--model-review and --model-lead are needed; implies --first-run; runs the tests once")
     run_parser.add_argument("--test-command", help="with --quick: the command that runs the tests")
     run_parser.add_argument("--save-failing", action="store_true", help="with --quick: save the test command though "
                             "it fails today (the person saw the result and said so)")

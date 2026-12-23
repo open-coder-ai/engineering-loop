@@ -107,6 +107,13 @@ class AnotherWriter(Machine):
         self.assertIn('To let a cheaper model write, answer: "yes, but sonnet writes".', out)
         self.assertIn(f"--model-write {MODEL}", line.replace("'", ""))  # the default is unchanged
 
+    def test_another_writer_also_explores_and_the_session_still_leads(self):
+        line = self.offered()[1].replace(f"--model-write '{MODEL}'", "--model-write 'other-model'")
+        code, said = self.shell(line)
+        self.assertEqual(code, 0, said)
+        settings = read(self.specs, os.path.basename(self.repo), "engineering-loop.md")
+        self.assertIn(f"explore [other-model] · write [other-model] · review [{MODEL}] · lead [{MODEL}]", settings)
+
     def test_where_the_plugin_has_no_name_the_words_name_none(self):
         with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
             words = onboard_quick.other_writer()
@@ -190,13 +197,13 @@ class NoSetup(Machine):
         self.assertIn("model", said)
         self.assertFalse(os.path.exists(self.specs))
 
-    def test_setup_runs_the_tests_once_saves_two_models_and_open_asks_nothing_more(self):
+    def test_setup_runs_the_tests_once_saves_four_models_and_open_asks_nothing_more(self):
         code, said = self.shell(self.offered()[1])
         self.assertEqual(code, 0, said)
         self.assertRegex(said, r"Unit tests: .*passed")
         self.assertIn("Ran 1 test", said)
         settings = read(self.specs, os.path.basename(self.repo), "engineering-loop.md")
-        self.assertIn(f"explore [unset] · write [{MODEL}] · review [{MODEL}] · lead [unset]", settings)
+        self.assertIn(f"explore [{MODEL}] · write [{MODEL}] · review [{MODEL}] · lead [{MODEL}]", settings)
         self.assertIn(f"- Unit tests: `{PY} -m unittest discover -s tests`", settings)
         self.assertIn("- Lint / format / type check: `none`", settings)
         self.assertNotIn("[to detect]", settings)

@@ -13,7 +13,6 @@ from onboard_rules import (allow_rules, facts, rules_block, script_line,  # noqa
                            settings_commands)
 
 MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
-UNSET = "unset"
 CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
@@ -31,13 +30,15 @@ def ask_less(env=None):
 
 def models_given(args, models, groups):
     """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
-    needs write and review only, implies --first-run, and writes the other groups as unset."""
-    needed = ("write", "review") if args.quick else groups
+    needs write, review and lead, explores with the writing model unless one is named, and implies --first-run."""
+    needed = ("write", "review", "lead") if args.quick else groups
+    if args.quick:
+        args.first_run = True
+        models = {**models, "explore": models["explore"] or models["write"]}
     absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
     if args.quick:
-        absent += [group for group in needed if group not in absent and not model_choice.VALUE.fullmatch(models[group])]
-        args.first_run = True
-        models = {group: value or UNSET for group, value in models.items()}
+        absent += [group for group in groups
+                   if group not in absent and not model_choice.VALUE.fullmatch(models[group] or "")]
     return needed, models, absent
 
 
@@ -172,7 +173,8 @@ def message(root, feature, folder, known):
     return "\n".join([*name,
         "Before the first task I need one answer. \"yes\" takes every default.",
         f"1. Models: {MODEL_SLOT} (the model of this session) writes the spec, tests and code, and {MODEL_SLOT} "
-        f"(the same) reviews and verifies them. {other_writer()}",
+        f"(the same) reviews and verifies them. On the full path the writing model also explores and this session's "
+        f"model leads. {other_writer()}",
         f"2. Budget for each run: up to 80 agent runs and {cap // 1_000_000} million tokens (a safety limit).",
         tests,
         "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
@@ -184,8 +186,10 @@ def message(root, feature, folder, known):
 
 def setup_command(root):
     """Return the one setup command of the quick path, with the defaults of the message filled in."""
-    words = ["run", "--quick", "--model-write", f"'{MODEL_SLOT}'", "--model-review", f"'{MODEL_SLOT}'", "--runs", "80",
-             "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
+    words = ["run", "--quick"]
+    for group in ("write", "review", "lead"):
+        words += [f"--model-{group}", f"'{MODEL_SLOT}'"]
+    words += ["--runs", "80", "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
     if not candidates(root):
         words += ["--test-command", "'[command]'"]
     return script_line("onboard.py", *words)
