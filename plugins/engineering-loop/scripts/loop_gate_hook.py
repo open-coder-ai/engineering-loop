@@ -12,6 +12,7 @@ import gate_readings
 import gate_seen
 import gate_trust
 import gate_unread
+import gate_values
 import loop_paths
 from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, phase, spent_line, within
 from gate_gitrepo import judges, known, watching, watching_command
@@ -48,7 +49,13 @@ def late_note():
 
 
 def judge(command, cwd):
-    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
+    """Return the loop's findings for a shell command, read as typed, with its values written out, and with its
+    substitutions as single words (gate_values.judged)."""
+    return gate_values.judged(command, cwd, judge_typed)
+
+
+def judge_typed(command, cwd):
+    """Return the findings of one text: refusals for what breaks a rule or cannot be read.
 
     A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
     either reading is: the joiner does not know every place the shell ends a comment. On Windows every reading is
@@ -66,7 +73,7 @@ def judge(command, cwd):
         found += Judge().run(broken, cwd)
     if WINDOWS and not gate_readings.READING["git_bash"]:  # Git Bash drops a backslash the first reading keeps
         with gate_readings.as_git_bash():
-            found += judge(command, cwd)
+            found += judge_typed(command, cwd)
     return list(dict.fromkeys(found))
 
 

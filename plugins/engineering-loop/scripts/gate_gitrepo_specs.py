@@ -15,6 +15,9 @@ def outside_run(path, specs, project, run):
         return [f"specs repo: {relative} is a working file; .run/ is never committed to the specs repo."]
     if path != run and not path.startswith(run + os.sep):
         folder = gate_trust.relative(run, specs).replace(os.sep, "/")
+        if "$" in relative or "`" in relative:
+            return [f"specs repo: cannot tell whether {relative} is inside this run's folder {folder}/: the command "
+                    "does not settle that variable or substitution. Write the path out."]
         return [f"specs repo: {relative} is outside this run's folder {folder}/; stage and commit only that folder."]
     return []
 
