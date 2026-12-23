@@ -122,7 +122,10 @@ def readable(folder, address):
     try:
         if loop_paths.specs_top(folder) or loop_paths.driver_checkout(folder):
             return loop_paths.run_in(folder, ["ls-remote", address], extra=extra, **options).returncode == 0
-        lead = [*loop_paths.FSMONITOR_OFF, *loop_paths.UNSIGNED, *loop_paths.account_args(folder)]
+        account = loop_paths.account_args(folder)
+        own = own_entries(folder)
+        gh_login = [] if own is None else loop_paths.fallback(folder, account, [key for key, _ in own])
+        lead = [*loop_paths.FSMONITOR_OFF, *loop_paths.UNSIGNED, *account, *gh_login]
         argv = ["git", *lead, "-C", folder, "ls-remote", address]
         env = {**loop_paths.specs_env(), "XDG_CONFIG_HOME": os.devnull, **extra,
                **loop_paths.git_transports(argv, folder)}
@@ -137,26 +140,30 @@ CONNECTS = re.compile(r"^(?:core\.(?:askpass|sshcommand|gitproxy)|credential\.(?
                       r"|remote\..+\.(?:uploadpack|vcs))$", re.IGNORECASE)
 
 
-def own_way(folder):
-    """Return the first setting of the repository's own config that names a program for signing in or connecting,
-    else None. Only the repository's files are read (its config and its worktree's, with what they include): what the
-    person's global and system config name is theirs. A git of any age reads them this way. A config that cannot be
-    read counts as one that names its own way."""
-    unread = "its config cannot be read"
+def own_entries(folder):
+    """Return [(key, value)] of the repository's own config and its worktree's, with what they include, else None when
+    they cannot be read. What the person's global and system config name is theirs, and is not listed."""
     found = own_read(folder, "rev-parse", "--absolute-git-dir")
     if found is None:
-        return unread
+        return None
     worktree = os.path.join(found.strip(), "config.worktree")
-    places = [["--local"], *([["--file", worktree]] if os.path.isfile(worktree) else [])]
-    for place in places:
+    entries = []
+    for place in [["--local"], *([["--file", worktree]] if os.path.isfile(worktree) else [])]:
         listed = own_read(folder, "config", *place, "--includes", "--list", "-z")
         if listed is None:
-            return unread
-        for entry in listed.split("\0"):
-            key, _, value = entry.partition("\n")
-            if value and CONNECTS.match(key):
-                return key
-    return None
+            return None
+        entries += [(key, value) for key, _, value in (entry.partition("\n") for entry in listed.split("\0")) if key]
+    return entries
+
+
+def own_way(folder):
+    """Return the first setting of the repository's own config that names a program for signing in or connecting,
+    else None. Only the repository's files are read (a git of any age reads them this way). A config that cannot be
+    read counts as one that names its own way."""
+    entries = own_entries(folder)
+    if entries is None:
+        return "its config cannot be read"
+    return next((key for key, value in entries if value and CONNECTS.match(key)), None)
 
 
 def own_read(folder, *args):
@@ -170,14 +177,6 @@ def own_read(folder, *args):
     return done.stdout if done.returncode == 0 else None
 
 
-def is_github_helper_key(key):
-    """Say whether a git config key sets a credential helper that applies to github.com: the global one, or the one
-    scoped to https://github.com (what `gh auth setup-git` writes). A helper scoped to any other host is not."""
-    key = key.lower()
-    return key == "credential.helper" or (key.startswith("credential.https://github.com") and key.endswith(".helper")
-                                          and key[len("credential.https://github.com"):-len(".helper")] in ("", "/"))
-
-
 def gh_helper_missing():
     """Say whether the account's git config names no credential helper that is gh's for github.com (`gh auth
     setup-git` writes it): the loop's git passes on only that helper or a bare built-in one, so an https GitHub remote
@@ -189,7 +188,8 @@ def gh_helper_missing():
     except (OSError, subprocess.SubprocessError):
         return False
     rows = (row.partition(" ") for row in done.stdout.splitlines())
-    return not any(is_github_helper_key(key) and loop_paths_gh.is_gh_helper(value) for key, _, value in rows)
+    return not any(loop_paths_gh.is_github_helper_key(key) and loop_paths_gh.is_gh_helper(value)
+                   for key, _, value in rows)
 
 
 def form(folder, url):

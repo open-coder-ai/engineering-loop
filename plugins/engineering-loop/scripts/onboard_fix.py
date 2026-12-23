@@ -16,6 +16,7 @@ import sys
 from dataclasses import dataclass, field
 
 import interpreter
+import loop_paths
 import onboard_doctor as doctor
 import onboard_remote
 import person_step
@@ -103,7 +104,9 @@ def plan(results, host):
     signed = any(one["name"] == "gh" and one["state"] == "pass" for one in results)
     return {"manager": kind, "covered": covered, "packages": packages, "commands": commands(kind, packages),
             "left": [name for name in failing if name not in covered], "sudo": kind == "apt" and not host.is_root,
-            "auth": signed and host.which("gh") is not None and onboard_remote.gh_helper_missing()}
+            "auth": signed and host.which("gh") is not None and not any(
+                one["name"] == "fetch" and one["state"] == "pass" for one in results)
+            and onboard_remote.gh_helper_missing()}
 
 
 def text(todo, sudo=False):
@@ -124,7 +127,7 @@ def preview(host=None):
     if not todo["commands"] and not auth:
         return "nothing: no package is installed (no failing line here has a known safe fix; each stays printed)"
     if not todo["commands"]:
-        return AUTH_WHAT + ", only when gh is signed in; no package is installed"
+        return AUTH_WHAT + ", only when gh is signed in and the fetch check does not pass; no package is installed"
     how = ("through `sudo -n`, only when sudo needs no password (else the line is printed for you to run once)"
            if todo["sudo"] else "as it is")
     return (f"install {', '.join(todo['packages'])} with {OFFICIAL[todo['manager']]} and nothing else, run {how}: "
@@ -197,8 +200,10 @@ def fix(args, argv, stop=None, host=None, run=subprocess.run, ask=terminal_allow
             "no failing line has a known safe fix on this machine; the fixes above stay yours" if todo["left"] else
             "no line needs a fix"))
         return 1 if todo["left"] else 0
-    if todo["left"]:
-        say("doctor --fix: these stay printed fixes (no safe automatic form): " + ", ".join(todo["left"]))
+    helper = todo["auth"] and any(one["name"] == "fetch" and "gh auth setup-git" in one["text"] for one in results)
+    left = [name for name in todo["left"] if not (helper and name == "fetch")]  # the fix is for that line
+    if left:
+        say("doctor --fix: these stay printed fixes (no safe automatic form): " + ", ".join(left))
     if not signal:
         say("doctor --fix: the one fix: " + text(todo, todo["sudo"] and bool(todo["commands"]))
             + (" (installs " + ", ".join(todo["packages"]) + ")" if todo["packages"] else ""))
@@ -211,6 +216,7 @@ def fix(args, argv, stop=None, host=None, run=subprocess.run, ask=terminal_allow
     say("doctor --fix: " + ("installed " + ", ".join(todo["packages"]) if todo["packages"] else "done")
         + (", ran `gh auth setup-git`" if todo["auth"] else "")
         + "; a tool may need a new terminal to be found. Checking again:")
+    loop_paths.ACCOUNT.clear()  # the settings the fix wrote: the second look reads them, not what was read before
     again = doctor.checks(args.repo, stop)
     doctor.show(again)
     return 1 if any(one["state"] == "fix" for one in again) else 0

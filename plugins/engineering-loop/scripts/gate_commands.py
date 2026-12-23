@@ -63,6 +63,8 @@ def setting_refusals(pairs):
     found = []
     for flag, setting in pairs:
         key, equals, value = setting.partition("=")
+        if flag == "-c" and key.lower() == "diff.external" and equals and not value:
+            continue  # empty names no program: the reviewer's text switches an external diff off this way
         if flag == "-c":
             found.append(key_refusal(key, value if equals else "true"))
         elif flag == "--config-env":
@@ -92,6 +94,25 @@ def passed(name, value):
     if LOCALE_ENV.match(name):
         return bool((ZONE_VALUE if name == "TZ" else LOCALE_VALUE).match(value or ""))
     return bool(SWITCH_ENV.match(name)) and text in SWITCH_VALUE
+
+
+# the two settings the plugin's reviewer text puts before its git reads: they only take ways to a remote away, and pass
+# with exactly these values, before a git command that reads
+NO_REACH = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+READ_WORDS = frozenset({"diff", "log", "show", "status", "rev-parse", "rev-list", "cat-file", "ls-files", "ls-tree",
+                        "blame", "grep", "merge-base", "for-each-ref", "show-ref"})
+# the long options with which one of them writes a file or runs a program; git takes an abbreviation too
+NOT_READS = ("--output", "--ext-diff", "--textconv", "--filters", "--open-files-in-pager")
+
+
+def only_reads(word, args):
+    """Say whether a git subcommand with these words reads and no more."""
+    if word not in READ_WORDS:
+        return False
+    names = [arg.partition("=")[0] for arg in args if arg.startswith("--") and len(arg) > 3]
+    if any(option.startswith(name) or name.startswith("--output") for name in names for option in NOT_READS):
+        return False
+    return word != "grep" or not any(re.match(r"-[A-Za-z0-9]*O", arg) for arg in args)
 
 
 def quiet(name, value):

@@ -1,0 +1,4 @@
+[project]
+name = "pricefmt"
+version = "1.4.0"
+description = "Format prices for people"

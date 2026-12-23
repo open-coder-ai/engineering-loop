@@ -25,6 +25,7 @@ test_evidence_answers
 test_figure
 test_finding_check
 test_first_use
+test_gate_first_windows
 test_gate_fix4_nits
 test_gate_gh_writes
 test_gate_plugin_root
@@ -54,6 +55,7 @@ test_project_addon
 test_project_desktop_run
 test_project_lead
 test_project_run
+test_public_interface
 test_python_version
 test_quick_lead
 test_quick_start

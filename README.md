@@ -36,7 +36,7 @@ In auto mode Claude Code asked one or two permission prompts in our runs. In the
 
 ## What counts as small
 
-One task: up to 3 requirements and 5 files, one module. No change to a public interface, stored data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the longer full path (to start there, add `--full`); you decide. It never switches on its own.
+One task: up to 3 requirements and 5 files, one module. Nothing that would break a user outside your repository (a route, command, export, format or published package), no stored data, configuration or CI change, and nothing high-risk. A bigger task gets the reasons and an offer of the longer full path (to start there, add `--full`); you decide. It never switches on its own.
 
 ## What it costs
 
@@ -69,6 +69,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows is supported for small tasks (the small path): its test walk passes on GitHub's Windows machines; nobody has used it there yet. [Details](docs/quick-start.md). Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows is supported for small tasks (the small path): its test walk passes on GitHub's Windows machines. On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The small path has not finished a real run there yet. [Details](docs/quick-start.md). Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)

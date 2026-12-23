@@ -17,7 +17,7 @@ step records how to undo itself: when one fails, everything this run made is rem
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
 choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
-mandatory and never assumed; --quick (the quick path's setup) needs only write and review.
+mandatory and never assumed; --quick (the quick path's setup) needs write, review and lead.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -123,7 +123,7 @@ def diagnose(args):
 def checked(args):
     """Return the plan for a run, or raise StepFailed when an answer is missing or refused."""
     models = {group: getattr(args, f"model_{group}") for group in check_settings.GROUPS}
-    needed, models, absent = onboard_quick.models_given(args, models, check_settings.GROUPS)
+    needed, models, absent = onboard_first.models_given(args, models, check_settings.GROUPS)
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
