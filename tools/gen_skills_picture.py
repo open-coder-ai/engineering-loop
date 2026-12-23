@@ -26,9 +26,9 @@ SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 17, 26, 6, 42
 LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 20, 16, 3, 146
 GROUPS = {"explore": "ok", "write": "accent", "review": "unsure", "lead": "ink"}  # palette colour of each group
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
-ROWS = (("start here", ("setup", "idea-to-pr", "run", "project-lead")),
+ROWS = (("start here", ("setup", "idea-to-pr", "run", "quick", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
-        ("around the loop", ("quick", "dry-run", "retro", "import-spec", "rules")))
+        ("around the loop", ("dry-run", "retro", "import-spec", "rules")))  # one column short: the key takes it
 LEADS = ("idea-to-pr", "run", "quick", "project-lead")  # the skills that start a whole loop, in the lead's colour
 FILLS = {"spec": "spec", "plan": "plan", "build": "build", "verify": "verify", "ship": "ship"}
 CUTS = (" in ", " for ", " from ", " with ", " across ", " against ", " by ")  # where a cut may fall besides a comma
@@ -160,9 +160,10 @@ def build():
                               "x": x + 10, "y": at, "w": width - 10, "h": height})
                 at += height + CHIP_GAP
             tallest = max(tallest, at - y)
-        if key is None:
+        short = key is None and len(row) < COLUMNS
+        if short:
             key = {"x": MARGIN + (COLUMNS - 1) * (width + GAP), "y": y, "w": width, "h": KEY_H}
-        y += max(tallest, high, KEY_H if row is ROWS[0][1] else 0) + 18
+        y += max(tallest, high, KEY_H if short else 0) + 18
     guards, checks = guard_counts()
     text = f"{guards} always-on guards \u00b7 {checks} scan checks"
     band = {"text": text, "counts": {"guards": guards, "checks": checks},

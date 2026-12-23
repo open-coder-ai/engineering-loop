@@ -1,28 +1,30 @@
 {
- "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
- "layout": "hero",
- "width": 880,
- "height": 392,
+ "_": "Every word of the README cover (hero.png, and hero-narrow.png for phones). mould.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py pins its words.",
+ "layout": "cover",
+ "width": 1280,
+ "height": 440,
  "name": "Open Coder Engineering Loop",
- "eyebrow": "AGENTS BUILD · SCRIPTS CHECK · YOU MERGE",
+ "eyebrow": "A plugin for coding agents",
  "headline": [
-  [{"t": "From idea to one"}],
-  [{"t": "governed", "accent": true}, {"t": " pull request"}]
+  [{"t": "Agents build it."}],
+  [{"t": "You merge it.", "accent": true}]
  ],
  "description": [
-  [{"t": "You approve the plan once. A lead agent runs each item of the plan"}],
-  [{"t": "in its own fresh session, and "}, {"t": "a script checks every item", "em": true}],
-  [{"t": "before it merges", "em": true}, {"t": ". You open and merge one pull request."}]
+  "On a small task you approve a short brief first.",
+  "Then tests, code, review and one pull request."
  ],
- "steps": [
-  {"t": "idea"}, {"t": "intake"}, {"t": "you approve", "you": true}, {"t": "run each item"}, {"t": "verify"},
-  {"t": "final pull request"}, {"t": "you merge", "you": true}
+ "labels": [
+  {"t": "You approve", "you": true},
+  {"t": "Tests first"},
+  {"t": "Fresh review"},
+  {"t": "You merge", "you": true}
  ],
- "aside": "your steps are four: approve the plan, lift a park (let a stopped item go on),\nAllow a first push, open and merge the pull request",
- "ring": {
-  "word": "RUN",
-  "caption": ["each item of the plan in its own", "fresh session, until it is done"],
-  "nodes": ["checks", "item session", "merge check", "guard scan", "deliver"],
-  "lit": 2
+ "card": {
+  "tag": "One small task",
+  "title": "Join words with hyphens",
+  "approve": {"label": "YOU APPROVE", "lines": ["A short brief: what changes,", "how it is tested."]},
+  "get": {"label": "YOU GET", "lines": ["One pull request, tested", "and reviewed."]},
+  "start": "Start with",
+  "command": "/engineering-loop:run"
  }
 }

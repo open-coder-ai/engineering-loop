@@ -1,9 +1,8 @@
 // Draws a README figure, <name>.png, from <name>.json. Every word comes from the JSON; the browser lays the cards
 // out and a script in the page draws the arrows between them. engineering-loop.json is the single-run figure;
 // project-loop.json ("layout": "project") is the project figure, a vertical flow whose arrows the JSON lists;
-// hero.json ("layout": "hero") is the README banner, one SVG that loads no font and nothing else from outside;
-// small-task.json ("layout": "steps") is the picture of one small task, a narrow list of steps, drawn like the banner,
-// and small-task-wide.json ("layout": "steps-wide") is the same words for a wide screen;
+// hero, small-task and bigger-work are the README's cover and steps ("cover", "cards" and their "-narrow" forms for
+// phones), drawn by mould.mjs, each one SVG that loads no font and nothing else from outside;
 // skills-and-agents.json ("layout": "catalog") is the picture of every skill and agent, written by tools/gen_skills_picture.py.
 // Usage: node docs/assets/engineering-loop.mjs [name]   (default engineering-loop; needs `playwright`;
 // CHROMIUM=/path uses a preinstalled Chromium)
@@ -11,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { cards, cardsNarrow, cover, coverNarrow } from './mould.mjs';
 
 // require, not import: it also finds a Playwright installed globally (NODE_PATH).
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -318,131 +318,10 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
   return { HTML, DRAW };
 };
 
-// The banner: one SVG in the Horizon look the three products share (night sky, sunrise, gold). Left, the name, an
-// eyebrow, the headline, a description and the project's path; right, a dotted ring of what one run step does for one
-// item. Fonts are the machine's own; nothing is fetched.
-const heroBanner = () => {
-  const W = F.width, H = F.height, R = F.ring, S = SKY, cx = 690, cy = 158, r = 84, n = R.nodes.length, half = W / 2, rim = H - 26;
-  const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif', MONO = 'ui-monospace,SFMono-Regular,DejaVu Sans Mono,Menlo,Consolas,monospace';
-  const at = (deg, rad = r) => [cx + rad * Math.cos(deg * Math.PI / 180), cy + rad * Math.sin(deg * Math.PI / 180)];
-  const angle = (i) => -90 + i * 360 / n;
-  const spans = (line, on) => line.map((s) => `<tspan${on(s)}>${esc(s.t)}</tspan>`).join('');
-  const end = angle(R.lit - 1) + 180 / n, a0 = at(-90), a1 = at(end);
-  const nodes = R.nodes.map((label, i) => {
-    const [x, y] = at(angle(i)), lit = i < R.lit, side = i === 0 ? 0 : x > cx ? 1 : -1;
-    const text = side === 0 ? `x="${x}" y="${y - 20}" text-anchor="middle"` : `x="${x + side * 20}" y="${y + 4}" text-anchor="${side > 0 ? 'start' : 'end'}"`;
-    return `<circle cx="${x}" cy="${y}" r="12" fill="${S.node}" stroke="${lit ? S.gold : C.muted}" stroke-width="${lit ? 2 : 1.5}"/>`
-      + `<text x="${x}" y="${y + 4}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${lit ? S.gold : C.soft}">${i + 1}</text>`
-      + `<text ${text} font-family="${SANS}" font-size="12.5" font-weight="700" fill="${lit ? C.ink : C.soft}">${esc(label)}</text>`;
-  }).join('');
-  const steps = F.steps.map((s) => `<tspan fill="${s.you ? S.gold : C.ink}"${s.you ? ' font-weight="700"' : ''}>${esc(s.t)}</tspan>`).join(`<tspan fill="${S.star}"> → </tspan>`);
-  const stop = (at_, colour, seen = 1) => `<stop offset="${at_}" stop-color="${colour}" stop-opacity="${seen}"/>`;
-  const radial = (id, y, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${y}) scale(${rx} ${ry})">${inner}</radialGradient>`;
-  const stars = [[2, 60], [9, 20], [22, 24], [38, 14], [47, 70], [53, 26], [58, 118], [55, 190], [61, 44], [97, 30], [98, 210], [94, 96], [51, 246], [1, 260], [60, 252]]
-    .map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${y}" r=".8" fill="${i % 2 ? S.star : C.ink}"/>`).join('');
-  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${S.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs>
-${radial('night', H, W * 0.82, H * 0.6, stop(0, S.low) + stop(0.66, S.middle) + stop(1, S.top))}
-${radial('sun', rim, W * 0.35, 50, stop(0.04, S.sun[0]) + stop(0.16, S.sun[1]) + stop(0.4, S.sun[2], 0.4) + stop(0.78, S.sun[2], 0))}
-${radial('earth', rim, W * 0.51, 28, S.earth.map((c, i) => stop([0, 0.1, 0.27, 0.52, 1][i], c)).join(''))}
-<filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="rim" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="4"/></filter>
-</defs>
-<rect width="${W}" height="${H}" fill="url(#night)"/><g opacity=".55">${stars}</g>
-<rect width="${W}" height="${H}" fill="url(#sun)"/>
-<ellipse cx="${half}" cy="${rim + 62}" rx="${W * 0.85}" ry="64" fill="${S.rim}" filter="url(#rim)" opacity=".9"/>
-<ellipse cx="${half}" cy="${rim + 64}" rx="${W * 0.85}" ry="64" fill="url(#earth)" stroke="${C.ink}" stroke-width="1.2"/>
-<rect x="40" y="28" width="28" height="28" rx="8" fill="${S.mark}" stroke="${S.mark_line}" stroke-width="1"/>
-<circle cx="54" cy="42" r="7" fill="none" stroke="${S.mark_ink}" stroke-width="2.4" stroke-dasharray="33 11" stroke-linecap="round" transform="rotate(-60 54 42)"/>
-<circle cx="54" cy="42" r="2" fill="${S.mark_ink}"/>
-<text x="78" y="47.5" font-family="${SANS}" font-size="16" font-weight="700" fill="${C.ink}">${esc(F.name)}</text>
-<text x="40" y="86" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="1.6" fill="${S.gold}">${esc(F.eyebrow)}</text>
-${F.headline.map((line, i) => `<text x="40" y="${127 + i * 41}" font-family="${SANS}" font-size="38" font-weight="700" letter-spacing="-1.1" fill="${C.ink}">${spans(line, (s) => (s.accent ? ` fill="${S.gold}"` : ''))}</text>`).join('')}
-${F.description.map((line, i) => `<text x="40" y="${200 + i * 21}" font-family="${SANS}" font-size="14.5" fill="${C.soft}">${spans(line, (s) => (s.em ? ` fill="${C.ink}" font-weight="700"` : ''))}</text>`).join('')}
-<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${C.muted}" stroke-width="1.6" stroke-dasharray="1 7" stroke-linecap="round"/>
-<path d="M${a0} A${r} ${r} 0 ${end + 90 > 180 ? 1 : 0} 1 ${a1}" fill="none" stroke="${S.gold}" stroke-width="3.4" stroke-linecap="round" filter="url(#soft)"/>
-<circle cx="${a1[0]}" cy="${a1[1]}" r="5" fill="${S.sun[0]}" filter="url(#glow)"/>
-${nodes}
-<text x="${cx + 2}" y="${cy + 2}" text-anchor="middle" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${C.ink}">${esc(R.word)}</text>
-${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 21 + i * 13}" text-anchor="middle" font-family="${SANS}" font-size="10" fill="${C.soft}">${esc(line)}</text>`).join('')}
-<text x="40" y="285" font-family="${MONO}" font-size="12.5" xml:space="preserve">${steps}</text>
-${F.aside.split('\n').map((line, i) => `<text x="40" y="${307 + i * 16}" font-family="${MONO}" font-size="11.5" fill="${C.soft}">${esc(line)}</text>`).join('')}
-</svg></div></body></html>`;
-  return { HTML, DRAW: '0' };
-};
-
-// One small task: the banner's look on a narrow canvas, so the words stay readable on a phone. A dotted rail joins the
-// numbered steps; the person's steps are gold. Each text carries the width it may use (data-w), and the page throws
-// when a text is wider.
-const stepsPicture = () => {
-  const W = F.width, TOP = 150, ROW = 64, BOX = 54, H = TOP + F.steps.length * ROW + 34 + DAWN;
-  const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
-  const text = (x, y, size, fill, inner, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" fill="${fill}" data-w="${w}"${extra}>${inner}</text>`;
-  const step = (s, i) => {
-    const y = TOP + i * ROW, mid = y + BOX / 2, edge = s.you ? SKY.gold : C.edge;
-    return (i ? `<path d="M38 ${mid - ROW + 15} V${mid - 15}" stroke="${C.muted}" stroke-width="1.6" stroke-dasharray="1 7" stroke-linecap="round"/>` : '')
-      + `<circle cx="38" cy="${mid}" r="13" fill="${SKY.node}" stroke="${s.you ? SKY.gold : C.muted}" stroke-width="${s.you ? 2.2 : 1.5}"/>`
-      + `<text x="38" y="${mid + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="700" fill="${s.you ? SKY.gold : C.soft}">${i + 1}</text>`
-      + `<rect x="64" y="${y}" width="${W - 88}" height="${BOX}" rx="12" fill="${C.fill[s.you ? 'you' : 'script']}" stroke="${edge}" stroke-width="1.5"/>`
-      + text(78, y + 23, 17, s.you ? SKY.gold : C.ink, esc(s.t), W - 114, ' font-weight="700"')
-      + text(78, y + 43, 14.5, C.soft, esc(s.line), W - 114);
-  };
-  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${SKY.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SKY.top}"/><stop offset=".55" stop-color="${SKY.middle}"/><stop offset="1" stop-color="${SKY.low}"/></linearGradient></defs>
-<rect width="${W}" height="${H}" fill="url(#bg)"/>${starArt(W, TOP)}${dawnArt(W, H - DAWN)}
-<rect x="24" y="22" width="28" height="28" rx="8" fill="${SKY.mark}" stroke="${SKY.mark_line}" stroke-width="1"/>
-<circle cx="38" cy="36" r="7" fill="none" stroke="${SKY.mark_ink}" stroke-width="2.4" stroke-dasharray="33 11" stroke-linecap="round" transform="rotate(-60 38 36)"/>
-<circle cx="38" cy="36" r="2" fill="${SKY.mark_ink}"/>
-${text(62, 41.5, 16, C.ink, esc(F.name), W - 86, ' font-weight="700"')}
-${F.headline.map((line, i) => text(24, 90 + i * 37, 32, C.ink, line.map((s) => `<tspan${s.accent ? ` fill="${SKY.gold}"` : ''}>${esc(s.t)}</tspan>`).join(''), W - 48, ' font-weight="700" letter-spacing="-.8"')).join('')}
-${F.steps.map(step).join('')}
-${text(24, TOP + F.steps.length * ROW + 16, 14.5, C.soft, esc(F.footer), W - 48)}
-</svg></div></body></html>`;
-  const CHECK = `(() => { const bad = [...document.querySelectorAll('text[data-w]')].filter((t) => t.getComputedTextLength() > +t.dataset.w + 0.5).map((t) => t.textContent + ' ' + Math.round(t.getComputedTextLength()) + '>' + t.dataset.w); if (bad.length) throw new Error('text wider than its box: ' + bad.join('; ')); })()`;
-  return { HTML, DRAW: CHECK };
-};
-
-// The same steps for a wide screen, the size of the banner: two rows, read left to right. The words are those of the
-// narrow picture (F.words); a line is wrapped here, and the page throws when a text is wider than its box.
-const stepsWide = () => {
-  const T = JSON.parse(readFileSync(path.join(HERE, `${F.words}.json`), 'utf8'));
-  const W = F.width, H = F.height, N = F.columns, GAP = 22, LEFT = 24, BOXW = (W - 2 * LEFT - (N - 1) * GAP) / N, BOXH = 86;
-  const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
-  const text = (x, y, size, fill, inner, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" fill="${fill}" data-w="${w}"${extra}>${inner}</text>`;
-  const wrap = (line) => line.split(' ').reduce((rows, word) => {
-    const last = rows[rows.length - 1];
-    if (last && `${last} ${word}`.length <= 22) rows[rows.length - 1] = `${last} ${word}`;
-    else rows.push(word);
-    return rows;
-  }, []);
-  const step = (s, i) => {
-    const x = LEFT + (i % N) * (BOXW + GAP), y = 108 + Math.floor(i / N) * (BOXH + 14), edge = s.you ? SKY.gold : C.edge;
-    const arrow = i % N === N - 1 ? '' : `<path d="M${x + BOXW + 6} ${y + BOXH / 2 - 5} l7 5 l-7 5" fill="none" stroke="${C.muted}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
-    return `<rect x="${x}" y="${y}" width="${BOXW}" height="${BOXH}" rx="12" fill="${C.fill[s.you ? 'you' : 'script']}" stroke="${edge}" stroke-width="1.5"/>${arrow}`
-      + `<circle cx="${x + 20}" cy="${y + 22}" r="11" fill="${SKY.node}" stroke="${s.you ? SKY.gold : C.muted}" stroke-width="${s.you ? 2 : 1.5}"/>`
-      + `<text x="${x + 20}" y="${y + 26}" text-anchor="middle" font-family="${SANS}" font-size="12" font-weight="700" fill="${s.you ? SKY.gold : C.soft}">${i + 1}</text>`
-      + text(x + 38, y + 28, 16, s.you ? SKY.gold : C.ink, esc(s.t), BOXW - 44, ' font-weight="700"')
-      + wrap(s.line).map((row, at) => text(x + 12, y + 53 + at * 18, 14, C.soft, esc(row), BOXW - 20)).join('');
-  };
-  const headline = T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line));
-  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${SKY.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SKY.top}"/><stop offset=".55" stop-color="${SKY.middle}"/><stop offset="1" stop-color="${SKY.low}"/></linearGradient></defs>
-<rect width="${W}" height="${H}" fill="url(#bg)"/>${starArt(W, 100)}${dawnArt(W, H - DAWN)}
-<rect x="${LEFT}" y="14" width="28" height="28" rx="8" fill="${SKY.mark}" stroke="${SKY.mark_line}" stroke-width="1"/>
-<circle cx="${LEFT + 14}" cy="28" r="7" fill="none" stroke="${SKY.mark_ink}" stroke-width="2.4" stroke-dasharray="33 11" stroke-linecap="round" transform="rotate(-60 ${LEFT + 14} 28)"/>
-<circle cx="${LEFT + 14}" cy="28" r="2" fill="${SKY.mark_ink}"/>
-${text(LEFT + 38, 33.5, 16, C.ink, esc(T.name), 400, ' font-weight="700"')}
-${text(LEFT, 84, 32, C.ink, headline.map((s) => `<tspan${s.accent ? ` fill="${SKY.gold}"` : ''} xml:space="preserve">${esc(s.t)}</tspan>`).join(''), W - 2 * LEFT, ' font-weight="700" letter-spacing="-.8"')}
-${T.steps.map(step).join('')}
-${text(LEFT, 326, 14.5, C.soft, esc(T.footer), W - 2 * LEFT)}
-</svg></div></body></html>`;
-  const CHECK = `(() => { const bad = [...document.querySelectorAll('text[data-w]')].filter((t) => t.getComputedTextLength() > +t.dataset.w + 0.5).map((t) => t.textContent + ' ' + Math.round(t.getComputedTextLength()) + '>' + t.dataset.w); if (bad.length) throw new Error('text wider than its box: ' + bad.join('; ')); })()`;
-  return { HTML, DRAW: CHECK };
-};
+// The README's cover and step pictures are drawn by mould.mjs. A figure with "words" takes its text from that file.
+const figure = (name) => JSON.parse(readFileSync(path.join(HERE, `${name}.json`), 'utf8'));
+const mould = (draw) => () => draw({ ...C, mould: figure('mould-colors') }, F, F.words ? figure(F.words) : F);
+const MOULD = { cover: mould(cover), 'cover-narrow': mould(coverNarrow), cards: mould(cards), 'cards-narrow': mould(cardsNarrow) };
 
 // The skills-and-agents picture: one SVG from skills-and-agents.json, which tools/gen_skills_picture.py writes with
 // every position. Each skill is a box, each agent a chip under the skill that starts it, coloured by its model group.
@@ -496,15 +375,16 @@ ${key}${guards}
   return { HTML, DRAW: CHECK };
 };
 
-const { HTML, DRAW } = F.layout === 'steps-wide' ? stepsWide() : F.layout === 'steps' ? stepsPicture() : F.layout === 'catalog' ? catalogPicture() : F.layout === 'hero' ? heroBanner() : F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun();
+const { HTML, DRAW, width } = MOULD[F.layout]?.() ?? (F.layout === 'catalog' ? catalogPicture() : F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun());
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
-const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
-await page.setViewportSize({ width: 880, height: 800 });
+// A wide picture of the mould is 1280 wide: at 1.5 it stays sharp and small on disk.
+const page = await (await browser.newContext({ deviceScaleFactor: width > 880 ? 1.5 : 2 })).newPage();
+await page.setViewportSize({ width: width || 880, height: 800 });
 await page.setContent(HTML, { waitUntil: 'networkidle' });
 const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "JetBrains Mono"'];
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
-if (!['hero', 'catalog', 'steps', 'steps-wide'].includes(F.layout) && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
+if (!MOULD[F.layout] && F.layout !== 'catalog' && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
 if (['project', 'board', undefined].includes(F.layout)) await page.evaluate(FITS);
 await page.evaluate(DRAW);
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);

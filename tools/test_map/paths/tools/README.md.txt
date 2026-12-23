@@ -41,6 +41,7 @@ test_loop_md_no_lazy_fetch
 test_loop_paths_nits_b
 test_loop_paths_syncback
 test_project_item
+test_project_lead
 test_project_run
 test_python_version
 test_quick_lead_paths

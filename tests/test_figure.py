@@ -418,7 +418,7 @@ class OverviewFigure(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
         with open(os.path.join(ROOT, "docs", "overview.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["assets/overview.png", "assets/guardrails.png"])
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["assets/overview.png", "assets/guardrails.png", "assets/skills-and-agents.png"])
 
 
 class GuardrailsFigure(unittest.TestCase):
@@ -473,53 +473,120 @@ def words(lines):
     return ["".join(span["t"] for span in line) for line in lines]
 
 
-class HeroFigure(unittest.TestCase):
-    """docs/assets/hero.json: the banner at the top of the root README."""
+def text_of(*parts):
+    """Return the text of a repo file."""
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def alt_of(name):
+    """Return the alt text of the README picture with this png."""
+    return re.search(rf'<img src="docs/assets/{name}\.png" width="100%" alt="([^"]+)"', text_of("README.md")).group(1)
+
+
+SMALL_STEPS = [
+    ("You approve a short brief", "What changes and how it is tested. Nothing is built before that.", True),
+    ("Agents build it", "Tests first, then the code. Fresh agents review and check it.", False),
+    ("You merge", "One pull request. The merge is yours.", True),
+]
+BIGGER_STEPS = [
+    ("You answer", "Setup, then questions about your idea.", True),
+    ("Agents plan it", "Every item, in order. Then a second check.", False),
+    ("You approve", "The whole plan, before the building starts.", True),
+    ("Agents build it", "Item by item. Scripts check each one.", False),
+    ("You merge", "One pull request for the whole idea.", True),
+]
+ALSO_WAITS = "It also waits for you when the run stops, and before a new project's first push."
+FOUR_STEPS =("Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's "
+              "first push, open and merge the pull request.")
+
+
+class CoverFigure(unittest.TestCase):
+    """docs/assets/hero.json: the cover at the very top of the root README."""
 
     def setUp(self):
-        """Read the banner's text."""
+        """Read the cover's text."""
         self.figure = load(ASSETS, "hero.json")
 
-    def test_the_headline_is_the_decided_tagline_with_one_accent_word(self):
-        self.assertEqual(" ".join(words(self.figure["headline"])), "From idea to one governed pull request")
+    def test_the_headline_is_two_lines_with_the_second_in_gold(self):
+        self.assertEqual(words(self.figure["headline"]), ["Agents build it.", "You merge it."])
         accents = [span["t"] for line in self.figure["headline"] for span in line if span.get("accent")]
-        self.assertEqual(accents, ["governed"])
-        with open(os.path.join(ROOT, "docs", "decisions.md"), encoding="utf-8") as handle:
-            self.assertIn("From idea to one governed pull request", handle.read())
+        self.assertEqual(accents, ["You merge it."])
+        said = " ".join(words(self.figure["headline"]))
+        self.assertIn(f'The README\'s cover says "{said}"', text_of("docs", "decisions.md"))
+        self.assertIn('"From idea to one governed pull request" stays the line for bigger work', text_of("docs", "decisions.md"))
 
-    def test_the_path_starts_at_the_idea_ends_with_the_persons_merge_and_marks_the_persons_steps_in_words(self):
-        steps = self.figure["steps"]
-        self.assertEqual((steps[0]["t"], steps[-1]["t"]), ("idea", "you merge"))
-        for step in steps:
-            self.assertEqual(bool(step.get("you")), step["t"].startswith("you "), step["t"])
-        self.assertIn("four", self.figure["aside"])
-        self.assertIn("first push", self.figure["aside"])
+    def test_its_words_are_these_and_gold_is_the_persons(self):
+        figure, card = self.figure, self.figure["card"]
+        self.assertEqual((figure["name"], figure["eyebrow"]), ("Open Coder Engineering Loop", "A plugin for coding agents"))
+        self.assertEqual(figure["description"], ["On a small task you approve a short brief first.",
+                                                 "Then tests, code, review and one pull request."])
+        self.assertEqual([(label["t"], label.get("you", False)) for label in figure["labels"]],
+                         [("You approve", True), ("Tests first", False), ("Fresh review", False), ("You merge", True)])
+        self.assertEqual((card["tag"], card["title"]), ("One small task", "Join words with hyphens"))
+        self.assertEqual((card["approve"]["label"], " ".join(card["approve"]["lines"])),
+                         ("YOU APPROVE", "A short brief: what changes, how it is tested."))
+        self.assertEqual((card["get"]["label"], " ".join(card["get"]["lines"])),
+                         ("YOU GET", "One pull request, tested and reviewed."))
+        self.assertEqual((card["start"], card["command"]), ("Start with", "/engineering-loop:run"))
 
-    def test_the_ring_is_what_one_run_step_does_in_the_order_of_the_project_figure(self):
-        ring = self.figure["ring"]
-        self.assertEqual(ring["word"], "RUN")
-        self.assertEqual(ring["nodes"], ["checks", "item session", "merge check", "guard scan", "deliver"])
-        rows = {card["id"]: card["row"] for card in load(ASSETS, "project-loop.json")["cards"]}
-        self.assertEqual(sorted(("step", "item", "gate", "delivery"), key=rows.get), ["step", "item", "gate", "delivery"])
-        self.assertTrue(0 < ring["lit"] <= len(ring["nodes"]))
+    def test_the_root_readme_shows_it_first_with_an_alt_text_that_says_every_word(self):
+        figure, card = self.figure, self.figure["card"]
+        for name in ("hero.png", "hero-narrow.png"):
+            self.assertTrue(os.path.exists(os.path.join(ASSETS, name)), name)
+        alt = alt_of("hero").lower()
+        shown = [figure["name"], figure["eyebrow"], *words(figure["headline"]), *figure["description"],
+                 *[label["t"] for label in figure["labels"]], card["tag"], card["title"], card["start"], card["command"]]
+        shown += [f'{card[key]["label"]}: {" ".join(card[key]["lines"])}' for key in ("approve", "get")]
+        for text in shown:
+            self.assertIn(text.lower(), alt)
 
-    def test_it_loads_nothing_from_outside(self):
-        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
-            code = handle.read()
-        banner = code[code.index("const heroBanner"):code.index("const { HTML, DRAW } = F.layout")]
-        self.assertNotIn("http://", banner.replace("http://www.w3.org/2000/svg", ""))
-        self.assertNotIn("https://", banner)
-        self.assertNotIn("<link", banner)
-        self.assertNotIn("<image", banner)
-        self.assertNotRegex(json.dumps(self.figure), r"https?://")
 
-    def test_the_root_readme_shows_it_first_with_an_alt_text(self):
-        self.assertTrue(os.path.exists(os.path.join(ASSETS, "hero.png")))
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
-            found = re.search(r'<img src="docs/assets/hero.png" alt="([^"]+)"', handle.read())
-        self.assertTrue(found)
-        for text in words(self.figure["headline"]) + self.figure["ring"]["nodes"] + [s["t"] for s in self.figure["steps"]]:
-            self.assertIn(text.strip().lower(), found.group(1).lower())
+class StepFigures(unittest.TestCase):
+    """docs/assets/small-task.json and bigger-work.json: the two step pictures, each wide and narrow."""
+
+    def check(self, name, steps, eyebrow, headline):
+        """Pin one picture's words, its wide form and its alt text."""
+        figure, wide = load(ASSETS, name + ".json"), load(ASSETS, name + "-wide.json")
+        self.assertEqual([(s["name"], " ".join(s["lines"]), s.get("you", False)) for s in figure["steps"]], steps)
+        for step in figure["steps"]:
+            self.assertEqual(step.get("you", False), step["name"].startswith("You "), step["name"])
+            self.assertLessEqual(len(step["lines"]), 2, step["name"])
+        self.assertEqual((figure["eyebrow"], " ".join(words(figure["headline"]))), (eyebrow, headline))
+        self.assertEqual(wide["words"], name)
+        self.assertFalse({"steps", "headline", "eyebrow", "footer"} & set(wide), "the wide form has no words of its own")
+        for image in (name + ".png", name + "-wide.png"):
+            self.assertTrue(os.path.exists(os.path.join(ASSETS, image)), image)
+        alt = alt_of(name + "-wide")
+        self.assertIn(f"{eyebrow}. {headline}", alt)
+        for at, (title, line, you) in enumerate(steps, 1):
+            self.assertIn(f'{at}, {"You" if you else "Agents"}: {title}. {line}', alt)
+        return figure, alt
+
+    def test_one_small_task_is_the_three_steps_of_the_list_under_it_with_every_fact(self):
+        self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
+        listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
+        self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
+                         [("1", "You approve a short brief"), ("2", "Agents build it"), ("3", "You merge")])
+        for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
+                     "deny it and say what to change", "The new tests must fail first. Then they are locked",
+                     "A reviewer reads the change", "A verifier that did not build it checks each requirement",
+                     "`loop/<name>` branch", "the loop watches CI"):
+            self.assertIn(fact, listed)
+
+    def test_bigger_work_is_five_steps_and_its_alt_names_the_persons_four(self):
+        figure, alt = self.check("bigger-work", BIGGER_STEPS, "Bigger work", "One idea. One plan. One pull request.")
+        self.assertEqual(figure["footer"], ALSO_WAITS)
+        for said in ("You also open it.", ALSO_WAITS, FOUR_STEPS):
+            self.assertIn(said, alt)
+
+    def test_the_mould_loads_nothing_from_outside(self):
+        code = text_of("docs", "assets", "mould.mjs")
+        self.assertNotIn("http://", code.replace("http://www.w3.org/2000/svg", ""))
+        for banned in ("https://", "<link", "<image", "@import"):
+            self.assertNotIn(banned, code)
+        for name in ("hero", "small-task", "bigger-work"):
+            self.assertNotRegex(json.dumps(load(ASSETS, name + ".json")), r"https?://", name)
 
 
 def luminance(colour):
@@ -539,6 +606,13 @@ def text_pairs(palette):
     """Return (text, fill, what) for every text colour the renderer draws on every fill."""
     pairs = [(palette[text], fill, f"{text} on fill {name}") for name, fill in palette["fill"].items()
              for text in ("ink", "soft")]
+    mould = load(ASSETS, "mould-colors.json")
+    pairs += [(mould[text], mould[fill], f"{text} on {fill}") for text, fill in (
+        ("title", "card"), ("text", "card"), ("quiet", "card"), ("quiet", "quiet_fill"), ("title", "quiet_fill"),
+        ("you_ink", "you_fill"), ("get_ink", "get_fill"), ("title", "get_fill"), ("code_ink", "quiet_fill"))]
+    pairs += [(palette["accent"], mould["tag_you"], "gold on a person's label"), (palette["soft"], mould["tag"], "soft on a label"),
+              (mould["lede"], palette["sky"]["middle"], "the cover's sentence on the sky"),
+              (mould["lede"], palette["sky"]["low"], "the cover's sentence on the sky's foot")]
     pairs += [(palette[text], palette["paper"], f"{text} on paper")
               for text in ("ink", "soft", "muted", "accent", "highlight", "warm")]
     pairs += [(palette[text], palette["deep"], f"{text} on a chip") for text in ("ink", "muted", "accent", "soft", "warm")]
@@ -574,10 +648,10 @@ class Palette(unittest.TestCase):
         self.assertGreaterEqual(contrast(sky["mark_ink"], sky["mark"]), 4.5, "the words on the mark")
 
     def test_the_renderer_has_no_colour_of_its_own(self):
-        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
-            code = handle.read()
-        self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b|rgba?\(", code), [])
-        for name in ("overview", "project-loop", "guardrails", "engineering-loop", "hero"):
+        for module in ("engineering-loop.mjs", "mould.mjs"):
+            code = text_of("docs", "assets", module)
+            self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b|rgba?\(", code), [], module)
+        for name in ("overview", "project-loop", "guardrails", "engineering-loop", "hero", "small-task", "bigger-work"):
             self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b", json.dumps(load(ASSETS, name + ".json"))), [], name)
 
     def test_the_renderer_refuses_a_line_outside_its_box_and_boxes_that_lie_on_each_other(self):
@@ -586,6 +660,12 @@ class Palette(unittest.TestCase):
         self.assertIn("await page.evaluate(FITS)", code)
         self.assertIn("outside its box: ", code)
         self.assertIn("overlap: ", code)
+        mould = text_of("docs", "assets", "mould.mjs")
+        for refusal in ("text wider than its box: ", "text outside the picture: ", "no width given: ",
+                        "a card reaches the sunrise: ", "text reaches the sunrise: "):
+            self.assertIn(refusal, mould)
+        self.assertIn("DRAW: CHECK", mould)
+        self.assertIn("await page.evaluate(DRAW)", code)
 
     def test_every_fill_a_figure_names_is_in_the_palette(self):
         named = {card["fill"] for card in load(ASSETS, "project-loop.json")["cards"]}

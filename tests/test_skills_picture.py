@@ -55,9 +55,9 @@ class Picture(unittest.TestCase):
     def test_the_skills_are_numbered_in_the_order_a_person_meets_them(self):
         names = [b["name"] for b in picture()["skills"]]
         self.assertEqual([b["n"] for b in picture()["skills"]], list(range(1, len(names) + 1)))
-        self.assertEqual(names[:9],
-                         ["setup", "idea-to-pr", "run", "project-lead", "spec", "plan", "build", "verify", "ship"])
-        self.assertEqual(names[9:], ["quick", "dry-run", "retro", "import-spec", "rules"])
+        self.assertEqual(names[:10], ["setup", "idea-to-pr", "run", "quick", "project-lead",
+                                      "spec", "plan", "build", "verify", "ship"])
+        self.assertEqual(names[10:], ["dry-run", "retro", "import-spec", "rules"])
 
     def test_each_agent_stands_under_the_skill_it_lives_in_with_the_group_the_models_file_gives(self):
         groups = gen.groups_of_agents()
@@ -179,17 +179,25 @@ class Clipping(unittest.TestCase):
 
 
 class Readme(unittest.TestCase):
-    """The root README shows the picture once, with an alt text."""
+    """The overview shows the picture once, with an alt text, and the root README links to it."""
 
-    def test_the_readme_shows_it_below_how_it_works_with_an_alt_text_that_counts_what_it_shows(self):
-        text = read(ROOT, "README.md")
-        found = re.findall(r'<img src="docs/assets/skills-and-agents.png"[^>]*alt="([^"]+)"', text)
+    def test_the_overview_shows_it_under_its_heading_with_an_alt_text_that_counts_what_it_shows(self):
+        text = read(ROOT, "docs", "overview.md")
+        found = re.findall(r'<img src="assets/skills-and-agents.png"[^>]*alt="([^"]+)"', text)
         self.assertEqual(len(found), 1)
         counts = picture()["counts"]
         self.assertIn(f'{counts["skills"]} skills', found[0])
         self.assertIn(f'{counts["agents"]} agents', found[0])
-        self.assertLess(text.index("<!-- video: how-it-works -->"), text.index("skills-and-agents.png"))
-        self.assertLess(text.index("skills-and-agents.png"), text.index("## What you get"))
+        self.assertLess(text.index("## Skills and agents"), text.index("skills-and-agents.png"))
+        self.assertLess(text.index("skills-and-agents.png"), text.index("## Supported agents"))
+
+    def test_the_readme_links_to_it_below_the_video_and_does_not_show_it(self):
+        text = read(ROOT, "README.md")
+        link = "(docs/overview.md#skills-and-agents)"
+        self.assertEqual(text.count(link), 1)
+        self.assertNotIn("skills-and-agents.png", text)
+        self.assertLess(text.index("<!-- video: how-it-works -->"), text.index(link))
+        self.assertLess(text.index(link), text.index("## What you get"))
 
 
 if __name__ == "__main__":

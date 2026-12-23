@@ -44,7 +44,7 @@ def card_lines(name, label):
 class QuestionsAreNotOneMessage(unittest.TestCase):
     """Finding 3: setup asks one message; the intake then asks in batches, so no page promises one message in all."""
 
-    PAGES = ("README.md", "docs/videos.md", "docs/assets/answer-once.json", "docs/videos/src/how-it-works.json",
+    PAGES = ("README.md", "docs/videos.md", "docs/assets/bigger-work.json", "docs/videos/src/how-it-works.json",
              "docs/videos/src/start-a-project.json")
 
     def test_no_headline_promises_one_message_of_questions(self):
@@ -59,11 +59,12 @@ class QuestionsAreNotOneMessage(unittest.TestCase):
         self.assertIn("exactly one message of questions before the intake's own", text)
 
     def test_the_readme_picture_text_is_the_picture_source_text(self):
-        source = json.loads(read("docs/assets/answer-once.json"))
+        source = json.loads(read("docs/assets/bigger-work.json"))
         alt = read("README.md")
-        for box in source["boxes"]:
-            self.assertIn(box["line"], alt, box["id"])
-        self.assertIn(source["title"], alt)
+        for step in source["steps"]:
+            self.assertIn(f'{step["name"]}. {" ".join(step["lines"])}', alt, step["name"])
+        self.assertIn(" ".join("".join(span["t"] for span in line) for line in source["headline"]), alt)
+        self.assertIn(source["footer"], alt)
 
 
 class StopsThatWait(unittest.TestCase):
@@ -111,7 +112,7 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
     """Finding 9: a merge is the way the work arrives, but the bootstrap push is allowed at a prompt."""
 
     def test_the_readme_does_not_call_a_merge_the_only_way_in_and_names_the_first_commit(self):
-        text = read("README.md") + read("docs/assets/answer-once.json")
+        text = read("README.md") + read("docs/assets/bigger-work.json")
         self.assertNotIn("the only way into your default branch", text)
         self.assertIn("except the first push of commits you Allow, before any plan is approved", text)
 
@@ -128,7 +129,7 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
             text = read(path).lower()
             found += [path for phrase in (counted, way_in) if phrase in text]
         self.assertEqual(found, [])
-        for path in ("docs/assets/answer-once.json", "docs/assets/hero.json", "docs/assets/overview.json"):
+        for path in ("README.md", "docs/assets/overview.json"):
             self.assertIn("steps are four", read(path).lower(), path)
 
     def test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt_and_no_other(self):
