@@ -1,5 +1,7 @@
 test_agent_hooks
+test_branch_grammar_single_source
 test_check6_cause
+test_check6_write
 test_confirmation2_commands
 test_docs2
 test_dry_run_standalone

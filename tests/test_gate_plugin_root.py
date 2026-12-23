@@ -90,8 +90,9 @@ class PluginRoot(TrustBase):
 
     def test_a_loop_with_the_plugin_root_in_the_same_line_and_a_bare_variable_is_silent(self):
         root = self.installed()
-        for start, files in ((f"P={root}; ", "$P/README.md $P/../../README.md"), (f"P={root}\n", "${P}/hooks/x.json"),
-                             ("", f"{root}/README.md")):
+        shell = bashed(root)  # unquoted in a command: Git Bash drops a backslash
+        for start, files in ((f"P={shell}; ", "$P/README.md $P/../../README.md"), (f"P={shell}\n", "${P}/hooks/x.json"),
+                             ("", f"{shell}/README.md")):
             command = f'{start}for f in {files}; do echo "== $f"; sed -n 195,205p $f; cat ${{f}}; done'
             self.assertEqual(self.judged(command, root), [], command)
 
