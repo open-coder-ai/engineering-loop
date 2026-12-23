@@ -1,18 +1,23 @@
-"""Tests that each video in docs/videos/src has its mp4 of at most 3 MB, a fresh hash, and a card of real text that
-says its title and length and links to it."""
+"""Tests that each video in docs/videos/src has its mp4 of at most 3 MB, a fresh hash, and two moving pictures of real
+text (wide, and narrow for phones) that pages show in its place."""
 import hashlib
 import json
 import os
 import re
 import sys
 import unittest
+from pathlib import Path
 from xml.etree import ElementTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIDEOS = os.path.join(ROOT, "docs", "videos")
-KIT = ("tools/make_videos.mjs", "tools/make_video_templates.mjs", "docs/assets/mould.mjs",
+KIT = ("tools/make_videos.mjs", "tools/make_video_templates.mjs", "tools/make_video_svg.mjs", "docs/assets/mould.mjs",
        "docs/assets/palette.json")
-MP4_LIMIT, CARD_LIMIT = 3 * 1024 * 1024, 20_000
+MP4_LIMIT, SVG_LIMIT = 3 * 1024 * 1024, 20_000
+FORMS = {"": "838", "-narrow": "358"}
+LINGER, FADE = 2, 0.35  # as in tools/make_video_svg.mjs: the last scene stands longer, and the title fades in again
+SVG = "{http://www.w3.org/2000/svg}"
+DOWNLOAD = "[Download this video (mp4)](videos/{}.mp4?raw=true)"
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import capture_onboard
 
@@ -69,32 +74,41 @@ class VideoTests(unittest.TestCase):
 
     def test_each_video_has_its_files(self):
         for name in names():
-            for ext in ("mp4", "svg"):
-                self.assertTrue(os.path.isfile(os.path.join(VIDEOS, f"{name}.{ext}")), f"{name}.{ext} is missing")
+            for file in (f"{name}.mp4", f"{name}.svg", f"{name}-narrow.svg"):
+                self.assertTrue(os.path.isfile(os.path.join(VIDEOS, file)), f"{file} is missing")
 
-    def test_each_mp4_is_at_most_3_mb_and_each_card_is_small(self):
+    def test_each_mp4_is_at_most_3_mb_and_each_picture_is_small(self):
         for name in names():
-            for ext, limit in (("mp4", MP4_LIMIT), ("svg", CARD_LIMIT)):
-                size = os.path.getsize(os.path.join(VIDEOS, f"{name}.{ext}"))
-                self.assertLessEqual(size, limit, f"{name}.{ext} is {size} bytes")
+            for file, limit in ((f"{name}.mp4", MP4_LIMIT), (f"{name}.svg", SVG_LIMIT),
+                                (f"{name}-narrow.svg", SVG_LIMIT)):
+                size = os.path.getsize(os.path.join(VIDEOS, file))
+                self.assertLessEqual(size, limit, f"{file} is {size} bytes")
 
     def test_no_gif_and_no_poster_is_left_behind(self):
         self.assertEqual([f for f in os.listdir(VIDEOS) if f.endswith((".gif", ".png"))], [])
 
-    def test_each_card_on_the_pages_links_to_its_own_mp4_with_no_caption_under_it(self):
-        """A card is a picture: it links to its own mp4 (the blob page, not a raw link; whether GitHub plays it there is
-        unmeasured). The card says to watch it, so no line under it says so again."""
-        pattern = re.compile(r'<a href="([^"]+)\.mp4"><img src="([^"]+)\.svg"[^>]*></a></p>\n')
+    def test_each_page_shows_the_moving_picture_with_its_narrow_form_and_an_alt_that_names_the_steps(self):
         for page in ("README.md", "docs/videos.md", "docs/quick-start.md"):
-            with open(os.path.join(ROOT, *page.split("/")), encoding="utf-8") as handle:
-                text = handle.read()
-            gifs = re.findall(r'<img src="([^"]*videos/[^"]+\.svg)"', text)
-            self.assertTrue(gifs, page)
-            found = pattern.findall(text)
-            self.assertEqual(len(found), len(gifs), f"{page}: a card is not wrapped in a link to an mp4")
-            for mp4, gif in found:
-                self.assertEqual(mp4, gif, f"{page}: {gif} links to another video")
-            self.assertNotIn("Full video", text, page)
+            text = read(page)
+            shown = PICTURE.findall(text)
+            self.assertTrue(shown, page)
+            self.assertEqual(len(shown), len(re.findall(r'<img src="[^"]*videos/[^"]+"', text)), page)
+            for narrow, wide, alt in shown:
+                self.assertEqual(narrow, wide, f"{page}: {wide} has another video's narrow form")
+                for scene in read_json(f"docs/videos/src/{wide}.json")["scenes"]:
+                    self.assertIn(scene.get("head", scene.get("text")), alt, f"{page}: {wide}")
+
+    def test_no_page_links_an_mp4_but_by_the_download_line(self):
+        """GitHub shows only "View raw" for a video file in a repository, so a link to one is a dead end."""
+        pages = ["README.md"] + [path.relative_to(ROOT).as_posix() for path in Path(ROOT, "docs").rglob("*.md")]
+        self.assertIn("docs/quick-start.md", pages)
+        for page in pages:
+            text = read(page)
+            if page == "docs/videos.md":
+                for name in names():
+                    self.assertEqual(text.count(DOWNLOAD.format(name)), 1, name)
+                    text = text.replace(DOWNLOAD.format(name), "")
+            self.assertEqual(re.findall(r'(?:\]\(|href="|src=")[^)"\s]*\.mp4[^)"\s]*', text), [], page)
 
     def test_each_source_hash_is_recorded_and_fresh(self):
         with open(os.path.join(VIDEOS, "hashes.json"), encoding="utf-8") as handle:
@@ -164,24 +178,70 @@ class VideoTests(unittest.TestCase):
                 total = sum(scene["seconds"] for scene in json.load(handle)["scenes"])
             self.assertLessEqual(total, 45, f"{name} is {total} s")
 
-    def test_each_card_says_its_videos_title_and_length_in_real_text(self):
+    def test_each_scene_is_in_both_pictures_with_its_seconds(self):
         for name in names():
             scenes = read_json(f"docs/videos/src/{name}.json")["scenes"]
-            with open(os.path.join(VIDEOS, f"{name}.svg"), encoding="utf-8") as handle:
-                code = handle.read()
-            drawing = ElementTree.fromstring(code)
-            self.assertEqual(drawing.get("width"), "838", name)
-            words = [element for element in drawing.iter() if element.tag.endswith("}text")]
-            said = ["".join(element.itertext()) for element in words]
-            seconds = int(sum(scene["seconds"] for scene in scenes))
-            title = scenes[0].get("card", scenes[0])["text"]
-            self.assertEqual(said, [scenes[0]["eyebrow"], title, f"Watch, {seconds} seconds"], name)
-            for element in words:  # as shown in an 838 px column, one unit a pixel
-                least = 14 if element.get("class") == "label" else 17
-                self.assertGreaterEqual(int(element.get("font-size")), least, name)
-            self.assertIn("<circle ", code, f"{name}: no play sign")
-            for banned in ("foreignObject", "<image", "@import", "href=", "https://"):
-                self.assertNotIn(banned, code, name)
+            seconds = [scene["seconds"] for scene in scenes]
+            total = sum(seconds) + LINGER + FADE
+            for form in FORMS:
+                code, groups = picture(name, form)
+                self.assertEqual([float(g.get("data-seconds")) for g in groups[:-1]], seconds, name + form)
+                for i, scene in enumerate(scenes):
+                    self.assertIn(letters(scene.get("head", scene.get("text"))), said(groups[i]), name + form)
+                    self.assertIn(f".s{i}{{animation:k{i} {round(total, 2):g}s linear infinite}}", code, name + form)
+                    if i:  # it appears when the scenes before it have had their seconds
+                        start = round(100 * sum(seconds[:i]) / total, 3)
+                        self.assertIn(f"@keyframes k{i}{{0%,{start:g}%{{opacity:0}}", code, name + form)
+
+    def test_the_two_forms_hold_the_same_words(self):
+        for name in names():
+            wide, narrow = ([said(group) for group in picture(name, form)[1]] for form in FORMS)
+            self.assertEqual(wide, narrow, name)
+
+    def test_reduced_motion_shows_one_still_list_of_the_steps(self):
+        for name in names():
+            scenes = read_json(f"docs/videos/src/{name}.json")["scenes"]
+            for form in FORMS:
+                code, groups = picture(name, form)
+                self.assertIn("@media (prefers-reduced-motion:reduce){.sc,.bar{display:none}.still{display:inline}}",
+                              code, name + form)
+                self.assertEqual(groups[-1].get("class"), "still", name + form)
+                for scene in scenes[1:]:
+                    self.assertIn(letters(scene["head"]), said(groups[-1]), name + form)
+
+    def test_the_pictures_are_real_text_at_real_size_and_load_nothing(self):
+        for name in names():
+            for form, width in FORMS.items():
+                code, _ = picture(name, form)
+                drawing = ElementTree.fromstring(code)
+                self.assertEqual(drawing.get("width"), width, name + form)
+                for element in drawing.iter(f"{SVG}text"):  # one unit a pixel at this width
+                    least = 14 if element.get("class") == "label" else 17
+                    self.assertGreaterEqual(int(element.get("font-size")), least, name + form)
+                for banned in ("<script", "<animate", "foreignObject", "<image", "@import", "href=", "https://"):
+                    self.assertNotIn(banned, code, name + form)
+
+
+def letters(text):
+    """Return a text without its spaces, as lines broken at different places hold the same letters."""
+    return "".join(text.split())
+
+
+def said(group):
+    """Return the letters of a group's words, in order."""
+    return letters("".join("".join(element.itertext()) for element in group.iter(f"{SVG}text")))
+
+
+def picture(name, form):
+    """Return a video's moving picture: its text, and its groups (each scene in order, then the still list)."""
+    code = read(f"docs/videos/{name}{form}.svg")
+    groups = [g for g in ElementTree.fromstring(code).findall(f"{SVG}g")
+              if g.get("class") == "still" or g.get("data-seconds")]
+    return code, groups
+
+
+PICTURE = re.compile(r'<picture><source media="\(max-width: 600px\)" srcset="(?:docs/)?videos/([\w-]+)-narrow\.svg">'
+                     r'<img src="(?:docs/)?videos/([\w-]+)\.svg" width="100%" alt="([^"]+)"></picture>\n')
 
 
 def read(path):
@@ -193,7 +253,7 @@ def read(path):
 class VideoPageTests(unittest.TestCase):
     ORDER = ["how-it-works", "install", "start-a-project", "a-run", "check-and-merge"]
 
-    def test_the_how_it_works_card_does_not_repeat_the_picture_above_it(self):
+    def test_the_how_it_works_still_list_does_not_repeat_the_picture_above_it(self):
         first = read_json("docs/videos/src/how-it-works.json")["scenes"][0]
         self.assertEqual((first["card"]["text"], first["card"]["gold"]), ("How it works", "works"))
         self.assertEqual(first["text"], "One idea. One plan. One pull request.")
@@ -201,16 +261,26 @@ class VideoPageTests(unittest.TestCase):
     def test_the_videos_are_the_five_in_the_page_order(self):
         self.assertEqual(sorted(self.ORDER), names())
 
-    def test_the_page_links_each_video_in_order_as_a_card_wrapped_in_a_link_to_its_mp4(self):
+    def test_the_page_shows_each_video_in_order_with_its_download_line_under_it(self):
         text = read("docs/videos.md")
-        found = re.findall(r'<a href="videos/([^"]+)\.mp4"><img src="videos/([^"]+)\.svg" width="100%"', text)
-        self.assertEqual(found, [(n, n) for n in self.ORDER])
+        self.assertEqual([wide for _, wide, _ in PICTURE.findall(text)], self.ORDER)
+        self.assertEqual(re.findall(r"\[Download this video \(mp4\)\]\(videos/([\w-]+)\.mp4", text), self.ORDER)
         headings = re.findall(r"^## (.+)$", text, re.M)
         self.assertEqual(len(headings), len(self.ORDER))
 
     def test_every_link_and_picture_on_the_page_resolves(self):
-        for target in re.findall(r'(?:\]\(|src="|href=")([^)"\s]+)', read("docs/videos.md")):
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target)), target)
+        for target in re.findall(r'(?:\]\(|src="|srcset="|href=")([^)"\s]+)', read("docs/videos.md")):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target.removesuffix("?raw=true"))), target)
+
+    def test_the_target_of_every_video_link_and_picture_on_every_page_is_a_file(self):
+        """A link that leads nowhere is how a video came to show only "View raw": each target is checked, not only
+        that the picture loads."""
+        for page, folder in (("README.md", ""), ("docs/quick-start.md", "docs"), ("docs/videos.md", "docs")):
+            targets = re.findall(r'(?:\]\(|src="|srcset="|href=")([^)"\s#]*videos[^)"\s#]*)', read(page))
+            self.assertTrue(targets, page)
+            for target in targets:
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, folder, target.removesuffix("?raw=true"))),
+                                f"{page}: {target}")
 
     def test_the_readme_links_the_four_process_videos_to_their_sections(self):
         text, page = read("README.md"), read("docs/videos.md")
@@ -223,9 +293,10 @@ class VideoPageTests(unittest.TestCase):
     def test_the_quick_start_shows_the_install_and_start_videos_at_the_top_of_their_sections(self):
         text = read("docs/quick-start.md")
         for name, heading in (("install", "**1. Install"), ("start-a-project", "**2. Start")):
-            gif = f'<p><a href="videos/{name}.mp4"><img src="videos/{name}.svg" width="100%"'
-            self.assertEqual(text.count(gif), 1, name)
-            self.assertEqual(text.index(gif) < text.index(heading) < text.index(gif) + 300, True, name)
+            shown = f'<img src="videos/{name}.svg" width="100%"'
+            self.assertEqual(text.count(shown), 1, name)
+            end = text.index("</picture>", text.index(shown))
+            self.assertEqual(end < text.index(heading) < end + 100, True, name)
 
     def test_the_docs_index_lists_the_videos_page(self):
         self.assertIn("(videos.md)", read("docs/README.md"))
