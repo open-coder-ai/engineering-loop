@@ -114,7 +114,7 @@ def skill_commands():
         for span in re.findall(r"(?<!`)`([^`\n]+(?:\n[^`\n]+)*)`(?!`)", text):
             command = re.sub(r"\s+", " ", span).strip()
             if re.match(r"^(?:timeout \d+ )?(?:python3?|git|gh)\b", command):
-                command = re.sub(r"\[plugin scripts path\]/(\w+\.py)", r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', command)
+                command = re.sub(r"\"?\[plugin scripts path\]/(\w+\.py)\"?",r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', command)
                 command = command.replace("${CLAUDE_SKILL_DIR}", f"{ROOT}/skills/{skill}")
                 found.append((relative, command))
     return found
