@@ -57,7 +57,7 @@ For an idea that needs several items, `idea-to-pr` asks its questions at the sta
 <picture><source media="(max-width: 600px)" srcset="docs/assets/bigger-work.svg"><img src="docs/assets/bigger-work-wide.svg" width="100%" alt="Bigger work. One idea. One plan. One pull request. 1, You: You answer. Setup, then questions about your idea. 2, Agents: Agents plan it. Every item, in order. Then a second check. 3, You: You approve. The whole plan, before the building starts. 4, Agents: Agents build it. Item by item. Scripts check each one. 5, You: You merge. One pull request for the whole idea. You also open it. It also waits for you when the run stops, and before a new project's first push. Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's first push, open and merge the pull request."></picture>
 
 <!-- video: how-it-works -->
-<p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.svg" width="100%" alt="How it works, in 40 seconds"></a></p>
+<picture><source media="(max-width: 600px)" srcset="docs/videos/how-it-works-narrow.svg"><img src="docs/videos/how-it-works.svg" width="100%" alt="How it works. One idea. One plan. One pull request. You merge it. 1, You type one idea. 2, You answer its questions. 3, You approve the plan once. 4, Agents write tests first, then code. The gate stops a wrong action. 5, The work is verified. 6, One pull request comes back. You merge it."></picture>
 
 More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
 
