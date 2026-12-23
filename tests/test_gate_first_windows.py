@@ -106,6 +106,28 @@ class AwkThatReads(PluginRoot):
                      f"P=1; awk $P {s}", f"GAWK_PERSIST_FILE={self.root}/x awk 1 {s}",
                      f"export GAWK_PERSIST_FILE={self.root}/x; awk 1 {s}")
 
+    def test_a_line_that_gives_the_name_awk_another_meaning_is_refused(self):
+        s = self.script
+        read = f"awk '{{print}}' {s}"
+        self.refused(f"awk() {{ rm \"$2\"; }}; {read}", f"function awk {{ rm \"$2\"; }}; {read}",
+                     f"shopt -s expand_aliases\nalias awk='rm'\n{read}", f"PATH=.:$PATH {read}",
+                     f"env PATH=. {read}", f"eval 'awk() {{ rm \"$2\"; }}'; {read}", f"hash -p ./x awk; {read}",
+                     f"enable -f ./x.so awk; {read}", f"./awk '{{print}}' {s}", f"/tmp/awk '{{print}}' {s}")
+
+    def test_the_same_by_another_spelling_is_refused(self):
+        s = self.script
+        read = f"awk '{{print}}' {s}"
+        self.refused(f"awk () {{ rm \"$2\"; }}; {read}", f"'alias' aw''k=rm; {read}", f". ./names; {read}",
+                     f"source ./names; {read}", f"export PATH; {read}", f"printf -v PA''TH .; {read}",
+                     f"BASH_CMDS[awk]=./x; {read}", f"env \\\n{read}", f"X=1 \\\n {read}", f"env {read}",
+                     f"nohup {read}", f"timeout 5 {read}", f"LD_PRELOAD=./x.so {read}")
+
+    def test_awk_by_its_bare_name_still_reads_after_other_commands(self):
+        s = self.script
+        for command in (f"ls; awk '{{print}}' {s}", f"cat {s} | awk '{{print}}'", f"gawk '{{print}}' {s}",
+                        f"if true; then awk '{{print}}' {s}; fi", f"ls && awk '{{print}}' {s}\nls"):
+            self.assertEqual(self.judged(command, self.root), [], command)
+
     def test_a_variable_that_would_split_into_options_is_refused(self):
         s = self.script
         self.refused(f"P='-v x=1 -i inplace'; awk $P '1' {s}", f"P='x -i inplace'; awk -v a=$P '1' {s}",
