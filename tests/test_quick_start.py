@@ -177,7 +177,8 @@ class WhatTheTextClaims(unittest.TestCase):
         self.assertIn("gh auth login", text)
         with open(os.path.join(SCRIPTS, "onboard_doctor.py"), encoding="utf-8") as handle:
             self.assertIn("gh auth login", handle.read())
-        self.assertRegex(re.sub(r"\s+", " ", read(LONG)), r"Windows is not supported yet[^.]*not green")
+        self.assertRegex(re.sub(r"\s+", " ", read(LONG)),
+                         r"`--full` are not supported on native Windows yet[^.]*tests were red")
 
     def test_the_no_stop_claims_match_the_rules_the_run_reads(self):
         rules = read("plugins/engineering-loop/skills/rules/SKILL.md")

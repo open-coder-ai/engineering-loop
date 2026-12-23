@@ -103,12 +103,13 @@ A few more exist only for a fault or an amendment (`accept`, `amend`, `amend --c
 `resume --lift-stop`, `resume --approval`, `reopen`): they are Allow prompts too, shown the same way in the same
 session, so changing an approved split is not a command you type either; [Reference](reference.md) lists each.
 
-**6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do the
-steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). Native Windows, with
-Git for Windows, is for small tasks only: the small path passes its test walk on GitHub's Windows machines, with
-stand-ins for `gh` and the agents (0.3.148, 2026-12-23: of the 8,436 tests that run there 8,434 pass; 903 more are skipped on Windows, most because they use POSIX shell scripts or signals), and nobody has used the small path there yet.
-Projects (`idea-to-pr`) and `--full` are not supported on native Windows yet: 2 of their tests were red there, and
-nothing stops you from starting them. Strict mode needs Linux (see [Compatibility](compatibility.md)).
+**6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do
+the steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). Native
+Windows, with Git for Windows, is for small tasks only: the small path passes its test walk on GitHub's Windows
+machines, with stand-ins for `gh` and the agents (0.3.148, 2026-12-23: of the 8,436 tests that run there 8,434 pass;
+903 more are skipped on Windows, most because they use POSIX shell scripts or signals), and nobody has used the small
+path there yet. Projects (`idea-to-pr`) and `--full` are not supported on native Windows yet: 2 of their tests were
+red there, and nothing stops you from starting them. Strict mode needs Linux (see [Compatibility](compatibility.md)).
 
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
 
