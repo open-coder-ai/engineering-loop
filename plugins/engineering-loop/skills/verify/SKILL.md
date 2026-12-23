@@ -34,7 +34,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 
 ## Steps
 
-`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 `references/` is in this skill's folder, `${CLAUDE_SKILL_DIR}`.
 
 Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-packs.md`, `run-log.md` and `evidence.md`. Only if this stage is used on its own: before step 1, read the rules skill's `references/specs-repo.md`, "A stage used on its own", to find `[spec-folder]`.
@@ -46,7 +46,7 @@ Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-pa
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
    fresh checkout of the current commit outside the working tree, with none of its staged, unstaged or untracked
    files, and prints `checkout: [folder]` and `commit: [sha]`. If the host cannot make it, or it refuses (a submodule, or a symbolic link that leaves the
-   checkout), every requirement is "cannot tell" with that reason, never a pass; give the person the sentence it
+   checkout), that reason goes on every requirement; give the person the sentence it
    printed.
 3. **Stamp.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" stamp [spec-folder]`. It prints the
    header line for the current commit, spec.md and the lock file. If the
@@ -59,7 +59,9 @@ Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-pa
 5. **Check it yourself.** When the verifier returns, before you use its result, read `references/check-record.md` and do it: the checkout's status, the
    seal and the record check, and your own run of the full suite.
 5a. **Diff evidence.** Before you list the evidence, read `references/diff-evidence.md` and do it.
-5b. **Guard scan.** Before step 6, read `references/guard-scan.md` and do it (it says when the scan is skipped).
+5b. **Guard scan.** The packs are the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:
+   every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs, or `Guard scan: off`,
+   skip the step with one line, "guard scan skipped: [why]", in the run summary: never a refusal. Otherwise, before you scan, read `references/guard-scan.md`.
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and go straight on to ship; asking whether to continue is a stop the rules do not allow;
    - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: before you start anyone on the fix, read `references/failed-cycle.md`;
