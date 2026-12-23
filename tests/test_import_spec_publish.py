@@ -22,6 +22,13 @@ def tree(folder):
             for root, _, names in os.walk(folder) for name in names}
 
 
+def creating_call():
+    """Return (owner, name) of the call that creates a file: os.open, or on Windows the held folder's open_file."""
+    if import_spec_publish_write.DIR_FD:
+        return import_spec_publish.os, "open"
+    return import_spec_publish_write.below, "open_file"
+
+
 class Writes(Case):
     """What a publish writes."""
 
@@ -170,9 +177,7 @@ class Place(Case):
         os.remove(os.path.join(stage, "split.md"))
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        # the call that creates a file: os.open below a descriptor, or on Windows the held folder's open_file
-        owner, call = ((import_spec_publish.os, "open") if import_spec_publish_write.DIR_FD
-                       else (import_spec_publish_write.below, "open_file"))
+        owner, call = creating_call()
         real, swapped, escaped = getattr(owner, call), [], []
 
         def swapping(*args, **kwargs):
@@ -370,17 +375,19 @@ class Refusals(Case):
     def test_a_file_another_writer_created_just_before_ours_is_not_removed_by_the_rollback(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")
-        real, creates = os.open, []
+        owner, call = creating_call()
+        real, creates, first = getattr(owner, call), [], 0 if import_spec_publish_write.DIR_FD else 1
 
-        def racing(path, flags, *args, **kwargs):
+        def racing(*args, **kwargs):
             """Let another writer create the third file just before this import does."""
+            path, flags = args[first:first + 2]
             if flags & os.O_EXCL and not str(path).endswith(".lock"):
                 creates.append(path)
                 if len(creates) == 3:
                     write(out, os.path.basename(str(path)), MINE)
-            return real(path, flags, *args, **kwargs)
+            return real(*args, **kwargs)
 
-        with mock.patch.object(import_spec_publish.os, "open", racing), self.assertRaises(SystemExit), \
+        with mock.patch.object(owner, call, racing), self.assertRaises(SystemExit), \
                 mock.patch("sys.stderr"):
             import_spec_publish.publish(self.stage(), out)
         theirs = os.path.basename(str(creates[2]))

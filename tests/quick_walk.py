@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -157,9 +158,11 @@ class Walk(RepoCase):
     def run_words(self, words, extra=None):
         """Run one command's words as the lead's shell does; return (exit code, output)."""
         words = [sys.executable, *words[1:]] if words[0].startswith("python") else words
+        env = {**os.environ, **self.env, **AGENT, **(extra or {})}
+        if os.name == "nt":  # the lead's shell searches the PATH it is given; CreateProcess searches this process's
+            words = [shutil.which(words[0], path=env.get("PATH")) or words[0], *words[1:]]
         done = subprocess.run(words, cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=300,
-                              env={**os.environ, **self.env, **AGENT, **(extra or {})})
+                              errors="replace", check=False, timeout=300, env=env)
         return done.returncode, done.stdout + done.stderr
 
     def run_printed(self, out, start):

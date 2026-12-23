@@ -7,7 +7,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, bashed, write
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -81,7 +81,7 @@ class PluginRoot(TrustBase):
 
     def test_a_loop_that_only_reads_written_out_plugin_files_is_silent(self):
         root = self.installed()
-        files = f"{root}/scripts/loop_gate.py {root}/hooks/claude-hooks.json"
+        files = f"{bashed(root)}/scripts/loop_gate.py {bashed(root)}/hooks/claude-hooks.json"
         for body in ('sed -n 195,205p "$f"', 'cat "${f}"', 'echo "== $f"; head -n 5 "$f"; wc -l "$f"'):
             command = f"for f in {files}; do {body}; done"
             self.assertEqual(self.judged(command, root), [], command)

@@ -310,6 +310,7 @@ def fake_gh(case, env):
     folder = tempfile.TemporaryDirectory()
     case.addCleanup(folder.cleanup)
     stand_in(folder.name, "gh", FAKE_GH_VIEW)
+    exe_stand_in(folder.name, "gh")  # the loop starts gh by its bare name; a later stand_in "gh" here replaces the script
     env["PATH"] = folder.name + os.pathsep + os.environ["PATH"]
     env["FAKE_GH_LOG"] = os.path.join(folder.name, "calls.log")
     return folder.name

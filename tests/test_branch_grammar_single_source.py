@@ -4,7 +4,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import sys
 import tempfile
 import unittest
@@ -13,6 +12,7 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
+import interpreter  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 import verify_record  # noqa: E402
@@ -385,7 +385,7 @@ class StaleHooks(RepoCase):
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(old)
         shown = self.status()
-        reinstall = f"git-hooks install --repo {shlex.quote(os.path.abspath(self.repo))}"
+        reinstall = f"git-hooks install --repo {interpreter.path_word(os.path.abspath(self.repo))}"
         for name in loop_gate.HOOK_CHECKS:
             line = next(line for line in shown.splitlines() if line.startswith(f"{name}:"))
             self.assertIn("stale: version none", line)

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write
+from helpers import SCRIPTS, exe_stand_in, run_script, stand_in, write
 from quick_walk import AGENT, CODE, FEATURE, LIMIT, SKILLS, Walk, body_file, read
 import test_quick_path as pieces
 
@@ -150,6 +150,7 @@ class Run(Walk):
         stand_in(folder.name, "gh", "#!{python}\nimport sys\nif sys.argv[1] == 'api':\n"
                  "    print('write' if '/owner/' in sys.argv[2] else 'read')\nelse:\n"
                  f"    print(open({os.path.join(folder.name, 'issue.json')!r}, encoding='utf-8').read())\n")
+        exe_stand_in(folder.name, "gh")
         self.env["PATH"] = folder.name + os.pathsep + os.environ["PATH"]
         self.q("open", FEATURE, "--issue", "3", "--model-explore", "s", "--model-write", "s", "--model-review", "s",
                "--model-lead", "s")
