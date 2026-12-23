@@ -1,115 +1,115 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="838" height="2831" viewBox="0 0 838 2831"><rect width="838" height="2831" fill="rgb(2, 4, 23)"/><svg xmlns="http://www.w3.org/2000/svg" width="838" height="2831" viewBox="0 0 838 2831" x="0" y="0" overflow="visible"><defs><radialGradient id="night" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2831) scale(687.16 1698.6)"><stop offset="0" stop-color="#2C4A84" stop-opacity="1"/><stop offset="0.66" stop-color="#101C40" stop-opacity="1"/><stop offset="1" stop-color="#020417" stop-opacity="1"/></radialGradient>
-<radialGradient id="sun" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2789) scale(293.29999999999995 70.2)"><stop offset="0.04" stop-color="#FFF9DB" stop-opacity="1"/><stop offset="0.16" stop-color="#FFCD83" stop-opacity="1"/><stop offset="0.4" stop-color="#B77150" stop-opacity="0.4"/><stop offset="0.78" stop-color="#B77150" stop-opacity="0"/></radialGradient>
-<radialGradient id="earth" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2789) scale(427.38 38)"><stop offset="0" stop-color="#FFFBE6" stop-opacity="1"/><stop offset="0.1" stop-color="#F4B568" stop-opacity="1"/><stop offset="0.27" stop-color="#638FDC" stop-opacity="1"/><stop offset="0.52" stop-color="#244276" stop-opacity="1"/><stop offset="1" stop-color="#070F29" stop-opacity="1"/></radialGradient>
+<svg xmlns="http://www.w3.org/2000/svg" width="838" height="2888" viewBox="0 0 838 2888"><rect width="838" height="2888" fill="rgb(2, 4, 23)"/><svg xmlns="http://www.w3.org/2000/svg" width="838" height="2888" viewBox="0 0 838 2888" x="0" y="0" overflow="visible"><defs><radialGradient id="night" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2888) scale(687.16 1732.8)"><stop offset="0" stop-color="#2C4A84" stop-opacity="1"/><stop offset="0.66" stop-color="#101C40" stop-opacity="1"/><stop offset="1" stop-color="#020417" stop-opacity="1"/></radialGradient>
+<radialGradient id="sun" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2846) scale(293.29999999999995 70.2)"><stop offset="0.04" stop-color="#FFF9DB" stop-opacity="1"/><stop offset="0.16" stop-color="#FFCD83" stop-opacity="1"/><stop offset="0.4" stop-color="#B77150" stop-opacity="0.4"/><stop offset="0.78" stop-color="#B77150" stop-opacity="0"/></radialGradient>
+<radialGradient id="earth" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(419 2846) scale(427.38 38)"><stop offset="0" stop-color="#FFFBE6" stop-opacity="1"/><stop offset="0.1" stop-color="#F4B568" stop-opacity="1"/><stop offset="0.27" stop-color="#638FDC" stop-opacity="1"/><stop offset="0.52" stop-color="#244276" stop-opacity="1"/><stop offset="1" stop-color="#070F29" stop-opacity="1"/></radialGradient>
 <filter id="glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
-<filter id="shade" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000817" flood-opacity=".45"/></filter></defs><rect x="0" y="0" width="838" height="2831" rx="0" fill="url(#night)"/><g class="stars" opacity=".55"><circle cx="33.5" cy="339.7" r="1" fill="#FFFFFF"/><circle cx="108.9" cy="141.6" r="1" fill="#FFFFFF"/><circle cx="159.2" cy="594.5" r="1" fill="#B3CCFF"/><circle cx="217.9" cy="254.8" r="1" fill="#FFFFFF"/><circle cx="259.8" cy="849.3" r="1" fill="#B3CCFF"/><circle cx="486.0" cy="707.8" r="1" fill="#B3CCFF"/><circle cx="536.3" cy="283.1" r="1" fill="#FFFFFF"/><circle cx="595.0" cy="905.9" r="1" fill="#B3CCFF"/><circle cx="636.9" cy="113.2" r="1" fill="#FFFFFF"/><circle cx="687.2" cy="566.2" r="1" fill="#B3CCFF"/><circle cx="796.1" cy="764.4" r="1" fill="#B3CCFF"/><circle cx="16.8" cy="1387.2" r="1" fill="#FFFFFF"/><circle cx="812.9" cy="1415.5" r="1" fill="#FFFFFF"/><circle cx="8.4" cy="2066.6" r="1" fill="#FFFFFF"/><circle cx="821.2" cy="1981.7" r="1" fill="#B3CCFF"/></g><rect x="0" y="0" width="838" height="2831" rx="0" fill="url(#sun)"/><ellipse cx="419" cy="2877" rx="712.3" ry="90" fill="#7AB4FF" filter="url(#glow)" opacity=".9"/><ellipse cx="419" cy="2879" rx="712.3" ry="90" fill="url(#earth)" stroke="#FFFFFF" stroke-width="1.6"/></svg>
+<filter id="shade" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000817" flood-opacity=".45"/></filter></defs><rect x="0" y="0" width="838" height="2888" rx="0" fill="url(#night)"/><g class="stars" opacity=".55"><circle cx="33.5" cy="346.6" r="1" fill="#FFFFFF"/><circle cx="108.9" cy="144.4" r="1" fill="#FFFFFF"/><circle cx="159.2" cy="606.5" r="1" fill="#B3CCFF"/><circle cx="217.9" cy="259.9" r="1" fill="#FFFFFF"/><circle cx="259.8" cy="866.4" r="1" fill="#B3CCFF"/><circle cx="486.0" cy="722.0" r="1" fill="#B3CCFF"/><circle cx="536.3" cy="288.8" r="1" fill="#FFFFFF"/><circle cx="595.0" cy="924.2" r="1" fill="#B3CCFF"/><circle cx="636.9" cy="115.5" r="1" fill="#FFFFFF"/><circle cx="687.2" cy="577.6" r="1" fill="#B3CCFF"/><circle cx="796.1" cy="779.8" r="1" fill="#B3CCFF"/><circle cx="16.8" cy="1415.1" r="1" fill="#FFFFFF"/><circle cx="469.3" cy="1559.5" r="1" fill="#FFFFFF"/><circle cx="812.9" cy="1444.0" r="1" fill="#FFFFFF"/><circle cx="8.4" cy="2108.2" r="1" fill="#FFFFFF"/><circle cx="821.2" cy="2021.6" r="1" fill="#B3CCFF"/></g><rect x="0" y="0" width="838" height="2888" rx="0" fill="url(#sun)"/><ellipse cx="419" cy="2934" rx="712.3" ry="90" fill="#7AB4FF" filter="url(#glow)" opacity=".9"/><ellipse cx="419" cy="2936" rx="712.3" ry="90" fill="url(#earth)" stroke="#FFFFFF" stroke-width="1.6"/></svg>
 <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 38 38" x="28" y="28" overflow="visible"><rect x="0" y="0" width="38" height="38" rx="10" fill="#0D1626" stroke="#8A7440" stroke-width="1.2"/><path transform="rotate(-24 19 19)" d="M13 11.2a10 10 0 1 0 12 0" fill="none" stroke="#E6C374" stroke-width="3" stroke-linecap="round"/><circle cx="19" cy="19" r="2.8" fill="#E6C374"/></svg>
 <text x="65" y="47" textLength="325" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="15" font-weight="400" fill="rgb(255, 223, 153)" class="label">Inside one item: one run of the loop</text>
 <text x="28" y="96" textLength="162" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="30" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="-0.8">Five stages.</text>
 <text x="198" y="96" textLength="339" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="30" font-weight="700" fill="rgb(255, 223, 153)" letter-spacing="-0.8">One verified pull request.</text>
-<rect x="21" y="119" width="632" height="2061" rx="17" fill="none" stroke="rgb(143, 160, 198)" stroke-width="2" stroke-dasharray="5 4"/>
+<rect x="21" y="119" width="636" height="2118" rx="17" fill="none" stroke="rgb(143, 160, 198)" stroke-width="2" stroke-dasharray="5 4"/>
 <rect x="38" y="108" width="509" height="19" rx="6" fill="rgb(2, 4, 23)"/>
 <text x="46" y="123" textLength="493" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(227, 235, 255)">The loop: one branch and one reserved spec folder per piece of work</text>
-<rect x="663" y="119" width="154" height="2061" rx="17" fill="none" stroke="rgb(143, 160, 198)" stroke-width="2" stroke-dasharray="5 4"/>
-<rect x="670" y="108" width="113" height="19" rx="6" fill="rgb(2, 4, 23)"/>
-<text x="675" y="123" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(227, 235, 255)">Where it lands</text>
-<rect x="23" y="390" width="587" height="282" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<rect x="667" y="119" width="150" height="2118" rx="17" fill="none" stroke="rgb(143, 160, 198)" stroke-width="2" stroke-dasharray="5 4"/>
+<rect x="674" y="108" width="113" height="19" rx="6" fill="rgb(2, 4, 23)"/>
+<text x="679" y="123" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(227, 235, 255)">Where it lands</text>
+<rect x="23" y="390" width="573" height="282" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
 <rect x="38" y="380" width="303" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
 <text x="47" y="396" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
 <text x="146" y="396" textLength="185" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:spec</text>
-<rect x="23" y="699" width="587" height="282" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<rect x="23" y="699" width="573" height="282" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
 <rect x="38" y="689" width="303" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
 <text x="47" y="705" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
 <text x="146" y="705" textLength="185" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:plan</text>
-<rect x="23" y="1008" width="587" height="440" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<rect x="23" y="1008" width="573" height="478" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
 <rect x="38" y="998" width="312" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
 <text x="47" y="1014" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
 <text x="146" y="1014" textLength="194" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:build</text>
-<rect x="23" y="1475" width="587" height="380" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
-<rect x="38" y="1465" width="320" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
-<text x="47" y="1481" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
-<text x="146" y="1481" textLength="202" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:verify</text>
-<rect x="23" y="1882" width="587" height="293" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
-<rect x="38" y="1872" width="303" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
-<text x="47" y="1888" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
-<text x="146" y="1888" textLength="185" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:ship</text>
-<rect x="29" y="2209" width="9" height="9" rx="0" fill="rgb(244, 166, 184)" stroke="rgb(244, 166, 184)" stroke-width="2" transform="rotate(45 34 2213)"/>
-<text x="51" y="2218" textLength="571" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">the plugin's own gate refuses here: the loop's five rules, checked by a script, no model</text>
-<rect x="29" y="2239" width="9" height="9" rx="0" fill="none" stroke="rgb(227, 235, 255)" stroke-width="2" transform="rotate(45 34 2243)"/>
-<text x="51" y="2248" textLength="505" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">a check script the orchestrator agent runs, before checking again by reading</text>
-<path d="M28 2273 H42" stroke="rgb(227, 235, 255)" stroke-width="3"/>
-<text x="54" y="2278" textLength="750" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">outer loop: the run skill takes the orchestrator agent through the five stages, and back to plan, then build, on a fail</text>
-<rect x="29" y="2308" width="11" height="11" rx="4" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
-<text x="52" y="2308" textLength="723" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">inner loop: inside a stage, that stage's skill has the orchestrator agent start agents, check their work itself and</text>
-<text x="52" y="2328" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">send fixes back</text>
-<rect x="28" y="2348" width="10" height="10" rx="5" fill="rgb(169, 199, 255)"/>
-<text x="50" y="2358" textLength="457" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">an agent in its own fresh session: it gets files, never the conversation</text>
-<rect x="29" y="2378" width="11" height="11" rx="4" fill="rgb(230, 240, 255)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
-<text x="52" y="2388" textLength="394" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">production repo: code and tests only, through a pull request</text>
-<rect x="29" y="2418" width="11" height="11" rx="4" fill="rgb(239, 237, 255)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
-<text x="52" y="2418" textLength="726" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production</text>
-<text x="52" y="2438" textLength="30" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">repo</text>
-<text x="28" y="2483" textLength="199" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="15" font-weight="400" fill="rgb(227, 235, 255)" letter-spacing="0.9" class="label">THE LOOP'S OWN RULES</text>
-<rect x="28" y="2499" width="228" height="29" rx="15" fill="rgb(29, 41, 68)"/>
-<text x="39" y="2519" textLength="206" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">tests locked once committed</text>
-<rect x="264" y="2499" width="274" height="29" rx="15" fill="rgb(29, 41, 68)"/>
-<text x="275" y="2519" textLength="252" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no loop files in the production repo</text>
-<rect x="546" y="2499" width="188" height="29" rx="15" fill="rgb(29, 41, 68)"/>
-<text x="557" y="2519" textLength="166" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no code without a spec</text>
-<rect x="28" y="2536" width="292" height="29" rx="15" fill="rgb(29, 41, 68)"/>
-<text x="39" y="2556" textLength="270" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">the commit merged is the one verified</text>
-<rect x="328" y="2536" width="176" height="29" rx="15" fill="rgb(29, 41, 68)"/>
-<text x="339" y="2556" textLength="154" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no secret-named files</text>
-<rect x="513" y="2537" width="251" height="28" rx="14" fill="none" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
-<text x="524" y="2556" textLength="125" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">+ Chock, optional</text>
-<text x="658" y="2556" textLength="94" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">general safety</text>
-<text x="28" y="2604" textLength="747" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="17" font-weight="400" fill="rgb(255, 255, 255)">No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests</text>
-<text x="28" y="2627" textLength="40" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="17" font-weight="400" fill="rgb(255, 255, 255)">itself.</text>
-<rect x="29" y="2648" width="781" height="99" rx="12" fill="none" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
-<text x="42" y="2672" textLength="736" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">In project mode a lead agent in your session has a step script, project_step.py run, start this loop once for each</text>
-<text x="42" y="2692" textLength="737" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">item of an approved backlog, each in its own fresh session, with no pull request: the step checks each item and</text>
-<text x="42" y="2712" textLength="740" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">alone delivers it to a project branch by fast-forward. The whole flow, from idea to one pull request, is in the three</text>
-<text x="42" y="2732" textLength="268" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">project figures, from project-loop.svg on.</text>
+<rect x="23" y="1513" width="573" height="399" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<rect x="38" y="1503" width="320" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
+<text x="47" y="1519" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
+<text x="146" y="1519" textLength="202" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:verify</text>
+<rect x="23" y="1939" width="573" height="293" rx="16" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<rect x="38" y="1929" width="303" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
+<text x="47" y="1945" textLength="93" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">INNER LOOP</text>
+<text x="146" y="1945" textLength="185" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:ship</text>
+<rect x="29" y="2266" width="9" height="9" rx="0" fill="rgb(244, 166, 184)" stroke="rgb(244, 166, 184)" stroke-width="2" transform="rotate(45 34 2270)"/>
+<text x="51" y="2275" textLength="571" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">the plugin's own gate refuses here: the loop's five rules, checked by a script, no model</text>
+<rect x="29" y="2296" width="9" height="9" rx="0" fill="none" stroke="rgb(227, 235, 255)" stroke-width="2" transform="rotate(45 34 2300)"/>
+<text x="51" y="2305" textLength="505" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">a check script the orchestrator agent runs, before checking again by reading</text>
+<path d="M28 2330 H42" stroke="rgb(227, 235, 255)" stroke-width="3"/>
+<text x="54" y="2335" textLength="750" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">outer loop: the run skill takes the orchestrator agent through the five stages, and back to plan, then build, on a fail</text>
+<rect x="29" y="2365" width="11" height="11" rx="4" fill="rgb(16, 28, 64)" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="52" y="2365" textLength="723" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">inner loop: inside a stage, that stage's skill has the orchestrator agent start agents, check their work itself and</text>
+<text x="52" y="2385" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">send fixes back</text>
+<rect x="28" y="2405" width="10" height="10" rx="5" fill="rgb(169, 199, 255)"/>
+<text x="50" y="2415" textLength="457" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">an agent in its own fresh session: it gets files, never the conversation</text>
+<rect x="29" y="2435" width="11" height="11" rx="4" fill="rgb(230, 240, 255)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
+<text x="52" y="2445" textLength="394" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">production repo: code and tests only, through a pull request</text>
+<rect x="29" y="2475" width="11" height="11" rx="4" fill="rgb(239, 237, 255)" stroke="rgb(143, 160, 198)" stroke-width="1"/>
+<text x="52" y="2475" textLength="726" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production</text>
+<text x="52" y="2495" textLength="30" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">repo</text>
+<text x="28" y="2540" textLength="199" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="15" font-weight="400" fill="rgb(227, 235, 255)" letter-spacing="0.9" class="label">THE LOOP'S OWN RULES</text>
+<rect x="28" y="2556" width="228" height="29" rx="15" fill="rgb(29, 41, 68)"/>
+<text x="39" y="2576" textLength="206" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">tests locked once committed</text>
+<rect x="264" y="2556" width="274" height="29" rx="15" fill="rgb(29, 41, 68)"/>
+<text x="275" y="2576" textLength="252" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no loop files in the production repo</text>
+<rect x="546" y="2556" width="188" height="29" rx="15" fill="rgb(29, 41, 68)"/>
+<text x="557" y="2576" textLength="166" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no code without a spec</text>
+<rect x="28" y="2593" width="292" height="29" rx="15" fill="rgb(29, 41, 68)"/>
+<text x="39" y="2613" textLength="270" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">the commit merged is the one verified</text>
+<rect x="328" y="2593" width="176" height="29" rx="15" fill="rgb(29, 41, 68)"/>
+<text x="339" y="2613" textLength="154" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">no secret-named files</text>
+<rect x="513" y="2594" width="251" height="28" rx="14" fill="none" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="524" y="2613" textLength="125" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(255, 255, 255)">+ Chock, optional</text>
+<text x="658" y="2613" textLength="94" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(227, 235, 255)">general safety</text>
+<text x="28" y="2661" textLength="747" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="17" font-weight="400" fill="rgb(255, 255, 255)">No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests</text>
+<text x="28" y="2684" textLength="40" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="17" font-weight="400" fill="rgb(255, 255, 255)">itself.</text>
+<rect x="29" y="2705" width="781" height="99" rx="12" fill="none" stroke="rgb(143, 160, 198)" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="42" y="2729" textLength="736" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">In project mode a lead agent in your session has a step script, project_step.py run, start this loop once for each</text>
+<text x="42" y="2749" textLength="737" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">item of an approved backlog, each in its own fresh session, with no pull request: the step checks each item and</text>
+<text x="42" y="2769" textLength="740" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">alone delivers it to a project branch by fast-forward. The whole flow, from idea to one pull request, is in the three</text>
+<text x="42" y="2789" textLength="268" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(255, 255, 255)">project figures, from project-loop.svg on.</text>
 <rect x="30" y="148" width="262" height="105" rx="13" fill="rgb(255, 241, 212)" filter="url(#shade)"/>
-<rect x="670" y="148" width="148" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
-<rect x="352" y="148" width="250" height="143" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="148" width="144" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
+<rect x="352" y="148" width="236" height="143" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
 <rect x="30" y="411" width="262" height="116" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="352" y="411" width="250" height="249" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="670" y="411" width="148" height="91" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
+<rect x="352" y="411" width="236" height="249" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="411" width="144" height="91" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
 <rect x="30" y="720" width="262" height="144" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="352" y="720" width="250" height="249" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="670" y="720" width="148" height="91" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
+<rect x="352" y="720" width="236" height="249" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="720" width="144" height="91" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
 <rect x="30" y="1029" width="262" height="294" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="352" y="1029" width="250" height="407" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="670" y="1029" width="148" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
-<rect x="30" y="1496" width="262" height="54" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="352" y="1496" width="250" height="347" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="670" y="1496" width="148" height="110" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
-<rect x="30" y="1903" width="262" height="129" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="352" y="1903" width="250" height="260" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
-<rect x="670" y="1903" width="148" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
-<svg xmlns="http://www.w3.org/2000/svg" width="798" height="2015" x="20" y="148" overflow="visible"><defs>
+<rect x="352" y="1029" width="236" height="445" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="1029" width="144" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
+<rect x="30" y="1534" width="262" height="54" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="352" y="1534" width="236" height="366" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="1534" width="144" height="110" rx="13" fill="rgb(239, 237, 255)" filter="url(#shade)"/>
+<rect x="30" y="1960" width="262" height="129" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="352" y="1960" width="236" height="260" rx="13" fill="rgb(255, 255, 255)" filter="url(#shade)"/>
+<rect x="674" y="1960" width="144" height="128" rx="13" fill="rgb(230, 240, 255)" filter="url(#shade)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="798" height="2072" x="20" y="148" overflow="visible"><defs>
 <marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#8FA0C6" stroke-width="1.7"/></marker>
 <marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="#E3EBFF" stroke-width="1.4"/></marker>
-</defs><path d="M272 28 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 143 V263" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M582 28 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M332 285 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 303 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M582 293 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M332 594 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 612 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M582 602 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 512 V572" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 903 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 921 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M582 911 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 821 V881" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 1370 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 1388 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M582 1378 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 1288 V1348" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M552 1348 V1288" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 1777 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 1795 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M582 1785 H650" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 1695 V1755" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/></svg>
+</defs><path d="M272 28 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 143 V263" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M568 28 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M332 285 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 303 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M568 293 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M332 594 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 612 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M568 602 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 512 V572" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 903 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 921 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M568 911 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 821 V881" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 1408 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 1426 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M568 1416 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 1326 V1386" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M538 1386 V1326" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/><path d="M332 1834 H272" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M272 1852 H332" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M568 1842 H654" fill="none" stroke="#8FA0C6" stroke-width="1.8" marker-end="url(#end)"/><path d="M356 1752 V1812" fill="none" stroke="#E3EBFF" stroke-width="2.6" marker-end="url(#outer-end)"/></svg>
 <rect x="31" y="149" width="260" height="103" rx="12" fill="rgb(255, 241, 212)" stroke="rgb(255, 223, 153)" stroke-width="2"/>
 <text x="44" y="175" textLength="29" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">You</text>
 <text x="44" y="200" textLength="224" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">an idea in a sentence, or an issue</text>
 <text x="44" y="219" textLength="180" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">number, after /engineering-</text>
 <text x="44" y="238" textLength="88" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">loop:run --full</text>
-<rect x="671" y="149" width="146" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="175" textLength="67" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">a branch</text>
-<text x="684" y="200" textLength="79" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">cut from the</text>
-<text x="684" y="219" textLength="95" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">default branch</text>
-<text x="684" y="243" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
-<text x="684" y="261" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
-<rect x="353" y="149" width="248" height="141" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<rect x="675" y="149" width="142" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="175" textLength="67" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">a branch</text>
+<text x="688" y="200" textLength="79" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">cut from the</text>
+<text x="688" y="219" textLength="95" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">default branch</text>
+<text x="688" y="243" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
+<text x="688" y="261" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
+<rect x="353" y="149" width="234" height="141" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="366" y="175" textLength="144" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">Orchestrator agent</text>
-<text x="366" y="200" textLength="220" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">your main session, the same one</text>
-<text x="366" y="219" textLength="203" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">for the whole run. It follows the</text>
-<text x="366" y="238" textLength="198" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">run skill for the outer loop and</text>
-<text x="366" y="257" textLength="191" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">each stage's skill for its inner</text>
-<text x="366" y="276" textLength="33" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">loop.</text>
+<text x="366" y="200" textLength="191" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">your main session, the same</text>
+<text x="366" y="219" textLength="208" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">one for the whole run. It follows</text>
+<text x="366" y="238" textLength="193" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">the run skill for the outer loop</text>
+<text x="366" y="257" textLength="183" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">and each stage's skill for its</text>
+<text x="366" y="276" textLength="70" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">inner loop.</text>
 <rect x="31" y="412" width="260" height="114" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <rect x="44" y="429" width="143" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="438" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
@@ -120,7 +120,7 @@
 <rect x="44" y="491" width="107" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="500" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
 <text x="67" y="508" textLength="75" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">critic agent</text>
-<rect x="353" y="412" width="248" height="247" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<rect x="353" y="412" width="234" height="247" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="366" y="438" textLength="52" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">1 Spec</text>
 <text x="366" y="463" textLength="200" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Writes the requirements, each</text>
 <text x="366" y="482" textLength="200" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">with an ID and a way to test it.</text>
@@ -129,17 +129,17 @@
 <text x="386" y="528" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">start, check it yourself,</text>
 <text x="386" y="547" textLength="187" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">send fixes back: at most 2</text>
 <text x="386" y="566" textLength="51" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">rounds</text>
-<rect x="366" y="575" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="366" y="575" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
 <rect x="377" y="584" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 588)"/>
 <text x="393" y="593" textLength="141" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">author write-access</text>
 <text x="393" y="612" textLength="43" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">check</text>
-<rect x="366" y="624" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="366" y="624" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
 <rect x="377" y="633" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 637)"/>
 <text x="393" y="642" textLength="152" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">hidden text scrubbed</text>
-<rect x="671" y="412" width="146" height="89" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="438" textLength="65" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">spec.md</text>
-<text x="684" y="463" textLength="84" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">what to build</text>
-<text x="684" y="487" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
+<rect x="675" y="412" width="142" height="89" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="438" textLength="65" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">spec.md</text>
+<text x="688" y="463" textLength="84" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">what to build</text>
+<text x="688" y="487" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
 <rect x="31" y="721" width="260" height="142" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <rect x="44" y="738" width="128" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="747" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
@@ -153,7 +153,7 @@
 <rect x="44" y="828" width="176" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="837" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
 <text x="67" y="845" textLength="144" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">plan challenger agent</text>
-<rect x="353" y="721" width="248" height="247" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<rect x="353" y="721" width="234" height="247" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="366" y="747" textLength="47" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">2 Plan</text>
 <text x="366" y="772" textLength="197" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">The approach, every decision</text>
 <text x="366" y="791" textLength="170" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">logged, each requirement</text>
@@ -162,17 +162,17 @@
 <text x="386" y="837" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">start, check it yourself,</text>
 <text x="386" y="856" textLength="187" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">send fixes back: at most 2</text>
 <text x="386" y="875" textLength="51" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">rounds</text>
-<rect x="366" y="884" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="366" y="884" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
 <rect x="377" y="893" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 897)"/>
 <text x="393" y="902" textLength="113" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">coverage check</text>
-<rect x="366" y="914" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="366" y="914" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
 <rect x="377" y="923" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 927)"/>
-<text x="393" y="932" textLength="176" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">checks picked by what it</text>
-<text x="393" y="951" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">touches</text>
-<rect x="671" y="721" width="146" height="89" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="747" textLength="61" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">plan.md</text>
-<text x="684" y="772" textLength="86" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">how, in tasks</text>
-<text x="684" y="796" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
+<text x="393" y="932" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">checks picked by what</text>
+<text x="393" y="951" textLength="71" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">it touches</text>
+<rect x="675" y="721" width="142" height="89" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="747" textLength="61" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">plan.md</text>
+<text x="688" y="772" textLength="86" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">how, in tasks</text>
+<text x="688" y="796" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
 <rect x="31" y="1030" width="260" height="292" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="44" y="1055" textLength="53" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" class="label">full task</text>
 <rect x="44" y="1065" width="146" height="25" rx="13" fill="rgb(238, 242, 250)"/>
@@ -196,146 +196,149 @@
 <rect x="44" y="1287" width="188" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="1296" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
 <text x="67" y="1304" textLength="156" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">security reviewer agent</text>
-<rect x="353" y="1030" width="248" height="405" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<rect x="353" y="1030" width="234" height="443" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="366" y="1056" textLength="154" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">3 Build, task by task</text>
 <text x="366" y="1081" textLength="175" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Tests first, then code, then</text>
 <text x="366" y="1100" textLength="176" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">review. The gate refuses a</text>
-<text x="366" y="1119" textLength="215" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">change to the locked tests that it</text>
-<text x="366" y="1138" textLength="208" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">reads. At most three fix rounds.</text>
-<text x="366" y="1164" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
-<text x="386" y="1165" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">per task: start, check it</text>
-<text x="386" y="1184" textLength="201" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">yourself, send fixes back: at</text>
-<text x="386" y="1203" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">most 3 rounds</text>
-<rect x="366" y="1212" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1221" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1225)"/>
-<text x="393" y="1230" textLength="134" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">tests-locked check</text>
-<rect x="366" y="1242" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1251" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1255)"/>
-<text x="393" y="1260" textLength="89" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">sizing check</text>
-<rect x="366" y="1272" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1281" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1285)"/>
-<text x="393" y="1290" textLength="176" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">checks picked by what it</text>
-<text x="393" y="1309" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">touches</text>
-<rect x="366" y="1321" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1330" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1334)"/>
-<text x="393" y="1339" textLength="135" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">all three in one call</text>
-<rect x="366" y="1351" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1360" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1364)"/>
-<text x="393" y="1369" textLength="148" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">task extract from the</text>
-<text x="393" y="1388" textLength="82" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">sealed plan</text>
-<rect x="366" y="1400" width="222" height="25" rx="11" fill="rgb(252, 234, 240)"/>
-<rect x="377" y="1409" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 1413)"/>
-<text x="393" y="1418" textLength="182" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before each commit</text>
-<rect x="671" y="1030" width="146" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="1056" textLength="66" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">commits</text>
-<text x="684" y="1081" textLength="102" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">code and tests,</text>
-<text x="684" y="1100" textLength="83" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">one per task</text>
-<text x="684" y="1124" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
-<text x="684" y="1142" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
-<rect x="31" y="1497" width="260" height="52" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<rect x="44" y="1514" width="120" height="25" rx="13" fill="rgb(238, 242, 250)"/>
-<rect x="53" y="1523" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
-<text x="67" y="1531" textLength="88" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">verifier agent</text>
-<rect x="353" y="1497" width="248" height="345" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="366" y="1523" textLength="57" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">4 Verify</text>
-<text x="366" y="1548" textLength="173" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Every requirement proven</text>
-<text x="366" y="1567" textLength="196" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">against the spec, by an agent</text>
-<text x="366" y="1586" textLength="189" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">that took no part in the build.</text>
-<text x="366" y="1605" textLength="137" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Every test really run.</text>
-<text x="366" y="1631" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
-<text x="386" y="1632" textLength="158" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">start, check the report</text>
-<text x="386" y="1651" textLength="190" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">against real output, decide</text>
-<text x="386" y="1670" textLength="89" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">by the result</text>
-<rect x="366" y="1679" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1688" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1692)"/>
-<text x="393" y="1697" textLength="113" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">coverage check</text>
-<rect x="366" y="1709" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1718" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1722)"/>
-<text x="393" y="1727" textLength="152" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">fresh checkout of the</text>
-<text x="393" y="1746" textLength="53" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">commit</text>
-<rect x="366" y="1758" width="222" height="44" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1767" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1771)"/>
-<text x="393" y="1776" textLength="172" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">read-only look at a work</text>
-<text x="393" y="1795" textLength="28" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">tree</text>
-<rect x="366" y="1807" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="1816" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1820)"/>
-<text x="393" y="1825" textLength="178" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">verification record check</text>
-<rect x="671" y="1497" width="146" height="108" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="1523" textLength="70" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">verify.md</text>
-<text x="684" y="1548" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">pass or fail, per</text>
-<text x="684" y="1567" textLength="80" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">requirement</text>
-<text x="684" y="1591" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
-<rect x="31" y="1904" width="260" height="127" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="44" y="1929" textLength="72" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" class="label">for CI fixes</text>
-<rect x="44" y="1939" width="156" height="25" rx="13" fill="rgb(238, 242, 250)"/>
-<rect x="53" y="1948" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
-<text x="67" y="1956" textLength="124" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">implementer agent</text>
-<text x="44" y="1986" textLength="153" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" class="label">at close, whole change</text>
-<rect x="44" y="1996" width="227" height="25" rx="13" fill="rgb(238, 242, 250)"/>
+<text x="366" y="1119" textLength="203" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">change to the locked tests that</text>
+<text x="366" y="1138" textLength="165" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">it reads. At most three fix</text>
+<text x="366" y="1157" textLength="50" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">rounds.</text>
+<text x="366" y="1183" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
+<text x="386" y="1184" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">per task: start, check it</text>
+<text x="386" y="1203" textLength="183" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">yourself, send fixes back:</text>
+<text x="386" y="1222" textLength="121" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">at most 3 rounds</text>
+<rect x="366" y="1231" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1240" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1244)"/>
+<text x="393" y="1249" textLength="134" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">tests-locked check</text>
+<rect x="366" y="1261" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1270" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1274)"/>
+<text x="393" y="1279" textLength="89" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">sizing check</text>
+<rect x="366" y="1291" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1300" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1304)"/>
+<text x="393" y="1309" textLength="163" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">checks picked by what</text>
+<text x="393" y="1328" textLength="71" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">it touches</text>
+<rect x="366" y="1340" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1349" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1353)"/>
+<text x="393" y="1358" textLength="135" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">all three in one call</text>
+<rect x="366" y="1370" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1379" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1383)"/>
+<text x="393" y="1388" textLength="148" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">task extract from the</text>
+<text x="393" y="1407" textLength="82" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">sealed plan</text>
+<rect x="366" y="1419" width="208" height="44" rx="11" fill="rgb(252, 234, 240)"/>
+<rect x="377" y="1428" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 1432)"/>
+<text x="393" y="1437" textLength="124" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before each</text>
+<text x="393" y="1456" textLength="53" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">commit</text>
+<rect x="675" y="1030" width="142" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="1056" textLength="66" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">commits</text>
+<text x="688" y="1081" textLength="102" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">code and tests,</text>
+<text x="688" y="1100" textLength="83" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">one per task</text>
+<text x="688" y="1124" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
+<text x="688" y="1142" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
+<rect x="31" y="1535" width="260" height="52" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<rect x="44" y="1552" width="120" height="25" rx="13" fill="rgb(238, 242, 250)"/>
+<rect x="53" y="1561" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
+<text x="67" y="1569" textLength="88" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">verifier agent</text>
+<rect x="353" y="1535" width="234" height="364" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="366" y="1561" textLength="57" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">4 Verify</text>
+<text x="366" y="1586" textLength="173" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Every requirement proven</text>
+<text x="366" y="1605" textLength="196" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">against the spec, by an agent</text>
+<text x="366" y="1624" textLength="189" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">that took no part in the build.</text>
+<text x="366" y="1643" textLength="137" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Every test really run.</text>
+<text x="366" y="1669" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
+<text x="386" y="1670" textLength="158" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">start, check the report</text>
+<text x="386" y="1689" textLength="138" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">against real output,</text>
+<text x="386" y="1708" textLength="141" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">decide by the result</text>
+<rect x="366" y="1717" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1726" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1730)"/>
+<text x="393" y="1735" textLength="113" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">coverage check</text>
+<rect x="366" y="1747" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1756" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1760)"/>
+<text x="393" y="1765" textLength="152" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">fresh checkout of the</text>
+<text x="393" y="1784" textLength="53" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">commit</text>
+<rect x="366" y="1796" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1805" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1809)"/>
+<text x="393" y="1814" textLength="172" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">read-only look at a work</text>
+<text x="393" y="1833" textLength="28" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">tree</text>
+<rect x="366" y="1845" width="208" height="44" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="1854" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 1858)"/>
+<text x="393" y="1863" textLength="131" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">verification record</text>
+<text x="393" y="1882" textLength="43" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">check</text>
+<rect x="675" y="1535" width="142" height="108" rx="12" fill="rgb(239, 237, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="1561" textLength="70" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">verify.md</text>
+<text x="688" y="1586" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">pass or fail, per</text>
+<text x="688" y="1605" textLength="80" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">requirement</text>
+<text x="688" y="1629" textLength="97" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">SPECS REPO</text>
+<rect x="31" y="1961" width="260" height="127" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="44" y="1986" textLength="72" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" class="label">for CI fixes</text>
+<rect x="44" y="1996" width="156" height="25" rx="13" fill="rgb(238, 242, 250)"/>
 <rect x="53" y="2005" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
-<text x="67" y="2013" textLength="195" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">close security reviewer agent</text>
-<rect x="353" y="1904" width="248" height="258" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="366" y="1930" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">5 Ship</text>
-<text x="366" y="1955" textLength="214" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Opens the pull request, watches</text>
-<text x="366" y="1974" textLength="173" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">CI, fixes failures. A person</text>
-<text x="366" y="1993" textLength="54" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">merges.</text>
-<text x="366" y="2019" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
-<text x="386" y="2020" textLength="197" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">watch CI, fix, verify again: 3</text>
-<text x="386" y="2039" textLength="108" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">rounds at most</text>
-<rect x="366" y="2048" width="222" height="25" rx="11" fill="rgb(238, 242, 250)"/>
-<rect x="377" y="2057" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 2061)"/>
-<text x="393" y="2066" textLength="95" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">run summary</text>
-<rect x="366" y="2078" width="222" height="44" rx="11" fill="rgb(252, 234, 240)"/>
-<rect x="377" y="2087" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 2091)"/>
-<text x="393" y="2096" textLength="143" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before the pull</text>
-<text x="393" y="2115" textLength="54" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">request</text>
-<rect x="366" y="2127" width="222" height="25" rx="11" fill="rgb(252, 234, 240)"/>
-<rect x="377" y="2136" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 2140)"/>
-<text x="393" y="2145" textLength="162" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before the merge</text>
-<rect x="671" y="1904" width="146" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
-<text x="684" y="1930" textLength="91" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">pull request</text>
-<text x="684" y="1955" textLength="74" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">CI green; a</text>
-<text x="684" y="1974" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">person merges</text>
-<text x="684" y="1998" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
-<text x="684" y="2016" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
-<rect x="391" y="296" width="300" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(227, 235, 255)" stroke-width="1"/>
-<text x="400" y="312" textLength="98" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">OUTER LOOP</text>
-<text x="504" y="312" textLength="177" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:run</text>
+<text x="67" y="2013" textLength="124" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">implementer agent</text>
+<text x="44" y="2043" textLength="153" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" class="label">at close, whole change</text>
+<rect x="44" y="2053" width="227" height="25" rx="13" fill="rgb(238, 242, 250)"/>
+<rect x="53" y="2062" width="8" height="8" rx="4" fill="rgb(43, 74, 128)"/>
+<text x="67" y="2070" textLength="195" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(13, 22, 38)" class="label">close security reviewer agent</text>
+<rect x="353" y="1961" width="234" height="258" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="366" y="1987" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">5 Ship</text>
+<text x="366" y="2012" textLength="155" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">Opens the pull request,</text>
+<text x="366" y="2031" textLength="183" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">watches CI, fixes failures. A</text>
+<text x="366" y="2050" textLength="104" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">person merges.</text>
+<text x="366" y="2076" textLength="14" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">↻</text>
+<text x="386" y="2077" textLength="184" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">watch CI, fix, verify again:</text>
+<text x="386" y="2096" textLength="121" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(13, 22, 38)">3 rounds at most</text>
+<rect x="366" y="2105" width="208" height="25" rx="11" fill="rgb(238, 242, 250)"/>
+<rect x="377" y="2114" width="7" height="7" rx="0" fill="none" stroke="rgb(43, 58, 87)" stroke-width="2" transform="rotate(45 381 2118)"/>
+<text x="393" y="2123" textLength="95" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(43, 58, 87)">run summary</text>
+<rect x="366" y="2135" width="208" height="44" rx="11" fill="rgb(252, 234, 240)"/>
+<rect x="377" y="2144" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 2148)"/>
+<text x="393" y="2153" textLength="143" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before the pull</text>
+<text x="393" y="2172" textLength="54" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">request</text>
+<rect x="366" y="2184" width="208" height="25" rx="11" fill="rgb(252, 234, 240)"/>
+<rect x="377" y="2193" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 381 2197)"/>
+<text x="393" y="2202" textLength="162" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">gate: before the merge</text>
+<rect x="675" y="1961" width="142" height="126" rx="12" fill="rgb(230, 240, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
+<text x="688" y="1987" textLength="91" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">pull request</text>
+<text x="688" y="2012" textLength="74" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">CI green; a</text>
+<text x="688" y="2031" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">person merges</text>
+<text x="688" y="2055" textLength="100" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">PRODUCTION</text>
+<text x="688" y="2073" textLength="42" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(43, 58, 87)" letter-spacing="0.56" class="label">REPO</text>
+<rect x="64" y="296" width="300" height="23" rx="12" fill="rgb(2, 4, 23)" stroke="rgb(227, 235, 255)" stroke-width="1"/>
+<text x="73" y="312" textLength="98" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(255, 255, 255)" letter-spacing="0.56" class="label">OUTER LOOP</text>
+<text x="177" y="312" textLength="177" lengthAdjust="spacingAndGlyphs" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" font-weight="400" fill="rgb(227, 235, 255)" class="label">/engineering-loop:run</text>
 <rect x="303" y="153" width="37" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="306" y="167" textLength="31" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">asks</text>
 <rect x="390" y="320" width="135" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="393" y="334" textLength="129" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">the stages, in order</text>
-<rect x="610" y="153" width="55" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="613" y="167" textLength="49" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">creates</text>
+<rect x="594" y="153" width="55" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="597" y="167" textLength="49" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">creates</text>
 <rect x="300" y="411" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="303" y="425" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
 <rect x="295" y="456" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="298" y="470" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
-<rect x="606" y="416" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="609" y="430" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
+<rect x="590" y="416" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="593" y="430" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
 <rect x="300" y="720" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="303" y="734" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
 <rect x="295" y="765" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="298" y="779" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
-<rect x="606" y="725" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="609" y="739" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
+<rect x="590" y="725" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="593" y="739" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
 <rect x="300" y="1029" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="303" y="1043" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
 <rect x="295" y="1074" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
 <text x="298" y="1088" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
-<rect x="606" y="1034" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="609" y="1048" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
-<rect x="300" y="1496" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="303" y="1510" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
-<rect x="295" y="1541" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="298" y="1555" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
-<rect x="606" y="1501" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="609" y="1515" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
-<rect x="231" y="1440" width="329" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="234" y="1454" textLength="323" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">a fail goes back to plan, then build, at most once</text>
-<rect x="300" y="1903" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="303" y="1917" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
-<rect x="295" y="1948" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="298" y="1962" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
-<rect x="614" y="1908" width="47" height="18" rx="4" fill="rgb(16, 28, 64)"/>
-<text x="617" y="1922" textLength="41" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">opens</text></svg>
+<rect x="590" y="1034" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="593" y="1048" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
+<rect x="300" y="1534" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="303" y="1548" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
+<rect x="295" y="1579" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="298" y="1593" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
+<rect x="590" y="1539" width="64" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="593" y="1553" textLength="58" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">commits</text>
+<rect x="217" y="1478" width="329" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="220" y="1492" textLength="323" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">a fail goes back to plan, then build, at most once</text>
+<rect x="300" y="1960" width="44" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="303" y="1974" textLength="38" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">starts</text>
+<rect x="295" y="2005" width="54" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="298" y="2019" textLength="48" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">returns</text>
+<rect x="598" y="1965" width="47" height="18" rx="4" fill="rgb(16, 28, 64)"/>
+<text x="601" y="1979" textLength="41" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="14" font-weight="700" fill="rgb(227, 235, 255)" class="label">opens</text></svg>

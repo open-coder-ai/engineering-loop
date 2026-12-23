@@ -104,6 +104,13 @@ const CLEAR = `(() => {
       top: at.top + Math.min(y, back.y) - tall, bottom: at.top + Math.max(y, back.y) + tall };
     labels.concat(things).forEach((e) => { if (meet(head, e.getBoundingClientRect())) bad.push('arrow head under: ' + name(e)); });
   });
+  // no label and no loop's tag lies on a frame's dashed side
+  document.querySelectorAll('.frame').forEach((frame) => {
+    const f = frame.getBoundingClientRect();
+    document.querySelectorAll('.label,.tag.outer').forEach((e) => [f.left, f.right - 2].forEach((x) => {
+      if (meet({ left: x, right: x + 2, top: f.top, bottom: f.bottom }, e.getBoundingClientRect())) bad.push('on a dashed line: ' + name(e));
+    }));
+  });
   if (bad.length) throw new Error(bad.join('; '));
 })()`;
 
@@ -120,7 +127,7 @@ body{margin:0;background:${SKY.top};color:${P.ink};font-family:${SANS}}
 h1{margin:12px 0 0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.8px;white-space:nowrap}
 h1 .accent{color:${C.accent}}
 .intro{font-size:15px;line-height:20px;color:${P.soft};margin-top:10px}
-.grid{position:relative;display:grid;grid-template-columns:10px 262px 60px 250px 52px 8px 8px 148px 0;row-gap:60px;align-items:start}
+.grid{position:relative;display:grid;grid-template-columns:10px 262px 60px 236px 70px 8px 8px 144px 0;row-gap:60px;align-items:start}
 .frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
 .frame b{position:absolute;left:16px;top:-12px;padding:0 8px;border-radius:6px;background:${SKY.top};color:${P.soft};font-size:15px;font-weight:700;line-height:19px;white-space:nowrap}
 .frame.repo b{left:6px;padding:0 5px}
@@ -211,14 +218,14 @@ const singleRun = () => {
     const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
     line('M' + you.r + ' ' + (you.y + 28) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 14, 'center');
     line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y, true);
-    const outer = document.getElementById('outer'); outer.style.left = (orch.x + 38) + 'px'; outer.style.top = (orch.b + 4) + 'px';
+    const outer = document.getElementById('outer'); outer.style.left = (orch.x + 12 - outer.offsetWidth) + 'px'; outer.style.top = (orch.b + 4) + 'px';
     label(F.arrows.run, orch.x + 38, orch.b + 38, 'left');
-    const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 28) + ' H' + branch.x); label(F.arrows.branch, orch.r + 36, orch.y + 14, 'center');
+    const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 28) + ' H' + branch.x); label(F.arrows.branch, orch.r + 34, orch.y + 14, 'center');
     F.ids.forEach((id, i) => {
       const s = box('stage-' + id), a = box('agents-' + id), r = box('repo-' + id), y = s.y + 30;
       line('M' + s.x + ' ' + (s.y + 22) + ' H' + a.r); label(F.arrows.start, (s.x + a.r) / 2, s.y + 9, 'center');
       line('M' + a.r + ' ' + (s.y + 40) + ' H' + s.x); label(F.arrows.back_files, (s.x + a.r) / 2, s.y + 54, 'center');
-      line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 36, y - 16, 'center');
+      line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 34, y - 16, 'center');
       if (i === 0) return;
       const up = box('stage-' + F.ids[i - 1]);
       line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y, true);
@@ -304,8 +311,11 @@ const flow = () => {
   const alone = (c) => c.col === 1 && !shown.some((other) => other !== c && (other.row === c.row || (other.lift && other.row - 1 === c.row)));
   const wider = (c) => (alone(c) && bands.find((b) => b.wide && c.row >= at(b.from).row && c.row <= at(b.to).row)?.wide) || 0;
   const rowOf = (c) => (c.lift ? `${c.row - 1}/${c.row + 1};align-self:end` : `${c.row}${c.rows ? `/${c.row + c.rows}` : ''}`);
+  // A figure may set its rows closer ("row"): a card that a labelled arrow comes down to still keeps ROW above it.
+  const row = W.row || ROW, fed = new Set(arrows.filter((a) => a.dir === 'down' && a.label).map((a) => a.to));
+  const open = 22 + ROW - row; // what a row that opens a band leaves above itself, for the band's tag
   const tracks = (W.columns || '30px 428px 90px 250px').split(' ').map((v) => parseInt(v, 10));
-  const block = (c) => `<div class="card${person(c.fill)}${(c.actor || []).join() === 'AGENT' ? ' agentbox' : ''}${opens.has(c.row) ? ` ${opens.get(c.row)}` : ''}" id="${c.id}" style="grid-row:${rowOf(c)};grid-column:${wider(c) ? '2/5' : column[c.col]};${wider(c) ? `width:${wider(c)}px;` : ''}background:${P.fill[c.fill]}">`
+  const block = (c) => `<div class="card${c.col === 2 ? ' side' : ''}${person(c.fill)}${(c.actor || []).join() === 'AGENT' ? ' agentbox' : ''}${opens.has(c.row) ? ` ${opens.get(c.row)}` : fed.has(c.id) ? ' fed' : ''}" id="${c.id}" style="grid-row:${rowOf(c)};grid-column:${wider(c) ? '2/5' : column[c.col]};${wider(c) ? `width:${wider(c)}px;` : ''}background:${P.fill[c.fill]}">`
     + (c.actor ? `<div class="actors">${c.actor.map(actor).join('')}</div>` : '')
     + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
     + (c.cycle ? `<div class="cycle"><i>↻</i><span>${esc(c.cycle)}</span></div>` : '')
@@ -334,7 +344,7 @@ const flow = () => {
   const legend = F.legend ? `<div class="keys wrap">${F.legend.map((k) => `<div class="key">${k.tag ? actor(k.tag) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>` : '';
   const pills = F.pills ? `<div class="eyebrow">${esc(F.pills_title)}</div><div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>` : '';
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '30px 428px 90px 250px'};row-gap:${ROW}px}.grid.flow .card.opens{margin-top:22px}.grid.flow .band{margin-top:-14px}.grid.flow .card.named{margin-top:40px}.grid.flow .band.named{margin-top:-16px}.grid.flow .band .tag{left:auto;right:14px}.grid.flow .band.named .tag{flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}.grid.flow .chips .cycle{margin-top:0}.grid.flow .card{display:flex;flex-wrap:wrap;align-items:baseline;align-content:flex-start;gap:4px 10px}.grid.flow .card>.line,.grid.flow .card>.chips,.grid.flow .card>.where,.grid.flow .card>.cycle{margin-top:0}.grid.flow .card{padding:8px 12px 7px}.grid.flow .card .line{line-height:18px}.heading:has(.intro){margin-bottom:36px}.grid.flow~.below{margin-top:24px}.grid.flow~.below .key{margin-top:5px}.grid.flow~.below .eyebrow{margin-top:14px}.grid.flow~.below .rules{margin-top:8px}.grid.flow~.below .footer{margin-top:12px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '30px 428px 90px 250px'};row-gap:${row}px}.grid.flow .card.fed{margin-top:${ROW - row}px}.grid.flow .card.opens{margin-top:${open}px}.grid.flow .band{margin-top:-${36 - open}px}.grid.flow .card.named{margin-top:${open + 18}px}.grid.flow .band.named{margin-top:-${38 - open}px}.grid.flow .band .tag{left:auto;right:14px}.grid.flow .band.named .tag{flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}.grid.flow .chips .cycle{margin-top:0}.grid.flow .card{display:flex;flex-wrap:wrap;align-items:baseline;align-content:flex-start;gap:4px 10px}.grid.flow .card>.line,.grid.flow .card>.chips,.grid.flow .card>.where,.grid.flow .card>.cycle{margin-top:0}.grid.flow .card{padding:8px 12px 7px}.grid.flow .card .line{line-height:18px}.grid.flow .card.side{display:block}.grid.flow .card.side>.name{margin-bottom:2px}.grid.flow .card.side>.line{display:inline;margin-right:6px}.grid.flow .card.side>.chips{display:inline-flex;vertical-align:top}.heading:has(.intro){margin-bottom:36px}.grid.flow~.below{margin-top:12px}.grid.flow~.below .key{margin-top:5px}.grid.flow~.below .eyebrow{margin-top:10px}.grid.flow~.below .rules{margin-top:8px}.grid.flow~.below .footer{margin-top:8px}</style></head><body><div class="figure">
 ${heading(part || F, F.intro)}
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg">${markers}</svg>

@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.151.
+Version 0.3.150.
 
 - The plugin's README shows the overview and guardrails figures as SVG with real text at real size.
 

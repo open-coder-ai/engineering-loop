@@ -816,7 +816,7 @@ class Drawings(unittest.TestCase):
             self.assertNotIn(banned, code)
         self.assertIn("const COLUMN = 838, LEAST = 15, LEAST_LABEL = 13;", code)
         for refusal in ("text under ' + least + ' px at 838: ", "headline too wide: ", "label on something: ",
-                        "tag on something: ", "arrow head under: "):
+                        "tag on something: ", "arrow head under: ", "on a dashed line: "):
             self.assertIn(refusal, code)
         for run in ("await page.evaluate(SHADES)", "await page.evaluate(CLEAR)", "await page.evaluate(TO_SVG)",
                     "await page.evaluate(STARFREE)"):
