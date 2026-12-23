@@ -45,7 +45,7 @@ class RulesAgree(unittest.TestCase):
 
     def test_plan_names_the_file_the_rule_names_and_ship_still_reads_it(self):
         self.assertIn("[spec-folder]/.run/assumed.md", read("plan", "SKILL.md"))
-        self.assertIn("[spec-folder]/.run/assumed.md", read("ship", "SKILL.md"))
+        self.assertIn("[spec-folder]/.run/assumed.md", read("ship", "references", "pull-request.md"))
 
 
 class ModelsAreAnInstruction(unittest.TestCase):

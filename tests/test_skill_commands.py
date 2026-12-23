@@ -225,7 +225,7 @@ def relative(path):
 def instruction_files():
     """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
     files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
+             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "*", "references", "*.md")))
     return sorted(set(files))
 
 
@@ -537,7 +537,8 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` with `python", self.text("ship"))
+        end_of_run = " ".join(read(os.path.join(SKILLS, "ship", "references", "end-of-run.md")).split())
+        self.assertIn("delete `.run/` with `python", end_of_run)
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
@@ -749,10 +750,11 @@ class StepOneFixes(unittest.TestCase):
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertIn("[spec-folder]/verify.md", agent)
         self.assertIn("the spec folder's path", verify)
-        self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", ship)
+        watch = " ".join(read(os.path.join(SKILLS, "ship", "references", "watch-ci.md")).split())
+        self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", watch)
         self.assertIn("never in one foreground call", ship)
-        self.assertNotIn("timeout 1800", ship)  # no 30-minute foreground command: the tool's own ceiling is shorter
-        self.assertIn("abort", ship)
+        self.assertNotIn("timeout 1800", ship + watch)  # no 30-minute foreground command: the tool's own ceiling is shorter
+        self.assertIn("abort", " ".join(read(os.path.join(SKILLS, "ship", "references", "base-moved.md")).split()))
         modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
         self.assertIn("Base branch:", modes)
         self.assertIn("project branch, `project-mode.md`", verify)

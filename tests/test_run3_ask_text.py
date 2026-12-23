@@ -78,7 +78,8 @@ class Stages(unittest.TestCase):
         self.assertIn("one more round, then the finding is listed as open", flat("build"))
 
     def test_ship_lists_the_assumed_items_in_the_pull_request_body(self):
-        ship = flat("ship")
+        with open(os.path.join(SKILLS, "ship", "references", "pull-request.md"), encoding="utf-8") as handle:
+            ship = " ".join(handle.read().split())
         self.assertIn("\"Assumed while you were away\"", ship)
         self.assertIn(".run/assumed.md", ship)
 

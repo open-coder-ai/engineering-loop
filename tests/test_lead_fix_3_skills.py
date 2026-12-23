@@ -109,15 +109,14 @@ class ReviewReply(unittest.TestCase):
         self.assertIn("the person posts it", refusal)
 
     def test_ship_does_not_offer_a_reply_the_gate_refuses(self):
-        ship = text_of("ship/SKILL.md")
-        comments = between(ship, "**Review comments.**", "**Before every push.**")
+        comments = text_of("ship/references/review-comments.md")
         self.assertNotRegex(comments, r"(?i)or a one-line reply")
         self.assertRegex(comments, r"(?i)a person posts")
         self.assertIn("Never resolve a thread", comments)  # control: the standing refusals stay
 
     def test_a_fix_round_for_a_comment_is_still_written_down(self):
         """Control."""
-        comments = between(text_of("ship/SKILL.md"), "**Review comments.**", "**Before every push.**")
+        comments = text_of("ship/references/review-comments.md")
         self.assertIn("a fix round", comments)
 
 

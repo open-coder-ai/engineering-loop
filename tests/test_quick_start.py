@@ -165,8 +165,9 @@ class WhatTheTextClaims(unittest.TestCase):
         self.assertEqual(check_settings.GROUPS, ("explore", "write", "review", "lead"))
         self.assertIn("default 80 agent runs", text)
         self.assertEqual(run_script("onboard.py", "run", "--help")[1].count("(default 80)"), 1)
-        for skill in ("rules", "ship"):
-            self.assertIn("Assumed while you were away", helpers_text(skill))
+        self.assertIn("Assumed while you were away", helpers_text("rules"))
+        self.assertIn("Assumed while you were away",
+                      read("plugins/engineering-loop/skills/ship/references/pull-request.md"))
         self.assertIn('"Assumed while you were away"', text)
 
     def test_the_windows_steps_are_the_ones_setup_prints(self):

@@ -84,8 +84,10 @@ class Refs(base.Blind):
         said = {"ship": ("git fetch", "git merge --abort", "git ls-remote origin loop/"),
                 "verify": ("git fetch", "git merge-base HEAD")}
         for skill, words in said.items():
-            with open(os.path.join(skills, skill, "SKILL.md"), encoding="utf-8") as handle:
-                text = handle.read()
+            text = ""
+            for name in ("SKILL.md",) + (("references/base-moved.md",) if skill == "ship" else ()):
+                with open(os.path.join(skills, skill, *name.split("/")), encoding="utf-8") as handle:
+                    text += handle.read()
             for word in words:
                 self.assertIn(word, text, (skill, word))
         on_loop_branch = (
