@@ -15,6 +15,11 @@ CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a fi
 DIR_FD = os.open in os.supports_dir_fd  # decided at import: a test may swap os.open later
 
 
+def private(path, flags):
+    """Open a file that, if this creates it, only its owner reads: a spec draft is the person's own."""
+    return os.open(path, flags, 0o600)
+
+
 def refuse_unsafe(out, names=check_backlog.FILES):
     """Stop when the folder holds an approval or one of the files to write: an approved folder is never rewritten."""
     for where in (out, os.path.join(out, "project")):
@@ -46,7 +51,7 @@ def write_whole(out, files):
     try:
         for name in files:
             os.makedirs(os.path.dirname(os.path.join(stage, name)), exist_ok=True)
-            with open(os.path.join(stage, name), "wb") as handle:
+            with open(os.path.join(stage, name), "wb", opener=private) as handle:
                 handle.write(files[name])
         for root, folders, _ in os.walk(stage):
             for folder in folders:
@@ -94,7 +99,7 @@ def create_file(out, name, content, created, made):
     if below.supported():  # every folder and the file are opened below the one before: a swap for a link is refused
         parent = folder_fd(out, folder, made)
         try:
-            target = below.open_file(parent, base, flags, 0o644) if not DIR_FD else os.open(base, flags, 0o644,
+            target = below.open_file(parent, base, flags, 0o600) if not DIR_FD else os.open(base, flags, 0o600,
                                                                                            dir_fd=parent)
         finally:
             below.close(parent)
@@ -103,7 +108,7 @@ def create_file(out, name, content, created, made):
             os.makedirs(os.path.join(out, folder))
             made.append(folder)
         check_components(out, name)
-        target = os.open(os.path.join(out, name), flags, 0o644)
+        target = private(os.path.join(out, name), flags)
     created.append(name)
     with os.fdopen(target, "wb") as handle:
         handle.write(content)
