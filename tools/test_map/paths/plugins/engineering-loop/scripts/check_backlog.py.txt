@@ -24,6 +24,7 @@ test_first_use
 test_gate_fix_l1
 test_gate_layout2
 test_gate_own_spec2
+test_git_kept
 test_git_routing
 test_guard_packs_choice
 test_headless_rules

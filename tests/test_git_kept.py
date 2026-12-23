@@ -9,7 +9,9 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import check_tests_locked_git as locked  # noqa: E402
+import gate_readings  # noqa: E402
 import loop_gate_hook  # noqa: E402
+import loop_gate_hookio  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_paths_kept  # noqa: E402
 import quick_late  # noqa: E402
@@ -103,6 +105,37 @@ class AfterTheVerdict(RepoCase):
             self.assertEqual(loop_paths.GIT_CACHE, {})
             self.assertEqual(self.head(), seen[-1])
         self.assertEqual((seen[0], seen[2], seen[4]), (before, seen[1], seen[3]))
+
+
+class KeptSteps(RepoCase):
+    """The person-step check takes the steps of the verdict's first reading of the same command, and no other's."""
+
+    STEP = f"python3 {os.path.join(SCRIPTS, 'check_backlog.py')} approve folder --by Pat"
+
+    def read(self, command, kept):
+        with mock.patch.object(loop_paths, "GIT_CACHE", kept), \
+                mock.patch.object(loop_gate_hookio, "Judge", wraps=loop_gate_hookio.Judge) as readings:
+            return loop_gate_hookio.person_steps(command, self.repo), readings.call_count
+
+    def test_after_the_verdict_the_steps_are_those_a_fresh_reading_finds_and_none_is_made(self):
+        for command in (self.STEP, f"true && {self.STEP}", "git status", f"bash -c '{self.STEP}'"):
+            fresh, made = self.read(command, None)
+            self.assertEqual(made, 1, command)
+            kept = {}
+            with mock.patch.object(loop_paths, "GIT_CACHE", kept):
+                loop_gate_hook.judge(command, self.repo)
+            self.assertEqual(self.read(command, kept), (fresh, 0), command)
+        self.assertEqual(len(self.read(self.STEP, None)[0]), 1)
+
+    def test_another_command_or_folder_and_git_bashs_reading_are_read_anew(self):
+        kept = {}
+        with mock.patch.object(loop_paths, "GIT_CACHE", kept):
+            loop_gate_hook.judge("git status", self.repo)
+            self.assertEqual(self.read(self.STEP, kept)[1], 1)
+            kept.clear()
+            with gate_readings.as_git_bash():
+                loop_gate_hookio.keep_steps(self.STEP, self.repo, mock.Mock(steps=[]))
+        self.assertEqual(kept, {})
 
 
 class Repo(RepoCase):
