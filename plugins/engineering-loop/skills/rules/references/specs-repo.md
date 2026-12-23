@@ -1,5 +1,7 @@
 # Files: nothing of the loop goes into the production repo
 
+Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
+
 Two repos, never mixed:
 - The **production repo** is the one being built. It receives code and tests on one feature branch,
   `loop/[feature]`: one commit per task ("[type]: [nnn] T[nn] title", see "Commit subjects"); small tasks have a tests commit first. Never

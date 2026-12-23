@@ -14,6 +14,12 @@ def flat(stage):
         return " ".join(handle.read().split())
 
 
+def reference(name):
+    """Return a rules reference's text with its white space folded."""
+    with open(os.path.join(SKILLS, "rules", "references", name), encoding="utf-8") as handle:
+        return " ".join(handle.read().split())
+
+
 def between(text, start, end):
     """Return the part of text from start up to end."""
     return text[text.index(start):text.index(end, text.index(start))]
@@ -23,7 +29,7 @@ class AskRule(unittest.TestCase):
     """The ask rule in the rules skill."""
 
     def setUp(self):
-        self.rules = between(flat("rules"), "- Ask the user **only** when", "- Present once, at the end")
+        self.rules = between(reference("autonomy.md"), "- Ask the user **only** when", "- Present once, at the end")
 
     def test_a_decision_the_spec_or_the_split_states_is_never_a_question(self):
         self.assertIn("A decision already made is never a question", self.rules)
@@ -85,7 +91,7 @@ class Stages(unittest.TestCase):
     def test_a_hard_stop_that_needs_a_person_is_still_a_stop(self):
         text = flat("rules")
         self.assertIn("Merge a pull request; only a person merges", text)
-        self.assertIn("If any task is failed at the end, do not ship: stop and report", text)
+        self.assertIn("If any task is failed at the end, do not ship: stop and report", reference("agent-runs.md"))
 
 
 if __name__ == "__main__":

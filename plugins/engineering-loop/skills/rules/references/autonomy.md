@@ -1,5 +1,7 @@
 # Autonomy: decide, log, and check what comes back
 
+Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
+
 ## Full automation
 - Use every tool available: the shell, git, the `gh` CLI, package managers, test runners, linters, type checkers,
   local servers, containers, browsers for end-to-end tests, MCP tools. Install what is missing.

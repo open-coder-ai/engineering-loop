@@ -165,8 +165,9 @@ class WhatTheTextClaims(unittest.TestCase):
         self.assertEqual(check_settings.GROUPS, ("explore", "write", "review", "lead"))
         self.assertIn("default 80 agent runs", text)
         self.assertEqual(run_script("onboard.py", "run", "--help")[1].count("(default 80)"), 1)
-        for skill in ("rules", "ship"):
-            self.assertIn("Assumed while you were away", helpers_text(skill))
+        self.assertIn("Assumed while you were away",
+                      read("plugins/engineering-loop/skills/rules/references/autonomy.md"))
+        self.assertIn("Assumed while you were away", helpers_text("ship"))
         self.assertIn('"Assumed while you were away"', text)
 
     def test_the_windows_steps_are_the_ones_setup_prints(self):
@@ -181,7 +182,7 @@ class WhatTheTextClaims(unittest.TestCase):
                          r"`--full` are not supported on native Windows yet[^.]*tests still fail there now and then")
 
     def test_the_no_stop_claims_match_the_rules_the_run_reads(self):
-        rules = read("plugins/engineering-loop/skills/rules/SKILL.md")
+        rules = read("plugins/engineering-loop/skills/rules/references/autonomy.md")
         for claim in ("A decision already made is never a question", "One more round", "Never ask whether to continue",
                       "A blocking security finding is the exception"):
             self.assertIn(claim.lower(), re.sub(r"\s+", " ", rules).lower(), claim)

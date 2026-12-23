@@ -21,7 +21,10 @@ from helpers import person_only  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 IN_SCOPE = ("dry-run/SKILL.md", "run/SKILL.md", "project-lead/SKILL.md", "rules/SKILL.md", "rules/project-split.md",
-            "rules/project-mode.md", "rules/folder-mode.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
+            "rules/project-mode.md", "rules/folder-mode.md",
+            "rules/references/autonomy.md", "rules/references/agent-runs.md", "rules/references/loop-rules.md",
+            "rules/references/specs-repo.md", "rules/references/untrusted-content.md",
+            "rules/references/check-scripts.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -71,7 +74,7 @@ class TheScan(unittest.TestCase):
             self.assertEqual(terminal_sentences(text_of(name)), [], name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
-        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md")
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md", "rules/references/*.md")
                        for path in glob.glob(os.path.join(SKILLS, pattern)))
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
@@ -122,7 +125,7 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
         self.assertIn("until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop", lead)
         self.assertIn("`onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.", lead)
         self.assertIn("`project_step.py reopen`, run at the permission prompt", lead)
-        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/SKILL.md"))
+        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/references/loop-rules.md"))
 
     def test_the_split_and_project_mode_files_name_no_terminal_step(self):
         split, mode = text_of("rules/project-split.md"), text_of("rules/project-mode.md")

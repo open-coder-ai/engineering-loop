@@ -156,8 +156,10 @@ class TestsLockKeptToTheMerge(RepoCase):
                             "proves nothing. Locally a changed or hand-edited lock that records a reason and an approver "
                             "passes `verify-lock` and the local merge check; a changed locked test needs a person at merge "
                             "only where `verify_record.py ci --merge` runs"),
-                           (os.path.join("skills", "rules", "SKILL.md"), "That is a check of the environment only"),
-                           (os.path.join("skills", "rules", "SKILL.md"), "A changed locked test needs a person at merge "
+                           (os.path.join("skills", "rules", "references", "loop-rules.md"),
+                            "That is a check of the environment only"),
+                           (os.path.join("skills", "rules", "references", "loop-rules.md"),
+                            "A changed locked test needs a person at merge "
                             "only where `verify_record.py ci --merge` runs")):
             with open(os.path.join(plugin, name), encoding="utf-8") as handle:
                 text = " ".join(handle.read().split())
