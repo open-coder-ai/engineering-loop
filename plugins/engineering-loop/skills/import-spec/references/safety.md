@@ -1,9 +1,9 @@
 # import-spec: what the scripts refuse, and why `source` or `publish` stopped
 
-In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
+In code (`[plugin scripts path]/import_spec_publish.py`):
 
 1. **The source exists.** `source` stops: `[source] does not exist`.
-2. **Reads stay inside the source.** `python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" source
+2. **Reads stay inside the source.** `python [plugin scripts path]/import_spec_publish.py source
    [source]` (BMAD: add `--architecture [file]` when the person names one outside the source) prints the `.md` files you
    may read, one per line, and refuses the whole source on any fault below. It does not list a hidden file or folder or
    enter a linked folder. Read no file it does not list.

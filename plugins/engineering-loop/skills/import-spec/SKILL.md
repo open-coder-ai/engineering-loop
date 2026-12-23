@@ -37,6 +37,7 @@ In this text (nothing checks these, or only in part; they are yours):
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
 `python` below is the interpreter of `engineering-loop:rules`, "The interpreter".
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
 
 ## 1. Find the source's tool
 
