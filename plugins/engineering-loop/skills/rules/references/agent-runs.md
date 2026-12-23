@@ -1,5 +1,7 @@
 # Agent runs: starting, logging, fixing, sizing, limits
 
+Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
+
 ## Starting agents
 - Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. Give it only
   the inputs the stage skill lists for it. Agents exchange **files**, never conversation; one agent never sees another's reasoning.

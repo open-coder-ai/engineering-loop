@@ -22,6 +22,7 @@ class ShipAfterOpen(unittest.TestCase):
         for name in ("ci-failure.md", "base-moved.md", "review-comments.md"):
             self.section += " " + read("ship", "references", name)
         self.rules = read("rules", "SKILL.md")
+        self.sources = read("rules", "references", "untrusted-content.md")
 
     def test_it_applies_to_standalone_runs_and_leaves_project_mode_alone(self):
         self.assertIn("standalone runs only", self.section)
@@ -41,8 +42,9 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("Never resolve", self.section)
 
     def test_the_trusted_comment_sources_are_stated_once_and_use_check_author(self):
-        self.assertEqual(self.rules.count("**Trusted comment sources.**"), 1)
-        rule = self.rules.split("**Trusted comment sources.**")[1].split("- ")[0]
+        self.assertEqual(self.sources.count("**Trusted comment sources.**"), 1)
+        self.assertNotIn("**Trusted comment sources.**", self.rules)
+        rule = self.sources.split("**Trusted comment sources.**")[1].split("- ")[0]
         self.assertIn("check_author.py", rule)
         self.assertNotIn("check_author.py", self.section)
         self.assertEqual(self.section.count("Trusted comment sources"), 1)
@@ -60,12 +62,12 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("Never skip or disable a check", self.section)
 
     def test_comments_are_scrubbed_and_judged_one_by_one_on_their_current_author(self):
-        rule = self.rules.split("**Trusted comment sources.**")[1].split(" - ")[0]
+        rule = self.sources.split("**Trusted comment sources.**")[1].split(" - ")[0]
         for text in ("review bodies", "inline review comments", "issue comments", "at read time on its current author",
                      "gh api user --jq .login", "is not trusted for being its author", "a bot never is",
                      "spec step 1 (Scrub)", "read again before each fix round", "PLAN GAP"):
             self.assertIn(text, rule)
-        self.assertNotIn("scrub_content.py", self.rules.split("**Trusted comment sources.**")[1][:1500])
+        self.assertNotIn("scrub_content.py", self.sources.split("**Trusted comment sources.**")[1][:1500])
 
     def test_a_conflicting_merge_is_aborted_and_reported_never_resolved(self):
         self.assertIn("`git merge --abort`, stop and report to the person", self.section)

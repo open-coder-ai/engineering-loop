@@ -1,5 +1,7 @@
 # The loop's own rules, enforced by the plugin
 
+Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
+
 Five rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and in every item session the driver starts (on any branch):
 1. **Tests are locked once fixed.** When a task's tests are settled they go into the lock file,
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file

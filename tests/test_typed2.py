@@ -20,12 +20,11 @@ from helpers import person_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-IN_SCOPE = ("dry-run/SKILL.md", "dry-run/references/project-case.md",
-            "dry-run/references/layout-2.md", "dry-run/references/repeat.md", "dry-run/references/cases.md",
-            "run/SKILL.md", "project-lead/SKILL.md", "project-lead/references/start.md",
-            "project-lead/references/resume.md", "project-lead/references/finish.md",
-            "project-lead/references/stops.md", "rules/SKILL.md", "rules/project-split.md",
-            "rules/project-mode.md", "rules/folder-mode.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
+IN_SCOPE = tuple(sorted(  # setup/SKILL.md keeps the Chock block typed, on purpose
+    os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in
+    ("dry-run/**/*.md", "run/**/*.md", "project-lead/**/*.md", "rules/SKILL.md", "rules/project-split.md",
+     "rules/project-mode.md", "rules/folder-mode.md", "rules/references/*.md")
+    for path in glob.glob(os.path.join(SKILLS, pattern), recursive=True)))
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -75,9 +74,8 @@ class TheScan(unittest.TestCase):
             self.assertEqual(terminal_sentences(text_of(name)), [], name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
-        patterns = ("*/SKILL.md", "rules/*.md", "project-lead/references/*.md")
-        names = sorted({os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in patterns
-                        for path in glob.glob(os.path.join(SKILLS, pattern))})
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/")
+                       for path in glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
         for name in names:
@@ -128,7 +126,7 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
                       text_of("project-lead/references/stops.md"))
         self.assertIn("`onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.", lead)
         self.assertIn("`project_step.py reopen`, run at the permission prompt", text_of("project-lead/references/finish.md"))
-        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/SKILL.md"))
+        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/references/loop-rules.md"))
 
     def test_the_split_and_project_mode_files_name_no_terminal_step(self):
         split, mode = text_of("rules/project-split.md"), text_of("rules/project-mode.md")

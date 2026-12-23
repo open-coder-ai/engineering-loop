@@ -28,7 +28,7 @@ class OneDefinition(unittest.TestCase):
                 self.assertIn(definition(), text(PLUGIN, "skills", name))
 
     def test_the_rules_and_the_planner_point_to_it(self):
-        self.assertIn("`scripts/quick_path.json` defines it", text(PLUGIN, "skills", "rules", "SKILL.md"))
+        self.assertIn("`scripts/quick_path.json` defines it", text(PLUGIN, "skills", "rules", "references", "agent-runs.md"))
         planner = text(PLUGIN, "skills", "plan", "agents", "planner-agent.md")
         self.assertIn("as `public_interface` in `quick_path.json` defines it", planner)
         self.assertIn("`scripts/quick_path.json`", text(PLUGIN, "skills", "plan", "SKILL.md"))
