@@ -723,6 +723,16 @@
   "drop_files": [
    "README.md",
    "skills/rules/gate-layers.md",
+   "skills/rules/gate-files.md",
+   "skills/rules/gate-gh.md",
+   "skills/rules/gate-hook.md",
+   "skills/rules/gate-limits.md",
+   "skills/rules/gate-person.md",
+   "skills/rules/gate-project.md",
+   "skills/rules/gate-push.md",
+   "skills/rules/gate-records.md",
+   "skills/rules/gate-specs.md",
+   "skills/rules/gate-unread.md",
    "skills/rules/merge-policy.md",
    "scripts/never_rules.json",
    "guardrails/prevent.json"

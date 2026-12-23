@@ -34,8 +34,8 @@ SHAPES = {
 # What starts a command in a span or fence line, after an optional `timeout N`: a new program here is a new census row.
 PROGRAMS = {"python", "python3", "py", "git", "gh", "cd", "cp", "rm", "mv", "cat", "ls", "echo", "mkdir", "bash", "sh",
             "node", "npm", "npx", "pip", "pipx", "chock", "pytest", "make", "curl", "sed", "grep", "find", "chmod"}
-# The one file that lists what the gate refuses: its spans name a command so that a session never runs it.
-REFUSED_LIST = "rules/gate-layers.md"
+# The files that list what the gate refuses: their spans name a command so that a session never runs it.
+REFUSED_LIST = "rules/gate-"
 # A value for each placeholder a skill writes (any other gets "value"); {specs}, {scratch} are folders in the sandbox.
 VALUES = {
     "spec-folder": "{specs}/proj/001-export", "specs repo": "{specs}", "project": "{specs}/proj",
@@ -133,7 +133,7 @@ def census(shape):
     found = []
     for relative in skill_files():
         skill = relative.split("/")[0]
-        if skill not in item_skills() or relative == REFUSED_LIST:
+        if skill not in item_skills() or relative.startswith(REFUSED_LIST):
             continue
         with open(os.path.join(SKILLS, relative), encoding="utf-8") as handle:
             text = handle.read()

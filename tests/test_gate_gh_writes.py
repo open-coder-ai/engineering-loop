@@ -364,7 +364,7 @@ class EveryGhCallInTheSkills(unittest.TestCase):
         found = set()
         for folder, _, names in os.walk(os.path.join(PLUGIN, "skills")):
             for name in names:
-                if not name.endswith(".md") or name == "gate-layers.md":
+                if not name.endswith(".md") or name.startswith("gate-"):
                     continue
                 with open(os.path.join(folder, name), encoding="utf-8") as handle:
                     for word, kind in self.CALL.findall(handle.read()):
