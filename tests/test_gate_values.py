@@ -48,6 +48,11 @@ DERIVED = (
     "S=__S__; F=$S/__B__; IFS=/; git -C $S add -- $F/spec.md",
     "S=__S__; F=$S/__A__; : ${F:=x} $((F=1)); git -C $S add -- $F/spec.md",
     "S=__S__; F=$S/__A__; set -- x; F=$1; git -C $S add -- $F/spec.md",
+    # a literal the line assigns first, then changes in a way the gate does not read: the first value is stale
+    "S=__S__; F=__S__/__A__; F=$(echo __S__/__B__); git -C $S add -- $F/spec.md",
+    "S=__S__; F=__S__/__A__; F=$(cat x); git -C $S add -- $F/spec.md",
+    "S=__S__; F=__S__/__B__; false && F=__S__/__A__; git -C $S add -- $F/spec.md",
+    "S=__S__; F=__S__/__A__; if true; then F=$(cat x); fi; git -C $S add -- $F/spec.md",
     # called before it is defined: bash finds no such command, and F keeps the other feature
     "S=__S__; F=$S/__B__; noop; noop() { F=$S/__A__; }; git -C $S add -- $F/spec.md",
     # a delimiter with a space before it does not end the here-document: the line after it is text
