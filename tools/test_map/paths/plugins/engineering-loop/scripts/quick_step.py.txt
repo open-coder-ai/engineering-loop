@@ -2,6 +2,8 @@ test_figure
 test_first_use
 test_gate_plugin_root
 test_quick_brief_build
+test_quick_correct
+test_quick_late
 test_quick_lead
 test_quick_record
 test_quick_runs

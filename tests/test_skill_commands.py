@@ -24,7 +24,7 @@ HELPERS = {
     "onboard_detect.py", "onboard_first.py",
     "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py",
+    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
     "quick_runs.py", "onboard_rules.py", "quick_seal.py",
     "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run

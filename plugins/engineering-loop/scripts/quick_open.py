@@ -125,7 +125,7 @@ def open_run(args):
         print(f"This project has no remote, so the run ends with the commits on the branch loop/{args.feature}, "
               "without a pull request.")
     if not onboard_quick.set_up(repo):
-        return onboard_quick.offer(repo, args.feature)
+        return onboard_quick.offer(repo, args.feature, args.issue)
     code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
     if code:
         stop(out.strip().removeprefix("error: ") + "\nThe settings file is the person's: tell them what it lacks, "

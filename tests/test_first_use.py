@@ -96,7 +96,7 @@ class Machine(Walk):
         """Open with no setup; return (what it printed, the setup command with the session's model filled in)."""
         out = self.q("open", FEATURE, code=1)
         line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
-        return out, line.replace("[model]", MODEL)
+        return out, line.split(" && ")[0].replace("[model]", MODEL)
 
 
 class AnotherWriter(Machine):
@@ -175,10 +175,17 @@ class NoSetup(Machine):
         self.assertFalse(os.path.exists(self.home))
         self.assertEqual(self.git("branch", "--list", "loop/*").strip(), "")
 
+    def test_the_one_command_line_sets_up_and_opens_the_run(self):
+        out = self.q("open", FEATURE, code=1)
+        line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
+        self.assertRegex(line, rf"&& .*quick_step\.py\S* open {FEATURE}$")
+        said = self.run_line(line.replace("[model]", MODEL), line.split()[0])
+        self.assertIn("quick run open: branch loop/", said)
+
     def test_the_command_refuses_a_model_nobody_filled_in(self):
         out = self.q("open", FEATURE, code=1)
         line = next(line.strip() for line in out.splitlines() if "onboard.py" in line and " run " in line)
-        code, said = self.shell(line)
+        code, said = self.shell(line.split(" && ")[0])
         self.assertEqual(code, 1, said)
         self.assertIn("model", said)
         self.assertFalse(os.path.exists(self.specs))

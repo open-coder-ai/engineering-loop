@@ -191,7 +191,7 @@ def setup_command(root):
     return script_line("onboard.py", *words)
 
 
-def offer(repo, feature):
+def offer(repo, feature, issue=None):
     """Say that the project has no setup, and print the message to send and the command to run; return the code."""
     import onboard
     stopped = onboard.platform_stop()
@@ -208,8 +208,10 @@ def offer(repo, feature):
     print("This project is not set up for the loop yet, so nothing was started.")
     print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
     print(message(plan["root"], feature, plan["specs"], known))
-    print("\nAfter their answer, run this one command, changing only what the answer changed, then open again:")
-    print(setup_command(plan["root"]))
+    print("\nAfter their answer, run this one line, changing only what the answer changed; it then opens the run:")
+    named = [feature, *(["--issue", str(issue)] if issue else [])]
+    opens = script_line(facts()["stages"], "open", *named)
+    print(f"{setup_command(plan['root'])} && {opens}")
     print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
     return 1
 
