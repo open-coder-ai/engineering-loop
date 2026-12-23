@@ -51,14 +51,42 @@ Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-pa
 3. **Stamp.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" stamp [spec-folder]`. It prints the
    header line for the current commit, spec.md and the lock file. If the
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
-4. **Verify.** Before you pick packs or start the verifier, read `references/verifier-run.md`: the packs command, what the
-   verifier is given, and how it runs commands. Then start `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
+4. **Verify.** Pick the check packs for the whole branch:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default branch] --section Verify`
+   (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
+   Before you start the verifier, read `references/verifier-run.md`: what it is given and how it runs commands. Then start `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
    session) never `run_in_background`, never end your turn while it or any other subagent or background command is
    live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify
    run takes 14 to 29 minutes. Wait for its reply, then go on.
-5. **Check it yourself.** When the verifier returns, before you use its result, read `references/check-record.md` and do it: the checkout's status, the
-   seal and the record check, and your own run of the full suite.
-5a. **Diff evidence.** Before you list the evidence, read `references/diff-evidence.md` and do it.
+5. **Check it yourself.** When the verifier returns, run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" status [checkout folder]`. A
+   non-zero status is "setup or tests changed candidate files; verify again". A zero status still lists the build output it allowed (`build/`, `dist/`,
+   `target/`, `node_modules/`, a `.pyc` beside its tracked source, and what the commit's own `.gitignore` files
+   cover); put what it lists in the record as what setup produced. A file a tool loads by name (`.env`, a `conftest` or
+   `sitecustomize` module, the list in `checkout_ignored.json`) is refused even when ignored, unless installed
+   dependencies hold it. `clean` removes only a checkout `prepare` recorded.
+   Then `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" seal [spec-folder]`: it binds the verifier's table into the stamp line, and any later edit to a row is refused. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
+   its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
+   decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. In that fix round
+   a report your check shows wrong is recorded on that return
+   (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite once yourself, in the checkout
+   folder, and compare with the output the verifier agent recorded (this and the verifier's run are the only two
+   suite runs of a verify cycle), and open the tests and code lines it cites; a red test is "pre-existing" in verify.md only when its failing line equals
+   its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
+   absent. The requirement a red test proves is a "fail". Then
+   the hook records that return (`end --amend --wrong-report` as above).
+5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (a RUN-LOG line,
+   `stage=verify`, no `findings=`; Run log, `run-log.md`) with the commit where the branch left the default branch,
+   the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
+   escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
+   missing or unreadable is refused with nothing written: write an empty file at that path with the Write tool, run the
+   command on it (it saves `0 items listed`) and note the missing reply in the run summary; an item the lister left out
+   is not refused. With `0 items listed` go on to step 6. Otherwise start a
+   second `engineering-loop:reviewer-agent` (a RUN-LOG line,
+   `stage=verify findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
+   file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
+   answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
+   reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
 5b. **Guard scan.** The packs are the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:
    every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs, or `Guard scan: off`,
    skip the step with one line, "guard scan skipped: [why]", in the run summary: never a refusal. Otherwise, before you scan, read `references/guard-scan.md`.
