@@ -80,6 +80,7 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_quick_gate
 test_quick_runs
 test_readme_contracts
 test_run_trace

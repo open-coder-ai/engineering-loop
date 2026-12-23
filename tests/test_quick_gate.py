@@ -1,4 +1,5 @@
 """The gate's quick rules: the brief and the scope say what the loop-file and spec-first rules say."""
+import os
 import sys
 import unittest
 from unittest import mock
@@ -9,6 +10,8 @@ from quick_walk import Walk, read
 sys.path.insert(0, SCRIPTS)
 import gate_readings  # noqa: E402
 import gate_wrappers  # noqa: E402
+import loop_gate  # noqa: E402,F401  (loads the judge the hook module reads)
+import loop_gate_hook  # noqa: E402
 from gate_shell import program_name  # noqa: E402
 
 
@@ -66,6 +69,16 @@ class Gate(Walk):
         code, out = self.check("push")
         self.assertEqual(code, 1, out)
         self.assertIn("specs/001-login/spec.md", out)
+
+    def test_a_push_to_main_through_a_quoted_windows_path_stays_refused(self):
+        """Reading a quoted drive path as literal text must not let the program it names push."""
+        self.build(self.approved())
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_readings, "WINDOWS", True), \
+                mock.patch.object(loop_gate_hook, "WINDOWS", True):
+            self.assertEqual(loop_gate_hook.judge("git status", self.repo), [])  # the reading itself refuses nothing
+            for command in ("'C:\\Program Files\\Git\\cmd\\git.exe' push origin main", '"C:\\x\\git" push --force',
+                            "'C:\\x\\sh.exe' -c 'git push origin main'"):
+                self.assertTrue(loop_gate_hook.judge(command, self.repo), command)
 
     def test_a_commit_before_the_approved_brief_is_still_refused(self):
         self.q("open", "slug", "--model-explore", "sonnet", "--model-write", "sonnet", "--model-review", "sonnet",
