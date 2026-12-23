@@ -161,8 +161,9 @@ folder of the `SKILL.md` you are reading.
   goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
 
 ## Sizing: agents only when the work needs them
-Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
-- **Small task**: five files or fewer, one module, and "no" to public interface, data or migration, and config or CI.
+Each task in the plan has a sizing block of facts.
+- **Small task**: five files or fewer, one module, and "no" to public interface (as `scripts/quick_path.json` defines
+  it), data or migration, and config or CI.
   One builder agent writes tests then code; one reviewer agent.
 - **Full task**: anything else, and every task the plan marks "Risk: high". Separate test author agent and
   implementer agent; reviewer agent.

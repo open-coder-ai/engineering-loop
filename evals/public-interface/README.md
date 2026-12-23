@@ -26,3 +26,22 @@ One fresh agent per judgement, with tools to read and search only, in a copy of 
 the text of `plugins/engineering-loop/skills/spec/agents/writer-agent.md` below the front matter. Its prompt is the
 request, then: "Read the project in this folder. Do not write any file: decide only whether you would write the brief.
 Reply with one line, `small` or `not quick: [the reason]`." It gets nothing else.
+
+## Results, 2026-12-23
+
+Claude Code 2.1.357, one run of five per case and model. The count is how often the judgement was the expected one.
+"Old" is the writer's text at `ea2e2ba`; `wrong-count` and `readme-real` were added after the first six had run on it.
+
+| Case | Old, mid-size model | Old, large model | New, mid-size model | New, large model |
+| --- | --- | --- | --- | --- |
+| `readme-real` | 0 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `readme-example` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `wrong-count` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `error-text` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `renamed-option` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `route-field` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `published-result` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+| `wrong-total`, not counted | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 4 of 5 |
+
+The old text fails `readme-real` on the mid-size model for the reason the real run gave: a docstring states the underscores, so
+the writer called the function public. All 80 judgements on the new text took 1.58 USD at list price.

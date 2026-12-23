@@ -1,5 +1,6 @@
 {
-  "_": "The quick path's limits: one small, low-risk task. A task is small when it has at most max_files files, one module and no changed public interface (adding only, which an existing caller cannot notice, is not a change), data or migration, or config or CI (the rules' Sizing); the spec holds at most max_requirements requirements and max_tasks task. A task whose Checks line names an area in high_risk_checks is high risk, as the plan reviewer's risk rule says. Read by check_size_quick.py.",
+  "_": "The quick path's limits: one small, low-risk task (the rules' Sizing). Read by check_size_quick.py.",
+  "public_interface": "A public interface changes when something outside this repository that works today would break: a route, a command or its options, an exported name or its parameters, a file or message format, or the behaviour of a published package (a package name with a version that others install). A result the request itself asks to change, in code whose callers are all in this repository, is the task, not an interface change, even where a docstring or comment states today's result. Only adding breaks nothing.",
   "max_requirements": 3,
   "max_tasks": 1,
   "max_files": 5,

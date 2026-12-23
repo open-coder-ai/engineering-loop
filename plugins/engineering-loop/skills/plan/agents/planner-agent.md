@@ -41,7 +41,8 @@ No line yet: none has a recorded source.
 3. Split into tasks: each one reviewable commit, with requirements, approach sections, "After", what to do (naming
    every dependency it adds, document it changes and file it touches), a done condition that is a command, the test
    files (each added to by this task only: a shared file changes a locked hash), the interfaces it adds or changes
-   (names and signatures, or "none"), and a sizing block of facts. If a fact is unclear, the answer is "yes".
+   (names and signatures, or "none"), and a sizing block of facts. "public interface" is as `public_interface` in
+   `quick_path.json` defines it: read it. When security, data or infrastructure is unclear, the answer is "yes".
    Build decides no choice, so every approach section answers what an implementer would otherwise have to guess.
    Each task also gets `Reuse:` (the search you ran, with its command, for an existing helper in the repo, the standard
    library or an installed dependency, and what it found) and `Smallest:` (one line: why nothing smaller works). Run
