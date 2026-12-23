@@ -115,6 +115,22 @@ class Fallback(AccountConfig):
         os.remove(os.path.join(self.account, ".config", "gh", "hosts.yml"))
         self.assertNotIn("password=", self.filled("protocol=https\nhost=github.com\n"))
 
+    def test_a_manager_helper_with_no_login_leaves_ghs_and_the_settings_as_they_were(self):
+        self.stand_in(self.bin, "git-credential-manager", "#!/bin/sh\nexit 0\n")
+        self.account_config("[credential]\n\thelper = manager\n")
+        self.forget()
+        with open(os.path.join(self.account, ".gitconfig"), "rb") as handle:
+            before = handle.read()
+        self.assertIn("password=fromgh", self.filled("protocol=https\nhost=github.com\n"))
+        with open(os.path.join(self.account, ".gitconfig"), "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_a_login_of_another_host_alone_is_not_signed_in_to_github(self):
+        write(os.path.join(self.account, ".config", "gh"), "hosts.yml",
+              "github.example.org:\n    user: github.com:\n")
+        self.forget()
+        self.assertFalse([word for word in self.lead() if word.startswith(KEY)])
+
     def test_the_persons_own_helper_is_asked_first(self):
         store = os.path.join(self.account, ".git-credentials")
         write(self.account, ".git-credentials", "https://me:mine@github.com\n")

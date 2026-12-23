@@ -1,4 +1,5 @@
 test_figure
+test_gh_fallback
 test_gh_helper
 test_loop_paths_nits_b
 test_skill_commands

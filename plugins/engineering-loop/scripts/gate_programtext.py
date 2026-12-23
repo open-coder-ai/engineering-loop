@@ -2,6 +2,7 @@
 import re
 
 from gate_layout2_base import quoted
+from gate_trust_scripts import held_names
 
 SED = frozenset({"sed", "gsed"})
 AWK = frozenset({"awk", "gawk", "mawk", "nawk"})
@@ -69,6 +70,63 @@ def program_text(program, args):
     found = {word for word in found if word}
     found.update(piece for word in list(found) for piece in quoted(word))  # the gate also reads a program's pieces
     return {word for word in found if word not in operands and word not in files}
+
+
+# an awk call up to its program, as written: -F, -v name=value and -- with nothing the shell expands, then a quote
+_WORD = r"""(?:'[^'\n]*'|[^\s'"$`*?{\[~;&|<>()\\]+)"""
+AWK_CALL = rf"\b[gmn]?awk(?:[ \t]+(?:-F[ \t]*{_WORD}|-v[ \t]*\w+=(?:{_WORD})?|--))*[ \t]+"
+TARGET = re.compile(r""">>?[&|]?[ \t]*("[^"]*"|[^\s;&|<>()]*)""")  # a redirect's target, quoted or bare
+
+
+def awk_acts(program):
+    """Say whether an awk program's text can write a file or run a command: a redirect or a pipe (`>=` and `||` are
+    comparisons), system(), gawk's @ (an indirect call, @load, @include), or a line continued in a word."""
+    plain = program.replace("||", " ").replace(">=", " ")
+    return bool(re.search(r"[>|@]|system|\\\n", plain))
+
+
+def awk_sends(program):
+    """Say whether an awk program's text sends something out: a print redirected or piped, a command read, system()."""
+    plain = program.replace("||", " ").replace(">=", " ")
+    return bool(re.search(r"\bprintf?\b[^;}\n]*[>|]|\|&|\|\s*getline|\bsystem\s*\(", plain))
+
+
+def as_written(program, source):
+    """Say whether every mention of an awk program in the line is one whole single-quoted word after an awk call whose
+    words are written out: a shell variable before it could be any option."""
+    calls = re.findall(rf"{AWK_CALL}'{re.escape(program)}'(?![^\s;&|)<>])", source)
+    return "'" not in program and len(calls) == source.count(program) > 0
+
+
+def targets_known(source):
+    """Say whether every redirect of a command line writes to a place the gate can read: written out, or built from
+    names the same line assigns once and in plain."""
+    held = held_names(source)
+    for target in TARGET.findall(re.sub(r"'[^']*'", "''", source)):
+        if "`" in target or target.startswith(("~+", "~-")):
+            return False
+        if "$" in re.sub(r"\$\{?(\w+)\}?", lambda found: "" if found[1] in held else "$", target):
+            return False
+    return True
+
+
+def awk_reads(args, source):
+    """Say whether an awk command only reads the files it names: its program is written out in the line and can neither
+    write nor run, its only options are -F and -v, no variable of awk's own is set, and its redirects can be read."""
+    if re.search(r"AWK\w*\+?=", source) or not targets_known(source):  # GAWK_PERSIST_FILE, AWKPATH and the like
+        return False
+    at = 0
+    while at < len(args) and args[at].startswith("-") and args[at] != "-":
+        word = args[at]
+        if word == "--":
+            at += 1
+            break
+        if word[:2] not in ("-F", "-v"):
+            return False
+        at += 1 if word[2:] else 2
+    if at >= len(args) or not as_written(args[at], source) or awk_acts(args[at]):
+        return False
+    return not any(word.startswith("-") and word != "-" for word in args[at + 1:])
 
 
 def data_reaching(word, folder, wanted, contains, names_of):

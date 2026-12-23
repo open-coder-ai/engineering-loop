@@ -99,7 +99,9 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
      push. (b) In a resumed session with no kept value, the remote head from `git ls-remote` must equal local HEAD or
      be an ancestor of it (`git merge-base --is-ancestor`); otherwise stop and report. progress.md holds only
      `Pushed: yes` or `no`, no head, so record nothing there.
-5. **Close security review**, after the last push (a standalone run; an item stops at step 2). Start
+5. **Close security review**, after the last push (a standalone run; an item stops at step 2). The review's `begin`
+   comes first: write no file under `.run/handoff/close` (the packs' sections below go in the prompt) before the
+   agent's call has recorded it, or `check pr` takes that file for a review with no `begin` and refuses. Start
    `engineering-loop:close-security-reviewer-agent`, its RUN-LOG line with
    `findings=[spec-folder]/.run/handoff/close/findings-close-security.md` and `head=[the commit it reviews]`, in its own session, always, whatever `select_checks.py` printed,
    with only the merge base with the default branch and the command that prints the whole change

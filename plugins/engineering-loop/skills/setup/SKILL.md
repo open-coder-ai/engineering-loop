@@ -29,7 +29,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    makes the same checks first and stops, making nothing, on a fix its answers need. `onboard.py doctor --fix` is a
    person's step: run it only at the app's permission prompt, whose text names each package (python3, git, gh, only
    the ones that failed); it installs nothing else, and prints the one line when sudo needs a password. When gh is
-   signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
+   signed in, git has no gh credential helper and the fetch line does not pass, the same Allow also runs
+   `gh auth setup-git` (never a typed command). The loop's own git uses gh's sign-in for github.com by itself.
    When the person finds that gh's own sign-in report and `doctor` disagree, tell them what the quick start says under
    `doctor`: `doctor` makes a real call, the one setup makes, and that call decides.
    Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes nothing and runs nothing: it reads

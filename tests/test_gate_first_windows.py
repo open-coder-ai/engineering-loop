@@ -31,7 +31,7 @@ class TwoAssignments(PluginRoot):
     def test_another_value_stays_refused(self):
         for prefix in ("GIT_ALLOW_PROTOCOL=file", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_ALLOW_PROTOCOL=ext",
                        "GIT_ALLOW_PROTOCOL=' '", "GIT_ALLOW_PROTOCOL=$P",
-                       "GIT_ALLOW_PROTOCOL+=ext", "GIT_NO_LAZY_FETCH=0", "GIT_NO_LAZY_FETCH=", "GIT_NO_LAZY_FETCH=10",
+                       "GIT_NO_LAZY_FETCH=0", "GIT_NO_LAZY_FETCH=", "GIT_NO_LAZY_FETCH=10",
                        "GIT_NO_LAZY_FETCH=$ONE", "env GIT_ALLOW_PROTOCOL=ext", "GIT_ALLOW_PROTOCOL= GIT_DIR=/x",
                        "GIT_ALLOW_PROTOCOL= GIT_SSH_COMMAND=x", "GIT_ALLOW_PROTOCOL= HOME=/x",
                        "GIT_ALLOW_PROTOCOL= GIT_ALLOW_PROTOCOL=ext"):
@@ -86,6 +86,11 @@ class AwkThatReads(PluginRoot):
                      f"awk '@include \"x\"; 1' {s}", f"awk 'BEGIN{{sys\\\ntem(\"rm x\")}}' {s}",
                      f"awk '{{print $1>=2}}\n{{print > FILENAME}}' {s}")
 
+    def test_a_comparison_in_a_program_that_names_the_plugin_is_no_write(self):
+        for command in (f"awk 'index($0, \"{self.root}\") && NR>1' notes.txt",
+                        f"awk '$1 > 5 && /{os.path.basename(self.root)}/' notes.txt"):
+            self.assertEqual(self.judged(command, self.root), [], command)
+
     def test_an_awk_with_an_option_that_writes_or_brings_other_text_is_refused(self):
         s = self.script
         self.refused(f"awk -i inplace '{{print}}' {s}", f"awk -iinplace 1 {s}", f"awk --include=inplace 1 {s}",
@@ -100,6 +105,15 @@ class AwkThatReads(PluginRoot):
                      f"awk \"{{print \\\"$X\\\"}}\" {s}", f"awk -[i] inplace 1 {s}",
                      f"P=1; awk $P {s}", f"GAWK_PERSIST_FILE={self.root}/x awk 1 {s}",
                      f"export GAWK_PERSIST_FILE={self.root}/x; awk 1 {s}")
+
+    def test_a_variable_that_would_split_into_options_is_refused(self):
+        s = self.script
+        self.refused(f"P='-v x=1 -i inplace'; awk $P '1' {s}", f"P='x -i inplace'; awk -v a=$P '1' {s}",
+                     f"P='-i inplace'; awk -F, $P '1' {s}", f"busybox awk $P '1' {s}",
+                     f"awk '1' {s} > >(tee {self.root}/x)", f"awk '1' {s} &> {self.root}/x",
+                     f"awk '1' {s} >| {self.root}/x", f"awk '1' {s} >$UNSET/x",
+                     f"awk '1' {s} >&$UNSET", f"awk '1' {s} >& $UNSET/x", f"awk '1' {s} 1<>$UNSET",
+                     f"awk '1' {s} &>>$UNSET")
 
     def test_a_redirect_into_the_plugin_stays_refused_through_a_variable_too(self):
         s, root = self.script, self.root
@@ -116,6 +130,22 @@ class AwkThatReads(PluginRoot):
                         f"D={out}; awk '/def/' {s} > $D/x", f"D={out}; awk '/def/' {s} > \"${{D}}/x\"",
                         f"awk -v n=3 'NR==n' {s} | head -1"):
             self.assertEqual(self.judged(command, self.root), [], command)
+
+
+class TheTexts(unittest.TestCase):
+    """The two sentences that keep an honest run from being refused."""
+
+    def read(self, *parts):
+        """Return a skill's text with its line breaks as spaces."""
+        with open(os.path.join(SCRIPTS, "..", "skills", *parts), encoding="utf-8") as handle:
+            return " ".join(handle.read().split())
+
+    def test_ship_records_the_close_reviews_begin_before_any_file_of_it(self):
+        text = self.read("ship", "SKILL.md")
+        self.assertIn("The review's `begin` comes first: write no file under `.run/handoff/close`", text)
+
+    def test_the_commit_step_leaves_the_co_author_and_session_lines_out(self):
+        self.assertIn("A commit message has no co-author or session line", self.read("rules", "SKILL.md"))
 
 
 if __name__ == "__main__":

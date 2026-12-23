@@ -10,7 +10,7 @@ import gate_unread
 import gate_wrappers
 from gate_base import (
     BUILT, CARRIED, COMMAND_ENV, ENV_SET, EXPANSION, POSITIONAL, REDIRECTED, SCRIPT, STDIN_CONFIG, STDIN_GIT,
-    STDIN_PUSH, STEP_ENV, UNPARSED, XARGS_SHELL, tick,
+    STDIN_PUSH, STEP_ENV, UNPARSED, XARGS_SHELL, GIT_VALUE_FLAGS, tick,
 )
 from gate_ghwords import gh_repo, only_expansions
 from gate_shell_words import (  # noqa: F401
@@ -157,7 +157,10 @@ def programs(command, cwd, variables=None, moves=None):
             if program_name(tokens[0]) == "git":
                 moves_global = bool(env) and set(env) <= set(gate_layout2.GLOBAL_NAMES) and "--global" in tokens[1:] \
                     and "config" in tokens[1:]  # HOME= or GIT_CONFIG_GLOBAL= on `git config --global`: judged by file
-                if (not moves_global and any(not gate_commands.passed(name, value) for name, value in env.items())) \
+                at, verb = subcommand(tokens[1:], GIT_VALUE_FLAGS)
+                reads = verb is not None and gate_commands.only_reads(verb, tokens[at + 2:])
+                if (not moves_global and any(not gate_commands.passed(name, value) and not (
+                        reads and gate_commands.NO_REACH.get(name) == value) for name, value in env.items())) \
                         or any(name.startswith("GIT_") and not gate_commands.passed(name, value)
                                for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
