@@ -725,7 +725,7 @@ class StepOneFixes(unittest.TestCase):
         self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
-        verify = self.text("verify")
+        verify = self.text("verify") + " " + " ".join(read(os.path.join(SKILLS, "verify", "check-record.md")).split())
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertNotIn("Run the full suite yourself.", verify)
         self.assertEqual(verify.count("re-run the full suite once yourself"), 1)
