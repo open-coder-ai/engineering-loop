@@ -90,6 +90,10 @@ def own_folder(path, project, run, how):
             os.sep)[:2], loop_paths.FEATURE_FILE)):
         return [f"specs repo: feature {mine} may not change feature {parts[1]} ({how})."]
     relative = os.path.relpath(path, project).replace(os.sep, "/")
+    if "$" in relative or "`" in relative:
+        return [f"specs repo: cannot tell whether {relative} is inside this run's folder "
+                f"{os.path.relpath(run, project)}/: the command does not settle that variable or substitution. "
+                f"Write the path out ({how})."]
     return [f"specs repo: {relative} is outside this run's folder {os.path.relpath(run, project)}/: a feature "
             f"session changes only its own feature folder ({how})."]
 
