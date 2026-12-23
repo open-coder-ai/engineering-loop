@@ -61,6 +61,20 @@ class Writes(Case):
         self.assertEqual(self.publish(self.stage(), out)[0], 0)
         self.assertEqual(sorted(os.listdir(out)), sorted([*SIX, "notes.txt"]))
 
+    def test_an_imported_file_is_its_owners_alone_in_a_new_folder_and_in_one_that_is_there(self):
+        held = os.path.join(self.tmp, "held")
+        os.makedirs(held)
+        for out in (os.path.join(self.tmp, "new"), held):
+            with self.subTest(os.path.basename(out)):
+                before = os.umask(0o022)
+                try:
+                    code, _, error = self.publish(self.stage(), out)
+                finally:
+                    os.umask(before)
+                self.assertEqual(code, 0, error)
+                if os.name != "nt":  # Windows keeps no permission bits
+                    self.assertEqual({oct(os.stat(os.path.join(out, name)).st_mode & 0o777) for name in SIX}, {"0o600"})
+
     def test_staged_files_that_are_not_exactly_the_six_are_refused(self):
         for number, change in enumerate(("remove", "approval", "other")):
             with self.subTest(change):
