@@ -3,7 +3,7 @@
 Read by intake (`idea-to-pr`, `amend` included) and by the project lead, beside `project-mode.md`; an item session does not read it.
 
 ## Split folder (in progress)
-A split is checked with `python [plugin scripts path]/check_backlog.py check [project]/[split]`, one
+A split is checked with `python "[plugin scripts path]/check_backlog.py" check [project]/[split]`, one
 feature with `check [project]/[split]/[feature]`. Approval has two levels, and a person gives each at the app's
 permission prompt (`SECURITY.md`, "A person's step from inside the agent app"):
 `approve [project]/[split] --by [name]` approves the split's documents;
@@ -28,7 +28,7 @@ What these do and do not prove, plainly:
   a file added after approval.
 - The run step refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
-- The final record is `project-verify.md` in the split folder: `python [plugin scripts path]/project_verify.py stamp [project folder]` (a layout-1 project; for a split, its folder)
+- The final record is `project-verify.md` in the split folder: `python "[plugin scripts path]/project_verify.py" stamp [project folder]` (a layout-1 project; for a split, its folder)
   prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.
   `finish` writes its header lines and closes the split at the branch head, so no feature runs until a
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull

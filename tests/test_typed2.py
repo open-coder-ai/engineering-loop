@@ -136,16 +136,16 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
 
     def test_folder_mode_defines_the_snapshot_step_once_and_every_stage_points_at_it(self):
         text = text_of("rules/folder-mode.md")
-        self.assertEqual(text.count("folder_backend.py --state"), 1)
+        self.assertEqual(text.count("folder_backend.py\" --state"), 1)
         self.assertNotIn("only a person runs it", text)
         self.assertIn("It is a person's step", text)
         self.assertGreaterEqual(text.count("(Snapshot, above)"), 4)
 
     def test_the_snapshot_command_the_skill_prints_is_the_step_the_hook_reads(self):
         text = text_of("rules/folder-mode.md")
-        shown = re.search(r"Run `python \[plugin scripts path\]/(folder_backend\.py [^`]*)`", text)
-        line = 'python "/p/skills/rules/../../scripts/' + shown.group(1).replace(" ", '" ', 1)  # quoted, as written out
-        line = line.replace("[state folder]", "/s").replace("[project folder]", "/r")
+        shown = re.search(r"Run `(python \"\[plugin scripts path\]/folder_backend\.py\"[^`]*)`", text)
+        line = shown.group(1).replace("[plugin scripts path]", "/p/skills/rules/../../scripts").replace(
+            "[state folder]", "/s").replace("[project folder]", "/r")
         step = person_step.step_of(shlex.split(line))
         self.assertEqual(step[0], "folder_backend.py")
         self.assertEqual(step[1][0], "snapshot")

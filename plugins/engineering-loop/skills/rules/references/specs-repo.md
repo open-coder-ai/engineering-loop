@@ -11,7 +11,7 @@ Two repos, never mixed:
 - The **specs repo** is the one the person pointed the loop at. Everything the loop writes about the work lives
   there, in this project's folder. One specs repo can serve many projects.
 
-`python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
+`python "[plugin scripts path]/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the production key. If it says no specs repo is
 set, run `onboard.py status` (beside it) and follow the setup skill: it runs by itself, the person types no
 command for it. If it says the folder belongs to another production repo, or that two spec folders
@@ -30,7 +30,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   the name the person gave: lowercase letters, digits and single hyphens, unique in the whole project, and it is
   also the branch, `loop/[feature]`. It is reserved, never made by hand, and never by an item session (the driver
   hands it its folder): in a person's session, the plugin's `loop_features.py add --name [feature] [--split [split]]`
-  (in `${CLAUDE_SKILL_DIR}/../../scripts/`) creates the folder with its `feature.md`, commits and pushes it. It refuses a taken name and says where it lives: take another
+  (in `[plugin scripts path]/`) creates the folder with its `feature.md`, commits and pushes it. It refuses a taken name and says where it lives: take another
   name from the person, never add a suffix or a number yourself, and never rename (a wrong name is `drop` and `add`).
   With no `--split` it uses the only open split, creates `release-1` when there is none, and refuses when there are
   several: ask the person which, never guess. `loop_features.py list --open` shows every open feature and its state;
@@ -50,7 +50,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     repo, stage only the files above and the kept log (`run-log-ship.md`). It is deleted at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
     supported: `.run/` exists only on the machine that ran it. `progress.md` is rendered by a script, not written by hand or by an agent:
-    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --render --stage [stage]`
+    `python "[plugin scripts path]/collect_run_summary.py" progress [spec-folder] --render --stage [stage]`
     with the status you know as `--set-state`, `--set-cycle`, `--set-verification` (`current|stale for commit [hash]`),
     `--set-pull-request`, `--set-merge-policy` and `--set-in-progress` (the operation, before anything you push or open; `nothing`
     once confirmed). It renders the tasks of plan.md in order with their After and path, each State, Commit and Rounds

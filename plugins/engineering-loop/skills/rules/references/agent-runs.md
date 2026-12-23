@@ -65,7 +65,7 @@ Each task in the plan has a sizing block of facts.
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
   tool reports them, tokens. Before starting each agent, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
+  `python "[plugin scripts path]/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
   REACHED") start no more agents and record no `start`: update progress.md (the `progress --render` command), commit the specs repo, and report to the
   user what was used and what is left to do. `begin` makes this check and, on exit 0, records the start in the same
   call; use it in place of the two, then start the agent. Agents started together are each checked and recorded in turn, so the

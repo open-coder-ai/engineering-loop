@@ -40,11 +40,11 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
 - **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make (a `begin` for an agent that already has a start
   with no return is refused, and so is an `end` or `record agent` for an agent whose every start already has its return:
   `REFUSED ... is already recorded`, one line naming it):
-  `python [plugin scripts path]/collect_run_summary.py begin [spec-folder] --stage [stage] --agent [name]
+  `python "[plugin scripts path]/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
   --task T[nn] --model [model] [--findings-file [file]]` (exit 1: the budget is reached) and `end` with
   the same words and `[--tokens [n]]`. The record schema is the same either way.
 - **Amending a return.** If your own check later shows that return wrong, `python
-  [plugin scripts path]/collect_run_summary.py end [spec-folder] --stage [stage] --agent [name]
+  "[plugin scripts path]/collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name]
   --task T[nn] --amend --wrong-report`.
 - **Record kinds.** Everything else is recorded as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
   `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against
@@ -66,7 +66,7 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   unchanged and in full, before acting on it. Write the reply as a whole with the Write tool to a file of its own in
   `[spec-folder]/.run`, named `reply-` and the findings file's name (`reply-findings-review.md`; a task's
   `reply-T[nn]-findings-review.md`), never the findings file itself, then run one call that names it, never a heredoc:
-  `python [plugin scripts path]/collect_run_summary.py save-findings [spec-folder] [the file named at its
+  `python "[plugin scripts path]/collect_run_summary.py" save-findings [spec-folder] [the file named at its
   begin] --file [that reply file]`. The file must be inside `[spec-folder]/.run`; a missing file is refused by name.
   Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
   rounds `-round2`, `-round3`, each at its `begin`). `collect_run_summary.py save-findings` checks every line and the count and writes the
@@ -99,7 +99,7 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   a file is never recorded without it. A `findings-*-roundN.md` of the named file's family, saved after the named file
   was cut short, counts as the named file. A return for a task that has no start of its own closes a start that named no file; when every open start of that stage and agent named a file, it is not recorded. The rule does not apply to `end --amend`.
   Check this before you run `end` or `record agent`; if the agent never returned, record `cancelled`.
-- **Repeated failure.** After a failing check, `python [plugin scripts path]/collect_run_summary.py fingerprint
+- **Repeated failure.** After a failing check, `python "[plugin scripts path]/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.
 - **Ruled out.** `progress.md` ends with a `Ruled out:` block, one line per approach that failed:

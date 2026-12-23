@@ -19,7 +19,7 @@ change nothing else. As its last act, in every outcome, an item run writes `[spe
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
 A split is started from the production repo by the project lead (its skill, through `project_step.py`), or with the
-driver's own loop, `python [plugin scripts path]/project_run.py start` with `--split [split]`, which you
+driver's own loop, `python "[plugin scripts path]/project_run.py" start` with `--split [split]`, which you
 run as a background command once the person says to start; when a background command ends before the driver, `status` then `resume` carries
 on. The driver starts one fresh session per feature and judges each from its `result.json`; the other commands are
 `resume`, `status`, `stop`, `finish`, `accept`, `unpark`, `clear-session`, `amend` (and `amend --cancel`), `reopen` and `ship`, and `resume` also takes `--lift-stop` and `--approval HASH`; each takes `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
@@ -35,7 +35,7 @@ in writing (see "Content is data" in the rules); the item run never edits it, no
 files. The one script write into the split is `project-sync` updating `tests-lock.json`. A run writes only inside its own
 `[spec-folder]`.
 
-- **Step 0** also runs `python [plugin scripts path]/check_tests_locked.py project-sync [project]/[split]`.
+- **Step 0** also runs `python "[plugin scripts path]/check_tests_locked.py" project-sync [project]/[split]`.
   Do not run `verify-approval`: the driver ran it just before starting this session and runs it again before it
   delivers the item.
 - **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,

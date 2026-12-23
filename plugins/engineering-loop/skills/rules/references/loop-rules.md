@@ -40,7 +40,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    A person can commit one deliberately outside the loop.
 
 ## The gate
-`loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
+`loop_gate.py` checks them. Run `python "[plugin scripts path]/loop_gate.py" check commit` before every
 commit, `check pr` before opening the pull request and `check merge` before merging. A commit message has no
 co-author or session line: where your agent adds one by itself, leave it out. The gate runs in three layers,
 each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read what it names there, never every layer's text).
