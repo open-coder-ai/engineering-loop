@@ -24,7 +24,8 @@ REDIRECTION = re.compile(r"\d*(?:<<<|<<-?|>>|>\||<>|>&|<&|>|<)|&>>?")
 UNREAD = frozenset((
     "if then else elif fi for while until do done case esac select function coproc time ! [[ (( { } "
     "read mapfile readarray declare typeset export readonly unset eval source . getopts let wait shift shopt trap "
-    "alias unalias enable builtin command exec return exit break continue compgen complete bind history fc").split())
+    "alias unalias enable builtin command exec return exit break continue compgen complete bind history "
+    "fc hash").split())
 # Names bash gives a value of its own, or that change how a later word or command is read.
 SPECIAL = re.compile(r"(?:IFS|PATH|HOME|ENV|CDPATH|SHELLOPTS|GLOBIGNORE|POSIXLY_CORRECT|PROMPT_COMMAND|PS4|PWD|"
                      r"OLDPWD|RANDOM|SRANDOM|SECONDS|LINENO|UID|EUID|PPID|GROUPS|DIRSTACK|HISTCMD|HOSTNAME|OPTIND|"
@@ -159,8 +160,8 @@ class Line:
             else:
                 parts.append(("text", char))
                 at += 1
-        if double or at == start:
-            raise Unread
+        if double or at == start or text[at:at + 1] in ("<", ">") and re.fullmatch(r"\{[^{}]*\}", text[start:at]):
+            raise Unread  # {name}>file sets name to the descriptor
         if any(kind == "text" and char == "{" for kind, char in parts) and any(kind == "use" for kind, _ in parts):
             raise Unread  # braces are expanded first, so $X{a,b} names other variables
         return parts, at
@@ -187,6 +188,12 @@ class Line:
             parts.append(("quoted", text[at:at + 2] if text[at + 1:at + 2] in ("?", "$", "!") else "$"))
             return at + (2 if text[at + 1:at + 2] in ("?", "$", "!") else 1)
         raise Unread
+
+
+def may_be_v(shown, value):
+    """Say whether a word of printf or test may be -v, which sets or evaluates a name, however it is written."""
+    bare = re.sub(r"""[\\'"]""", "", shown)
+    return bare.startswith(("-v", "$")) or bare.startswith("-") and any(mark in bare for mark in "{*?[$")
 
 
 def program_of(words):
@@ -333,9 +340,8 @@ class Run:
             raise Unread
         if program == "set" and not all(value is not None and FLAGS.match(value) for _, value in args):
             raise Unread
-        if program in ("printf", "test", "[") and any(
-                text.lstrip("\"'").startswith(("-v", "$")) for text, value in args[:1 if program == "printf" else None]
-                if value is None or value.startswith("-v")):
+        options = {"printf": args[:1], "test": args, "[": args}.get(program, [])
+        if any(may_be_v(shown, value) for shown, value in options):
             raise Unread
 
     def call(self, name, params, sep, piped):
