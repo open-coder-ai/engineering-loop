@@ -20,6 +20,7 @@ import uuid
 
 import gate_plain_folder as folder_context
 import loop_paths_below as below
+import loop_paths_kept
 import loop_md
 import loop_run_ended
 import loop_unasked
@@ -1397,6 +1398,12 @@ NO_GRAFTS = {"GIT_GRAFT_FILE": os.path.join(os.devnull, "grafts")}
 
 
 def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
+    """Run git as run_git_in does; while the gate's hook runs, one read is asked once (loop_paths_kept.once)."""
+    asked = {"flags": flags, "env": env, "extra": extra, "programs": programs, **options}
+    return loop_paths_kept.once(GIT_CACHE, repo, args, lambda: run_git_in(repo, args, **asked), **asked)
+
+
+def run_git_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;

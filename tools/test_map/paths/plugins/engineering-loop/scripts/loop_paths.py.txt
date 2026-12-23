@@ -51,6 +51,7 @@ test_gate_trust
 test_gate_unread_item
 test_gate_unread_round1
 test_gh_helper
+test_git_kept
 test_git_routing
 test_git_routing_main
 test_guard_safety

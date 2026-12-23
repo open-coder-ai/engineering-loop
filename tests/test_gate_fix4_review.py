@@ -5,6 +5,7 @@ import subprocess
 from unittest import mock
 
 from test_gate_plugin_holes import OnItemBranch
+from gate_launchers import named_paths
 
 
 def shell_path(*parts):
@@ -155,6 +156,18 @@ class FolderAndMountForms(OnItemBranch):
                         f"GIT_SSH_COMMAND='rm {s}/x' git fetch", f"git -c core.editor='rm {s}/x' commit",
                         f"git -c sequence.editor='rm {s}/x' rebase -i HEAD~1", f"git -c diff.external='rm {s}/x' diff",
                         f"git -c core.fsmonitor='rm {s}/x' status"):
+            self.assertTrue(self.refused(command, self.outside), command)
+
+    def test_a_volume_source_is_named_in_every_spelling_a_drive_letter_included(self):
+        for word in ("-vC:/p/scripts:/m", "-v=C:/p/scripts:/m", "-itvC:/p/scripts:/m:ro", "--volume=C:/p/scripts:/m",
+                     "C:/p/scripts:/m"):
+            self.assertIn("C:/p/scripts", named_paths("docker", [word]), word)
+        self.assertIn("C:\\p\\scripts", named_paths("podman", ["-vC:\\p\\scripts:/m"]))
+        self.assertEqual(named_paths("tar", ["-vC:/p/scripts:/m"]), [])
+
+    def test_a_volume_attached_to_a_bundle_or_an_equals_sign_reaches_the_plugin(self):
+        s = shell_path(self.root, "scripts")
+        for command in (f"podman run -v={s}:/m alpine rm /m/x", f"docker run -itv{s}:/m alpine rm /m/x"):
             self.assertTrue(self.refused(command, self.outside), command)
 
     def test_the_same_forms_elsewhere_and_a_plain_setting_pass(self):

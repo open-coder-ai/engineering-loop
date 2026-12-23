@@ -14,6 +14,28 @@ import loop_paths  # noqa: E402
 import loop_paths_lock  # noqa: E402
 
 
+class Release(unittest.TestCase):
+    """Windows refuses to remove a file another process has open: a lock a waiter is reading is removed on a new try."""
+
+    def test_a_refused_removal_is_tried_again_and_a_lasting_one_is_raised(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lock = loop_paths_lock.locked(folder)
+            real, refused = os.remove, [PermissionError(13, "in use"), PermissionError(13, "in use")]
+
+            def remove(path):
+                if refused:
+                    raise refused.pop()
+                real(path)
+
+            with mock.patch.object(loop_paths_lock.os, "remove", remove):
+                loop_paths_lock.unlock(lock)
+            self.assertEqual(os.listdir(folder), [])
+            lock = loop_paths_lock.locked(folder)
+            with mock.patch.object(loop_paths_lock.os, "remove", side_effect=PermissionError(13, "in use")), \
+                    mock.patch.object(loop_paths_lock.time, "sleep"), self.assertRaises(PermissionError):
+                loop_paths_lock.unlock(lock)
+
+
 class ReservationLock(unittest.TestCase):
     """loop_paths.locked and loop_paths.unlock on a folder of their own."""
 
