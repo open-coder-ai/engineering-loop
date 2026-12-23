@@ -133,7 +133,8 @@ def seal_late(spec_dir, path):
     """The verifier that was moved to the background has ended: seal the table it wrote, once; return the words.
 
     Meanwhile the lead was free to write, so the table is sealed only as the verifier's own transcript last wrote it,
-    byte for byte; not when any message was sent after it was started, and not when its end was reported twice."""
+    byte for byte, and not when any message was sent after it was started. An end reported again (the client wakes an
+    agent whose own background command finished) is honest: the last status counts."""
     record = quick_seal.held(spec_dir)
     agent = record.get("awaiting")
     ends = endings(path, record.get("launch"), agent) if agent and not record.get("sealed") else []
@@ -141,8 +142,7 @@ def seal_late(spec_dir, path):
         return ""
     quick_seal.note(spec_dir, awaiting=None)  # one look: what it finds stands until a new `verify`
     table = os.path.join(spec_dir, "verify.md")
-    why = "the verifier's end was reported more than once" if len(ends) > 1 else \
-        f"the verifier ended as {ends[0]}" if ends[0] not in back.COMPLETED else \
+    why = f"the verifier ended as {ends[-1]}" if ends[-1] not in back.COMPLETED else \
         "a message was sent after the verifier started" if messaged(path, record.get("launch")) else ""
     if not why:
         wrote = written(run_log_reply.agent_transcript(path, agent), table)

@@ -107,12 +107,19 @@ class LateVerifier(Session, Sealing):
         self.writes("a1")
         self.refused("a message was sent after the verifier started")
 
-    def test_an_end_reported_twice_seals_nothing(self):
+    def test_an_end_reported_twice_seals_the_agents_own_last_write(self):
+        self.background()
+        self.ended("a1")
+        self.writes("a1", fail=("R2",))  # woken by its own background command: it writes and ends again
+        self.ended("a1")
+        self.q("sealed", code=1)
+
+    def test_a_table_another_hand_changed_between_two_ends_is_not_sealed(self):
         self.background(fail=("R2",))
         self.ended("a1")
-        self.writes("a1")  # resumed by some way the transcript does not show
+        self.rewrite_to_pass()
         self.ended("a1")
-        self.refused("the verifier's end was reported more than once")
+        self.refused("verify.md is not what the verifier wrote")
 
     def test_a_message_sent_before_the_verifier_started_is_none_of_its(self):
         self.block(self.transcript, "SendMessage", {"to": "builder", "message": "fix the finding"})
