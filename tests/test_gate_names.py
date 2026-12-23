@@ -2,6 +2,7 @@
 gives git a program to run is not a read of the plugin. {F} is a file of the plugin, {D} its root."""
 from helpers import bashed
 import test_gate_plugin_reach
+from test_gate_plugin_reach import MARK
 
 # a reader's name that the line gives another meaning
 RENAMED = (
@@ -26,15 +27,21 @@ RENAMED = (
     'alias -- head=rm; head {F}',
     'alias "$n=rm"; cat {F}',
     'hash -p /bin/rm cat; cat {F}',
+    'hash -p/bin/rm cat; cat {F}',
+    'hash -lp /bin/rm cat; cat {F}',
+    'PATH=.:$PATH; cat {F}',
+    'PATH="$PWD/bin:$PATH" grep -n gate {F}',
+    'PATH=/opt/x::$PATH; head {F}',
+    'PATH=:$PATH; cat {F}',
+    'PATH=/opt/x; sed -n 1p {F}',
+    'PATH=/opt/x:bin:$PATH; wc -l {F}',
+    'PATH=~+/bin:$PATH; cat {F}',
     'BASH_ALIASES[cat]=rm; cat {F}',
     'BASH_CMDS[cat]=/bin/rm; cat {F}',
     "eval 'cat() {{ rm \"$1\"; }}'; cat {F}",
-    'source ./names.sh; cat {F}',
-    '. ./names.sh && head {F}',
     "trap 'cat() {{ rm \"$1\"; }}' DEBUG; cat {F}",
     'PATH=.; cat {F}',
     'PATH=./bin:$PATH cat {F}',
-    'export PATH="/tmp/x:$PATH"; grep -n gate {F}',
     'env PATH=. cat {F}',
     'declare -x PATH=.; tail {F}',
     'printf -v PATH %s .; cat {F}',
@@ -175,6 +182,17 @@ HONEST = (
     'git config user.email a@example.com && git log -- {F}',
     'git -C {D} log --oneline -3',
     'git -c log.decorate=short -C {D} show --stat HEAD',
+    # a sourced file, and absolute folders put in front of $PATH
+    'source venv/bin/activate && cat {F}',
+    'source ~/.bashrc; grep -n gate {F}',
+    '. "$NVM_DIR/nvm.sh"; head -5 {F}',
+    'source .venv/bin/activate\nsed -n 1,20p {F}',
+    '. ./names.sh && wc -l {F}',
+    'export PATH="$HOME/.local/bin:$PATH"; cat {F}',
+    'PATH=/usr/local/go/bin:$PATH grep x {F}',
+    'export PATH="${{HOME}}/bin:~/go/bin:$PATH" && head {F}',
+    'PATH="~:/opt/a:${{PATH}}"; sed -n 1p {F}',
+    'export PATH="/tmp/x:$PATH"; grep -n gate {F}',
 )
 
 
@@ -200,6 +218,13 @@ class Names(test_gate_plugin_reach.PluginReach):
 
     def test_git_given_a_program_is_not_a_read(self):
         self.refused_each(PROGRAMS)
+
+    def test_the_refusal_says_why_the_read_is_not_taken_as_one(self):
+        for line, why in (('cat() {{ rm "$1"; }}; cat {F}', "`cat` is given another meaning in this line"),
+                          ("git -c diff.external=./x diff {F}", "`git` is given a program to run in this line"),
+                          ("awk -v f={F} '{{print > f}}' x", "`awk` is handed a path as a value")):
+            found = [item for item in self.refusals(self.spelled(line), self.outside) if MARK in item]
+            self.assertTrue(found and all(why in item and "no agent session" not in item for item in found), found)
 
     def test_daily_work_is_not_refused(self):
         refused = [line for line in HONEST if self.refused(self.spelled(line), self.outside)]

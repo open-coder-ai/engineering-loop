@@ -392,12 +392,12 @@ def developing(folder):
     return any(in_plugin(top, above=True) and not in_plugin(top) for top in tops) and not item_branch(tops[0])
 
 
-def plugin_refusal(paths, folder, how):
+def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    return [PLUGIN_REFUSAL.format(name=paths[0], how=how)]
+    return [sentence.format(name=paths[0], how=how)]
 
 
 # Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.
@@ -467,7 +467,7 @@ def missing_script(args, folder):
         and not os.path.lexists(script)
 
 
-def plugin_words(program, args, folder, text="", every=False):
+def plugin_words(program, args, folder, text="", every=False, sentence=PLUGIN_REFUSAL):
     """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
 
     A word (an option's value too, braces expanded; a glob or a built word from its literal folder) that resolves to
@@ -518,7 +518,7 @@ def plugin_words(program, args, folder, text="", every=False):
             if not (transfer and last) or contents or any(
                     folded(os.path.basename(other.rstrip("/\\"))) == folded(below) for other in words[:at]):
                 hits.append(path)
-    return plugin_refusal(hits, folder, program)
+    return plugin_refusal(hits, folder, program, sentence)
 
 
 def plugin_tree(word, args, where, folder):

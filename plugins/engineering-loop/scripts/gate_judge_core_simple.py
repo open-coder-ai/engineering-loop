@@ -56,9 +56,12 @@ class JudgeCoreSimple:
         if program == "find" and words:
             words, found = gate_launchers.split_exec(words)  # each -exec command is judged as a command of its own
             lines = [shlex.join(child) for child, _ in found]
-            reached = [gate_trust.plugin_words(program_name(start[0]), start[1:], folder, source) for _, start in found
-                       if start and (not gate_trust.reads_only(program_name(start[0]), start[1:])  # {} the start
-                                     or self.renamed(start[0], True, source))]
+            for _, start in found:  # {} the start
+                reads = bool(start) and gate_trust.reads_only(program_name(start[0]), start[1:])
+                if start and (not reads or self.renamed(start[0], True, source)):
+                    sentence = gate_names.RENAMED if reads else gate_trust.PLUGIN_REFUSAL
+                    reached.append(gate_trust.plugin_words(program_name(start[0]), start[1:], folder, source,
+                                                           sentence=sentence))
         if program == "git":  # a setting or variable that names a command git runs: judged as that command
             lines, unread = gate_commands.command_values(tokens[1:], source)
             if judges_config(folder):  # an item session, or a known repo: a person's own repo is left alone
@@ -76,12 +79,15 @@ class JudgeCoreSimple:
             and not (program == "sed" and gate_sed.unread_operand(words, source))
         reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
         if not reach and words is not None:  # a word that names the plugin, left alone because the program reads it
-            if given or self.renamed(tokens[0], reader, source):
-                reach = gate_trust.plugin_words(program, words, folder, source, every=True)
+            why = gate_names.GIVEN if given else gate_names.RENAMED \
+                if self.renamed(tokens[0], reader, source) else None
+            if why:
+                reach = gate_trust.plugin_words(program, words, folder, source, every=True, sentence=why)
         if given:  # the program runs on the repo's files, named or not
             reach += self.given_tree(tokens[1:], folder)
         if awk and not silent:
-            reach += gate_trust.plugin_words(program, gate_names.awk_handed(words, source), folder, source)
+            handed = gate_names.awk_handed(words, source)
+            reach += gate_trust.plugin_words(program, handed, folder, source, sentence=gate_names.HANDED)
         if awk and not silent and any(gate_trust.PLUGIN_ROOT in word and gate_programtext.awk_sends(word)
                                       for word in words):  # a program that writes, with the plugin's path in it
             reach += gate_trust.plugin_refusal([gate_trust.PLUGIN_ROOT], folder, program)
@@ -99,7 +105,7 @@ class JudgeCoreSimple:
         top = gate_trust.git_places(target)[2] if resolved else None
         if not top or not gate_trust.in_plugin(top, above=True):
             return []
-        return gate_trust.plugin_refusal([top], folder, "git, given a program to run")
+        return gate_trust.plugin_refusal([top], folder, "git", gate_names.GIVEN)
 
     @staticmethod
     def hooks_path_refusals(word, args, folder, source):
