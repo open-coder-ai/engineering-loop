@@ -82,19 +82,25 @@ def moved(call, spec_dir, fields):
     return said
 
 
-def ending(path, launch, agent):
-    """Return the status of the client's own completion notice of a launch, or '' while there is none (the test the
-    run log closes a background start by)."""
+def endings(path, launch, agent):
+    """Return the status of each completion notice the client wrote for a launch, oldest first (the test the run log
+    closes a background start by); none while it runs."""
     lines = back.read_transcript(path)[0]
-    return next((one["status"] for one in reversed(notices(lines))
-                 if back.matches(launch, {"agent_id": agent}, one)), "")
+    return [one["status"] for one in notices(lines) if back.matches(launch, {"agent_id": agent}, one)]
 
 
-def messaged(path, agent):
-    """Say whether the lead sent the agent a message, read from the session transcript."""
-    return any(block.get("type") == "tool_use" and block.get("name") == "SendMessage"
-               and isinstance(block.get("input"), dict) and str(block["input"].get("to", "")).endswith(agent)
-               for row in run_log_reply.rows(path) for block in blocks(row))
+def messaged(path, launch):
+    """Say whether the session sent any message after the launch's own Agent call: an agent is also reached by a name,
+    so whom it went to is not asked. A transcript that does not show the launch cannot clear it."""
+    after = False
+    for row in run_log_reply.rows(path):
+        for block in blocks(row):
+            if block.get("type") != "tool_use":
+                continue
+            after = after or block.get("id") == launch
+            if after and block.get("name") == "SendMessage":
+                return True
+    return not after
 
 
 def written(transcript, path):
@@ -127,16 +133,17 @@ def seal_late(spec_dir, path):
     """The verifier that was moved to the background has ended: seal the table it wrote, once; return the words.
 
     Meanwhile the lead was free to write, so the table is sealed only as the verifier's own transcript last wrote it,
-    byte for byte, and not when the lead sent it a message."""
+    byte for byte; not when any message was sent after it was started, and not when its end was reported twice."""
     record = quick_seal.held(spec_dir)
     agent = record.get("awaiting")
-    status = ending(path, record.get("launch"), agent) if agent and not record.get("sealed") else ""
-    if not status:
+    ends = endings(path, record.get("launch"), agent) if agent and not record.get("sealed") else []
+    if not ends:
         return ""
     quick_seal.note(spec_dir, awaiting=None)  # one look: what it finds stands until a new `verify`
     table = os.path.join(spec_dir, "verify.md")
-    why = f"the verifier ended as {status}" if status not in back.COMPLETED else \
-        "the verifier was sent a message" if messaged(path, agent) else ""
+    why = "the verifier's end was reported more than once" if len(ends) > 1 else \
+        f"the verifier ended as {ends[0]}" if ends[0] not in back.COMPLETED else \
+        "a message was sent after the verifier started" if messaged(path, record.get("launch")) else ""
     if not why:
         wrote = written(run_log_reply.agent_transcript(path, agent), table)
         try:
@@ -155,12 +162,12 @@ def save_late(spec_dir, path):
     """Save the report of each background reviewer or critic that has ended; return the lines."""
     said = []
     for name, (agent, _, fields) in latest(spec_dir).items():
-        status = ending(path, fields["launch"], agent)
-        if not status:
+        ends = endings(path, fields["launch"], agent)
+        if not ends:
             continue
         forget(spec_dir, name)
         transcript = run_log_reply.agent_transcript(path, agent)
-        if status in back.COMPLETED:
+        if ends[-1] in back.COMPLETED:
             text = run_log_reply.handed_back(transcript) or said_last(transcript)
             said += run_log_reply.save(fields, text, transcript)
     return said
