@@ -115,8 +115,8 @@ class Settings(unittest.TestCase):
             setup = " ".join(handle.read().split())
         self.assertIn("check_settings.py\" check` before anything is written", run)
         self.assertIn("not with `--feature` or `--item`", run)
-        self.assertIn("check_settings.py\" check`, and fix each line it names until it passes", setup)
-        self.assertIn("check_settings.py\" template` prints it", setup)
+        self.assertIn("check_settings.py check`, and fix each line it names until it passes", setup)
+        self.assertIn("check_settings.py template` prints it", setup)
 
     def test_the_check_is_for_a_standalone_run_so_an_item_session_gets_no_rule_for_it(self):
         _, rules = Lead.settings_of(self, False)

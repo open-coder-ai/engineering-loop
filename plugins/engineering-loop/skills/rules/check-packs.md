@@ -20,7 +20,7 @@ Each pack has five sections, and each agent applies its own:
   the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and reports a
   mismatch, which refuses the plan. Build reads the packs the plan lists (build step 1 copies their paths into `.run/task-T[nn].md`) and never selects them;
   `select_checks.py plan [spec-folder]/plan.md --task T[nn] --section [section]` prints the section an agent is handed.
-  On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
+  On each task's diff, `python [plugin scripts path]/select_checks.py diff --base [commit the task started from] --plan
   [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
   each one: a check of the work against the plan.
 - **Hand over the section, not the file.** Give each agent only the section it applies, with its other inputs: add

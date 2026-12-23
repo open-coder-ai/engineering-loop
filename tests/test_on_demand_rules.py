@@ -52,7 +52,7 @@ class OnDemand(unittest.TestCase):
             self.assertLess(len(line), 700, f"{stage}: the Folder mode line is the check and a pointer, no more")
             self.assertIn(f"## {stage}", read("rules", "folder-mode.md"))
         for kept in ("Step 5a (guard scan) is skipped with the line", "Step 5b (guard scan) is skipped with the line",
-                     "check_tests_locked.py\" record --folder [project folder]", "never through `loop_git.py` or `git`",
+                     "check_tests_locked.py record --folder [project folder]","never through `loop_git.py` or `git`",
                      "Never run `check_coverage.py --stage verify` here"):
             self.assertIn(kept, body)
 

@@ -4,7 +4,7 @@ Part of `engineering-loop:setup`.
 
 Ask the person which folder will hold the loop's own state files (approval.json,
 tests-lock.json; their specs folder, which may be outside the project folder), then run `python
-"${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder <folder> --specs-folder <specs folder>`. Show the
+[plugin scripts path]/loop_paths.py set --folder <folder> --specs-folder <specs folder>`. Show the
 person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
 nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
 written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder

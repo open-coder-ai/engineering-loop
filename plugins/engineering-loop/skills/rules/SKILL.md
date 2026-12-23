@@ -13,6 +13,7 @@ The loop takes an idea or a GitHub issue to a verified pull request that a perso
 and `evidence.md`. Each stage names the
 ones it reads. The eight check packs in `checks/` are api, ui, data, security, infra, dependencies, ai and docs. This file is
 the core every stage follows.
+In a file beside this one, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command, with the script's path in double quotes.
 
 ## The interpreter
 Every `python` command in a skill, an agent file or a template is spelled with the word `python` and means the

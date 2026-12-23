@@ -9,4 +9,4 @@ spend so far (a run with no figure counts its own `--usd`) plus its `--usd` woul
 per check, the runs that passed it, in all and per wording, and is saved as `repeat-report.json` beside the sandboxes,
 each of which is kept and needs its own `dry_run.py clean <dir>` (a run whose checks did not pass is kept as a failed
 report's is: only `clean --failed-too`, a person's step, removes it). `--dry` prints every run's command and caps and the sum of the caps, and starts no
-session. It is a person's command, as `lead` is: a session never starts it.
+session. It is a person's command: a session never starts it.

@@ -11,7 +11,7 @@ Part of `engineering-loop:setup`.
   - *folder mode*: the other answer (`SKILL.md`, step 1).
   A git repository is not asked this: git mode stays the default and nothing here changes for it.
 - **A production repo with no commit yet** (`git rev-parse --verify HEAD` fails: a `git init` or an empty `--new`
-  repo): run `python "${CLAUDE_SKILL_DIR}/../../scripts/ignore_build_output.py" --repo <production repo>` and say what
+  repo): run `python [plugin scripts path]/ignore_build_output.py --repo <production repo>` and say what
   it printed. It appends the language's build-output lines (Python: `__pycache__/`, `*.pyc`) to `.gitignore` when they
   are missing, and nothing else. This is ordinary build-output hygiene, not loop content, so "nothing of the loop is
   written into the production repo" (step 2, step 6) still holds. Include `.gitignore` in the repo's first commit.

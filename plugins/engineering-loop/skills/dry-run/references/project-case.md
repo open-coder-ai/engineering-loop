@@ -1,8 +1,5 @@
 # A project dry run (`--case project-three-items`)
 
-`${CLAUDE_SKILL_DIR}` in the commands below is the folder of the dry-run skill, the one above this file's folder:
-write that folder in its place.
-
 This case is not a run of one spec. The sandbox holds a tiny project whose project folder (brief, rules, decisions,
 a backlog of three items where W002 comes after W001, preflight, human checks) is already approved, and the thing
 under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 of `SKILL.md` for it.
@@ -15,14 +12,14 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 o
    - every item runs in a real agent session and spends real agent time.
 2. Say what the run does and that it spends real agent time, then, when the person says to go ahead, run the command
    yourself as a background command and watch it as `project-lead` step 2 says (a driver runs long).
-   - Driver-led: `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" drive` with the same four model flags as `start` (layout 2:
+   - Driver-led: `python [plugin scripts path]/dry_run.py drive` with the same four model flags as `start` (layout 2:
      `--split [split]` too, when the project has more than one split). It runs the project driver with the sandbox's own preflight, which checks only
      the approval, in place of the real one (that asks GitHub and probes a live agent), and with the sandbox's own loop
      home. Write no `--preflight` value yourself, and do not run `project_run.py` with one: the real driver command
      takes neither `--preflight` nor `--gate-check`. The driver makes the project branch; it moves the branch only by
      fast-forwarding and never pushes to the default branch. In layout 2 it may merge the project branch into a
      feature that finished after the branch moved (a catch-up merge, which `report` accepts as the feature's own).
-   - Agent-led (`--lead agent`): `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" lead`. One agent session runs
+   - Agent-led (`--lead agent`): `python [plugin scripts path]/dry_run.py lead`. One agent session runs
      the `engineering-loop:project-lead` skill, which moves the project branch only through `project_step.py`
      steps; each item still runs as its own session.
    Watch it to its end. The driver prints the final record's path and the check
@@ -31,7 +28,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 o
    production clone on the project branch and printed what to do next. Judge each stub row of that record from the
    code and the tests (pass, fail or cannot tell, each with a reason), commit your judged version in the specs repo
    (`git -C [specs repo]`; the gate allows it from the project branch). To look at a repo's state while judging, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" status [folder]` or `... diff-stat [folder] [base] [head]`; a strict session
+   `python [plugin scripts path]/loop_git.py status [folder]` or `python [plugin scripts path]/loop_git.py diff-stat [folder] [base] [head]`; a strict session
    denies `git -C [folder] status` and `git -C [folder] diff`. Then run `dry_run.py report`. `report` prints `dry run: pass` or `dry run: fail` with each failed fact. It checks:
    - each of the three items ends `merged` in `status.json`, its commit is on the project branch and its item branch
      holds that commit, and no other item ran;
@@ -67,7 +64,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 o
    > `{"items":[{"id","sessions","modes"}],"outputs":[{"file","item","mode","denied":[{"tool","what"}]}],
    > "lead":[{"n","mode","exit","usd","denied"}],"denied_total":N}`. Reply with the denied total only.
 
-   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" notes`. It checks the keys and types of
+   Then run `python [plugin scripts path]/dry_run.py notes`. It checks the keys and types of
    `notes.json` and prints each row as a `NOTE` line with every control and format character escaped, because it came
    from a session; if it stops, say the notes failed. Tell the person each item's session count and mode, and every
    denied call (the tool and the start of its command); a session whose output has no such list is named as unknown,

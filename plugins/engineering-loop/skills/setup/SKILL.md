@@ -52,8 +52,9 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
+In a file under `references/`, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command, with the script's path in double quotes.
+
 ## 0. One step (the default path)
-Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run.
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. Exit 2: print its line to the person word for word and stop. Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
    Before you act on a failed machine check, or when the person finds that gh's own sign-in report and `doctor`
    disagree, read `references/doctor.md`.
@@ -61,9 +62,9 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run.
    the repo's own files for the test and lint commands, the default branch, the remote and CI, prints the permissions
    the loop will ask for (show them to the person in those words before the questions), and ends with the one short
    message of what is left to ask. That message includes the person's yes to run the detected test and lint commands
-   once (they come from the repo's own files, so never run before the yes). Everything else is written as a documented
+   once (never run before the yes). Everything else is written as a documented
    default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
-   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens (unmeasured, a conservative first cap), a local
+   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens, a local
    specs repo). Ask only what that last line names (always the four models: they are never defaulted, and `models.md`
    names none to suggest), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
    `detect`, to see the result). The questions below are the full list for a case `detect` does not cover (a specs
@@ -79,7 +80,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run.
    origin keeps it, and that question is left out);
    the model of each of the four groups
    (explore, write, review, lead: mandatory, never assumed; `models.md` has the tier rule as a recommendation only); the
-   budget per run, its default shown (80 agent runs, no token limit); Chock guardrails (recommended: none to start, or
+   budget per run, its default shown (80 agent runs, a cap of 5000000 tokens); Chock guardrails (recommended: none to start, or
    repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
    not a git repository, `git init` (recommended: yes); and, only when `idea-to-pr` started setup (a project intake),
    which split this work belongs to, with `release-1` as the recommended answer (the rule is `idea-to-pr` step 0:
@@ -92,7 +93,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run.
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
    prints the one fix: an ssh remote, for a path remote `--remote local` (the specs repo's) or another origin (the project's), or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
-   that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
+   that the loop's own git reads when it reads it, and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
    person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
