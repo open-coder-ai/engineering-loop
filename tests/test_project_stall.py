@@ -12,7 +12,6 @@ from unittest import mock
 from helpers import MODELS, PY, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
-import loop_md  # noqa: E402
 import project_run  # noqa: E402
 
 SID = "6c10ec8f-4129-47da-a649-f3909c399a4a"
@@ -239,11 +238,6 @@ while time.time() < end:
 QUIET = "import time; time.sleep(float(__import__('sys').argv[1]))"
 
 
-def quiet():
-    """Return the silent session's command, quoted as split_command reads it here (shlex.quote does not, on Windows)."""
-    return loop_md.command_value([sys.executable.replace("\\", "/"), "-c", QUIET])
-
-
 class Watchdog(Layout):
     """Fake sessions with a short minute: a silent one is stopped, one that keeps writing is not."""
 
@@ -278,7 +272,7 @@ class Watchdog(Layout):
 
     def test_a_session_that_writes_nothing_is_stopped_and_marked_stalled(self):
         finished, entry, status, seconds = self.session(
-            f"{quiet()} 30 __PROMPT__ __MODE__")
+            f"{PY} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
         self.assertFalse(finished)
         self.assertEqual(entry["stalled"], 1)
         self.assertLess(seconds, 10)
@@ -312,7 +306,7 @@ class Watchdog(Layout):
 
     def test_none_turns_the_watchdog_off(self):
         finished, entry, _, seconds = self.session(
-            f"{quiet()} 2.0 __PROMPT__ __MODE__", stall=None)
+            f"{PY} -c {shlex.quote(QUIET)} 2.0 __PROMPT__ __MODE__", stall=None)
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 1.5)
@@ -325,7 +319,7 @@ class Watchdog(Layout):
         put_rows(self.main_path(), [assistant("msg_1"), row("cost-state", totalCostUSD=0.75)])
         put_rows(self.agent_path("a1"), [assistant("msg_2")])
         finished, entry, status, _ = self.session(
-            f"{quiet()} 30 __PROMPT__ __MODE__")
+            f"{PY} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
         self.assertEqual(entry["stalled"], 1)
         totals = status["totals"]
         self.assertEqual((totals["tokens"], totals["usd"], totals["sessions_measured"], totals["sessions_costed"]),
