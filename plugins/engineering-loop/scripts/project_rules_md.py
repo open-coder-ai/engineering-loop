@@ -6,7 +6,7 @@ MAX_PARAGRAPH = 4000
 MAX_SENTENCE = 240
 FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"\s{0,3}(#{1,6})\s+(.*)")
-ITEM = re.compile(r"(\s*)(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(.*)")
+ITEM = re.compile(r"(\s*)(?:[-*+]|\d{1,3}[.)])\s+(\[[ xX]\](?:\s+|$))?(.*)")
 UNDERLINE = re.compile(r"\s{0,3}(=+|-+)\s*")
 SPAN = re.compile(r"`([^`]*)`")
 LINK = re.compile(r"!?\[([^\[\]]{0,200})\]\(([^()\s]{0,300})\)")
@@ -44,14 +44,22 @@ class Reader:
     def __init__(self):
         self.blocks, self.current, self.headings = [], [], []
         self.lead, self.lead_indent, self.in_list, self.fence = "", -1, False, ""
+        self.task = None
 
     def close(self):
         """Finish the paragraph or item being read."""
         if not self.current:
             return
-        number, indent, is_item = self.current[0][0], self.current[0][2], self.current[0][3]
+        number, _, indent, is_item = self.current[0][:4]
         text = "\n".join(part[1] for part in self.current)
+        boxed = len(self.current[0]) > 4
         self.current = []
+        if self.task is not None and indent <= self.task:
+            self.task = None
+        if boxed and self.task is None:
+            self.task = indent
+        if self.task is not None:  # a task-list item and what hangs under it: a to-do or a form, not a rule
+            return
         lead = self.lead if is_item and indent >= self.lead_indent else ""
         if len(text) <= MAX_PARAGRAPH and "``" not in text and "§" not in text:
             self.blocks.append((number, text, lead, tuple(title for _, title in self.headings)))
@@ -64,7 +72,7 @@ class Reader:
         """Open a section, closing the ones at its level and below."""
         self.close()
         self.headings = [held for held in self.headings if held[0] < level] + [(level, title)]
-        self.lead, self.in_list = "", False
+        self.lead, self.in_list, self.task = "", False, None
 
     def take(self, number, line):
         """Read one line."""
@@ -94,7 +102,7 @@ class Reader:
         elif item:
             self.close()
             self.in_list = True
-            self.current = [(number, item[2], len(item[1]), True)]
+            self.current = [(number, item[3], len(item[1]), True) + (("box",) if item[2] else ())]
         else:
             if not self.current and indent == 0:
                 self.in_list = False
