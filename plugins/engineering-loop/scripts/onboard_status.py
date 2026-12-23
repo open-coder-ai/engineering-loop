@@ -4,6 +4,7 @@ import sys
 
 import check_settings
 import loop_paths
+import onboard_detect
 import onboard_remote as remote
 
 
@@ -45,8 +46,8 @@ def needed(plan):
           (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
            "recommended)") if login else "none: gh is not signed in"))
     print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
-          "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes); when idea-to-pr "
-          "started setup, the split name too (recommended: release-1)")
+          f"runs, a cap of {onboard_detect.table()['first_run_tokens']} tokens), Chock (repo, agent, both, none) and "
+          "git hooks (recommended: yes); when idea-to-pr started setup, the split name too (recommended: release-1)")
 
 
 def failed(plan, error, left):

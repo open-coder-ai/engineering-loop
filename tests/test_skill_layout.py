@@ -27,8 +27,9 @@ ALLOWED_SEND_ON = {}
 PROJECT_FILES = {"preflight.md"}
 # files that may hold the variable's name, never a path built on it: why
 ALLOWED_VARIABLE_NAME = {}
-# skills still over the size limit, not yet split; a name that no longer is over it fails the test below
-NOT_YET_SPLIT = {"build", "verify"}
+# skills still over the size limit, not yet split, each held at its size so that none grows unseen; a name that no
+# longer is over the limit fails the test below
+NOT_YET_SPLIT = {"build": 25875, "verify": 15463}
 
 GATE = re.compile(r"\b(before|if|when)\b", re.IGNORECASE)
 HINT = re.compile(r"\bsee also\b|\bfor details\b|\bmore in\b", re.IGNORECASE)
@@ -59,7 +60,7 @@ def gated(index, name):
                for part in sentences(index))
 
 
-def problems(root, not_yet_split=frozenset()):
+def problems(root, not_yet_split=None):
     """Return what is wrong with the layout of the skills under root, one line each."""
     found = []
     every = {os.path.relpath(path, root).replace(os.sep, "/"): read(path)
@@ -69,8 +70,9 @@ def problems(root, not_yet_split=frozenset()):
     for name, text in sorted(every.items()):
         skill, base = name.split("/")[0], name.rsplit("/", 1)[1]
         size = len(text.encode("utf-8"))
-        if base == "SKILL.md" and size > SKILL_BYTES and skill not in not_yet_split:
-            found.append(f"{name}: {size} bytes, over {SKILL_BYTES}")
+        limit = (not_yet_split or {}).get(skill, SKILL_BYTES)
+        if base == "SKILL.md" and size > limit:
+            found.append(f"{name}: {size} bytes, over {limit}")
         if base != "SKILL.md" and name.split("/")[1] != "agents":
             if "${CLAUDE_SKILL_DIR}/" in text or "${CLAUDE_PLUGIN_ROOT}/" in text:
                 found.append(f"{name}: a path variable is not filled in a file read later")
@@ -165,6 +167,15 @@ class Attacks(unittest.TestCase):
         self.one("no contents list", s__references__fix_md=self.FIX + "line\n" * 100)
         self.assertEqual(self.folder(s__references__fix_md="# Fix\n## Contents\n" + "line\n" * 100), [])
         self.one("no contents list", s__references__fix_md="# Fix\n" + "line\n" * 100 + "## Contents\n")
+
+    def test_a_skill_not_yet_split_does_not_grow(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "s"))
+        with open(os.path.join(root, "s", "SKILL.md"), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("x" * 20000)
+        self.assertEqual(problems(root, {"s": 20000}), [])
+        self.assertEqual(problems(root, {"s": 19999}), ["s/SKILL.md: 20000 bytes, over 19999"])
 
     def test_a_path_variable_in_a_file_read_later(self):
         self.one("path variable", s__references__fix_md='# Fix\n`cat "${CLAUDE_PLUGIN_ROOT}/x"`\n')
