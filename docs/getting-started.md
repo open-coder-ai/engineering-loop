@@ -79,8 +79,9 @@ In your project's folder, with nothing set up first:
 4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 
-Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
-data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
+repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
+and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
 you decide. It never switches on its own.
 
 The first start sets itself up (the `setup` skill, run for you). For a small task it asks one message with four questions (the models, the budget, your test command, the git hooks), and "yes" takes

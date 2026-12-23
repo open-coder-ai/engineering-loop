@@ -9,6 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.151.
+
+- A small change that the request asks for no longer takes the full path: a public interface now means that something
+  outside the repository would break, and the brief says what would look different on a `Compatibility:` line.
+- Quick setup writes all four models, so going on to the full path asks for none again.
+- Setup no longer stops for a person whose git does not use gh's sign-in: where gh is signed in, the loop's own git
+  uses it for github.com by itself. No setting is written.
+- `onboard.py doctor --fix` reads the settings again after its fix, and no longer says that it failed when it worked.
+- The gate lets through what the reviewer's own text asks for before a git read: `GIT_NO_LAZY_FETCH=1`, an empty
+  `GIT_ALLOW_PROTOCOL` and an empty `-c diff.external=`.
+- An `awk` that only reads a plugin file and writes elsewhere passes.
+- The ship skill records the close review's `begin` before any file of it, and the rules say a commit message has no
+  co-author or session line.
+
 Version 0.3.150.
 
 - The plugin's README shows the overview and guardrails figures as SVG with real text at real size.

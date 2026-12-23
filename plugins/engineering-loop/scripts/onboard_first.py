@@ -1,9 +1,24 @@
 """The first-run commands of onboard.py: `detect` and the `--first-run` flag of `run` (the work is onboard_detect's)."""
 import sys
 
+import model_choice
 import onboard_detect
 import onboard_make as make
 import onboard_quick
+
+
+def models_given(args, models, groups):
+    """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
+    needs write, review and lead, explores with the writing model unless one is named, and implies --first-run."""
+    needed = ("write", "review", "lead") if args.quick else groups
+    if args.quick:
+        args.first_run = True
+        models = {**models, "explore": models["explore"] or models["write"]}
+    absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
+    if args.quick:
+        absent += [group for group in groups
+                   if group not in absent and not model_choice.VALUE.fullmatch(models[group] or "")]
+    return needed, models, absent
 
 
 def tokens(args):
@@ -40,8 +55,8 @@ def add(commands, run_parser, project):
                             "command is run once), mark each default as changeable, default the specs to a local repo")
     run_parser.add_argument("--try-commands", action="store_true", help="with --first-run, run each detected test and "
                             "lint command once (only after the person said yes)")
-    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: only --model-write and "
-                            "--model-review are needed; implies --first-run; the test command runs once")
+    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: --model-write, "
+                            "--model-review and --model-lead are needed; implies --first-run; runs the tests once")
     run_parser.add_argument("--test-command", help="with --quick: the command that runs the tests")
     run_parser.add_argument("--save-failing", action="store_true", help="with --quick: save the test command though "
                             "it fails today (the person saw the result and said so)")

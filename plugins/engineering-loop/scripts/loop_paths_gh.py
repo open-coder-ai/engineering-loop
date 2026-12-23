@@ -1,5 +1,6 @@
 """The gh credential helper in a specs repo's git: which spellings are passed, and the config folder gh needs there."""
 import os
+import re
 import shlex
 
 import interpreter
@@ -42,6 +43,54 @@ def accept_gh(value):
     if found:
         PASSED[:] = [True]
     return found
+
+
+def is_github_helper_key(key):
+    """Say whether a git config key sets a credential helper that applies to github.com: the global one, or the one
+    scoped to https://github.com (what `gh auth setup-git` writes). A helper scoped to any other host is not."""
+    key = key.lower()
+    return key == "credential.helper" or (key.startswith("credential.https://github.com") and key.endswith(".helper")
+                                          and key[len("credential.https://github.com"):-len(".helper")] in ("", "/"))
+
+
+# settings of a repository's own config that bend where an https request goes, how its server is checked, or what a
+# login is asked for: with one of them the loop does not hand over gh's login by itself
+BENDS = re.compile(r"^(?:http\.|url\.|credential\.|include|core\.gitproxy|remote\..+\.proxy)", re.IGNORECASE)
+
+
+def signed_in(env):
+    """Say whether gh's own file of logins names github.com (the token itself may be in the system's key store). A
+    token only in the environment does not count: such a setup keeps the fix it has today."""
+    folder = gh_config_dir(env)
+    hosts = os.path.join(folder, "hosts.yml") if folder else ""
+    if not os.path.isfile(hosts):
+        return False
+    try:
+        with open(hosts, encoding="utf-8", errors="replace") as handle:
+            return bool(re.search(r"(?m)^[\"']?github\.com[\"']?:", handle.read(100000)))
+    except OSError:
+        return False
+
+
+def fallback(top, passed, own_keys=()):
+    """Return the -c pair that gives the loop's own git gh's login for https://github.com, or [] when it is not to be
+    given: gh is not signed in, `passed` (the account's -c words) already holds gh's helper, the repository's own
+    config (own_keys) bends https, the environment turns certificate checks off, or no gh is in an absolute folder of
+    PATH outside the project. It comes after the account's own helpers, so git asks it only when none of them
+    answers; no setting is written, and no other host gets it."""
+    for word in passed:
+        key, _, value = word.partition("=")
+        if is_github_helper_key(key) and is_gh_helper(value):
+            return []
+    if not signed_in(os.environ) or "GIT_SSL_NO_VERIFY" in os.environ or any(BENDS.match(key) for key in own_keys):
+        return []
+    try:
+        gh = interpreter.tool("gh", top, images=True)
+    except FileNotFoundError:
+        return []
+    PASSED[:] = [True]
+    word = shlex.quote(gh.replace("\\", "/") if WINDOWS else gh)
+    return ["-c", f"credential.https://github.com.helper=!{word} auth git-credential"]
 
 
 def gh_config_dir(env):

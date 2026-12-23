@@ -362,7 +362,7 @@ UNSIGNED = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]  # a specs 
 ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
 CREDENTIAL_KEY = re.compile(r"^credential\.(?:.+\.)?helper$", re.IGNORECASE)
 CREDENTIAL_HELPERS = frozenset({"store", "cache", "osxkeychain", "manager", "manager-core", "libsecret", ""})
-from loop_paths_gh import GH_HELPERS, accept_gh, helper_env  # noqa: E402,F401  (the gh helper rules)
+from loop_paths_gh import GH_HELPERS, accept_gh, fallback, helper_env  # noqa: E402,F401  (the gh helper rules)
 def account_args(top):
     """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
     and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
@@ -466,7 +466,7 @@ def specs_git(repo, hooks=True, fresh=False):
         QUARANTINED.discard(top)  # cloned afresh: what was refused is gone
     else:
         guard(top, nested=place is None)
-    lead = [*FSMONITOR_OFF, *UNSIGNED, *account_args(top),
+    lead = [*FSMONITOR_OFF, *UNSIGNED, *(account := account_args(top)), *fallback(top, account),
             *(["-c", f"core.hooksPath={os.devnull}"] if hooks else [])]
     return lead, {**specs_env(), "XDG_CONFIG_HOME": os.devnull}
 

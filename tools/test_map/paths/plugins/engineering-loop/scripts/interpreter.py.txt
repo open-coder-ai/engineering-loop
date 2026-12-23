@@ -13,6 +13,7 @@ test_gate_positional_writes
 test_gate_step_env
 test_gate_trust
 test_gate_windows_forms
+test_gh_fallback
 test_git_hook_py_launcher
 test_git_routing
 test_interpreter

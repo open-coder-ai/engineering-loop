@@ -70,7 +70,7 @@ plugin your tool lists, never install it. Specs, settings and working files live
 `Q brief`, again after each step it prints (writer, size rule, cold critic, one fix round). **Not small**: give the
 reasons, offer the full path and wait (`--no-questions`: take it, marked "assumed"); never switch silently or trim
 the request to fit.
-**The person approves**: show the brief in plain words (goal, `Adds:`/`Corrects:` lines, requirements, files declared,
+**The person approves**: show the brief in plain words (goal, `Compatibility:` line, requirements, files declared,
 assumed items, every critic finding), then run the printed `check_backlog.py approve` on its own. Their Allow is the
 approval; nothing is built before it.
 

@@ -334,6 +334,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
     file-mode settings, and credential helpers only as
     the bare name of a built-in one (`store`, `cache`, `osxkeychain`, `manager`, `manager-core`, `libsecret`, in the
     order given, an empty reset included) or as `!gh auth git-credential`. A key the specs repo's own config sets wins.
+    Where gh is signed in (its `hosts.yml` names github.com) and none of those helpers is gh's, the loop's own git also
+    gets `gh auth git-credential` for `https://github.com` alone, asked after the account's helpers, with the gh of an
+    absolute folder of `PATH` outside the project. It is left out when the repository's own config sets `http.*`,
+    `url.*`, `credential.*`, an include or a proxy, or `GIT_SSL_NO_VERIFY` is set. Nothing is written to any setting.
     Every other key is dropped and named once on stderr: a person whose https push to the specs remote needs another
     helper, a `url.*.insteadOf` or an `http.*` setting must use ssh or a built-in helper for it.
   - Commits and tags the driver or a step script makes in a specs repo are unsigned: it passes `commit.gpgsign=false`
@@ -915,7 +919,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   reach the plugin the gate runs from (its folder with symbolic links resolved: an installed copy under the plugin
   cache, or a checkout) is refused: a word that resolves to the folder, a path under it or exactly a folder above it
   counts as a write, for any program that does not only read (the read-only list, `find` without an action that
-  writes or runs, and git's reads are in SECURITY.md), and so do the words of a command piped into `xargs` or
+  writes or runs, git's reads are in SECURITY.md, and an `awk` whose single-quoted program holds no `>` but `>=`, no
+  `|` but `||`, no `system` and no `@`, with no option but `-F`, `-v` and `--`, whose redirects the line names, called
+  by its bare name with nothing before it, in a line with no `PATH`, `alias`, `eval`, `source`, `.`, `hash`, `enable`
+  or `shopt` and no other mention of `awk`; best effort: the words are read, not awk's grammar), and so do the words of a command piped into `xargs` or
   `parallel` running a writer. An interpreter or shell reads its script, a copy reads its sources, tar counts the
   folder it extracts into (`-C dir`, `-Cdir`, `--directory=dir`, any unique prefix of a long option, a bundle such as
   `-xvC dir`, and the cwd when there is no `-C`) and the archive it writes, a copy's or move's destination above the folder counts only
@@ -1038,7 +1045,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `GIT_COMMITTER_*` (`NAME`, `EMAIL`, `DATE`), `GIT_TRACE*` and `GIT_CURL_VERBOSE` set to `0`, `1`, `2`, `true`, `false`,
   `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused), an editor or pager
   variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or
-  nothing, which runs no program (`GIT_EDITOR=true git commit` passes), and `HOME`, `XDG_CONFIG_HOME` or
+  nothing, which runs no program (`GIT_EDITOR=true git commit` passes), `GIT_NO_LAZY_FETCH=1` and an empty
+  `GIT_ALLOW_PROTOCOL` before a git command that only reads (no `--output`, `--ext-diff`, `--textconv`, `--filters` or
+  `grep -O`), and `HOME`, `XDG_CONFIG_HOME` or
   `GIT_CONFIG_GLOBAL` on a `git config --global`, which the gate judges by the file it names. Any other name is
   refused, whatever it is (`FOO=1 git status` too), in any folder: the gate does not sort harmless names from those that
   move the repo or run a program.

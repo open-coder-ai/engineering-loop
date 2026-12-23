@@ -161,8 +161,9 @@ folder of the `SKILL.md` you are reading.
   goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
 
 ## Sizing: agents only when the work needs them
-Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
-- **Small task**: five files or fewer, one module, and "no" to public interface, data or migration, and config or CI.
+Each task in the plan has a sizing block of facts.
+- **Small task**: five files or fewer, one module, and "no" to public interface (as `scripts/quick_path.json` defines
+  it), data or migration, and config or CI.
   One builder agent writes tests then code; one reviewer agent.
 - **Full task**: anything else, and every task the plan marks "Risk: high". Separate test author agent and
   implementer agent; reviewer agent.
@@ -247,7 +248,8 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    A person can commit one deliberately outside the loop.
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
-commit, `check pr` before opening the pull request and `check merge` before merging. The gate runs in three layers,
+commit, `check pr` before opening the pull request and `check merge` before merging. A commit message has no
+co-author or session line: where your agent adds one by itself, leave it out. The gate runs in three layers,
 each with a limit (`gate-layers.md`, 112 KB: when a refusal's own text does not name its fix, search it for the refusal's first words and read that entry in "The three layers", never the whole file). Never use `--no-verify`, delete a git hook or set another hooks path; a hook
 file or `core.hooksPath` is changed only by a person. When the hook refuses a command it cannot read, it says to
 write git and gh out in full: do that, never route round it.

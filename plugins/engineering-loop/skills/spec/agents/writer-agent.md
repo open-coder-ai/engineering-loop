@@ -32,16 +32,17 @@ these holds, so that the orchestrator agent takes the full path:
 - the task is high risk: sign-in or permissions, secrets, money, stored data, a changed public interface, CI or
   deployment, or its `Checks:` line would name security, data or infra;
 - it needs a new runtime dependency family or service, or any other choice with architectural impact.
-When a fact is unclear, the answer is "yes", and the answer is "not quick".
+When it is unclear whether security, data or infrastructure is touched, the answer is "yes", and "not quick".
 
-A public interface is changed when an existing caller could notice: something public is removed or renamed, or a call
-that works today fails or gets a different default, meaning, output or exit status. A name is public when the project's
-docs or exports use it, or another module (the sizing block's sense) does. Not a change: only adding (an option, a
-function, a command, a field nobody has to send, a new key in JSON output); correcting a result that is wrong today (a
-fault, not a new preference for a default or a documented behaviour); rewording a message the project neither documents
-nor tests as a format. Say what is added or corrected in `spec.md` on a line under the goal (``Adds: `--top N` `` or
-`Corrects: [the wrong result]`). For an addition the sizing block says `public interface [no (adds: --top N)]`: names
-only, with no `·`, `→` or `->`.
+A public interface changes when something outside this repository that works today would break: a route or a command
+(its options, defaults, output, exit status), an exported name or its parameters, a file or message format, or the
+behaviour of a published package (a package name with a version that others install). A result the request itself asks to change, in code whose callers are
+all in this repository (never so for a route or a documented command), is the task, not an interface change, even where
+a docstring or comment states today's result. Only adding breaks nothing.
+
+For such a result, or a new name, `spec.md` says under the goal, in one line, `Compatibility: [what would look
+different]`. For an addition the sizing block says `public interface [no (adds: --top N)]`: names only, with no `·`,
+`→` or `->`.
 
 ## Do
 1. Read what the request touches. Every claim about current behaviour in either file names a file you opened.
