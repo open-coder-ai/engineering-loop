@@ -7,9 +7,7 @@ import gate_agents
 import gate_bootstrap
 import gate_confread
 import gate_layout2
-import gate_readings
 import gate_trust
-import loop_paths
 import person_step
 from gate_gitrepo import hooks_folders, known
 from loop_gate_judge import Judge
@@ -92,23 +90,12 @@ def accepts_config(command, folder):
     return person_step.own_script(word, "loop_gate.py", folder)
 
 
-def keep_steps(command, repo, judge_):
-    """In a hook call, keep the steps of the verdict's first reading of a command: the person-step check reads the same
-    command in the same folder, and would ask git every question of the verdict again."""
-    kept = loop_paths.GIT_CACHE
-    if kept is not None and not gate_readings.READING["git_bash"]:
-        kept[("person steps", command, repo)] = list(judge_.steps)
-
-
 def person_steps(command, repo):
     """Return (script, words, folder) for each person's step a command runs, read as the gate reads it, wrappers and
     the scripts it runs included."""
-    steps = (loop_paths.GIT_CACHE or {}).get(("person steps", command, repo))
-    if steps is None:
-        judge_ = Judge()
-        judge_.run(command, repo)
-        steps = judge_.steps
-    return list(dict.fromkeys((script, tuple(words), folder) for script, words, folder in steps))
+    judge_ = Judge()
+    judge_.run(command, repo)
+    return list(dict.fromkeys((script, tuple(words), folder) for script, words, folder in judge_.steps))
 
 
 def person_step_answer(payload, command, repo):
