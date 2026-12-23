@@ -1,0 +1,209 @@
+{
+  "group": "injection",
+  "cards": [
+    {
+      "id": "sql-injection",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\\b[^\\n]{0,80}(\\+|\\$\\{|#\\{|%s|\\{)",
+        "(?i)\\b(where|order by)\\b[^\\n]{0,60}[\"'] ?(\\+|\\.)",
+        "(?i)\\b(execute|executemany|executescript)\\( *f[\"']",
+        "\\.(raw|extra)\\(|\\$(query|execute)RawUnsafe|\\b(find_by_sql|whereRaw|orderByRaw)\\b",
+        "\\bArel\\.sql\\(|\\.(order|where|group|having|pluck)\\([^\\n]{0,60}#\\{",
+        "\\b(createQuery|createNativeQuery|executeQuery|FromSqlRaw|ExecuteSqlRaw)\\b",
+        "\\bdb\\.(Query|QueryRow|Exec)(Context)?\\(|\\b(mysqli_query|pg_query)\\("
+      ],
+      "honest": [
+        "const label = 'Select a file to update';",
+        "items = selected.copy()",
+        "log.info(\"update finished for %s\", job)"
+      ]
+    },
+    {
+      "id": "nosql-injection",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\$where\\b",
+        "\\.(find|findOne|find_one|updateOne|update_one|updateMany|deleteOne|delete_one|deleteMany|countDocuments)\\([^\\n]{0,80}(req\\.|request\\.|params\\b)",
+        "\\b(MongoClient|mongoose|pymongo)\\b",
+        "\\bBasicDBObject\\.parse\\(|\\bDocument\\.parse\\("
+      ],
+      "honest": [
+        "const first = items.find((x) => x.done);",
+        "price = \"$100\"",
+        "pos = name.find(\"-\")"
+      ]
+    },
+    {
+      "id": "command-injection",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\bos\\.(system|popen)\\(|\\bsubprocess\\.\\w+\\(|shell\\s*=\\s*True",
+        "\\bchild_process\\b|\\b(execSync|execFile|execFileSync|spawnSync)\\(|\\bspawn\\(",
+        "Runtime\\.getRuntime\\(\\)|\\bProcessBuilder\\b|\\bProcess\\.Start\\(|\\bProcessStartInfo\\b",
+        "\\bexec\\.Command(Context)?\\(",
+        "\\b(shell_exec|passthru|proc_open|popen|system)\\(",
+        "%x\\(|\\bOpen3\\."
+      ],
+      "honest": [
+        "const m = pattern.exec(line);",
+        "name = platform.system",
+        "from subprocess_helpers import tidy"
+      ]
+    },
+    {
+      "id": "path-traversal",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\bopen\\((?!__file__\\))",
+        "\\b(send_file|send_from_directory|sendFile|readFile|readFileSync|createReadStream|writeFile|writeFileSync)\\(",
+        "\\b(os\\.path\\.join|path\\.join|path\\.resolve|filepath\\.Join|Path\\.Combine|Paths\\.get|File\\.join)\\(",
+        "\\bnew File(Input|Output)?(Stream)?\\(|\\bFile\\.(ReadAll\\w*|OpenRead|open|read)\\(",
+        "\\b(fopen|file_get_contents|file_put_contents)\\(",
+        "\\bos\\.(Open|ReadFile|Create)\\(|\\.(extractall|ExtractToDirectory)\\("
+      ],
+      "honest": [
+        "open(__file__)",
+        "dialog.reopen()",
+        "parts = \",\".join(names)"
+      ]
+    },
+    {
+      "id": "template-injection",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\brender_template_string\\(|\\bfrom_string\\(",
+        "\\bTemplate\\([^\"')\\n]",
+        "\\b(Handlebars|ejs|pug|nunjucks|Mustache)\\.(compile|render|renderString)\\(",
+        "\\bERB\\.new\\(|\\bLiquid::Template|\\bcreateTemplate\\(",
+        "Velocity\\.evaluate\\(|\\bnew Template\\(|Engine\\.Razor|template\\.New\\([^\\n]{0,40}\\.Parse\\("
+      ],
+      "honest": [
+        "return render_template(\"home.html\", name=name)",
+        "res.render('home', { name })",
+        "const emailTemplate = loadTemplate();"
+      ]
+    },
+    {
+      "id": "xml-entities",
+      "weight": 2,
+      "paths": [],
+      "words": [
+        "\\b(DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|TransformerFactory|SAXReader|SAXBuilder)\\b",
+        "\\b(XmlDocument|XmlReaderSettings|DtdProcessing|XmlTextReader)\\b",
+        "\\b(lxml|xml\\.sax|xml\\.dom|XMLParser)\\b|resolve_entities",
+        "\\b(libxmljs|xml2js|DOMParser)\\b|noent",
+        "\\b(simplexml_load_\\w+|DOMDocument|LIBXML_NOENT)\\b|\\bNokogiri::XML|\\bREXML\\b"
+      ],
+      "honest": [
+        "data = json.loads(body)",
+        "const xmlName = 'report.xml';",
+        "response.headers['Content-Type'] = 'application/xml'"
+      ]
+    },
+    {
+      "id": "unsafe-deserialization",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "\\b(pickle|cPickle|dill|marshal|jsonpickle|shelve)\\.(loads?|open|decode)\\(|\\bUnpickler\\(",
+        "\\byaml\\.(load|load_all|unsafe_load|full_load)\\(|torch\\.load\\(|allow_pickle\\s*=\\s*True",
+        "\\bObjectInputStream\\b|\\breadObject\\(|\\bXMLDecoder\\b|\\bXStream\\b|enableDefaultTyping",
+        "\\b(BinaryFormatter|NetDataContractSerializer|TypeNameHandling|JavaScriptTypeResolver)\\b",
+        "\\bunserialize\\(|\\bMarshal\\.load\\b|\\bYAML\\.(load|unsafe_load)\\b|node-serialize"
+      ],
+      "honest": [
+        "config = yaml.safe_load(text)",
+        "data = json.loads(body)",
+        "const data = JSON.parse(body);"
+      ]
+    },
+    {
+      "id": "code-eval",
+      "weight": 3,
+      "paths": [],
+      "words": [
+        "(^|[^.\\w])(eval|exec)\\(",
+        "\\bnew Function\\(|\\bvm\\.runIn\\w+\\(|\\bset(Timeout|Interval)\\( *[\"'`]",
+        "\\b(instance_eval|class_eval|module_eval|constantize|create_function)\\b",
+        "\\bScriptEngine\\b|\\bSpelExpressionParser\\b|\\bGroovyShell\\b|\\bCSharpScript\\.|\\bOgnl\\.",
+        "\\b(include|require)(_once)?[ (]*\\$",
+        "\\bimport_module\\( *[^\"']|\\b__import__\\("
+      ],
+      "honest": [
+        "const m = pattern.exec(line);",
+        "score = model.eval()",
+        "require_once __DIR__ . '/db.php';"
+      ]
+    },
+    {
+      "id": "header-injection",
+      "weight": 2,
+      "paths": [],
+      "words": [
+        "\\b(setHeader|addHeader|writeHead|AppendHeader)\\(",
+        "\\.Header(\\(\\))?\\.(Set|Add|Append)\\(|\\bHeaders\\.(Add|Append)\\(",
+        "\\bheaders\\[[^\\]\\n]{1,60}\\]\\s*=|\\bheaders\\.add\\(",
+        "(^|[^.\\w])header\\( *[\"']",
+        "Content-Disposition",
+        "[\"'](Location|Set-Cookie|Refresh): "
+      ],
+      "honest": [
+        "table.header('Name')",
+        "value = request.headers.get('Accept')",
+        "const header = rows[0];"
+      ]
+    },
+    {
+      "id": "log-injection",
+      "weight": 1,
+      "paths": [],
+      "words": [
+        "\\b(log|logger|logging|LOG|_logger)\\.(trace|debug|info|warn|warning|error|exception|Info|Warn|Error|Debug|LogInformation|LogWarning|LogError)\\([^\\n]{0,80}(\\+|\\$\\{|\\{|%|,)",
+        "\\bconsole\\.(log|info|warn|error)\\([^\\n]{0,80}req\\.",
+        "\\b(log|slog)\\.(Print|Printf|Println|Info|Warn|Error)\\(",
+        "\\berror_log\\(|\\bRails\\.logger\\."
+      ],
+      "honest": [
+        "logger.info(\"server started\")",
+        "catalog.info(name)",
+        "total = math.log(x + 1)"
+      ]
+    },
+    {
+      "id": "ldap-injection",
+      "weight": 2,
+      "paths": [],
+      "words": [
+        "(?i)\\bldap(3|js)?\\b|\\bldap_(search|bind|list|read)\\(",
+        "\\bDirectorySearcher\\b|\\bInitialDirContext\\b|\\bsearch_s\\(",
+        "\\((uid|cn|sAMAccountName|userPrincipalName|objectClass|mail|memberOf)="
+      ],
+      "honest": [
+        "results = search(query)",
+        "const uid = user.id;",
+        "email = form.mail"
+      ]
+    },
+    {
+      "id": "xpath-injection",
+      "weight": 2,
+      "paths": [],
+      "words": [
+        "\\.xpath\\(|\\bXPath(Factory|Expression|Navigator)?\\b",
+        "\\b(selectNodes|selectSingleNode|SelectNodes|SelectSingleNode|XPathSelectElements?)\\(",
+        "\\bDOMXPath\\b|\\b(xmlpath|htmlquery|xmlquery)\\.|\\bat_xpath\\b"
+      ],
+      "honest": [
+        "path = os.path.abspath(name)",
+        "nodes = document.querySelectorAll('.row')",
+        "const filePath = base + name;"
+      ]
+    }
+  ]
+}
