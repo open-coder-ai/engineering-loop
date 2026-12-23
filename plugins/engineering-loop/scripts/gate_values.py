@@ -40,6 +40,11 @@ KEPT = ("engineering-loop plugin this gate runs from", "loop's own state", "loop
         "names a command git or a program runs", "GIT_DIR")
 
 
+# An assignment that may not run: after && or ||, or in a branch or a loop body.
+CONDITIONAL = re.compile(rf"(?:&&|\|\||(?<![\w.-])(?:then|else|do))[ \t\n]*({NAME})\+?=")
+VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s;&|()<>"'`$])*"""  # a literal value, as the gate keeps one
+
+
 class Unread(Exception):
     """A line outside the grammar: the gate keeps its own reading of it."""
 
@@ -435,6 +440,17 @@ def holed(command, depth=0):
     return re.sub(rf"(?<![\w$])(GIT_\w+|{names})\+=", r"\1=", text)
 
 
+def doubted(command):
+    """Return the command with every literal value of a name forgotten where one of its assignments may not run and it
+    has another: the gate would take the last one written."""
+    text = command
+    for name in dict.fromkeys(CONDITIONAL.findall(command)):
+        assigned = rf"(?<![\w$]){name}="
+        if len(re.findall(assigned, command)) > 1:
+            text = re.sub(assigned + VALUE + r"(?=[\s;&|)]|$)", lambda _: f"{name}={UNKNOWN}", text)
+    return text
+
+
 def judged(command, cwd, read):
     """Return read's findings for a command, with those of its two other readings.
 
@@ -446,6 +462,8 @@ def judged(command, cwd, read):
     if plain is not None:
         again = read(plain, cwd)
         found = [item for item in found if item in again or "$" not in item] + again
+    elif (unsure := doubted(command)) != command:
+        found += [item for item in read(unsure, cwd) if "cannot tell whether" in item]
     base = command if plain is None else plain
     other = holed(base)
     if other != base:
