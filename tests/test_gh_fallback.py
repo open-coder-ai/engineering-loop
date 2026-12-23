@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import interpreter  # noqa: E402
@@ -200,9 +200,10 @@ def real_gh():
         return None
 
 
-class RealGh(AccountConfig):
+class RealGh(RepoCase):
     """The machine's own gh, on every system that has one, answers git through the words the loop builds. Its login is
-    made up, in a config folder of the test's own; nothing goes to the network."""
+    made up, in a config folder of the test's own; nothing goes to the network. Its base is RepoCase alone: a class
+    above it that is skipped on Windows would skip it there too."""
 
     USER = "-".join(("made", "up", "user"))
     PASSWORD = "-".join(("made", "up", "login", "for", "this", "test"))
@@ -211,29 +212,36 @@ class RealGh(AccountConfig):
         super().setUp()
         self.gh = real_gh()
         if not self.gh:
-            self.skipTest("no gh in an absolute folder of PATH outside this project")
-        folder = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, folder, True)
+            missing = "no gh in an absolute folder of PATH outside this project"
+            if os.name == "nt" and os.environ.get("GITHUB_ACTIONS"):
+                self.fail(f"{missing}: GitHub's Windows machine has one, so this test must run there")
+            self.skipTest(missing)
+        self.specs, _ = self.specs_repo()
+        folders = {name: os.path.realpath(tempfile.mkdtemp()) for name in ("loop", "account", "gh")}
+        for folder in folders.values():
+            self.addCleanup(shutil.rmtree, folder, True)
         # no token in the file, as where the system's key store holds the login; the made-up one is in the environment
-        write(folder, "hosts.yml", f"github.com:\n    user: {self.USER}\n    git_protocol: https\n")
-        write(folder, "config.yml", 'version: "1"\n')  # current layout: gh then asks GitHub nothing to move it
-        patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": folder, "GH_TOKEN": self.PASSWORD,
-                                               "GIT_TERMINAL_PROMPT": "0"})
+        write(folders["gh"], "hosts.yml", f"github.com:\n    user: {self.USER}\n    git_protocol: https\n")
+        write(folders["gh"], "config.yml", 'version: "1"\n')  # current layout: gh then asks GitHub nothing to move it
+        write(folders["account"], ".gitconfig", "[user]\n\tname = a\n")
+        patched = mock.patch.dict(os.environ, {
+            "ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": folders["loop"],
+            "HOME": folders["account"], "USERPROFILE": folders["account"], "GH_CONFIG_DIR": folders["gh"],
+            "GH_TOKEN": self.PASSWORD, "GIT_TERMINAL_PROMPT": "0"})
         patched.start()
         self.addCleanup(patched.stop)
-        for name in ("GITHUB_TOKEN", "GH_HOST", "GIT_ASKPASS", "SSH_ASKPASS"):
+        for name in ("GITHUB_TOKEN", "GH_HOST", "GIT_ASKPASS", "SSH_ASKPASS", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL"):
             os.environ.pop(name, None)  # patched: put back at the end
-        self.account_config("[user]\n\tname = a\n")
-        loop_paths.ACCOUNT.clear()
-        loop_paths.REPORTED.clear()
-        loop_paths_gh.PASSED.clear()
-        self.addCleanup(loop_paths_gh.PASSED.clear)
+        for kept in (loop_paths.ANCHORS, loop_paths.ACCOUNT, loop_paths.REPORTED, loop_paths_gh.PASSED):
+            kept.clear()
+            self.addCleanup(kept.clear)
 
     def filled(self, host):
-        """Return (exit code, output) of the loop's own git asked for a login for https://<host>."""
-        done = loop_paths.run_in(self.specs, ["credential", "fill"], input=f"protocol=https\nhost={host}\n\n",
-                                 capture_output=True, text=True, check=False, timeout=60, env={**os.environ})
-        return done.returncode, done.stdout
+        """Return (exit code, output) of the loop's own git asked for a login for https://<host>. Bytes, so Windows
+        puts no carriage return into what git reads."""
+        done = loop_paths.run_in(self.specs, ["credential", "fill"], input=f"protocol=https\nhost={host}\n\n".encode(),
+                                 capture_output=True, check=False, timeout=60, env={**os.environ})
+        return done.returncode, done.stdout.decode("utf-8", "replace")
 
     def test_it_gives_github_the_made_up_login_and_another_host_nothing(self):
         spaced = " " in os.path.dirname(self.gh)
@@ -247,10 +255,6 @@ class RealGh(AccountConfig):
         code, out = self.filled("example.com")  # no helper answers and no prompt is allowed: git gives up at once
         self.assertNotEqual(code, 0, out)
         self.assertNotIn("password=", out)
-
-
-for inherited in [name for name in dir(AccountConfig) if name.startswith("test")]:
-    setattr(RealGh, inherited, None)  # AccountConfig's own tests run in their module, not again with this login
 
 
 class DoctorFixTellsTheTruth(unittest.TestCase):
