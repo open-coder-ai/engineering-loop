@@ -128,7 +128,7 @@ def session_rules():
                                                  settings=os.path.join(where, "s.json")))
 
 
-# The opt-in quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
+# The quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
 # so its own scripts have no item rule. Only these scripts, and only in that file, are left out.
 QUICK_FILE = os.path.join("quick", "SKILL.md")
 QUICK_SCRIPTS = ("quick_record.py", "quick_build.py", "check_size.py", "check_sizing.py", "check_new_dependencies.py")
@@ -463,7 +463,8 @@ class RulesInASettingsFile(unittest.TestCase):
             # 48,939 bytes measured after close_review joined the headless list (SEC-1d); 46,903 before.
             # 49,863 bytes measured after run_in_worktree joined the headless list (W2-30 Part 2b); 48,939 before.
             # 52,975 bytes measured after render_task_extract joined the headless list (L3), at the longest root; unchanged after the merge with L4 (#686).
-            self.assertLess(os.path.getsize(path), 53000, here)
+            with open(path, "rb") as handle:  # text mode writes CRLF on Windows: the bound is on the rules, not the CRs
+                self.assertLess(len(handle.read().replace(b"\r\n", b"\n")), 53000, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

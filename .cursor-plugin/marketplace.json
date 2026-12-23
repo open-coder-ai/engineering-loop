@@ -4,13 +4,13 @@
     "name": "open-coder-ai"
   },
   "metadata": {
-    "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges."
+    "description": "Give an agent one small task, approve a short brief, merge one pull request. Bigger work: from idea to one governed pull request."
   },
   "plugins": [
     {
       "name": "engineering-loop",
       "source": "./plugins/engineering-loop",
-      "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
+      "description": "Give an agent one small task, approve a short brief, merge one pull request. Bigger work: from idea to one governed pull request.",
       "keywords": [
         "agentic",
         "autonomous",

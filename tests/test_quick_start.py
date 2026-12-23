@@ -18,10 +18,10 @@ import person_step
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-SECTIONS = (("README.md", ("Quick start",)), ("docs/quick-start.md", (None,)),
+SECTIONS = (("README.md", ("Quick start", "Bigger work")), ("docs/quick-start.md", (None,)),
             ("docs/getting-started.md", ("Quick start",)),
             ("plugins/engineering-loop/README.md", ("Quick start", "Install")))
-LONG = "docs/quick-start.md"  # the whole story: the README holds the three steps and links here
+LONG = "docs/quick-start.md"  # the whole story: the README holds the short start and links here
 MODEL = "mid-y"
 
 
@@ -198,15 +198,20 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
             fenced = fenced != line.startswith("```")
             if line.startswith("```") or fenced or not line.strip() or line.startswith("    "):
                 continue
-            count += not line.strip().startswith(("<p><img", "<img", "![", "<!--"))
+            count += not line.strip().startswith(("<p><img", "<picture", "<img", "![", "<!--"))
         return count
 
-    def test_the_readme_is_under_forty_text_lines_and_starts_with_the_hero(self):
+    def test_the_readme_is_short_and_starts_with_the_small_task(self):
         self.assertLess(self.text_lines(self.TEXT), 40)
-        self.assertTrue(self.TEXT.splitlines()[2].startswith('<p><img src="docs/assets/hero.png"'))
+        self.assertLessEqual(len(self.TEXT.splitlines()), 90)
+        self.assertTrue(self.TEXT.splitlines()[2].startswith(
+            '<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.png">'
+            '<img src="docs/assets/small-task-wide.png"'))
         self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
-                         ["docs/assets/hero.png", "docs/assets/answer-once.png", "docs/videos/how-it-works.gif",
-                          "docs/assets/skills-and-agents.png"])
+                         ["docs/assets/small-task-wide.png", "docs/assets/hero.png", "docs/assets/answer-once.png",
+                          "docs/videos/how-it-works.gif", "docs/assets/skills-and-agents.png"])
+        self.assertIn("/engineering-loop:run make slugify join words with hyphens",
+                      commands(section(self.TEXT, "Quick start")))
 
     def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
         for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):
@@ -229,7 +234,7 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
                          "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
-        for name in ("answer-once.png", "skills-and-agents.png"):
+        for name in ("small-task-wide.png", "small-task.png", "answer-once.png", "skills-and-agents.png"):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
 
 

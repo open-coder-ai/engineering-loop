@@ -22,6 +22,17 @@ PLAN = "# Plan\n\nR1 is covered by tests/check.txt.\n"
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
+def patch_tool():
+    """Return the patch program, or None. On Windows Git's own: the first on PATH there can be Strawberry Perl's 2.5.9,
+    which stops on an assertion for a patch with LF line endings."""
+    if os.name == "nt":
+        git = os.path.dirname(os.path.dirname(shutil.which("git") or ""))
+        for root in (git, os.path.dirname(git)):
+            if os.path.isfile(os.path.join(root, "usr", "bin", "patch.exe")):
+                return os.path.join(root, "usr", "bin", "patch.exe")
+    return shutil.which("patch")
+
+
 def apply_diff(text, root):
     """Apply a git-style diff of whole text files to a folder, as `git apply` or `patch -p1` would."""
     rows, at = text.splitlines(True), 0
@@ -458,7 +469,7 @@ class Round2(Ship):
 
     def apply_with_patch(self):
         """Apply the handoff diff to a copy of the base snapshot with patch -p1; return the copy and the shipped one."""
-        patch = shutil.which("patch")
+        patch = patch_tool()
         if patch is None:
             self.skipTest("no patch tool on this machine")
         baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
@@ -518,13 +529,13 @@ class Round2(Ship):
                                   capture_output=True, text=True, check=False)
         else:
             with open(path, "rb") as source:
-                done = subprocess.run([shutil.which("patch") or "patch", "-p1", "-d", baseline], stdin=source,
+                done = subprocess.run([patch_tool() or "patch", "-p1", "-d", baseline], stdin=source,
                                       capture_output=True, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         zero = os.path.join(self.target, "change-zero.diff")
         if os.path.exists(zero):  # the hunks with no context: git needs --unidiff-zero for them, patch does not
             command = ([shutil.which("git"), "apply", "--unidiff-zero", "--unsafe-paths", "--directory", baseline, zero]
-                       if how == "git" else [shutil.which("patch") or "patch", "-p1", "-d", baseline, "-i", zero])
+                       if how == "git" else [patch_tool() or "patch", "-p1", "-d", baseline, "-i", zero])
             done = subprocess.run(command, capture_output=True, text=True, check=False)
             self.assertEqual(done.returncode, 0, done.stderr)
         for row in text.splitlines():

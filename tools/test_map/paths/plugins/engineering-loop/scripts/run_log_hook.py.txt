@@ -6,6 +6,7 @@ test_figure
 test_gate_windows_forms
 test_hook_failure_modes
 test_manifests
+test_quick_late
 test_quick_lead
 test_quick_seal
 test_quick_seal_hand

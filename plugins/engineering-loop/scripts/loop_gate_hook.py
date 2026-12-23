@@ -193,7 +193,19 @@ def hook_event_judged(payload=None):
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
         refuse(reason, repo, payload, ["timeout"] if timed_out else gate_seen.rule_ids(reason) or ["gate-refusal"])
+    elif tool in (None, "Bash"):
+        late_end(payload, command, repo)
     return 0
+
+
+def late_end(payload, command, repo):
+    """Before a quick stage command runs, seal or save what a background agent left (quick_late). It never changes the
+    gate's answer: a fault seals nothing, and `sealed` then says so."""
+    try:
+        import quick_late
+        quick_late.at_stage(payload, command, repo)
+    except Exception:  # noqa: BLE001 - nothing is sealed or saved; the stage command names what is missing
+        pass
 
 
 def refuse(reason, repo, payload, ids):

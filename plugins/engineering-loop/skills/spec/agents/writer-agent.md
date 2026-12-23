@@ -1,6 +1,6 @@
 ---
 name: writer-agent
-description: Drafts both spec.md and plan.md for one small task in one session, in the existing formats, with the Size line and the sizing block filled. Used by the engineering-loop quick path, on a person's opt-in, for work that is one small, low-risk task.
+description: Drafts both spec.md and plan.md for one small task in one session, in the existing formats, with the Size line and the sizing block filled. Used by the engineering-loop quick path, which a small task takes by itself, for work that is one small, low-risk task.
 tools: Read, Grep, Glob, Write
 model: inherit
 ---

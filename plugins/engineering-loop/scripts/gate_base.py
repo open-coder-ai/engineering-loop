@@ -7,6 +7,7 @@ import subprocess
 import time
 
 import loop_paths
+import loop_run_ended
 from gate_base_clock import (  # noqa: F401
     CannotCheck, OutOfTime, DryRun, CLOCK, SPENT, check_clock, CHECK_EVERY, WORK, tick, TickingText, phase, spent_in,
     spent_line,
@@ -67,7 +68,7 @@ LOOP_PREFIX = RefMatcher(re.compile(r"^(?:refs/heads/|heads/)?"), whole=True)
 LOOP_REF = RefMatcher(re.compile(r"^(?:[\w.-]+:)?"), whole=True)
 
 
-RUN_PROCESS = subprocess.run
+RUN_PROCESS = loop_run_ended.bounded(subprocess.run)
 
 
 SECRET_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_files.json")

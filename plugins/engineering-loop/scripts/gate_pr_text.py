@@ -1,6 +1,7 @@
 """Gate: the text a gh pr create or edit publishes holds no link to an agent session and no line crediting a model."""
 import os
 
+from gate_shell_words import drive_path
 from loop_md import MAX_BYTES
 
 TEXT = {"--title": "title", "-t": "title", "--body": "text", "-b": "text"}
@@ -39,7 +40,7 @@ def texts(args, folder, source):
         if flag not in FILE:
             yield TEXT[flag], value
             continue
-        held = None if value == "-" else read(os.path.join(folder, os.path.expanduser(value)))
+        held = None if value == "-" else read(os.path.join(folder, drive_path(os.path.expanduser(value))))
         if held is not None:
             yield "text", held
         if held is None or "<<" in source:
