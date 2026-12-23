@@ -1,17 +1,17 @@
 {
  "how-it-works": {
-  "source": "a5037aa2c1c9c4a936074489c8e18442a48dc958f55778d2ea4e6e165d8455ac"
+  "source": "38bcd4727b7e1ecba0d2df81a1582d7474815f05d2328ba51be6f6985abef9d3"
  },
  "a-run": {
-  "source": "73b1209832f652f662616eb563a0136a42e08167b4751215bd7fdc92d5aaa107"
+  "source": "399b7736958c05ad9ad9b459e53e63ea6ff5aca09f8533cb3272fc59e1ba5eae"
  },
  "check-and-merge": {
-  "source": "29fa96f6cdc868d05f6beb4083b14faffdffab654a364cb079fbc965bf6469a3"
+  "source": "4efb1237fb525f1ef47309438be0b2b0c7f83670a430d68c18e63b2c331cb376"
  },
  "install": {
-  "source": "006ae5a37ca2609e9830428c9396c94cd4c7d8c6639482d01a8ae6a5c0e52420"
+  "source": "51a472aaa6fae946de827d70919d19bcf9a3b7aa56cf348663140756e5c8ce6b"
  },
  "start-a-project": {
-  "source": "48589e3fb6f9d9ebb1e684b422c17e5f402c4fbc77284285acb0a62a4f95400c"
+  "source": "25b4be3c6d03270e5606fd48c8985ad047615aeb11c45530512afb5917dda0f0"
  }
 }

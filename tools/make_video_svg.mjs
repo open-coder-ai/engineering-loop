@@ -15,25 +15,49 @@ const rect = (x, y, w, h, rx, fill, extra = '') =>
 const bold = ' font-weight="700"', label = ' class="label"';
 const mono = ` font-family="${MONO}" xml:space="preserve"`;
 
+// No last row of one word: the word before it comes down to it, when the row above keeps two or more. A row cut inside
+// a path or name (after / @ :) stays as it is, as the two parts are one word.
+const paired = (rows) => {
+  const last = rows.length - 1;
+  if (last < 1 || rows[last].trim().includes(' ') || /[/@:]$/.test(rows[last - 1])) return rows;
+  const above = rows[last - 1].trim().split(' ');
+  if (above.length < 3) return rows;
+  const at = rows[last - 1].lastIndexOf(' '), indent = rows[last].length - rows[last].trimStart().length;
+  const down = `${' '.repeat(indent)}${rows[last - 1].slice(at + 1)} ${rows[last].trim()}`;
+  return [...rows.slice(0, last - 1), rows[last - 1].slice(0, at), down];
+};
+
 // Words over as many lines as a box of width w needs; `each` is the usual width of a letter, in font sizes.
-const wrap = (said, w, size, each = 0.54) => said.split(' ').reduce((rows, word) => {
+const filled = (said, w, size, each) => said.split(' ').reduce((rows, word) => {
   const last = rows.length - 1, joined = `${rows[last]} ${word}`;
   if (last >= 0 && joined.length * size * each <= 0.93 * w) rows[last] = joined;
   else rows.push(word);
   return rows;
 }, []);
+const wrap = (said, w, size, each = 0.54) => paired(filled(said, w, size, each));
 
-// A headline's rows, evened out: the narrowest box that needs no more rows, so no last word stands alone.
-const even = (said, w, size) => {
-  const rows = wrap(said, w, size, 0.58).length;
-  let narrowest = w;
-  while (narrowest > 100 && wrap(said, narrowest - 8, size, 0.58).length === rows) narrowest -= 8;
-  return wrap(said, narrowest, size, 0.58);
+// A title or headline breaks between its sentences first: sentences share a row only when all of each fits there. A
+// sentence too long for one row is evened out over the fewest rows it needs.
+const titled = (said, w, size) => {
+  const fits = (s) => s.length * size * 0.54 <= 0.93 * w;
+  const sentences = said.split(/(?<=[.?!]) /).reduce((rows, s) => {
+    const last = rows.length - 1;
+    if (last >= 0 && fits(`${rows[last]} ${s}`)) rows[last] = `${rows[last]} ${s}`;
+    else rows.push(s);
+    return rows;
+  }, []);
+  return sentences.flatMap((s) => {
+    if (fits(s)) return [s];
+    const rows = filled(s, w, size, 0.54).length;
+    let narrowest = w;
+    while (narrowest > 100 && filled(s, narrowest - 8, size, 0.54).length === rows) narrowest -= 8;
+    return wrap(s, narrowest, size);
+  });
 };
 
 // Terminal and prompt text: cut after a space or a joint of a path or name (/ @ :), else mid-word; later rows indented.
 const cut = (said, w) => said.split('\n').flatMap((row) => {
-  const most = Math.floor(0.93 * w / (17 * 0.603)), out = [];  // 0.603: a monospace letter, in font sizes
+  const most = Math.floor(0.935 * w / (17 * 0.603)), out = [];  // 0.603: a monospace letter, in font sizes
   let rest = row;
   while (rest.length > most) {
     const joints = ['/', '@', ':'].map((c) => rest.lastIndexOf(c, most - 1) + 1);
@@ -42,7 +66,7 @@ const cut = (said, w) => said.split('\n').flatMap((row) => {
     out.push(rest.slice(0, at).trimEnd());
     rest = `  ${rest.slice(at).trimStart()}`;
   }
-  return [...out, rest];
+  return paired([...out, rest]);
 });
 
 const lines = (rows, x, y, step, size, fill, w, extra = '') =>
@@ -81,7 +105,9 @@ const flow = (C, F, s) => {
 };
 
 const terminal = (C, F, s) => {
-  const w = F.W - 2 * F.left, pad = F.narrow ? 10 : 14, inner = w - 2 * pad, x = F.left + pad;
+  const w = F.W - 2 * F.left, pad = F.narrow ? 10 : 14, x = F.left + pad;
+  // a wide box has room to the right: its rows may run nearly to the edge
+  const inner = F.narrow ? w - 2 * pad : w;
   const rows = s.lines.flatMap((l) => [
     ...cut(`$ ${l.cmd}`, inner).map((row) => ({ row, fill: C.ink })),
     ...(l.out ? cut(l.out, inner).map((row) => ({ row, fill: C.soft })) : [])]);
@@ -117,7 +143,7 @@ const brow = (C, F, said) => `<g transform="translate(${F.left} 20) scale(${30 /
   + text(F.left + 40, 41, 16, C.accent, esc(said), F.W - F.left - 50, `${label} font-family="${MONO}"`);
 
 const headline = (C, F, said) => {
-  const size = F.narrow ? 22 : 28, step = size + 8, rows = even(said, F.W - 2 * F.left, size);
+  const size = F.narrow ? 22 : 28, step = size + 8, rows = titled(said, F.W - 2 * F.left, size);
   return { below: 86 + (rows.length - 1) * step + 24,
     drawn: lines(rows, F.left, 86, step, size, C.ink, F.W - 2 * F.left, bold) };
 };
@@ -125,7 +151,7 @@ const headline = (C, F, said) => {
 // A title card: large words, their end in gold, and one line under them; it stands in the middle of the picture.
 const title = (C, F, s) => {
   if (!s.text.endsWith(s.gold)) throw new Error(`gold is not the end of the title: ${s.text}`);
-  const w = F.W - 2 * F.left, size = F.narrow ? 32 : 40, step = size + 10, rows = even(s.text, w, size);
+  const w = F.W - 2 * F.left, size = F.narrow ? 32 : 40, step = size + 10, rows = titled(s.text, w, size);
   const words = s.text.split(' ').length, first = words - s.gold.split(' ').length, sub = wrap(s.sub, w, 19);
   let seen = 0;
   const painted = rows.map((row) => {

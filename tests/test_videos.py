@@ -272,6 +272,16 @@ class VideoPageTests(unittest.TestCase):
         for target in re.findall(r'(?:\]\(|src="|srcset="|href=")([^)"\s]+)', read("docs/videos.md")):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target.removesuffix("?raw=true"))), target)
 
+    def test_the_target_of_every_video_link_and_picture_on_every_page_is_a_file(self):
+        """A link that leads nowhere is how a video came to show only "View raw": each target is checked, not only
+        that the picture loads."""
+        for page, folder in (("README.md", ""), ("docs/quick-start.md", "docs"), ("docs/videos.md", "docs")):
+            targets = re.findall(r'(?:\]\(|src="|srcset="|href=")([^)"\s#]*videos[^)"\s#]*)', read(page))
+            self.assertTrue(targets, page)
+            for target in targets:
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, folder, target.removesuffix("?raw=true"))),
+                                f"{page}: {target}")
+
     def test_the_readme_links_the_four_process_videos_to_their_sections(self):
         text, page = read("README.md"), read("docs/videos.md")
         anchors = {a.lower().replace(" ", "-") for a in re.findall(r"^## (.+)$", page, re.M)}
