@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Stage 2 of the engineering loop. Turn spec.md into plan.md (approach, logged decisions, requirement coverage, sized tasks) using an explorer agent, a planner agent and a plan challenger agent. Use on its own to plan or re-plan a spec.
+description: Turn spec.md into a plan of sized tasks.
 argument-hint: "[feature]"
 ---
 

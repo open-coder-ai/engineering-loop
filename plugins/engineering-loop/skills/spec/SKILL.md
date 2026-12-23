@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Stage 1 of the engineering loop. Turn an idea or issue into a short, testable spec.md, checked by an independent spec critic agent. Use on its own to write or repair a spec.
+description: Write or repair a testable spec.md.
 argument-hint: "[idea | #issue-number]"
 ---
 

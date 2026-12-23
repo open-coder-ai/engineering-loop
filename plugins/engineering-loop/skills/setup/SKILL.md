@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time setup of a repo for the engineering loop, run by itself on the first idea-to-pr or run. One message of questions (the four models, budget, guardrails, git hooks, and the split name when idea-to-pr starts it), then onboard.py makes the specs repo (a sibling folder), the complete settings file and the hooks, all or nothing; the agent fills the detected commands. Use when starting a new project or bringing an existing repo into the loop.
+description: Set up a new or existing repo for the loop.
 argument-hint: "[--new repo-name --template owner/template]"
 ---
 

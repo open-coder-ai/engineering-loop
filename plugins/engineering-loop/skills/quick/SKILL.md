@@ -1,6 +1,6 @@
 ---
 name: quick
-description: Take one small task with low risk from a request to a pull request for a person to merge, on the quick path, which `run` takes for a small task by itself.
+description: Typed by a person only; else use run.
 argument-hint: "[the change in a sentence | #issue-number] [--no-questions] [--model-write model] [--model-review model]"
 disable-model-invocation: true
 ---

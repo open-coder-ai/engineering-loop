@@ -1,6 +1,6 @@
 ---
 name: project-lead
-description: Lead an approved split (layout 1, until migrated, an approved project folder) from this session in place of the driver's long process. Python checks and launches; you orchestrate. `project_step.py start` opens it, `run` runs one feature (layout 1, `--item [W00N]`) as its own session and delivers it as a background command, `tip` checks the project branch, `resume` recovers; then a judging step and `finish`. Use after idea-to-pr intake and approval.
+description: Lead or resume an approved split's run.
 argument-hint: "[project]/[split] [--repo production repo]"
 ---
 

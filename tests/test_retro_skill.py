@@ -125,7 +125,7 @@ class RetroSkill(unittest.TestCase):
 
     def test_the_description_names_what_the_skill_now_does(self):
         head = self.text.split("---", 2)[1]
-        for part in ("count what repeats", "only from a repeated row", "--run or --item"):
+        for part in ("How the loop is doing", "why a run went wrong", "what to tune"):
             self.assertIn(part, head)
 
 
