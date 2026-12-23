@@ -1,6 +1,7 @@
 """Judge a shell command and a pre-tool hook event: judge, judged, hook, hook_judged, hook_event_judged and refuse (H5
 split of loop_gate.py)."""
 import json
+import time
 
 import gate_agents
 import gate_bootstrap
@@ -34,6 +35,16 @@ def spent_note():
     """Return the words that say where the hook's time went, for a timeout refusal (empty when nothing was counted)."""
     line = spent_line()
     return f" Where the hook's {HOOK_BUDGET} s went: {line}." if line else ""
+
+
+def late_note():
+    """Return the words for a refusal where one question ran into its own limit and the hook's time is not spent, else
+    "": sending the command again may then answer."""
+    late, deadline = CLOCK["late"], CLOCK["deadline"]
+    if not late or deadline is None or time.monotonic() >= deadline:
+        return ""
+    return (f"One question the gate asked did not answer in time ({late}), so it could not finish checking. Try the "
+            "command once more; if it stays so, run the question yourself and see why.")
 
 
 def judge(command, cwd):
@@ -174,14 +185,17 @@ def hook_event_judged(payload=None):
                     f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
                     "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
                                       "Run it again, or ask a person."))
+                if not missing and late_note():
+                    reason = f"Engineering loop: refused. {late_note()}"
                 timed_out = bool(CLOCK["expired"])
             gate_bootstrap.ACTIVE["facts"] = None
             if not reason and tool in (None, "Bash"):
                 with phase("checking a person's step"):
                     reason = person_step_answer(payload, command, repo)
             if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
-                reason = ("Engineering loop: refused. The gate ran out of time while it checked this command. Where "
-                          "the loop judges commits, what it cannot check it refuses. " + TIMEOUT_ADVICE + spent_note())
+                reason = "Engineering loop: refused. " + (late_note() or (
+                    "The gate ran out of time while it checked this command. Where the loop judges commits, what it "
+                    "cannot check it refuses. " + TIMEOUT_ADVICE + spent_note()))
                 timed_out = True
             if not reason and not guarded and tool in (None, "Bash", "Monitor"):
                 reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for

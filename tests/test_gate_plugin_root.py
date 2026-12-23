@@ -105,7 +105,9 @@ class PluginRoot(TrustBase):
             self.assertTrue(read(command), command)
         for command in ('for f in C:p/a.py; do cat "$f"; done', 'for f in host:/p/a.py; do cat "$f"; done',
                         'for f in C:/p/a.py:x; do cat "$f"; done', 'for f in C:/p/a.py; do rm "$f"; done',
-                        'for f in C:/p/*.py; do cat "$f"; done'):
+                        'for f in C:/p/*.py; do cat "$f"; done', 'for f in C:/a/D:/b; do cat "$f"; done',
+                        'for f in C:/a$X/b; do cat "$f"; done', 'for f in C:/p/a.py; do cat "$f" > "$f"; done',
+                        'for f in C:/p/a.py; do sed -i s/a/b/ "$f"; done'):
             self.assertFalse(read(command), command)
 
     def test_a_loop_over_plugin_files_that_could_write_stays_refused(self):

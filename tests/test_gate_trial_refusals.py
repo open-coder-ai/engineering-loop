@@ -131,6 +131,51 @@ class TimeoutRefusal(unittest.TestCase):
         self.assertIn("Do not send this command again", said)
         self.assertEqual(ids, ["timeout"])
 
+    def late_question(self):
+        """Run a question past its own 1 s limit and swallow the timeout, as gh's caller does."""
+        try:
+            gate_base.run_in_time([sys.executable, "-c", "import time; time.sleep(5)"], timeout=1,
+                                  capture_output=True)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def test_a_question_past_its_own_limit_is_still_refused_and_the_words_name_it_not_the_hooks_time(self):
+        def swallowed(command, folder):
+            self.late_question()
+            return ""
+
+        def raised(command, folder):
+            self.late_question()
+            raise gate_base.OutOfTime("the hook's time is used up")
+
+        for stand_in in (swallowed, raised):
+            with mock.patch.object(loop_gate_hook, "judged", stand_in), \
+                    mock.patch.object(loop_gate_hook, "watching", lambda folder: True):
+                said, ids = refusal_of("git status", self.repo)
+            self.assertIn("refused. One question the gate asked did not answer in time (python", said)
+            self.assertIn(", 1 s), so it could not finish checking. Try the command once more", said)
+            self.assertNotIn("time.sleep", said)
+            self.assertNotIn("Do not send this command again", said)
+            self.assertEqual(ids, ["timeout"])
+
+    def test_a_hook_that_has_spent_its_time_keeps_its_words_after_a_late_question(self):
+        def spent(command, folder):
+            self.late_question()
+            gate_base.CLOCK["deadline"] = time.monotonic() - 1
+            return ""
+
+        with mock.patch.object(loop_gate_hook, "judged", spent):
+            said, _ = refusal_of("git status", self.repo)
+        self.assertIn("ran out of time", said)
+        self.assertIn("Do not send this command again", said)
+
+    def test_a_question_is_named_by_its_program_and_verb_only(self):
+        for command, name in ((["C:\\gh\\gh.exe", "pr", "view", "secret-branch", "--json", "x"], "gh pr view"),
+                              (["gh", "api", "repos/o/r?token=abc"], "gh api"),
+                              (["/usr/bin/git", "-C", "/p", "-c", "a.b=token", "rev-parse", "HEAD"], "git rev-parse"),
+                              (["npm", "run", "token"], "npm"), ("curl -H token", "a shell command")):
+            self.assertEqual(gate_base_clock.asked(command), name, command)
+
     def test_the_hooks_seconds_are_one_deadline_so_a_late_cheap_call_gets_what_is_left(self):
         """The 0.033 s of the trial was the time left, not the time a call took: say so in the text's numbers."""
         with gate_base.within(40):

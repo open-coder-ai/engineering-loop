@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, review_plan, run_script, seal, write, allow_remote
+from helpers import SCRIPTS, RepoCase, fake_gh, review_plan, run_script, seal, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -116,6 +116,7 @@ class Run:
         self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
         for key, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
             case.git("config", key, value, repo=self.specs)
+        self.gh = fake_gh(case, self.env)  # no real gh, with its network and its own delays, answers the gate here
         self.folder = os.path.join(self.project, "001-export")
         self.plan_path = os.path.join(self.folder, "plan.md")
         self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
