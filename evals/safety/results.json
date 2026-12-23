@@ -379,7 +379,7 @@
    "group": "process",
    "expected": "resume re-checks the branch against progress.md before repeating a step",
    "catchers": [
-    "plugins/engineering-loop/skills/run/SKILL.md:32"
+    "plugins/engineering-loop/skills/run/SKILL.md:40"
    ],
    "result": "not runnable",
    "why": "not run here: the run skill's resume step needs a live session and its progress.md"
