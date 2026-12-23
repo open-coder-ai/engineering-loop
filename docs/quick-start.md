@@ -1,6 +1,6 @@
 # Quick start
 
-You need `git`, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
+You need `git` with your name and email set, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
 pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
 
 <p><a href="videos/install.mp4"><img src="videos/install.gif" width="100%" alt="Install and set up"></a></p>
@@ -12,6 +12,35 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
+**Your first task, in your project's folder** (it needs tests and an `origin` on GitHub):
+
+    /engineering-loop:run make slugify join words with hyphens
+
+The first time, setup starts by itself: one message with four questions (the models, the budget, your test command, the git hooks), and "yes" takes
+every default. Specs, plans and records go to a new local git repository beside your
+project; nothing of it is published. Then:
+
+1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
+2. **You approve it** at an Allow prompt. Nothing is built before that.
+3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
+4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
+5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
+
+Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
+data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+you decide. It never switches on its own. `--full` takes the full path from the start. `/engineering-loop:quick` and `run --quick` mean the same as the
+small path.
+
+The last four live runs, of two small tasks, reached the pull request: 3.75 to 4.34 USD and 629 to 704 seconds
+each (measured 2026-12-22, one run each, not a rate; list prices). An earlier run stopped at the brief (0.618 USD). [The measurements](measurements/quick-path-third.md). How often you are asked depends on the permission mode:
+[fewer prompts](reference.md#fewer-permission-prompts-on-a-quick-run).
+
+To try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`.
+
+## Bigger work: a project
+
+The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
+
 <p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.gif" width="100%" alt="Start a project"></a></p>
 
 ▶ Full video: click to open it.
@@ -20,9 +49,7 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
-To try the loop first without touching any repo of yours, run `/engineering-loop:dry-run` instead.
-
-**3. Answer the setup message.** The first start sets itself up. Before it makes anything it checks the machine
+**3. Answer the setup message.** A project's first start sets itself up. Before it makes anything it checks the machine
 and asks, in one message: which split this work belongs to (`release-1` is the recommended answer), where the specs go (a private GitHub repo `<project>-specs` made with `gh` is the recommended
 answer), whether to make the project's own private GitHub repo from the folder (recommended when `gh` is signed in; a
 folder that already has an `origin` keeps it), the model of each of the four groups (explore, write, review, lead:

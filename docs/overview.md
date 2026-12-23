@@ -2,6 +2,17 @@
 
 The detail behind the [README](../README.md): the stages, the figures, folder mode, the guardrails and the files.
 
+## One small task
+
+    /engineering-loop:run make slugify join words with hyphens
+
+A small task takes the small path by itself: a short brief you approve, tests that fail first and are then locked, code,
+a review, a verifier that did not build it, and one pull request that you merge. The steps and the size rule are in the
+[quick start](quick-start.md).
+
+## Bigger work
+
+Everything below is about the full path and project mode.
 
 **From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.**
 
@@ -161,7 +172,8 @@ green there (see [Compatibility](compatibility.md)).
 
 ## Two ways to start
 
-`/engineering-loop:run` takes one idea or issue to a verified pull request with no intake. `/engineering-loop:idea-to-pr`
+`/engineering-loop:run` takes one request or issue to a verified pull request with no intake: the small path by itself
+for a small task, the full path with `--full`. `/engineering-loop:idea-to-pr`
 adds interactive intake, a hashed approval and the guard scan at merge; the table is in
 [Getting started](getting-started.md#two-ways-to-start).
 

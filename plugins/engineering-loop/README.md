@@ -2,16 +2,20 @@
 
 **From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.**
 
-A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a verified pull
-request for a person to merge.
+Give a coding agent one small task, approve a short brief and merge one pull request:
+
+    /engineering-loop:run make slugify join words with hyphens
+
+Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
+data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+you decide. It never switches on its own.
+
+For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
 Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
 "Supported agents" for what has and has not been tested). Which agents get the gate's pre-action hook, and what
 checks the others:
 [Getting started](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md#which-agents-get-a-hook).
-
-    /engineering-loop:run add rate limiting to the public API
-    /engineering-loop:run #42 --pr-only
 
 ## Quick start
 
@@ -20,10 +24,12 @@ Install, then start in your project's folder (the whole story, with what you are
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
-    /engineering-loop:idea-to-pr add CSV export to the reports page
+    /engineering-loop:run make slugify join words with hyphens
 
-The first start asks one message of questions, then makes the project's and the specs repos in one command, all or
-nothing: `onboard.py run` (its `doctor` command lists what the machine needs, each line a pass or the one fix).
+The first start sets itself up and asks one message of questions (its `onboard.py doctor` command lists what the machine
+needs, each line a pass or the one fix). A project starts with its own command:
+
+    /engineering-loop:idea-to-pr add CSV export to the reports page
 
 ## Try it first: a dry run
 

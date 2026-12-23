@@ -2,15 +2,24 @@
 
 The words these pages use, each with the file that makes it true.
 
+## The small path
+
+| Term | Meaning |
+| --- | --- |
+| Small path | What `/engineering-loop:run <request>` does for one small task (the `quick` skill; `/engineering-loop:quick` and `--quick` mean the same) |
+| Size rule | Code, not a judgement call: up to 3 requirements and 5 files, one module, no public interface, stored data, configuration or CI, nothing high-risk. A bigger task gets the reasons and an offer of the full path; you decide |
+| Brief | `spec.md` and `plan.md` for the task, written by one agent and read critically by another. Nothing is built before you allow it at the prompt |
+| Full path | Spec, plan, build, verify, ship with more agents; `--full`. The next table describes it |
+
 ## The loop
 
 | Term | Meaning |
 | --- | --- |
 | Orchestrator agent | Your main session. It runs the stages in order, starts the sub-agents, and checks every result itself instead of accepting a report |
 | Stage | One of spec, plan, build, verify, ship. Each is a skill folder (`plugins/engineering-loop/skills/<stage>/SKILL.md`). A skill is instructions for the orchestrator, not an agent |
-| Outer loop | The `run` skill: the stages in order, and back to plan then build when a requirement fails verification: at most 2 verify cycles, so a fail returns to plan at most once |
+| Outer loop | The `run` skill on the full path: the stages in order, and back to plan then build when a requirement fails verification: at most 2 verify cycles, so a fail returns to plan at most once |
 | Inner loop | A stage's own cycle: start its agents, check what they return, send fixes back (at most two rounds in spec and plan, three per task in build), commit |
-| Sub-agent | One of fifteen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: six have no shell or write tools. The list is in the plugin README |
+| Sub-agent | One of seventeen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: seven have no shell or write tools. The list is in the plugin README |
 | Task | A unit of the plan. It carries a sizing block of facts; small tasks use a builder and a reviewer, full tasks a test author, an implementer and a reviewer |
 
 ## Records and repos
