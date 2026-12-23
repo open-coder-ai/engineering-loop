@@ -91,16 +91,16 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
    or ssh), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example their `user.name` and `user.email`), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
-   person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
+   person which push is left, then run the command the message names for each, or run it again with the same answers and it finishes the push (it makes nothing twice).
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
-   unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
+   unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person. With `--first-run` only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: before you give the block in step 4, read `references/chock.md`. Then report as step 6 says and go back to the stage that called you,
    with no further question.
 
 ## Reference path: a case the script does not take
-`--new`, a template, folder mode, a specs repo the person clones from a remote, an existing settings file, a specs folder
-they name. Then take steps 1 to 6 in order.
+`--new`, a template, folder mode, a specs repo cloned from a remote, an existing settings file, a named specs folder:
+steps 1 to 6 in order.
 
 ## 1. The repo
 - With `--new` or a template: before you create the repo, read `references/new-repo.md`.

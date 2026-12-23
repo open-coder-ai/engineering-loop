@@ -62,20 +62,19 @@ In a layout-1 project, until P8 migrates it: where step 11 says run --feature [f
 background command instead (with --split [split] as the lead skill says).
 
 ## `finish`
-Read `references/finish.md` first. It starts no session, opens nothing and merges nothing.
-Its command: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish`.
+It starts no session, opens nothing and merges nothing.
+Command: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish`.
 
 ## Amend
-Read `references/amend.md` first. It starts no session and merges nothing. Inside it: before its step 4 adds a
-feature, read `references/repository-features.md`; before its step 5, read `references/check.md`; before its step 6,
-read `references/approval.md`.
-Its step 3 command: `python [plugin scripts path]/project_run.py amend --split [split] --repo [production repo]`.
+It starts no session and merges nothing. Before its step 4 adds a feature, read `references/repository-features.md`; before its
+step 5, `references/check.md`; before its step 6, `references/approval.md`.
+Step 3 command: `python [plugin scripts path]/project_run.py amend --split [split] --repo [production repo]`.
 
 ## Intake
 Before anything else, run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" remotes` from the production repo. A project run
 needs a remote (https or ssh) on the specs repo and the production repo; `--remote local` or a local-path origin has
 neither. If it prints `needs:`, say
-that line, word for word, and stop: the fix is the one it names (a person's step), then run it again. Exit 0: go on.
+that line, word for word, and stop; after the fix it names (a person's step), run it again. Exit 0: go on.
 
 The split this work belongs to is already named: step 0 asked it inside setup's one message (never again here, never
 guessed when several are open). Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
@@ -83,14 +82,13 @@ followed by `--name [split]`. Write into `[specs repo]/[project]/[split]/` from 
 `skills/rules/templates/project-*.md` (`project-brief.md`, `project-rules.md`, `project-decisions.md`,
 `project-preflight.md`, `project-human-checks.md`, plus `project-design.md` when the project has screens and `project-contracts.md` when features share a contract); fields are
 the templates'. Ask in batches, one recommendation with every question; an answer that settles a choice goes into
-`decisions.md` with its reason. Existing documents are the person's input, not the folder: convert, do not copy.
+`decisions.md` with its reason. Existing documents are input: convert, do not copy.
 
 0. **Setup, the split and the models: one message, first and once.** Run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the production repo first. Whatever it says, the
    person gets exactly one message of questions before the intake's own, and the split is one of its questions
    (setup lists it last; its place in the batch does not matter): which split this work belongs to, with `release-1`
-   as the recommended answer (the default `release-N`, the next free number when one exists; when several open
-   splits exist, list them and let the person choose).
+   as the recommended answer (else `release-N`, the next free number; several open splits: the person chooses).
    - Exit 1 (setup has not run): follow the `engineering-loop:setup` skill now. Its one message carries the split
      question and the four models, so ask neither again.
    - Exit 0, and the settings file's "Models" line names all four groups: use them; the split question is the one
@@ -101,7 +99,7 @@ the templates'. Ask in batches, one recommendation with every question; an answe
 
    Ask it as one batch (`AskUserQuestion`; record the batch, `question` in `run-log.md`). The tier rule may be shown as the
    recommendation, never applied unasked: the person names a model for each group, or the run does not go on. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
-   their answers. Write them in `decisions.md`; step 11 passes them to `project_step.py start`, which records them.
+   their answers: write them in `decisions.md`; step 11 passes them to `project_step.py start`.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). A test whose result could change the design is not a feature.
@@ -123,14 +121,14 @@ the templates'. Ask in batches, one recommendation with every question; an answe
 
 Steps 7 to 11: read the step's file first. Commands:
 
-7. **Repository, then features.** `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [specs repo]/[project]/[split]`, then for
-   each feature `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`.
+7. **Repository, then features.** `python [plugin scripts path]/preflight.py repo [specs repo]/[project]/[split]`, then for
+   each feature `python [plugin scripts path]/loop_features.py add --name [feature] --split [split]`.
 8. **Preflight.** No command: the rest of `preflight.md`.
-9. **Check.** `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [specs repo]/[project]/[split]`, then
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [specs repo]/[project]/[split]` and
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [specs repo]/[project]/[split]`, then the reviewers
+9. **Check.** `python [plugin scripts path]/sync_settings.py [specs repo]/[project]/[split]`, then
+   `python [plugin scripts path]/check_backlog.py check [specs repo]/[project]/[split]` and
+   `python [plugin scripts path]/preflight.py draft [specs repo]/[project]/[split]`, then the reviewers
    `engineering-loop:backlog-challenger-agent`, `engineering-loop:design-reviewer-agent` and
    `engineering-loop:runs-on-reviewer-agent`, each as the step's file says.
 10. **Approval, at two levels.** `python [plugin scripts path]/check_backlog.py approve [specs repo]/[project]/[split] --features [a,b] --by [name]`.
-11. **Lead the project.** `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [specs repo]/[project]/[split]`, then
-    `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [specs repo]/[project]/[split]`, then `engineering-loop:project-lead`.
+11. **Lead the project.** `python [plugin scripts path]/check_backlog.py verify-approval [specs repo]/[project]/[split]`, then
+    `python [plugin scripts path]/preflight.py check [specs repo]/[project]/[split]`, then `engineering-loop:project-lead`.

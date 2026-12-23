@@ -132,8 +132,8 @@ class TheFolderIsWrittenInFull(Layout2):
                         bad.append(f"{script}: {folder}")
         self.assertEqual(bad, [])
         self.assertIn("from the production repo", text)  # preflight's own commands still run from there
-        self.assertIn(f"preflight.py\" repo {FULL}", text)
-        self.assertIn(f"sync_settings.py\" {FULL}", text)
+        self.assertIn(f"{PLUGIN_PATH}/preflight.py repo {FULL}", text)
+        self.assertIn(f"{PLUGIN_PATH}/sync_settings.py {FULL}", text)
 
 
 class ImportSpecDraftText(Case):
