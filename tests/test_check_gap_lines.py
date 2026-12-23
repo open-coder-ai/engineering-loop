@@ -10,22 +10,22 @@ WORD_CAP = 35
 LINES = {
     "infra": (
         "- Flag: a stranger's text (title, body, branch) in `${{ }}` inside `run:`; via `env:`, quoted, passes.",
-        "- Flag: `pull_request_target` or `workflow_run` with secrets or write access running a stranger's code "
-        "or files; reading them as data passes.",
+        ("- Flag: `pull_request_target` or `workflow_run` with secrets or write access running a stranger's code "
+         "or files; reading them as data passes."),
     ),
     "dependencies": (
-        "- Flag: a private package a public registry could answer (`--extra-index-url`; an unowned scope with no "
-        "registry); a sole private index passes.",
+        ("- Flag: a private package a public registry could answer (`--extra-index-url`; an unowned scope with no "
+         "registry); a sole private index passes."),
     ),
     "security": (
-        "- Flag: a server fetch of an outside URL that can reach internal addresses, even by redirect; an "
-        "allowlist without redirects passes.",
-        "- Flag: money, stock, limits or one-time codes checked, then changed separately; one atomic update or "
-        "lock passes.",
-        "- Flag: request fields copied in that the caller must not set (price, role, owner, status); an "
-        "allowed-field list passes.",
-        "- Flag: a token choosing its algorithm, key source or issuer; an upload trusted by name or "
-        "`Content-Type` alone.",
+        ("- Flag: a server fetch of an outside URL that can reach internal addresses, even by redirect; an "
+         "allowlist without redirects passes."),
+        ("- Flag: money, stock, limits or one-time codes checked, then changed separately; one atomic update or "
+         "lock passes."),
+        ("- Flag: request fields copied in that the caller must not set (price, role, owner, status); an "
+         "allowed-field list passes."),
+        ("- Flag: a token choosing its algorithm, key source or issuer; an upload trusted by name or "
+         "`Content-Type` alone."),
     ),
 }
 
