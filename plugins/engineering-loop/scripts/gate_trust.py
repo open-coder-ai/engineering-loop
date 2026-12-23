@@ -467,7 +467,7 @@ def missing_script(args, folder):
         and not os.path.lexists(script)
 
 
-def plugin_words(program, args, folder, text=""):
+def plugin_words(program, args, folder, text="", every=False):
     """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
 
     A word (an option's value too, braces expanded; a glob or a built word from its literal folder) that resolves to
@@ -476,7 +476,7 @@ def plugin_words(program, args, folder, text=""):
     its script; a copy (cp, ln, install, scp, rsync without --remove or --del) only reads its sources; the
     destination of a copy or a move counts as a folder above the root only when what it copies would land on the
     way to the root (a source of that name, the source's contents with a trailing /. or /, or -T); / counts only
-    for removers.
+    for removers. With every, the name may run another program: no script or source is only read.
     """
     words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
     words = rsync_words(words) if program == "rsync" else words
@@ -492,12 +492,12 @@ def plugin_words(program, args, folder, text=""):
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
     slot = False
-    if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
+    if not every and (language(program) or program in ("sh", "bash", "dash", "zsh", "ksh")):
         slot = bool(language(program)) and subcommand_slot(expanded, folder) is not None
         words = [] if language(program) == "python" and missing_script(expanded, folder) else words[1:]
     transfer = program in TRANSFERS
-    copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
-        word.startswith(("--remove", "--del")) for word in args)
+    copies = not every and (program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
+        word.startswith(("--remove", "--del")) for word in args))
     contents = any(word in ("-T", "--no-target-directory") or re.fullmatch(r"-[a-zA-Z]*T[a-zA-Z]*", word)
                    for word in args) or any(re.search(r"[/\\]\.?$", word) for word in words[:-1])
     hits = []
