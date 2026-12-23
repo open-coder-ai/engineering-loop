@@ -7,7 +7,7 @@ The words these pages use, each with the file that makes it true.
 | Term | Meaning |
 | --- | --- |
 | Small path | What `/engineering-loop:run <request>` does for one small task (the `quick` skill; `/engineering-loop:quick` and `--quick` mean the same) |
-| Size rule | Code, not a judgement call: up to 3 requirements and 5 files, one module, no public interface, stored data, configuration or CI, nothing high-risk. A bigger task gets the reasons and an offer of the full path; you decide |
+| Size rule | Code, not a judgement call: up to 3 requirements and 5 files, one module, nothing that would break a user outside the repository, no stored data, configuration or CI change, nothing high-risk. A bigger task gets the reasons and an offer of the full path; you decide |
 | Brief | `spec.md` and `plan.md` for the task, written by one agent and read critically by another. Nothing is built before you allow it at the prompt |
 | Full path | Spec, plan, build, verify, ship with more agents; `--full`. The next table describes it |
 

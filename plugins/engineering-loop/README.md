@@ -6,8 +6,9 @@ Give a coding agent one small task, approve a short brief and merge one pull req
 
     /engineering-loop:run make slugify join words with hyphens
 
-Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
-data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
+repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
+and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
 you decide. It never switches on its own.
 
 For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request.
@@ -356,6 +357,10 @@ tool call, with a 60 second timeout:
 Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
 `--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux. The notes below
 on them stay, for now unsupported.
+
+On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The small path has not
+finished a real run there yet.
+
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
 removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs.

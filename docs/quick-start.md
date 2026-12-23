@@ -27,8 +27,9 @@ project; nothing of it is published. Then:
 4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 
-Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
-data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
+repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
+and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
 you decide. It never switches on its own. `--full` takes the full path from the start. `/engineering-loop:quick` and `run --quick` mean the same as the
 small path.
 
@@ -108,8 +109,9 @@ steps above inside it (install Claude Code, `git` and `gh` there as on any Linux
 with Git for Windows, is for small tasks only. On 2026-12-23 the whole test suite ran twice on GitHub's Windows
 machines, about 8,440 tests each time (903 more are skipped there, most because they use POSIX shell scripts or
 signals): no test of the small path failed; 2 and 6 others did, different ones each time. The walks use stand-ins for
-`gh` and the agents. Nobody has used the small path there yet. Projects (`idea-to-pr`) and `--full` are not supported
-on native Windows yet: some of their tests still fail there now and then, and nothing stops you from starting them.
+`gh` and the agents. On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The
+small path has not finished a real run there yet. Projects (`idea-to-pr`) and `--full` are not supported on native
+Windows yet: some of their tests still fail there now and then, and nothing stops you from starting them.
 Strict mode needs Linux (see [Compatibility](compatibility.md)).
 
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
