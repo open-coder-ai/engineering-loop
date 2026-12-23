@@ -23,6 +23,15 @@ PAGER_KEY = re.compile(r"^(?:core\.pager|pager\..+)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
 GREP_PAGER = re.compile(r"^(?:-[nilLvwhHIcqEGPFpWarzo]*O|--open[\w-]*=)(.+)$")
 NO_FILE = ("", os.devnull, "/dev/null", "NUL")
+ABSOLUTE = re.compile(r"^(?:/|(?:~|\$HOME|\$\{HOME\})(?:/|$))")  # a PATH entry that names one folder from anywhere
+
+# The refusals for a read that is not taken as one; each names the plugin's file, as PLUGIN_REFUSAL does.
+REFUSED = " ({name} is in the engineering-loop plugin this gate runs from, or holds it)."
+UNSURE = ", so the gate cannot tell that it only reads: run the read in a call of its own"
+RENAMED = "`{how}` is given another meaning in this line (a function, an alias, PATH)" + UNSURE + REFUSED
+GIVEN = "`{how}` is given a program to run in this line" + UNSURE + REFUSED
+HANDED = ("`{how}` is handed a path as a value by a program that writes or runs something, so the gate cannot tell "
+          "that it only reads: give the path to a command that only prints" + REFUSED)
 
 
 def commands(line):
@@ -67,7 +76,8 @@ def redefined(name, line):
         if head == ["alias"] and any("$" in left or "`" in left or sets and program_name(left) == name
                                      for left, sets in aliases):
             return True
-        if (head == ["enable"] or head == ["hash"] and "-p" in rest) and (built or name in rest):
+        pinned = head == ["hash"] and any(re.match(r"-\w*p", word) for word in rest)  # -p FILE, -pFILE, -lp FILE
+        if (head == ["enable"] or pinned) and (built or name in rest):
             return True
         for word in (*assigned, *tokens):
             table = TABLES.match(word)
@@ -78,16 +88,24 @@ def redefined(name, line):
     return False
 
 
+def front_only(value):
+    """Say whether a PATH value keeps $PATH and puts only absolute, ~ or $HOME folders in front of it."""
+    entries = value.split(":")
+    kept = next((at for at, entry in enumerate(entries) if entry in ("$PATH", "${PATH}")), None)
+    return kept is not None and all(ABSOLUTE.match(entry) for entry in entries[:kept])
+
+
 def searches_elsewhere(assigned, tokens):
-    """Say whether one command changes what a bare name runs: PATH set other than by appending to it or unset, a file
-    bash reads on start (BASH_ENV), a preloaded library, or a program less runs on each file."""
+    """Say whether one command changes what a bare name runs: PATH unset, or set other than by adding absolute folders
+    in front or any after, a file bash reads on start (BASH_ENV), a preloaded library, or a program less runs on each
+    file."""
     for word in assigned:
         match = ASSIGNS.match(word)
         if not match:
             continue
         name, more, value = match.groups()
-        appends = value.startswith(":") if more else value.startswith(("$PATH:", "${PATH}:"))
-        if name == "PATH" and not appends or name in STARTS and value:
+        keeps = value.startswith(":") if more else front_only(value)
+        if name == "PATH" and not keeps or name in STARTS and value:
             return True
         if value == "PATH" and "-n" in tokens:  # declare -n: another name for PATH
             return True
@@ -104,8 +122,8 @@ def searches_elsewhere(assigned, tokens):
 def another_meaning(word, reader, line):
     """Say whether the program word of a command may run something other than what its name says.
 
-    For any program: the line defines that name. For one that only reads (reader), also: the line runs text the gate
-    does not read (eval, source), changes where names are looked up, or calls it by a path outside the system folders.
+    For any program: the line defines that name. For one that only reads (reader), also: the line runs text built as
+    it runs (eval), changes where names are looked up, or calls it by a path outside the system folders.
     """
     name = program_name(word)
     if redefined(name, line):
@@ -116,7 +134,7 @@ def another_meaning(word, reader, line):
     if folder and folder not in SYSTEM_FOLDERS and not folder.endswith("/usr/bin"):
         return True
     listed = commands(line)
-    if any(tokens[:1] and tokens[0] in ("eval", "source", ".") for _, tokens in listed):
+    if any(tokens[:1] and tokens[0] == "eval" for _, tokens in listed):
         return True
     fed = any(tokens[:1] == ["xargs"] for _, tokens in listed)  # what a builtin prints may reach a searched name
     return (name not in BUILTINS or fed) and any(searches_elsewhere(*command) for command in listed)
