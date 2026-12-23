@@ -167,7 +167,8 @@ class TheTexts(unittest.TestCase):
         self.assertIn("The review's `begin` comes first: write no file under `.run/handoff/close`", text)
 
     def test_the_commit_step_leaves_the_co_author_and_session_lines_out(self):
-        self.assertIn("A commit message has no co-author or session line", self.read("rules", "SKILL.md"))
+        self.assertIn("A commit message has no co-author or session line",
+                      self.read("rules", "references", "loop-rules.md"))
 
 
 if __name__ == "__main__":

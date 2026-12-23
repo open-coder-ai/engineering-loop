@@ -32,7 +32,7 @@ Other files named here are in the rules skill's folder, one level up, unless the
   Ship lists every line in the pull request body under "Assumed while you were away", so the person
   reviews it at merge. Only a hard stop (`SKILL.md`, Hard stops) stops the run, and only for an action that is a person's alone: a
   merge, an Allow prompt.
-- **Exhausted fix rounds are not a question.** When the rounds of a stage (`agent-runs.md`, Limits) end with blocking findings left,
+- **Exhausted fix rounds are not a question.** When the rounds of a stage (Limits) end with blocking findings left,
   run one more round automatically. If blocking findings still remain, go on and list each as open in the pull request
   body under "Assumed while you were away". This is about findings; a task whose tests still fail is failed, as
   Limits says. A blocking security finding is the exception: never build, ship or go
