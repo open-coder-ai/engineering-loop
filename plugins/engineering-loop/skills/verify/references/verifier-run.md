@@ -1,7 +1,5 @@
 # Verify step 4: starting the verifier
 
-`[plugin scripts path]` is as SKILL.md gives it, written out in full.
-
 ## Check packs
 
 Pick the check packs for the whole branch:
@@ -18,8 +16,8 @@ sections it printed, the path of `evidence.md`, the path of `templates/verify.md
 stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
 `collect_run_summary.py red-runs [spec-folder]`.
 When preflight.md has `Repeat new tests: k`, give it k.
-It verifies every requirement, starting from
-the spec's wording (verify.md names each requirement by ID only, `-` in its wording column), and runs install, setup and every test command for real in the checkout folder.
+It starts from
+the spec's wording (verify.md names each requirement by ID only, `-` in its wording column).
 
 ## Another repo
 

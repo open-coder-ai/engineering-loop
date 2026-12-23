@@ -1,7 +1,5 @@
 # Verify step 5a: diff evidence
 
-`[plugin scripts path]` is as SKILL.md gives it, written out in full.
-
 Start `engineering-loop:reviewer-agent` for the evidence listing (a RUN-LOG line,
 `stage=verify`, no `findings=`; Run log, `run-log.md`) with the commit where the branch left the default branch,
 the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to

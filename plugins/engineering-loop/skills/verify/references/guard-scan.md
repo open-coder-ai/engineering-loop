@@ -1,10 +1,6 @@
 # Verify step 5b: guard scan
 
-`[plugin scripts path]` is as SKILL.md gives it, written out in full.
-
-Read the packs from the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:
-every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs, or `Guard scan: off`,
-skip the step with one line, "guard scan skipped: [why]", in the run summary: never a refusal. Otherwise run
+Run
 `python "[plugin scripts path]/guard_scan.py" scan --repo [checkout folder] --base [where the branch left
 the default branch] --head HEAD --packs [ids, comma-separated]`. A row that starts `blocking:` is a blocker finding
 (`blocking: [other] [row]`) and counts as a fail in step 6. A row that starts `non-blocking:` (the default `report`
