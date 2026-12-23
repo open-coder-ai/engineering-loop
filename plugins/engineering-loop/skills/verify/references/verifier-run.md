@@ -1,11 +1,5 @@
 # Verify step 4: starting the verifier
 
-## Check packs
-
-Pick the check packs for the whole branch:
-`python "[plugin scripts path]/select_checks.py" diff --base [where the branch left the default branch] --section Verify`
-(`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
-
 ## What the verifier is given
 
 Put a RUN-LOG line in its prompt (Run log, `run-log.md`; `stage=verify agent=verifier-agent`; the hook records the
