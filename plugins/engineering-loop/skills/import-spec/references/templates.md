@@ -1,6 +1,6 @@
 # import-spec, step 6: filling the templates
 
-The templates are `${CLAUDE_SKILL_DIR}/../../scripts/import_spec_templates/*.md`: `brief`, `rules`, `decisions`,
+The templates are `[plugin scripts path]/import_spec_templates/*.md`: `brief`, `rules`, `decisions`,
 `backlog` (layout 1 only), `preflight`, `human-checks`, `item` (one per item), `reference`. Layout 1 writes exactly
 `brief.md`, `rules.md`, `decisions.md`, `backlog.md`, `preflight.md` and `human-checks.md`. Read each, and replace
 every `__TOKEN__` by its value. A token left in a file is a fault. Values:
