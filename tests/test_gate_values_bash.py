@@ -19,7 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import gate_values  # noqa: E402
 
 BASH = shutil.which("bash")
-SEED, LINES = 20261223, 300
+SEED, LINES = 20261223, 300  # LINES: how many written-out lines are run
 NAMES = ("A", "B", "C", "Ab")
 TEXTS = ("main", "b/c", "x", "d1", "v-2", "/s")
 # Each stand-in writes its name and every word it gets to the log.
@@ -110,16 +110,17 @@ class AgainstBash(unittest.TestCase):
             return collections.Counter(handle.read().splitlines())
 
     def test_the_written_out_text_runs_all_that_bash_runs(self):
-        pick, written = random.Random(SEED), 0
-        for number in range(LINES):
+        pick, written, drawn = random.Random(SEED), 0, 0
+        while written < LINES and drawn < 10 * LINES:
             typed = line(pick)
+            drawn += 1
             plain = gate_values.written_out(typed)
             if plain is None:
                 continue
             written += 1
-            with self.subTest(number=number, line=typed):
+            with self.subTest(number=drawn, line=typed):
                 self.assertEqual(self.ran(typed) - self.ran(plain), collections.Counter(), plain)
-        self.assertGreater(written, LINES // 5)
+        self.assertEqual(written, LINES)
 
 
 class Text(unittest.TestCase):
@@ -131,6 +132,10 @@ class Text(unittest.TestCase):
 
     def test_a_command_that_leaves_nothing_is_written_as_the_null_command(self):
         self.assertEqual(gate_values.written_out("f() { local C; }; f && p x"), ": && p x")
+
+    def test_a_calls_redirect_does_not_hang_on_how_its_body_ended(self):
+        plain = gate_values.written_out("f() { false; }; p x && f 2>&1 | q y")
+        self.assertEqual(plain, "p x && :\nfalse\n: 2>&1 | q y")
 
     def test_an_unbraced_use_that_zsh_would_change_is_not_read(self):
         for tail in ("$F:h", "$F[1]", '"$F:"', "$F: x", "$F:", '"$F[1]"'):
