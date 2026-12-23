@@ -2,8 +2,8 @@
 // these with a figure's JSON, palette.json and mould-colors.json (C.mould).A wide form ("cover", "cards") and a narrow one for phones
 // ("cover-narrow", "cards-narrow") share their words. Every text carries the width it may use (data-w), and the page
 // throws when a text is wider or leaves the picture. Nothing is loaded from outside.
-const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
-const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,DejaVu Sans Mono,monospace';
+export const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
+export const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,DejaVu Sans Mono,monospace';
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const STARS = [[4, 12], [9, 28], [13, 5], [19, 21], [26, 9], [31, 30], [38, 3], [44, 17], [53, 7], [58, 25], [64, 10], [71, 32], [76, 4],
   [82, 20], [89, 7], [95, 27], [2, 49], [48, 41], [56, 54], [61, 45], [97, 50], [52, 70], [1, 73], [98, 70]];
@@ -31,7 +31,7 @@ const middle = ' font-weight="700" text-anchor="middle"';
 const rect = (x, y, w, h, rx, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${extra}/>`;
 
 // The sky, the stars and the sunrise over the rim of the earth, which stays below every word.
-const ground = (C, W, H) => {
+export const ground = (C, W, H) => {
   const S = C.sky, half = W / 2, ry = W > 600 ? 90 : 64;
   const stop = (o, c, a = 1) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`;
   const radial = (id, y, rx, r, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${y}) scale(${rx} ${r})">${inner}</radialGradient>`;
@@ -47,7 +47,7 @@ ${radial('earth', H - 42, W * 0.51, 38, S.earth.map((c, i) => stop([0, 0.1, 0.27
     + `<ellipse cx="${half}" cy="${H - 42 + ry}" rx="${W * 0.85}" ry="${ry}" fill="url(#earth)" stroke="${C.ink}" stroke-width="1.6"/>`;
 };
 
-const mark = (C, x, y) => rect(x, y, 38, 38, 10, C.sky.mark, ` stroke="${C.sky.mark_line}" stroke-width="1.2"`)
+export const mark = (C, x, y) => rect(x, y, 38, 38, 10, C.sky.mark, ` stroke="${C.sky.mark_line}" stroke-width="1.2"`)
   + `<path transform="rotate(-24 ${x + 19} ${y + 19})" d="M${x + 13} ${y + 11.2}a10 10 0 1 0 12 0" fill="none" stroke="${C.sky.mark_ink}" stroke-width="3" stroke-linecap="round"/>`
   + `<circle cx="${x + 19}" cy="${y + 19}" r="2.8" fill="${C.sky.mark_ink}"/>`;
 

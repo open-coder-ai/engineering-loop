@@ -2,14 +2,15 @@
  "_": "Every word of the README guardrails figure (guardrails.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs.",
  "layout": "board",
  "height": 1310,
- "title": "Where the loop's guardrails connect, and what each one protects.",
+ "eyebrow": "The loop's guardrails",
+ "headline": [{"t": "Where they connect, "}, {"t": "what they protect.", "accent": true}],
  "frames": [
   {"label": "The loop's controls: in the session, in the run step, and with you", "x": 8, "y": 30, "w": 704, "h": 1240},
   {"label": "Protects", "x": 720, "y": 30, "w": 154, "h": 1240, "repo": true}
  ],
  "zones": [
   {"label": "Agent session", "x": 28, "y": 46},
-  {"label": "You: four steps", "x": 28, "y": 850},
+  {"label": "You: four steps", "x": 28, "y": 850, "you": true},
   {"label": "The run step", "x": 522, "y": 46}
  ],
  "boxes": [
@@ -65,7 +66,7 @@
  "legend": [
   {"tag": "AGENT", "text": "Agent: a model session"},
   {"tag": "SCRIPT", "text": "Script: a plain script, no model"},
-  {"tag": "HUMAN", "text": "Human: a person decides or acts"},
+  {"tag": "HUMAN", "text": "Gold is you: a person decides or acts"},
   {"tag": "CLAUDE CODE", "text": "enforced by Claude Code, set by the run step"},
   {"kind": "gate", "text": "refuses or parks: a script, no model"},
   {"kind": "client", "text": "a limit Claude Code enforces"},
