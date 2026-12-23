@@ -587,12 +587,25 @@ class Edges(Runs):
         folder = self.build()
         put(folder, "notes/huge.bin", b"")
         sparse_truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
-        start = time.monotonic()  # the approve call alone: a profiler around it cost more than the call
-        code, out = self.in_process("approve", folder, "--by", "Ann")
-        seconds = time.monotonic() - start
+        with self.reads_of(os.path.join(folder, "notes", "huge.bin")) as read:  # work done, not seconds
+            code, out = self.in_process("approve", folder, "--by", "Ann")
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
-        self.assertLess(seconds, QUICK, self.sizes(os.path.join(folder, "notes"), "huge.bin"))
+        self.assertEqual(read, [], self.sizes(os.path.join(folder, "notes"), "huge.bin"))
+    @contextlib.contextmanager
+    def reads_of(self, path):
+        """Yield a list that gets every os.read of the file while the block runs; it is known by its size, which no
+        other file here has (Windows may not report one device number for a path and for a descriptor)."""
+        wanted, found, real = os.stat(path).st_size, [], os.read
+
+        def read(descriptor, size):
+            if os.fstat(descriptor).st_size == wanted:
+                found.append(size)
+            return real(descriptor, size)
+
+        with mock.patch.object(os, "read", read):
+            yield found
+
     def sizes(self, folder, name):
         """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
         entry = next(entry for entry in os.scandir(folder) if entry.name == name)
