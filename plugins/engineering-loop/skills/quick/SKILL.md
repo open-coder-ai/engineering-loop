@@ -1,6 +1,6 @@
 ---
 name: quick
-description: Take one small task with low risk from a request to a pull request for a person to merge, on the quick path. Only for a person who asks for the quick path; never pick it for them.
+description: Take one small task with low risk from a request to a pull request for a person to merge, on the quick path, which `run` takes for a small task by itself.
 argument-hint: "[the change in a sentence | #issue-number] [--no-questions] [--model-write model] [--model-review model]"
 disable-model-invocation: true
 ---
@@ -9,8 +9,9 @@ disable-model-invocation: true
 
 Input: $ARGUMENTS
 
-This is your whole text: load no other skill or rules file. A run is opted in by this skill, `--quick`, or the word
-"quick" in the person's first message asking for it; never opt one in yourself. No `--feature` or `--item`.
+This is your whole text: load no other skill or rules file. No `--feature` or `--item`. A request plainly more than
+one small task (several features, a rewrite, "and also"): before `Q open`, say so and ask once whether to take the
+full path (the `run` skill with `--full`); `--no-questions`: take it, marked "assumed".
 You are the **orchestrator agent**.
 
 ## Commands
@@ -67,7 +68,8 @@ plugin your tool lists, never install it. Specs, settings and working files live
 
 ## 2. Brief
 `Q brief`, again after each step it prints (writer, size rule, cold critic, one fix round). **Not small**: give the
-reasons, offer the full path and wait; never switch silently or trim the request to fit.
+reasons, offer the full path and wait (`--no-questions`: take it, marked "assumed"); never switch silently or trim
+the request to fit.
 **The person approves**: show the brief in plain words (goal, `Adds:`/`Corrects:` lines, requirements, files declared,
 assumed items, every critic finding), then run the printed `check_backlog.py approve` on its own. Their Allow is the
 approval; nothing is built before it.

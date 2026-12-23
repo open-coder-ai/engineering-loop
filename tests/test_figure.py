@@ -29,7 +29,7 @@ LIBRARIES = (
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
-    # L5b: scripts of the opt-in quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
+    # L5b: scripts of the quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
     "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",

@@ -67,8 +67,9 @@ def brief(args):
     if code:
         print(out.strip())
         full = context.command("quick_record.py", "full", context.path_word(ctx.spec), "--by", "[name]")
-        print("NOT SMALL. Tell the person these reasons in plain words, offer the full path and wait. Never switch "
-              "silently, never trim the request. Only on their 'full path', run on its own (their Allow): " + full
+        print("NOT SMALL. Tell the person these reasons in plain words, offer the full path and wait (--no-questions: "
+              "take it, marked assumed). Never switch silently or trim the request. To take it, run on its own (their "
+              "Allow): " + full
               + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
         return 1
     if not current_review(ctx):

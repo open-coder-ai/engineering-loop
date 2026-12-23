@@ -65,6 +65,7 @@ test_run3_ask_text
 test_run_in_checkout
 test_run_in_worktree
 test_run_log_background
+test_run_small_default
 test_run_trace
 test_runlog_fix
 test_save_findings_mentions

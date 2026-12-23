@@ -128,7 +128,7 @@ def session_rules():
                                                  settings=os.path.join(where, "s.json")))
 
 
-# The opt-in quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
+# The quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
 # so its own scripts have no item rule. Only these scripts, and only in that file, are left out.
 QUICK_FILE = os.path.join("quick", "SKILL.md")
 QUICK_SCRIPTS = ("quick_record.py", "quick_build.py", "check_size.py", "check_sizing.py", "check_new_dependencies.py")

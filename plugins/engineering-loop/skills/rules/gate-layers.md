@@ -182,8 +182,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   escaped) for the person to read. A person who allows it has allowed what the prompt lists, nothing more; a commit made
   after the prompt is the next prompt. Still holds: the person.
 - **The quick path's records.** `quick_record.py` keeps, under `quick_started`, `quick_approved` and `quick_trigger` in
-  `close-review-accepted.json` of the loop home, which the gate refuses every command and file tool: that the run opted
-  in (`start`, before any agent), the person's approval of the brief (`check_backlog.py approve`) and the security
+  `close-review-accepted.json` of the loop home, which the gate refuses every command and file tool: that the run is on the
+  quick path (`start`, before any agent), the person's approval of the brief (`check_backlog.py approve`) and the security
   trigger record of the final commit. A run is on the quick path for the gate when a record names its spec folder or its
   `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
   An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
