@@ -2,12 +2,12 @@
 // each line of text as <text> at the place and width the browser gave it (textLength holds that width where another
 // system's font is wider). No foreignObject: not every reader shows one. LABELS are the short words that may be a size
 // smaller than the reading text.
-export const LABELS = '.tag,.label,.zone,.where,.actor,.brow,.eyebrow,.caption';
+export const LABELS = '.tag,.label,.zone,.where,.actor,.brow,.eyebrow,.caption,.agent';
 
 export const TO_SVG = `(() => {
   const figure = document.querySelector('.figure'), at = figure.getBoundingClientRect();
   const W = Math.round(at.width), H = Math.ceil(at.height), ops = [], canvas = document.createElement('canvas').getContext('2d');
-  const n = (v) => Math.round(v * 100) / 100;
+  const n = (v) => Math.round(v);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const seen = (colour) => colour && colour !== 'transparent' && !/^rgba\\(.*, 0\\)$/.test(colour);
   const put = (z, what) => ops.push([z, ops.length, what]);

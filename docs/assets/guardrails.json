@@ -1,7 +1,7 @@
 {
  "_": "Every word of the guardrails figure (guardrails.svg). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs.",
  "layout": "project",
- "columns": "34px 472px 44px 290px",
+ "columns": "32px 448px 38px 280px",
  "eyebrow": "The loop's guardrails",
  "headline": [{"t": "Where they connect, "}, {"t": "what they protect.", "accent": true}],
  "intro": "The loop's controls: in the session, in the run step, and with you.",

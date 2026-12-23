@@ -171,14 +171,14 @@ class VideoTests(unittest.TestCase):
             with open(os.path.join(VIDEOS, f"{name}.svg"), encoding="utf-8") as handle:
                 code = handle.read()
             drawing = ElementTree.fromstring(code)
-            self.assertEqual(drawing.get("width"), "880", name)
+            self.assertEqual(drawing.get("width"), "838", name)
             words = [element for element in drawing.iter() if element.tag.endswith("}text")]
             said = ["".join(element.itertext()) for element in words]
             seconds = int(sum(scene["seconds"] for scene in scenes))
             self.assertEqual(said, [scenes[0]["eyebrow"], scenes[0]["text"], f"Watch, {seconds} seconds"], name)
-            for element in words:  # as shown in an 838 px column
-                least = 13 if element.get("class") == "label" else 15
-                self.assertGreaterEqual(float(element.get("font-size")) * 838 / 880, least, name)
+            for element in words:  # as shown in an 838 px column, one unit a pixel
+                least = 14 if element.get("class") == "label" else 17
+                self.assertGreaterEqual(int(element.get("font-size")), least, name)
             self.assertIn("<circle ", code, f"{name}: no play sign")
             for banned in ("foreignObject", "<image", "@import", "href=", "https://"):
                 self.assertNotIn(banned, code, name)

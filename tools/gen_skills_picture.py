@@ -21,9 +21,9 @@ GUARDS_H = 36
 SUNRISE_H = 84  # the strip under all words where the renderer draws the sunrise
 PACK = "loop-basics"  # the guard-scan pack whose checks are counted (the tests name it through this, not by id)
 NAME = "skills-and-agents"
-WIDTH, MARGIN, GAP, COLUMNS = 880, 14, 8, 5
+WIDTH, MARGIN, GAP, COLUMNS = 838, 9, 6, 5
 SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 57, 19, 30, 6, 46
-LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 18, 13, 4, 170
+LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 17, 13, 4, 170
 TOP = 128  # where the first section starts, under the heading
 # palette colour of each group; none is gold, which means the person
 GROUPS = {"explore": "explore_sign", "write": "agent_sign", "review": "unsure", "lead": "agent_ink"}

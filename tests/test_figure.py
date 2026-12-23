@@ -738,22 +738,28 @@ class SharpPictures(unittest.TestCase):
             self.assertNotIn("http://", code.replace("http://www.w3.org/2000/svg", ""), name)
 
     def test_at_838_px_and_at_390_no_word_is_under_its_least_size(self):
-        """A README picture: 17 px for reading and 14 for a label; a board: 14 and 13."""
+        """A README picture: 17 px for reading and 14 for a label; a board: 15 and 13."""
         for name in README_PICTURES + BOARDS:
             drawing = ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))
             width = float(drawing.get("width"))
-            self.assertIn(width, (838, 358) if name in README_PICTURES else (880,), name)
+            self.assertIn(width, (838, 358) if name in README_PICTURES else (838,), name)
             shown = min(838, width) / width
             words = [element for element in drawing.iter() if element.tag.endswith("}text")]
             self.assertTrue(words, name)
             for element in words:
                 label = element.get("class") == "label"
-                least = (14 if label else 17) if name in README_PICTURES else (13 if label else 14)
+                least = (14 if label else 17) if name in README_PICTURES else (13 if label else 15)
                 self.assertGreaterEqual(float(element.get("font-size")) * shown, least, (name, "".join(element.itertext())))
 
-    def test_a_readme_pictures_boxes_and_words_stand_on_whole_pixels(self):
-        for name in README_PICTURES:
-            for element in ElementTree.fromstring(text_of("docs", "assets", name + ".svg")).iter():
+    def test_every_box_and_word_stands_on_a_whole_pixel(self):
+        def placed(element):  # an icon's own drawing inside the picture has its own units
+            for child in element:
+                if not child.tag.endswith("}svg"):
+                    yield child
+                    yield from placed(child)
+
+        for name in README_PICTURES + BOARDS:
+            for element in placed(ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))):
                 if element.tag.endswith(("}text", "}rect")):
                     for said in ("x", "y", "width", "height", "font-size"):
                         self.assertRegex(element.get(said, "0"), r"^-?\d+$", (name, said))
@@ -808,7 +814,7 @@ class Drawings(unittest.TestCase):
         code = text_of("docs", "assets", "engineering-loop.mjs")
         for banned in ("https://", "<link", "@import", "Instrument", "JetBrains"):
             self.assertNotIn(banned, code)
-        self.assertIn("const COLUMN = 838, LEAST = 14, LEAST_LABEL = 13;", code)
+        self.assertIn("const COLUMN = 838, LEAST = 15, LEAST_LABEL = 13;", code)
         for refusal in ("text under ' + least + ' px at 838: ", "headline too wide: ", "label on something: ",
                         "tag on something: ", "arrow head under: "):
             self.assertIn(refusal, code)

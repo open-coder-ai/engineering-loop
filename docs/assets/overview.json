@@ -1,7 +1,7 @@
 {
  "_": "Every word of the overview figure (overview.svg). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs overview); project-loop.json and engineering-loop.json hold the detail.",
  "layout": "project",
- "columns": "58px 444px 98px 240px",
+ "columns": "54px 418px 96px 230px",
  "eyebrow": "Bigger work, in detail",
  "headline": [{"t": "From an idea to "}, {"t": "one pull request.", "accent": true}],
  "intro": "Your session with you, then the lead agent in it, and one fresh session for each item.",

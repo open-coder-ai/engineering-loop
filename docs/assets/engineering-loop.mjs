@@ -27,7 +27,7 @@ const M = C.mould;
 const SKY = C.sky;
 // The boards' cards are the mould's white cards; a card only the person acts in is gold.
 const CARD_TINT = { human: M.you_fill, you: M.you_fill, specs: C.card_specs, production: C.card_production };
-const P = { ink: C.ink, soft: C.soft, line: C.arrow, flow: C.flow, band: C.band, fill: Object.fromEntries(Object.keys(C.fill).map((k) => [k, CARD_TINT[k] || M.card])) };
+const P = { ink: C.ink, soft: M.lede, line: C.arrow, flow: C.flow, band: C.band, fill: Object.fromEntries(Object.keys(C.fill).map((k) => [k, CARD_TINT[k] || M.card])) };
 const person = (fill) => (fill === 'human' || fill === 'you' ? ' person' : '');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -38,8 +38,8 @@ const DAWN = 84;
 const heading = (H, intro) => `<div class="heading"><div class="brow"><svg width="28" height="28" viewBox="0 0 38 38">${mark(C, 0, 0)}</svg><span class="mono">${esc(H.eyebrow)}</span></div>`
   + `<h1>${H.headline.map((s) => `<span${s.accent ? ' class="accent"' : ''}>${esc(s.t)}</span>`).join('')}</h1>${intro ? `<div class="intro">${esc(intro)}</div>` : ''}</div>`;
 
-// GitHub's column shows a picture 838 px wide: there a label is at least 13 px and every other word at least 14 px.
-const COLUMN = 838, LEAST = 14, LEAST_LABEL = 13;
+// GitHub's column shows a picture 838 px wide: there a label is at least 13 px and every other word at least 15 px.
+const COLUMN = 838, LEAST = 15, LEAST_LABEL = 13;
 
 // Runs in the page before the arrows are drawn: throws when a line lies outside its box or a word is too small.
 const FITS = `(() => {
@@ -111,7 +111,7 @@ const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:${SKY.top};color:${P.ink};font-family:${SANS}}
 .mono{font-family:${MONO}}
-.figure{position:relative;width:880px;padding:28px 20px ${DAWN}px;background:${SKY.top}}
+.figure{position:relative;width:838px;padding:28px 20px ${DAWN}px;background:${SKY.top}}
 .figure>.ground{position:absolute;left:0;top:0;z-index:0}
 .figure>:not(svg){position:relative;z-index:1}
 .heading{margin:0 8px 44px}
@@ -120,7 +120,7 @@ body{margin:0;background:${SKY.top};color:${P.ink};font-family:${SANS}}
 h1{margin:12px 0 0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.8px;white-space:nowrap}
 h1 .accent{color:${C.accent}}
 .intro{font-size:15px;line-height:20px;color:${P.soft};margin-top:10px}
-.grid{position:relative;display:grid;grid-template-columns:14px 272px 58px 264px 52px 12px 14px 154px 0;row-gap:60px;align-items:start}
+.grid{position:relative;display:grid;grid-template-columns:10px 262px 60px 250px 52px 8px 8px 148px 0;row-gap:60px;align-items:start}
 .frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
 .frame b{position:absolute;left:16px;top:-12px;padding:0 8px;border-radius:6px;background:${SKY.top};color:${P.soft};font-size:15px;font-weight:700;line-height:19px;white-space:nowrap}
 .frame.repo b{left:6px;padding:0 5px}
@@ -154,7 +154,7 @@ h1 .accent{color:${C.accent}}
 .chips .badge{margin-top:0}
 .caption{font-size:14px;line-height:18px;font-weight:700;color:${M.quiet};margin-top:8px}
 .caption:first-child{margin-top:0}
-.agent{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:${M.quiet_fill};color:${M.title};font-size:15px;line-height:19px;font-weight:700;white-space:nowrap}
+.agent{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:${M.quiet_fill};color:${M.title};font-size:14px;line-height:19px;font-weight:700;white-space:nowrap}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:${C.agent_ink}}
 .badge.client .dot{background:${M.title};margin-top:6px}
 .grid svg{position:absolute;left:0;top:0;z-index:1;overflow:visible}
@@ -206,7 +206,7 @@ const singleRun = () => {
     const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
     const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
     svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
-    const line = (d, outer) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', outer ? '${P.flow}' : '${P.line}'); p.setAttribute('stroke-width', outer ? '2.6' : '1.8'); p.setAttribute('marker-end', outer ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
+    const line = (d, outer) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d.replace(/[0-9]+[.][0-9]+/g, (v) => Math.round(v))); p.setAttribute('fill', 'none'); p.setAttribute('stroke', outer ? '${P.flow}' : '${P.line}'); p.setAttribute('stroke-width', outer ? '2.6' : '1.8'); p.setAttribute('marker-end', outer ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
     const label = (text, x, y, anchor) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; grid.appendChild(e); const w = e.getBoundingClientRect().width; e.style.left = (anchor === 'center' ? x - w / 2 : anchor === 'right' ? x - w : x) + 'px'; e.style.top = (y - 9) + 'px'; };
     const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
     line('M' + you.r + ' ' + (you.y + 28) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 14, 'center');
@@ -307,7 +307,7 @@ const flow = () => {
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
   const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
   svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
-  const line = (d, strong) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', strong ? '${P.flow}' : '${P.line}'); p.setAttribute('stroke-width', strong ? '2.6' : '1.8'); p.setAttribute('marker-end', strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
+  const line = (d, strong) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d.replace(/[0-9]+[.][0-9]+/g, (v) => Math.round(v))); p.setAttribute('fill', 'none'); p.setAttribute('stroke', strong ? '${P.flow}' : '${P.line}'); p.setAttribute('stroke-width', strong ? '2.6' : '1.8'); p.setAttribute('marker-end', strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
   const label = (text, x, y, anchor, turned) => { if (!text) return; const e = document.createElement('div'); e.className = 'label'; e.textContent = text; if (turned) e.style.cssText = 'writing-mode:vertical-rl;transform:rotate(180deg)'; grid.appendChild(e); const r = e.getBoundingClientRect(); e.style.left = (turned || anchor === 'center' ? x - r.width / 2 : x) + 'px'; e.style.top = (turned ? y - r.height / 2 : y - 9) + 'px'; };
   F.arrows.forEach((a) => {
     const s = box(a.from), t = box(a.to), strong = !!a.strong;
@@ -322,7 +322,7 @@ const flow = () => {
   const legend = F.legend ? `<div class="keys wrap">${F.legend.map((k) => `<div class="key">${k.tag ? actor(k.tag) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>` : '';
   const pills = F.pills ? `<div class="eyebrow">${esc(F.pills_title)}</div><div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>` : '';
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '34px 452px 92px 262px'};row-gap:74px}.grid.flow .band{margin-top:-42px}.grid.flow .band .tag{left:auto;right:14px;top:-22px;flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '30px 428px 90px 250px'};row-gap:74px}.grid.flow .band{margin-top:-42px}.grid.flow .band .tag{left:auto;right:14px;top:-22px;flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}</style></head><body><div class="figure">
 ${heading(part || F, F.intro)}
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg">${markers}</svg>
@@ -352,14 +352,14 @@ const catalogPicture = () => {
     + `<path d="M${b.x + 14} ${b.y + 3} H${b.x + b.w - 14}" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
     + `<circle cx="${b.x + 20}" cy="${b.y + 25}" r="12" fill="${M.quiet_fill}"/>`
     + text(b.x + 20, b.y + 30, 14, 700, M.quiet, String(b.n), 20, ` text-anchor="middle"${small}`)
-    + text(b.x + 38, b.y + 31, 16, 700, M.title, b.name, b.w - 44)
+    + text(b.x + 36, b.y + 31, 16, 700, M.title, b.name, b.w - 38)
     + b.lines.map((l, i) => text(b.x + 10, b.y + 57 + i * 19, 15, 400, M.text, l, b.w - 14)).join('');
   const chip = (c) => {
     const k = C[G[c.group]], mid = c.y + c.h / 2;
     return `<path d="M${c.x - 6} ${c.y - 4} V${mid} H${c.x}" fill="none" stroke="${C.arrow}" stroke-width="1.5"/>`
       + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${Math.min(c.h / 2, 14)}" fill="${M.tag}" stroke="${k}" stroke-width="1.6"/>`
       + sign(c.x + 14, mid, c.group)
-      + c.lines.map((l, i) => text(c.x + 28, mid + 5 + (i - (c.lines.length - 1) / 2) * 17, 15, 700, C.ink, l, c.w - 30)).join('');
+      + c.lines.map((l, i) => text(c.x + 28, mid + 5 + (i - (c.lines.length - 1) / 2) * 17, 14, 700, C.ink, l, c.w - 30, small)).join('');
   };
   const spine = F.skills.map((b) => {
     const mine = F.agents.filter((c) => c.skill === b.name);
@@ -371,7 +371,7 @@ const catalogPicture = () => {
     + text(K.x + 12, K.y + 46, 15, 400, M.text, F.legend.agents, K.w - 16)
     + groups.map((g, i) => sign(K.x + 22, K.y + 68 + i * 24, g) + text(K.x + 38, K.y + 73 + i * 24, 15, 700, M.title, g, K.w - 44)).join('')
     + `<path d="M${K.x + 14} ${K.y + 68 + groups.length * 24} h14" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
-    + text(K.x + 36, K.y + 73 + groups.length * 24, 15, 700, M.title, F.legend.lead, K.w - 40);
+    + text(K.x + 34, K.y + 73 + groups.length * 24, 15, 700, M.title, F.legend.lead, K.w - 34);
   const Q = F.guards;
   const guards = `<rect x="${Q.x}" y="${Q.y}" width="${Q.w}" height="${Q.h}" rx="${Q.h / 2}" fill="${M.tag}"/>`
     + text(Q.x + Q.w / 2, Q.y + Q.h / 2 + 5, 15, 700, C.soft, Q.text, Q.w - 24, ' text-anchor="middle"');
@@ -394,13 +394,13 @@ const board = !MOULD[F.layout] && F.layout !== 'catalog';
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext()).newPage();
-await page.setViewportSize({ width: 880, height: 800 });
+await page.setViewportSize({ width: 838, height: 800 });
 await page.setContent(HTML, { waitUntil: 'networkidle' });
 if (board) {
   // A board is as tall as its words: the mould's sky and sunrise are drawn behind it once the browser has laid it out.
   const tall = await page.evaluate(() => Math.ceil(document.querySelector('.figure').getBoundingClientRect().height));
   await page.evaluate((svg) => document.querySelector('.figure').insertAdjacentHTML('afterbegin', svg),
-    `<svg class="ground" width="880" height="${tall}" viewBox="0 0 880 ${tall}">${ground(C, 880, tall)}</svg>`);
+    `<svg class="ground" width="838" height="${tall}" viewBox="0 0 838 ${tall}">${ground(C, 838, tall)}</svg>`);
   await page.evaluate(FITS);
   await page.evaluate(SHADES);
   await page.evaluate(DRAW);
@@ -409,6 +409,11 @@ if (board) {
   const written = await page.evaluate(TO_SVG);
   await page.setContent(`<!doctype html><body style="margin:0">${written}`);
   await page.evaluate(STARFREE);
+  await page.evaluate(() => {
+    const off = [...document.querySelectorAll('rect,text')].filter((e) => e.closest('svg') === document.querySelector('svg')).flatMap((e) => ['x', 'y', 'width', 'height', 'font-size']
+      .filter((name) => e.hasAttribute(name) && !Number.isInteger(+e.getAttribute(name))).map((name) => `${name} ${e.getAttribute(name)}`));
+    if (off.length) throw new Error(`off the pixel grid: ${off.slice(0, 8).join(', ')}`);
+  });
 } else await page.evaluate(DRAW);
 // Written as it stands, without the widths the check read.
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.svg`);
