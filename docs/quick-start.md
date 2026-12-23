@@ -69,7 +69,7 @@ which. To see what a machine needs before anything is made, run its checks (each
 `gh auth status` and `doctor` can disagree about whether gh is signed in. `gh auth status` reports only the login gh has saved itself, so it can say there is none where the credential comes another way (a token in the environment, a proxy); `doctor` makes a real call, `gh api user`, the same one setup makes. When they disagree, go by `doctor`: if its call works, setup can use gh.
 
 When a line fails because python, git or gh is missing, `doctor --fix` installs just those with your system's package
-manager and, when gh is signed in but git lacks its credential helper, runs `gh auth setup-git`, after you Allow it at the prompt (it names each package and that command); a sign-in or a network fix stays yours to do.
+manager and, when gh is signed in, git lacks its credential helper and the fetch line does not pass, runs `gh auth setup-git`, after you Allow it at the prompt (it names each package and that command); a sign-in or a network fix stays yours to do.
 
 `<plugin-folder>` is where Claude Code installed the plugin; the session fills it in for you.
 
@@ -113,9 +113,10 @@ Strict mode needs Linux (see [Compatibility](compatibility.md)).
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
 
 - `gh auth login`, once, before the start: GitHub's own sign-in (the line at the top of this page).
-- Not `gh auth setup-git`: when gh is signed in and your git has no gh credential helper, `onboard.py doctor --fix`
-  runs it for you at one Allow prompt (it changes your git's credential helper, so you read it first); setup then
-  checks that the loop's own git reads the remote it makes, over https or, if only ssh works, over ssh.
+- Not `gh auth setup-git`: the loop's own git uses gh's sign-in for github.com by itself. Only when setup still cannot
+  fetch, `onboard.py doctor --fix` runs it for you at one Allow prompt (it changes your git's credential helper, so you
+  read it first); setup then checks that the loop's own git reads the remote it makes, over https or, if only ssh works,
+  over ssh.
 - The block of Chock guardrails at the repo level, only if you choose that answer (the recommended one is none to
   start): only a person changes what is enforced.
 - The two `/plugin` lines of step 1, which you type in Claude Code, not in a terminal.
