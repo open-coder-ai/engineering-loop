@@ -90,6 +90,10 @@ const CLEAR = `(() => {
   labels.forEach((label, i) => things.concat(labels.slice(i + 1)).forEach((e) => {
     if (meet(label.getBoundingClientRect(), e.getBoundingClientRect())) bad.push('label on something: ' + name(label) + ' / ' + name(e));
   }));
+  // a band's tag stands clear of every sign, card and line of the heading
+  document.querySelectorAll('.tag').forEach((tag) => document.querySelectorAll('.card,.actors,.intro').forEach((e) => {
+    if (meet(tag.getBoundingClientRect(), e.getBoundingClientRect())) bad.push('tag on something: ' + name(tag) + ' / ' + name(e));
+  }));
   document.querySelectorAll('.grid > svg > path').forEach((path) => {
     const at = path.ownerSVGElement.getBoundingClientRect(), long = path.getTotalLength();
     const end = path.getPointAtLength(long), back = path.getPointAtLength(long - 9);
@@ -111,6 +115,7 @@ body{margin:0;background:${SKY.top};color:${P.ink};font-family:${SANS}}
 .figure>.ground{position:absolute;left:0;top:0;z-index:0}
 .figure>:not(svg){position:relative;z-index:1}
 .heading{margin:0 8px 44px}
+.intro+*{margin:0}.heading:has(.intro){margin-bottom:76px}
 .brow{display:flex;align-items:center;gap:9px;font-size:15px;line-height:19px;color:${C.accent}}
 h1{margin:12px 0 0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.8px;white-space:nowrap}
 h1 .accent{color:${C.accent}}
@@ -295,7 +300,7 @@ const flow = () => {
     + chips(c)
     + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
   const at = (id) => shown.find((c) => c.id === id);
-  const bandOf = (b) => `<div class="band${b.you ? ' person' : ''}" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:${{ 2: '3/5', both: '1/5' }[b.col] || '1/3'}"><span class="tag">${esc(b.tag)}${b.skill ? `<span class="mono">${esc(b.skill)}</span>` : ''}</span></div>`;
+  const bandOf = (b) => `<div class="band${b.you ? ' person' : ''}" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:${{ 2: '4/5', both: '1/5' }[b.col] || '1/3'}"><span class="tag">${esc(b.tag)}${b.skill ? `<span class="mono">${esc(b.skill)}</span>` : ''}</span></div>`;
   const band = [W.intake_band, W.band, ...(W.bands || [])].filter((b) => b && ids.includes(b.from)).map(bandOf).join('');
   const DRAW = `(() => {
   const F = ${JSON.stringify({ arrows })};
@@ -306,7 +311,7 @@ const flow = () => {
   const label = (text, x, y, anchor, turned) => { if (!text) return; const e = document.createElement('div'); e.className = 'label'; e.textContent = text; if (turned) e.style.cssText = 'writing-mode:vertical-rl;transform:rotate(180deg)'; grid.appendChild(e); const r = e.getBoundingClientRect(); e.style.left = (turned || anchor === 'center' ? x - r.width / 2 : x) + 'px'; e.style.top = (turned ? y - r.height / 2 : y - 9) + 'px'; };
   F.arrows.forEach((a) => {
     const s = box(a.from), t = box(a.to), strong = !!a.strong;
-    if (a.dir === 'down') { line('M' + (s.x + 24) + ' ' + s.b + ' V' + t.y, strong); label(a.label, s.x + 36, Math.min((s.b + t.y) / 2, t.y - 46), 'left'); }
+    if (a.dir === 'down') { line('M' + (s.x + 24) + ' ' + s.b + ' V' + t.y, strong); label(a.label, s.x + 36, Math.min((s.b + t.y) / 2, t.y - 52), 'left'); }
     else if (a.dir === 'right') { const y = Math.min(Math.max(s.y + 30, t.y + 20), t.b - 14, s.b - 14); line('M' + s.r + ' ' + y + ' H' + t.x, strong); label(a.label, (s.r + t.x) / 2, y - 13, 'center'); }
     else if (a.dir === 'both') { line('M' + s.r + ' ' + (s.y + 30) + ' H' + t.x); label(a.label, (s.r + t.x) / 2, s.y + 16, 'center'); line('M' + t.x + ' ' + (s.y + 52) + ' H' + s.r); label(a.label2, (s.r + t.x) / 2, s.y + 67, 'center'); }
     else if (a.dir === 'back') { const x = s.x - (a.out || 17); line('M' + s.x + ' ' + (s.y + Math.min(s.h / 2, 60)) + ' H' + x + ' V' + (t.y + t.h / 2) + ' H' + t.x, true); label(a.label, x, (s.y + Math.min(s.h / 2, 60) + t.y + t.h / 2) / 2, 'center', true); }
@@ -317,7 +322,7 @@ const flow = () => {
   const legend = F.legend ? `<div class="keys wrap">${F.legend.map((k) => `<div class="key">${k.tag ? actor(k.tag) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>` : '';
   const pills = F.pills ? `<div class="eyebrow">${esc(F.pills_title)}</div><div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>` : '';
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '34px 452px 92px 262px'};row-gap:64px}.grid.flow .band{margin-top:-34px}.grid.flow .band .tag{left:auto;right:14px;top:-18px;flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '34px 452px 92px 262px'};row-gap:74px}.grid.flow .band{margin-top:-42px}.grid.flow .band .tag{left:auto;right:14px;top:-22px;flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}</style></head><body><div class="figure">
 ${heading(part || F, F.intro)}
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg">${markers}</svg>

@@ -8,12 +8,12 @@
   "picture": "d4c26461d1cb72ab4f2ccd90d2b2c01946bf836d3ef4afcb0d149e7d8e69fb10"
  },
  "engineering-loop": {
-  "source": "5d9fcc82a0f6660d2f8aa882951285e766a1a88d70622b51cb510e9528fef957",
+  "source": "570f305c9380daf739c6477c85a29d65a52f5bb898dde79437fd4f009f77ed13",
   "picture": "314df970684fe9541521d253de6ada0425664c61ddc42ab396c5db2c941c33ec"
  },
  "guardrails": {
-  "source": "c522de0fa7ee81744700b987d73a885a128fd491fb4c813c1531ee89e2f86ea2",
-  "picture": "5dbd82af7b96e0505ae6182608e667d86db3d8bee4d99c29847740d59f5c0b9e"
+  "source": "61a5eab5aa8e75819a4603310cf7e1a470f84d41c7d4c19bf3e6c41adb1616cd",
+  "picture": "ea8c3bed977bbda28978399c8f8ddc3e4e1bae07eb2a911350c606a5e05377fb"
  },
  "hero": {
   "source": "cc6c3b0b7a7e082386b388a7a6ac6befec873552ba0948abdceac799989bc291",
@@ -24,20 +24,20 @@
   "picture": "57bc24493df5827a65e7bbac4b274e8740e56a61e2aba7dbb80b862567e6344c"
  },
  "overview": {
-  "source": "88fcdbf3409fd7d76c22b1733750650603e265ef4a54d7666561dcdc09d1fdbf",
-  "picture": "553072d6cb2279039e02d3118d9f125cdee96bc4a601b9e9845348af94bef719"
+  "source": "cda790e3cca6f86429a70e70ed966edf91fd578b4dd094ffba11556d45f7292e",
+  "picture": "7907cdb851d8e00870842024ddd5cd9789c3de4c23bd7334c7cf07029ff97334"
  },
  "project-loop": {
-  "source": "8c3b8a910c2973de6c98d2dc80526fac0f4e247b29c79263914bc937e40f29cf",
-  "picture": "07f86bf3906786bed1e8fb85a8536e51777f7d97f8e3fb46d5197b00d5f31903"
+  "source": "54c15d5f8c1a17e005959256c7e19923d565c04590db898a0dc95796fe6cde3f",
+  "picture": "084326fa0f7c14c3f08cb7bdaedc00e97e39e7c3eafa8516f1035079b543fd46"
  },
  "project-loop-finish": {
-  "source": "aa2a4fb01792beeb7ce642f7f97b65763d40dea3eae779f5bb1ecc046d1c3835",
-  "picture": "a6aa640ead6facdb09674ab8ad51c545576a0204b3d24aa34034eadc5e114134"
+  "source": "4cd8e3035b5e437e7a3373cef3ee1b39d6a9ca5c824b225189088f0e3bd2ce2b",
+  "picture": "c7a4345e6a01bbdbc81d9ac135cbb4de9be114643122e9fb0ae23055dfdbdf30"
  },
  "project-loop-item": {
-  "source": "58a9f92aaacbe915298adfa9b1aeb263d532c7c3df2dc1a2032f233b61ca4ddc",
-  "picture": "4469b28c02411a56b82fc0b0f8b415e88f24fe6e7a3a796b65b3651d884dbef5"
+  "source": "462fbd0529c83f7a3129681102ce0b52f87ce95660fffd0d21c88287b3a34a03",
+  "picture": "827221842f37bde9a15f91ce7ed9cf494e56b72e6be93381a63200abeaeb3b71"
  },
  "small-task": {
   "source": "799854036da7a380b9ac42b66f7179ffcc2463f1d32b4cde55741d361659ea53",
