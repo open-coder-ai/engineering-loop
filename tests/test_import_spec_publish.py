@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from helpers import SYMLINKS, run_script, write
-from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, read
+from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, creating_call, read
 
 import import_spec_publish  # noqa: E402
 import import_spec_publish_text  # noqa: E402
@@ -22,11 +22,24 @@ def tree(folder):
             for root, _, names in os.walk(folder) for name in names}
 
 
-def creating_call():
-    """Return (owner, name) of the call that creates a file: os.open, or on Windows the held folder's open_file."""
-    if import_spec_publish_write.DIR_FD:
-        return import_spec_publish.os, "open"
-    return import_spec_publish_write.below, "open_file"
+class RecordingKernel(loop_paths_win.Kernel):
+    """The real Windows calls, noting what was opened and closed as the fake does."""
+
+    def __init__(self):
+        super().__init__()
+        self.opened, self.closed, self.held = [], [], {}
+
+    def create(self, path, access, share, disposition, flags):
+        """Open as the real call does, and note it."""
+        self.opened.append((path, access, share, disposition, flags))
+        handle = super().create(path, access, share, disposition, flags)
+        self.held[handle] = path
+        return handle
+
+    def close(self, handle):
+        """Close, and note which path it was."""
+        self.closed.append(self.held.get(handle))
+        super().close(handle)
 
 
 class Writes(Case):
@@ -207,7 +220,7 @@ class Place(Case):
         """The Windows calls on fakes: each folder is opened with no FILE_SHARE_DELETE, and the files are written."""
         out = os.path.join(self.tmp, "held")
         os.makedirs(out)
-        kernel = FakeKernel()
+        kernel = RecordingKernel() if os.name == "nt" else FakeKernel()  # the fakes are POSIX calls
         with mock.patch.object(import_spec_publish_write, "DIR_FD", False), \
                 mock.patch.object(import_spec_publish_write.below, "IMPL", loop_paths_win.Windows(kernel)):
             import_spec_publish_write.write_into(out, {"sp/one/feature.md": b"kept\n"})

@@ -14,6 +14,7 @@ from test_easy_start_intake import Folder
 from test_onboard_all_or_nothing import Base
 
 sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 import onboard_make  # noqa: E402
 import onboard_remote  # noqa: E402
 import preflight_commands  # noqa: E402
@@ -61,7 +62,7 @@ class RerunFinishesThePushes(Base):
         self.main(*BOTH, fail_push=[specs])
         code, said = self.main(*BOTH, fail_push=[specs])
         self.assertEqual(code, 1, said)
-        self.assertIn(f"git -C {specs} push -u origin HEAD", said)
+        self.assertIn(f"git -C {interpreter.path_word(specs)} push -u origin HEAD", said)
 
     def test_a_finished_setup_is_still_refused_and_changes_nothing(self):
         """The correct case: nothing waits for a push, so the rerun is the old refusal, not a second setup."""

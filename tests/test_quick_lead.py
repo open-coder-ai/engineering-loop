@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, exe_stand_in, run_script, stand_in, write
+from helpers import SCRIPTS, bashed, exe_stand_in, run_script, stand_in, write
 from quick_walk import AGENT, CODE, FEATURE, LIMIT, SKILLS, Walk, body_file, read
 import test_quick_path as pieces
 
@@ -84,7 +84,7 @@ class Run(Walk):
         body = read(body_file(create))
         self.assertIn("R1", body)
         self.assertIn("**pass**", body)
-        code, said = self.shell("python3 " + os.path.join(SCRIPTS, "loop_gate.py") + " check pr")
+        code, said = self.shell("python3 " + bashed(os.path.join(SCRIPTS, "loop_gate.py")) + " check pr")
         self.assertEqual(code, 0, said)
 
         out = self.run_line(create, "gh pr create")

@@ -128,7 +128,8 @@ class TheOneCommandRuns(unittest.TestCase):
         (line,) = self.readme_lines("onboard.py doctor")
         code, said = self.run_shown(line)
         self.assertEqual(code, 0, said)
-        self.assertEqual(len(re.findall(r"^doctor: pass: ", said, re.M)), 7, said)
+        lines = 8 if os.name == "nt" else 7  # Windows has one more: the shell the Bash tool needs
+        self.assertEqual(len(re.findall(r"^doctor: pass: ", said, re.M)), lines, said)
         self.assertEqual(os.listdir(self.project), [])
 
     def test_the_command_names_every_flag_the_setup_message_answers(self):

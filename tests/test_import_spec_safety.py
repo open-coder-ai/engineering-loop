@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from helpers import SYMLINKS, run_script, write
-from import_spec_helpers import Case, FIXTURES, SAMPLES, read
+from import_spec_helpers import Case, FIXTURES, SAMPLES, creating_call, read
 
 import import_spec_publish  # noqa: E402
 
@@ -114,17 +114,19 @@ class Whole(Case):
 
     def failing_creates(self, out, number, stage):
         """Publish with the number-th file created in out failing; return the paths it tried to create."""
-        real, calls = os.open, []
+        owner, call = creating_call()
+        real, calls, first = getattr(owner, call), [], 0 if owner is import_spec_publish.os else 1
 
-        def fail(path, flags, *args, **kwargs):
+        def fail(*args, **kwargs):
             """Fail the file creation that is number-th in out."""
+            path, flags = args[first:first + 2]
             if flags & os.O_EXCL and not str(path).endswith(".lock"):
                 calls.append(path)
                 if len(calls) == number:
                     raise OSError(28, "No space left on device", path)
-            return real(path, flags, *args, **kwargs)
+            return real(*args, **kwargs)
 
-        with mock.patch.object(import_spec_publish.os, "open", fail), self.assertRaises(SystemExit) as stopped:
+        with mock.patch.object(owner, call, fail), self.assertRaises(SystemExit) as stopped:
             import_spec_publish.publish(stage, out)
         self.assertEqual(stopped.exception.code, 2)
         return calls
