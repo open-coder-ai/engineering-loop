@@ -3,6 +3,8 @@
 Applies when a task changes how the project is built, tested, configured, packaged or deployed: CI workflows, build
 files, container files, deployment or infrastructure code, environment configuration.
 
+Source, read 2026-12-23: GitHub Docs on Actions (secure use; `pull_request_target`).
+
 ## Plan
 - Say what runs differently after the change, and where: every developer's machine, CI, production.
 - Give the way back and how long it takes.
@@ -25,6 +27,8 @@ files, container files, deployment or infrastructure code, environment configura
 - Flag: a floating tag or branch for something fetched; widened permissions; a check removed, skipped or made
   non-blocking; a secret or a real hostname in a file; a step that runs fetched code without verifying it.
 - Flag: a setting with no default and no failure message; a change that works only on the author's machine.
+- Flag: a stranger's text (title, body, branch) in `${{ }}` inside `run:`; via `env:`, quoted, passes.
+- Flag: `pull_request_target` or `workflow_run` with secrets or write access running a stranger's code or files; reading them as data passes.
 - Flag, as a warning and never a blocker: a run-once package runner (npx, npm exec, pnpm dlx, yarn dlx, bunx, uvx, uv tool run, pipx run) added to a CI or build file with no version or with the latest tag; a pinned version, or an npm package a lockfile holds, passes.
 
 ## Verify

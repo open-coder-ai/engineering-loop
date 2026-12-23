@@ -2,6 +2,8 @@
 
 Applies when a task adds, removes or changes the version of a library, tool, base image or external service.
 
+Source, read 2026-12-23: pip (`pip install`) and npm (scope) docs.
+
 ## Plan
 - Say why existing code or an existing dependency cannot do it.
 - Name the package exactly, its source, its licence, and when it was last released.
@@ -23,6 +25,7 @@ Applies when a task adds, removes or changes the version of a library, tool, bas
 - Flag: a name that is close to a well-known package but not it; a package with no releases for years or a single
   recent one; an install script that runs code; a licence the repo does not already accept.
 - Flag: a version range where the repo pins; a lockfile that does not match the manifest; a dependency added and not used.
+- Flag: a private package a public registry could answer (`--extra-index-url`; an unowned scope with no registry); a sole private index passes.
 
 ## Verify
 - Install from a clean state with the lockfile and record that it succeeds.
