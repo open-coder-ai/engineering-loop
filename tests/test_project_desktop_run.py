@@ -15,7 +15,7 @@ sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 
 AGENT_SHELL = {"CLAUDECODE": "1", "AI_AGENT": "claude-code", "CLAUDE_CODE_CHILD_SESSION": "1"}  # the Bash tool's
-SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr")  # SKILL.md and the step files beside it
+SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr")  # SKILL.md and its references
 
 
 class DesktopRun(test_project_run.ProjectHarness):
@@ -70,10 +70,11 @@ class DesktopRun(test_project_run.ProjectHarness):
 
     def test_the_skill_has_the_session_run_approve_then_lead_the_project_through_the_steps_and_finish(self):
         whole = []
-        for name in sorted(os.listdir(SKILL)):
-            if name.endswith(".md"):
-                with open(os.path.join(SKILL, name), encoding="utf-8") as handle:
-                    whole.append(handle.read())
+        for part in (SKILL, os.path.join(SKILL, "references")):
+            for name in sorted(os.listdir(part)):
+                if name.endswith(".md"):
+                    with open(os.path.join(part, name), encoding="utf-8") as handle:
+                        whole.append(handle.read())
         text = " ".join(" ".join(whole).split())
         self.assertNotIn("You do not run it", text)
         self.assertNotIn("You never run `approve`", text)

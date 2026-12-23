@@ -63,7 +63,7 @@ class AcceptCheckIsAPrompt(unittest.TestCase):
         self.assertFalse(any(person_step.LIVE.search(word) for word in full[0]))
 
     def test_the_accept_check_line_of_the_intake_skill_is_the_plain_form(self):
-        text = text_of("idea-to-pr/intake-lead.md")
+        text = text_of("idea-to-pr/references/lead.md")
         self.assertIn(f"python {PLUGIN_PATH}/preflight_accept.py accept-check {FULL} --check [N] --by [name] --reason [why]",
                       text)
         self.assertNotIn("CLAUDE_SKILL_DIR}/../../scripts/preflight_accept.py", text)
@@ -119,8 +119,9 @@ class TheFolderIsWrittenInFull(Layout2):
         self.assertEqual(code, 0, out + err)
 
     def test_the_intake_skill_writes_each_folder_in_full(self):
-        names = sorted(glob.glob(os.path.join(SKILLS, "idea-to-pr", "*.md")))
-        text = " ".join(text_of(f"idea-to-pr/{os.path.basename(path)}") for path in names)
+        folder = os.path.join(SKILLS, "idea-to-pr")
+        names = sorted(glob.glob(os.path.join(folder, "*.md")) + glob.glob(os.path.join(folder, "references", "*.md")))
+        text = " ".join(text_of("idea-to-pr/" + os.path.relpath(path, folder).replace(os.sep, "/")) for path in names)
         bad = []
         for words in spans(text):
             for index, word in enumerate(words):
@@ -170,7 +171,7 @@ class FinishText(unittest.TestCase):
     """S-I8: `finish` writes no record while a blocking close finding is open (tests/test_project_close_finish.py)."""
 
     def test_the_skill_says_what_finish_writes_and_when_it_writes_none(self):
-        text = text_of("idea-to-pr/finish.md")
+        text = text_of("idea-to-pr/references/finish.md")
         self.assertNotIn("the record is still written when the branch is green, so carry on and say so", text)
         self.assertIn("the record is written when the branch is green and no blocking close finding is open", text)
         self.assertIn("`finish: refused`", text)
@@ -182,7 +183,7 @@ class SpecsRemote(unittest.TestCase):
     name that step."""
 
     def test_the_skill_names_the_step_and_not_a_way_round_the_gate(self):
-        text = text_of("idea-to-pr/intake-features.md")
+        text = text_of("idea-to-pr/references/repository-features.md")
         self.assertNotIn("Give the specs repo a remote the same way the person's prompts go", text)
         self.assertNotIn("no command of the loop adds a remote to the specs repo", text)
         self.assertIn("`python [plugin scripts path]/specs_remote.py add [specs repo] [address]`", text)

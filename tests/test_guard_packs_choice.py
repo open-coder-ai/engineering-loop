@@ -273,7 +273,7 @@ class Intake(unittest.TestCase):
             return handle.read()
 
     def test_step_8_of_idea_to_pr_reads_both_files_and_writes_the_segment_on_the_guardrails_line(self):
-        text = " ".join(self.read("skills", "idea-to-pr", "intake-features.md").split())
+        text = " ".join(self.read("skills", "idea-to-pr", "references", "preflight.md").split())
         for word in ("guardrails/packs.json", "propose_when", "guardrails/prevent.json", "`· Packs:` segment",
                      "`Guardrails:` line", "confirms"):
             self.assertIn(word, text)
