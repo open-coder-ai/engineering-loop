@@ -40,6 +40,7 @@ test_lazy_fetch_direct
 test_lead_fix_3_skills
 test_model_choice
 test_person_step
+test_person_step_held
 test_preflight
 test_preflight_driver_real
 test_preflight_launch_probe
