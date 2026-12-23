@@ -76,6 +76,6 @@ Each task in the plan has a sizing block of facts.
   is warned of and does not stop the next start: the token limit counts the known tokens, and only the agent-run limit
   holds the rest. The loop never raises or removes a limit itself.
 - **Handoff.** When the tool reports this session's own token count and it passes the handoff threshold (150,000
-  tokens, unless the user names another), start no agent: write `progress.md` as the `.run/` rule (`specs-repo.md`) says (stage [stage]), commit the
+  tokens, unless the user names another), start no agent: write `progress.md` as the `.run/` rule says (stage [stage]), commit the
   specs repo, and report `handoff` to the user with what is done and what is left. A new session resumes it (`SKILL.md`, Resume).
   Where the tool reports no token count, do not guess one: the run summary says "unmeasured".

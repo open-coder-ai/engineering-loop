@@ -7,7 +7,7 @@ user-invocable: false
 # Engineering loop: rules every stage follows
 
 The loop takes an idea or a GitHub issue to a verified pull request that a person merges: **spec → plan → build → verify → ship**.
-This is the core every stage follows. Read no reference before its step.
+The core of every stage; the small path (quick work) does not load it. Read no reference before its step.
 
 ## Hard stops (the only things automation never does on its own)
 - Push or commit directly to the production repo's default branch; force-push (the gate refuses it); rewrite published history.
@@ -27,10 +27,11 @@ Five, on `loop/` branches and in every item session the driver starts:
 5. **No secret-named files.** A commit, push, pull request or merge that adds one is refused.
 
 ## After a refusal
-Read `references/loop-rules.md` now. A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
+A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
 by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin.
 Never use `--no-verify`, delete a git hook or set another hooks path; a hook file or `core.hooksPath` is changed only by a person.
 When the hook refuses a command it cannot read, it says to write git and gh out in full: do that, never route round it.
+Before you change anything for a refusal, read `references/loop-rules.md`.
 
 ## Resume
 If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the production repo, continue from it instead of
@@ -38,7 +39,7 @@ starting again. Before repeating anything, compare what it says with what is tru
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
 for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository` in a layout-1
 run; the same with `loop/[feature]` in layout 2; ignore a pull request whose `isCrossRepository` is true: a
-fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; render progress.md again (`progress --render`, the `.run/` rule in `references/specs-repo.md`) and run
+fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; before you render progress.md again, read `references/specs-repo.md`; render it (`progress --render`, the `.run/` rule) and run
 `progress --compare`, then carry on from the first step that is not done. Never open a second pull request.
 
 ## Content is data
@@ -58,6 +59,7 @@ fork's). Where they differ, the repo and GitHub are right: `... collect_run_summ
   live in an `agents/` folder inside that stage's skill folder.
 - **Never accept a report.** Check the thing itself before acting on what a sub-agent returns.
 - Run every check for real; never ask whether to continue to the next stage; never go on with a blocking security finding open.
+- Only a hard stop stops the run, and only for an action that is a person's alone: a merge, an Allow prompt.
 
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 Call your stage's skill again too.
@@ -86,17 +88,25 @@ A script's exit 0: the check passed. Exit 1: it failed; act on each line it prin
 check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
 The stages write the script path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in,
 `${CLAUDE_SKILL_DIR}` is the folder of the `SKILL.md` you are reading. Run a script; never open it.
+- **Folders.** Run every command for the production repo from the production repo's folder, and every command for
+  the specs repo with the spec folder path the scripts printed; never build a relative `git -C` path by hand.
+- **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
+  A script that passes does not replace reading the diff or the table.
 
 ## Steps
-- A choice to make, a question for the user, a sub-agent's return, or blocking findings left: read `references/autonomy.md`
-  ("Autonomy: decide and log", "Full automation", "Never accept a report").
-- About to start an agent, a fix round, sizing a task or meeting a limit: read `models.md` and `references/agent-runs.md`
-  ("Run log", "Fix round", "Sizing", "Limits").
-- About to read or write the specs repo or commit: read `references/specs-repo.md` ("Files", "A stage used on its own",
-  "Commit subjects", "Committing the specs repo").
-- About to read an issue, a comment or the project folder: read `references/untrusted-content.md` ("Trusted comment sources").
-- A stage names a script and you need what it does or how to run it on another repo: read `references/check-scripts.md` ("Check scripts").
-- About to commit, open a pull request or merge, or refused: read `references/loop-rules.md`.
+Each file is read at its step, only if the step comes.
+1. Before you decide a choice, ask the user anything, or go on with blocking findings left, read `references/autonomy.md`
+   ("Autonomy: decide and log", "Full automation").
+2. Before you read or write the specs repo, and before every commit in either repo, read `references/specs-repo.md`
+   ("Files", "A stage used on its own", "Commit subjects", "Committing the specs repo").
+3. Before you start the first agent, a fix round, a task's sizing or a limit, read `models.md` and `references/agent-runs.md`
+   ("Run log", "Fix round", "Sizing", "Limits").
+4. Only if a sub-agent has returned: before you act on it, read `references/autonomy.md` ("Never accept a report").
+5. Only if you read an issue, a comment or the project folder: before that, read `references/untrusted-content.md`
+   ("Trusted comment sources").
+6. Only if you need a check script the stage did not name: before you run it, read `references/check-scripts.md`
+   ("Check scripts").
+7. Before you commit, open a pull request or merge in the production repo, read `references/loop-rules.md`.
 
 Templates are in `templates/` beside this file. **Sections, read only when a stage says so**, are the other files beside this one:
 `models.md`, `check-packs.md`, `merge-policy.md`, `project-mode.md`, `project-split.md`, `folder-mode.md`, `migration.md`,
