@@ -5,6 +5,7 @@ each function body in the place of its calls; it is given only for a line in a s
 value unseen. holed() is the call with each substitution as one word: its text where that is plain from the line,
 else a word nothing settles, so that the words beside it are read as words of the same command.
 """
+import os
 import re
 
 import gate_heredoc
@@ -400,14 +401,18 @@ def written_out(command):
 
 
 def printed(inner):
-    """Return the words a substitution prints when the line alone says them (echo, printf %s, a path), else None."""
+    """Return the words a substitution prints where its own text says them (echo, printf %s, a named path), else
+    None."""
     words = inner.split()
     if words[:1] == ["echo"]:
         words = words[2:] if words[1:2] == ["-n"] else words[1:]
     elif words[:1] == ["printf"] and len(words) > 2 and re.fullmatch(r"""["']?%s(?:\\n)?["']?""", words[1]):
         words = words[2:]
     elif words[:1] in (["ls"], ["realpath"], ["readlink"]) and len(words) > 1:
+        itself = words[0] != "ls" or "-d" in words  # ls of a folder prints what it holds, not its name
         words = [word for word in words[1:] if not word.startswith("-")]
+        if not itself and not all(os.path.isabs(word) and os.path.isfile(word) for word in words):
+            return None
     else:
         return None
     plain = [word.strip("\"'") for word in words]
