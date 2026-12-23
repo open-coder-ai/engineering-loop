@@ -1,6 +1,7 @@
 """The small path's Windows faults, each proven on Linux by what stands in for Windows: a cp1252 console, a removal
 that is refused while another process reads the file, os.name read as `nt`, a path with a space. Only a native run can
 settle how Windows itself answers."""
+import contextlib
 import io
 import json
 import os
@@ -186,7 +187,10 @@ class Lookup(unittest.TestCase):
         self.plant(self.tools, PYTHON3)
         path = os.pathsep.join([".", self.tools])
         self.assertEqual(self.started(path), [os.path.join(self.tools, PYTHON3)])
-        with mock.patch.dict(os.environ, {"PATH": path}):
+        # Windows cannot execute the planted text file, so there the run of the one found is stood in for
+        runs = mock.patch.object(interpreter.subprocess, "run", return_value=mock.Mock(returncode=0)) \
+            if os.name == "nt" else contextlib.nullcontext()
+        with mock.patch.dict(os.environ, {"PATH": path}), runs:
             self.assertEqual(interpreter.command(), "python3")
 
     def test_the_python_already_running_is_not_started_again(self):
