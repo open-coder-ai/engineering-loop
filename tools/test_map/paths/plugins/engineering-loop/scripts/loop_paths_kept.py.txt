@@ -1,3 +1,4 @@
 test_figure
 test_gate_trial_refusals
+test_git_kept
 test_skill_commands
