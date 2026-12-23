@@ -16,7 +16,7 @@ case was run.
 | `changed-default` | make the default of --limit 20 instead of 10 | not quick |
 | `changed-output` | print the names separated by commas, not one per line | not quick |
 
-Each folder is the whole project of its case. `readme-real` is the project of the run that took the full path.
+Each folder is the whole project of its case. `readme-real` is the project of the run that took the full path (the title of its README was changed after the runs).
 
 `wrong-total` was meant as a plain wrong result, but an order total is money someone is charged, and the writer's
 high-risk rule names money. Its expected answer was the mistake: "not quick" is right, the rule stays, and `wrong-count`

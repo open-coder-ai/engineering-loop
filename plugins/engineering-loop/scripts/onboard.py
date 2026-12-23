@@ -123,7 +123,7 @@ def diagnose(args):
 def checked(args):
     """Return the plan for a run, or raise StepFailed when an answer is missing or refused."""
     models = {group: getattr(args, f"model_{group}") for group in check_settings.GROUPS}
-    needed, models, absent = onboard_quick.models_given(args, models, check_settings.GROUPS)
+    needed, models, absent = onboard_first.models_given(args, models, check_settings.GROUPS)
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
