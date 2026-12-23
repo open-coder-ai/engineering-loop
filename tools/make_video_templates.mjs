@@ -11,6 +11,9 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // frame at the bottom before it reaches a side.
 const sky = (C) => `<svg class="sky" width="1280" height="541" viewBox="0 0 1280 541">${ground(C, 1280, 576)}</svg>`;
 
+// Every scene keeps its mark this far under the top of the frame, and its last words above the sunrise.
+const ABOVE = 36, BELOW = 503;
+
 const css = (C) => {
   const M = C.mould;
   return `
@@ -18,34 +21,34 @@ const css = (C) => {
 html,body{width:1280px;height:541px;overflow:hidden;background:${C.sky.top};color:${C.ink};font-family:${SANS}}
 .mono{font-family:${MONO}}
 .sky{position:absolute;left:0;top:0}
-.scene{display:none;position:absolute;z-index:1;inset:0;padding:8px 96px 40px;align-items:center;justify-content:center}
+.scene{display:none;position:absolute;z-index:1;inset:0;padding:${ABOVE}px 96px ${541 - BELOW}px;align-items:center;justify-content:center}
 .scene.on{display:flex}
 .block{width:100%;max-width:1088px;text-align:left}
 .brow{display:flex;align-items:center;gap:12px;font-size:21px;color:${C.accent}}
-.head{font-size:34px;font-weight:700;letter-spacing:-.6px;line-height:1.2;margin-top:12px;max-width:1080px}
+.head{font-size:34px;font-weight:700;letter-spacing:-.6px;line-height:1.2;margin-top:8px;max-width:1080px}
 .fade{opacity:0;animation:in .6s ease forwards}
 .still .fade{opacity:1;animation:none}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .title h1{font-size:56px;font-weight:700;letter-spacing:-1.6px;line-height:1.1;margin-top:22px}
 .title h1 b{color:${C.accent}}
 .title p{font-size:25px;color:${M.lede};margin-top:18px}
-.card{margin-top:22px;width:100%;border:2px solid ${M.card};border-radius:17px;background:${M.card};color:${M.title};
- padding:18px 36px 20px;box-shadow:0 10px 28px ${M.shade}73}
+.card{margin-top:14px;width:100%;border:2px solid ${M.card};border-radius:17px;background:${M.card};color:${M.title};
+ padding:12px 36px 14px;box-shadow:0 10px 28px ${M.shade}73}
 .card.person{background:${M.you_fill};border-color:${C.accent}}
-.card .label{font-size:20px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${M.quiet};margin-bottom:8px}
+.card .label{font-size:20px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${M.quiet};margin-bottom:6px}
 .card.person .label{color:${M.you_ink}}
-.card .line{font-size:22px;line-height:1.35}
+.card .line{font-size:22px;line-height:1.25}
 .flow{display:flex;align-items:center;gap:14px;margin-top:32px}
 .node{flex:1;text-align:center;padding:30px 18px;border:2px solid ${M.card};border-radius:17px;background:${M.card};
  color:${M.title};font-size:23px;font-weight:700;white-space:nowrap;box-shadow:0 10px 28px ${M.shade}73}
 .node.person{background:${M.you_fill};border-color:${C.accent};color:${M.you_ink}}
 .arrow{font-size:28px;color:${C.flow}}
-.term{margin-top:22px;width:100%;border:2px solid ${C.edge};border-radius:17px;background:${C.deep};overflow:hidden}
-.bar{display:flex;align-items:center;gap:12px;padding:9px 18px;background:${C.raised};color:${C.soft};font-size:20px}
+.term{margin-top:14px;width:100%;border:2px solid ${C.edge};border-radius:17px;background:${C.deep};overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:6px 18px;background:${C.raised};color:${C.soft};font-size:20px}
 .bar i{width:11px;height:11px;border-radius:50%;background:${C.muted};display:inline-block}
-.body{padding:16px 32px 18px;font-size:21px;line-height:1.34;white-space:pre-wrap;word-break:break-word;min-height:150px}
+.body{padding:12px 32px 14px;font-size:21px;line-height:1.25;white-space:pre-wrap;word-break:break-word;min-height:150px}
 .cmd{color:${C.ink}}.cmd b{color:${C.ok}}.out{color:${C.soft};margin-top:10px}
-.note{font-size:21px;color:${C.soft};margin-top:14px}
+.note{font-size:21px;color:${C.soft};margin-top:10px}
 .list{margin-top:28px;display:flex;flex-direction:column;gap:20px}
 .item{display:flex;align-items:center;gap:18px;font-size:24px}
 .tick{width:34px;height:34px;border-radius:9px;background:${C.ok};color:${C.on_accent};font-size:22px;
@@ -100,10 +103,10 @@ export function buildHtml(scenes, C) {
     { ...s, eyebrow: line(s, scenes[0]) }, C)}</div></section>`).join('');
   const script = `window.show=(i)=>{document.querySelectorAll('.scene').forEach((e,k)=>{e.classList.remove('on');` +
     `if(k===i){void e.offsetWidth;e.classList.add('on');if(i===0)e.classList.add('still')}})};` +
-    // the recorder checks each scene: no words under the sunrise, none cut at the sides
+    // the recorder checks each scene: room above the mark, no words under the sunrise, none cut at the sides
     `window.fits=()=>[...document.querySelectorAll('.scene')].flatMap((e,k)=>{e.classList.add('on');` +
     `const b=e.querySelector('.block').getBoundingClientRect();if(k)e.classList.remove('on');` +
-    `return b.top<0||b.bottom>503||b.right>1272?['scene '+k+' is '+Math.round(b.top)+'..'+Math.round(b.bottom)]:[]})`;
+    `return b.top<${ABOVE}||b.bottom>${BELOW}||b.right>1272?['scene '+k+' is '+Math.round(b.top)+'..'+Math.round(b.bottom)]:[]})`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css(C)}</style></head><body>${sky(C)}${html}` +
     `<script>${script}</script></body></html>`;
 }

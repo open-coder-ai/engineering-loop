@@ -193,6 +193,14 @@ class VideoTests(unittest.TestCase):
                 if len(name) > 2:
                     self.assertNotIn(name, value, key)
 
+    def test_the_kit_refuses_a_scene_whose_mark_is_near_the_top_of_the_frame(self):
+        with open(os.path.join(ROOT, "tools", "make_video_templates.mjs"), encoding="utf-8") as handle:
+            kit = handle.read()
+        self.assertIn("const ABOVE = 36, BELOW = 503;", kit)
+        self.assertIn("b.top<${ABOVE}||b.bottom>${BELOW}", kit)
+        with open(os.path.join(ROOT, "tools", "make_videos.mjs"), encoding="utf-8") as handle:
+            self.assertIn("window.fits()", handle.read())
+
     def test_each_video_is_at_most_45_seconds(self):
         for name in names():
             with open(os.path.join(VIDEOS, "src", f"{name}.json"), encoding="utf-8") as handle:
