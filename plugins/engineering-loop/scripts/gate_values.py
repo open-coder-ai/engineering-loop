@@ -188,7 +188,9 @@ class Line:
             return stop + 1
         found = re.compile(rf"\$(?:({NAME})|\{{({NAME}|[1-9])\}}|([1-9]))").match(text, at)
         if found:
-            parts.append(("use", (found.group(0), found.group(1) or found.group(2) or found.group(3))))
+            if found.group(2) is None and text[found.end():found.end() + 1] in (":", "["):
+                raise Unread  # zsh changes or indexes the value there: $A:h, $A[1]
+            parts.append(("use", found.group(1) or found.group(2) or found.group(3)))
             return found.end()
         if text[at + 1:at + 2] in ("", " ", "\t", "\n", '"', "/", "?", "$", "!"):
             parts.append(("quoted", text[at:at + 2] if text[at + 1:at + 2] in ("?", "$", "!") else "$"))
@@ -223,7 +225,7 @@ class Run:
         shown, value = "", ""
         for kind, part in parts:
             if kind == "use":
-                written, name = part
+                name = part
                 if name.isdigit():
                     if params is None or int(name) > len(params):
                         raise Unread
@@ -233,7 +235,7 @@ class Run:
                     if known is None:
                         self.open.add(name)
                 unread = name.isdigit() or name in self.derived
-                shown += known if known is not None and unread else written
+                shown += known if known is not None and unread else f"${{{name}}}"
                 value = None if known is None or value is None else value + known
                 continue
             if kind == "sub" and params is not None and re.search(r"\$\{?[1-9@*#]", part):
@@ -314,7 +316,7 @@ class Run:
                         raise Unread
                     self.call(program, [value for _, value in filled[1:]], sep, piped)
                     if redirects:
-                        self.emit(sep, ": " + " ".join(redirects))
+                        self.emit(";", ": " + " ".join(redirects))  # whatever the body returned
                     continue
                 if program == "local" and params is not None and not (pairs or redirects or piped):
                     for parts in rest[1:]:
@@ -372,7 +374,8 @@ class Run:
                 del self.values[key]
 
     def emit(self, sep, text, heredoc=""):
-        """Add one written-out command."""
+        """Add one written-out command; : stands for one that leaves no word."""
+        text = text or ":"
         joint = {"&&": " && ", "|": " | "}.get(sep, "\n") if self.out else ""
         if heredoc:
             text += "\n" + heredoc.rstrip("\n")
@@ -387,7 +390,8 @@ def written_out(command):
     from another variable or from a function's argument) written in where it is used; else None.
 
     Every use of a name the line assigns is settled, or nothing is given: the gate takes each literal assignment it
-    meets as the value, a conditional one too.
+    meets as the value, a conditional one too. A body is written where it is called even after &&, and a call's
+    redirection as `: > file` behind it: the text may run more than bash does, never less.
     """
     if len(command) > LIMIT or "=" not in command and "()" not in command.replace(" ", ""):
         return None
