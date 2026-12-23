@@ -6,8 +6,7 @@ argument-hint: "[feature] [--pr-only]"
 
 # Engineering loop: ship
 
-Ship pushes a verified branch, opens the pull request, watches CI, has the whole change reviewed for security and hands
-it to a person. Not for an unverified branch: run the verify stage first.
+Ship a verified branch to a person. Not for an unverified one: run the verify stage first.
 
 ## Musts of this stage
 
@@ -38,12 +37,12 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 
 ## Steps
 
-A `references/` file that a step names is opened with your file-reading tool when you reach that step, before anything
-else the step says. Saying you will read it is not reading it.
-`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
+Open a `references/` file a step names with your file-reading tool when you reach that step, before anything else in it:
+saying you will read it is not reading it.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
-Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run-log.md` and `run-log-ship.md` beside it; `gate-layers.md` only when a gate call refuses and its own text does not name the fix (search the file for the refusal's first words; never read it whole), and
-`project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. Nothing is added to the production repo here.
+Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run-log.md` and `run-log-ship.md` beside it, and
+`project-mode.md` when the spec folder holds an `item.json`. If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else. You are the orchestrator agent. Nothing is added to the production repo here.
 
 1. **Run summary.** Record that this stage ran:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
@@ -74,10 +73,10 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Before you look for or open the pull request, read `references/pull-request.md`.
 4. **Watch CI** for the head you pushed, in the background, never in one foreground call: a foreground command is ended
-   near 10 minutes (print mode) or at the shell tool's own ceiling, and CI can run longer. In Claude Code start the
+   near 10 minutes (print mode) or at the shell's ceiling. In Claude Code start the
    Monitor tool, with a 30-minute timeout, on
    `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
-   (`[N]` the pull request number; it prints once, when no check is pending); elsewhere run that command as a
+   (`[N]` the pull request number; prints once, when none is pending); elsewhere run that command as a
    background command and read its output every few minutes, or with no background command make one short
    `gh pr checks [N]` call every few minutes (exit 0: all passed, 1: one failed, 8: still pending). When CI never ran
    (no workflow, a billing block, no check reported), the CI line and your report say `CI: not run`, never passing or
@@ -85,8 +84,7 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
    person with what is pending. Only if a check failed: before you act on it, read `references/ci-failure.md`.
    **After every push in this step, step 5 included, watch CI again
    for the new head as above**; the three-round limit counts the rounds of both. At most three rounds.
-   **While the pull request is open** (standalone runs only; an item or the project's final pull request opens none
-   here, so project mode is unchanged), do these before step 5 and again whenever a push is next:
+   **While the pull request is open** (standalone runs only), do these before step 5 and again whenever a push is next:
    - **Before every push.** (a) Before any `git fetch` in this step, run `git rev-parse origin/loop/[nnn]-[slug]`
      (layout 1 only, until P8 migrates it; in a split: `git rev-parse origin/loop/[feature]`) and keep that value as the expected remote head. Before each push, compare `git ls-remote origin loop/[nnn]-[slug]`
      with the kept value (layout 1 only; in a split: `git ls-remote origin loop/[feature]`); if they differ, stop and report, and never force. Update the kept value only after your own
@@ -112,12 +110,12 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
    fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then
    verify, push, watch CI for the new head (step 4) and review the new whole diff, and run a close review for the new head), or stop and report it.
 6. **Hand over.** Record `merge policy: pr-only (only a person merges into the default branch)` in progress.md's
-   Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after the last push, and
+   Merge policy field and in the run summary. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` once more, after the last push, and
    fix what it refuses: the pull request you hand over must carry a record for its current commit, and the CI line
    names the run you watched for that head (never one from an earlier push). Then leave the
    pull request open and green and tell the user that only a person merges it. Do not try to change the line.
 7. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
    the settings file allows it.
-8. **End of the run**, handed over as an open pull request. Before you write the summary again, keep the log or delete
+8. **End of the run**, as an open pull request. Before you write the summary again, keep the log or delete
    `.run/`, read `references/end-of-run.md`.
 9. Report as the `engineering-loop:run` skill says.

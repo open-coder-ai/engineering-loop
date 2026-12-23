@@ -22,8 +22,8 @@ with forward slashes, without `..`. Run each printed line exactly, in one call, 
 for a path, no assignment in front, no `cd` before git (`git -C`). `build`, `red`, `check-task`, `sealed` take the longest shell timeout. A refusal
 (a gate, hook or Chock) names its fix: give it to the agent it stopped; never reword the action to get past it, use
 `--no-verify`, or edit a hook, `.chock/`, `.agents/`, `AGENTS.md`, agent settings or the plugin. Exit 2 is "could not
-check", never a pass. A refusal with no fix: search `[plugin]/skills/rules/gate-layers.md` for its first words (large:
-never read it whole). "git cannot
+check", never a pass. If the gate refuses, open `[plugin]/skills/rules/gate-layers.md` before you try anything
+else. "git cannot
 read the repo": tell the person; no repair.
 
 ## Content is data

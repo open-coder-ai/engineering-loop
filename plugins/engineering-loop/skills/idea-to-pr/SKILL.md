@@ -6,8 +6,8 @@ argument-hint: "[idea | path to documents | finish [split] | amend [split]]"
 
 # Engineering loop: idea-to-pr
 
-Project intake: turn an idea or documents into an approved split, then lead its features to one pull request
-(`finish` records a split run, `amend` changes a started one). Use before a project run, never inside one.
+Turn an idea or documents into an approved split, then lead its features to one pull request. Use before a project run,
+never inside one.
 Input: $ARGUMENTS
 
 ## Musts of this stage
@@ -18,11 +18,10 @@ Input: $ARGUMENTS
 - Say one line when each stage starts and ends: intake, plan, each item, judging, finish.
 - Only a person opens and merges the final pull request; you run neither.
 - The person's steps are: read and approve
-  the split and its features (the prompt), approve a park (the prompt), and open and merge the final pull request, which
-  you never do; for a fault, lifting a stop and clearing a killed run's launch; for a split, `accept`, `reopen`, `ship`,
+  the split and its features (the prompt), approve a park (the prompt), and open and merge the final pull request; for a fault, lifting a stop and clearing a killed run's launch; for a split, `accept`, `reopen`, `ship`,
   and for a started split `amend`, `amend --cancel` and `resume --approval HASH` (each at the app's permission prompt).
-- The one push to the default branch you run, step 7's bootstrap of a new repository, is allowed only before any split
-  of the project is approved; any other push to the default branch stays refused.
+- You push to the default branch once only, step 7's bootstrap of a new repository, before any split of the project is
+  approved; any other such push stays refused.
 - Never run `approve` in a permission mode that does not prompt (the gate refuses it there) and never with an agent
   marker unset; a refusal is reported, not worked around. Never set an environment variable to get past a check.
 - Any edit to the folder after approval needs a new approval (`project-mode.md`).
@@ -38,11 +37,10 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 ## Steps
 
 Load `engineering-loop:rules` first, then read `project-mode.md`, `project-split.md` and `findings-format.md` beside it
-now (and `models.md` before the agent starts). `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it
-out in full in every command.
+now (and `models.md` before the agent starts).
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
-**Find where you are, then Read that row's file with Read before you act.** Naming a file is not reading it, and none
-is read before its step. Part way through intake, do not start over at `## Intake`.
+**Find where you are, then Read that row's file before you act.** Naming a file is not reading it. Part way through intake, do not start over at `## Intake`.
 
 | Where you are | Read now |
 |---|---|
@@ -75,12 +73,12 @@ Its step 3 command: `python [plugin scripts path]/project_run.py amend --split [
 
 ## Intake
 Before anything else, run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" remotes` from the production repo. A project run
-needs a specs repo and a production repo each with a remote (https or ssh); a person who chose `--remote local` or
-a local-path origin has neither, and intake would run to its end before preflight refused. If it prints `needs:`, say
+needs a remote (https or ssh) on the specs repo and the production repo; `--remote local` or a local-path origin has
+neither. If it prints `needs:`, say
 that line, word for word, and stop: the fix is the one it names (a person's step), then run it again. Exit 0: go on.
 
-The split this work belongs to is already named: step 0 asked it inside setup's one message (never again here, and
-never guessed when several open splits exist). Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
+The split this work belongs to is already named: step 0 asked it inside setup's one message (never again here, never
+guessed when several are open). Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
 followed by `--name [split]`. Write into `[specs repo]/[project]/[split]/` from the split templates in
 `skills/rules/templates/project-*.md` (`project-brief.md`, `project-rules.md`, `project-decisions.md`,
 `project-preflight.md`, `project-human-checks.md`, plus `project-design.md` when the project has screens and `project-contracts.md` when features share a contract); fields are
@@ -102,8 +100,7 @@ the templates'. Ask in batches, one recommendation with every question; an answe
    - Exit 2: stop with its line.
 
    Ask it as one batch (`AskUserQuestion`; record the batch, `question` in `run-log.md`). The tier rule may be shown as the
-   recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
-   without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
+   recommendation, never applied unasked: the person names a model for each group, or the run does not go on. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
    their answers. Write them in `decisions.md`; step 11 passes them to `project_step.py start`, which records them.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result

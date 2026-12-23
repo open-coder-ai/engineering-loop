@@ -37,7 +37,7 @@ Input: $ARGUMENTS
   `references/stops.md`.
 - In a split: never put two features through one
   session, never start a second `run` of a feature while its claim is live, never touch another feature's folder or
-  checkout, and run nothing else in the production or specs repo while a `run` is going, except the overlap check's `git fetch origin` below (it changes no branch or file the run reads; whether it can collide with a fetch of the run's own is unmeasured).
+  checkout, and run nothing else in the production or specs repo while a `run` is going, except `project_step.py tip` (step 2; it takes the project lock) and the overlap check's `git fetch origin` below (it changes no branch or file the run reads; whether it can collide with a fetch of the run's own is unmeasured).
 - Do not ask the person "verify?", "push?" or to click a card: the driver verifies and pushes each feature, and the
   person's prompts are the steps listed above. Only the approval of the split or plan and the merge into the
   production main are the person's.
@@ -46,7 +46,7 @@ Input: $ARGUMENTS
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
 Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it.
-`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 Layout 2 (a project folder with a `.layout` file) is what this skill leads: a split `[project]/[split]` holding one
 folder per feature, each run by its name. A layout-1 folder (`[project]/project/`, items `W00N`) is led the same way:

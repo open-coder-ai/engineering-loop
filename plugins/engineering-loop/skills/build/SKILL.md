@@ -190,7 +190,7 @@ builder and reviewer agents included).
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
-a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`; the refusal's own text names its fix, so use it first, and only when it does not, search `gate-layers.md` (112 KB: never read it whole) for the refusal's first words and read that entry in "The three layers". Its text goes
+a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`; the refusal's own text names its fix, so use it first. If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else. Its text goes
 to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Never commit with hooks skipped. Every one is recorded with
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 

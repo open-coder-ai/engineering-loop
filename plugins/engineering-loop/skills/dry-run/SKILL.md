@@ -41,7 +41,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 you go on; files you had read are gone too.
 
 ## Steps
-In a file under `references/`, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command, with the script's path in double quotes.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 Only if one of these fits what was asked (a plain dry run goes straight to step 1):
 - Before you run `start`, if the person named a case or a flag or asks which cases there are, read

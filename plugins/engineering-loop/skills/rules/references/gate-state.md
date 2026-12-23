@@ -8,6 +8,7 @@ Why: these files are the record the gate and the driver trust, or they configure
   source. A person accepts a hand edit with `python [plugin scripts path]/project_run.py accept --repo <repo>`.
 - **"loop settings"** (the saved links, the loop's home, grants, records, `loop_paths.py set` while a project exists):
   leave them; do not run git in the loop's home, and do not link to it. A person changes them.
+- **"is given another meaning in this line"** (a function, an alias, `PATH`): run the read in a call of its own.
 - **"account git config"**: the person's own git config is theirs. Writing `user.name` or `user.email` passes.
 - **"protected record: this command names ... and also holds"**: read the record in a command of its own (`cat`,
   `ls`, `stat`, git's log), with no remover, writer, loop or variable on the same line.

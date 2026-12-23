@@ -41,7 +41,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
 
 ## The gate
 `loop_gate.py` checks them (the calls are in the rules `SKILL.md`, "The gate"). The gate runs in three layers,
-each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read the entry it names, never the whole file). These five
+each with a limit (if the gate refuses, open `gate-layers.md` before you try anything else). These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
 enforces the verification record yet: that is why a person's merge is the control.
 

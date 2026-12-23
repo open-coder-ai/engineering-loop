@@ -5,29 +5,35 @@ import glob
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
-import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+from helpers import SCRIPTS  # also sets the suite's own HOME and git config
+
+sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
+import person_step  # noqa: E402
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop")
 SKILLS = os.path.join(PLUGIN, "skills")
 SHIPPED = frozenset(os.listdir(os.path.join(PLUGIN, "scripts")))
-SKILL_BYTES, REFERENCE_BYTES, GATE_PART_BYTES, CONTENTS_OVER_LINES = 12000, 12000, 40000, 100
-DEFINITION = ("`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command, "
-              "with the script's path in double quotes.")
+# SKILL_BYTES: what surely comes back whole after a shortened conversation, at the dearest ratio of tokens measured
+SKILL_BYTES, REFERENCE_BYTES, GATE_PART_BYTES, CONTENTS_OVER_LINES = 11200, 12000, 40000, 100
+DEFINITION = ("`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path "
+              "out in full, in double quotes.")
 # (the reference, the file it names): why naming it sends nobody on to a second file for the same step
-ALLOWED_SEND_ON = {
-    ("setup/references/settings.md", "models.md"): "says where the rule on the line stands; writing the file needs no read",
-}
+ALLOWED_SEND_ON = {}
+# a file of the person's project that has the name of a reference: naming it names the project's file
+PROJECT_FILES = {"preflight.md"}
 # files that may hold the variable's name, never a path built on it: why
-ALLOWED_VARIABLE_NAME = {"rules/gate-layers.md": "says which variables the gate fills; it gives no command"}
+ALLOWED_VARIABLE_NAME = {}
 # skills still over the size limit, not yet split; a name that no longer is over it fails the test below
-NOT_YET_SPLIT = {"build", "idea-to-pr", "import-spec", "project-lead", "rules", "ship", "verify"}
+NOT_YET_SPLIT = {"build", "verify"}
 
 GATE = re.compile(r"\b(before|if|when)\b", re.IGNORECASE)
 HINT = re.compile(r"\bsee also\b|\bfor details\b|\bmore in\b", re.IGNORECASE)
 CONTENTS = re.compile(r"^(#{1,3} +|\*\*)?Contents\b", re.MULTILINE)
-CALL = re.compile(r"(?:\bpython3?|(?<![\w.])\.\.\.)\s+(?:-B\s+)?(?!\[plugin scripts path\]/\w+\.py)"
+CALL = re.compile(r"(?:\bpython3?|(?<![\w.])\.\.\.)\s+(?:-B\s+)?(?!\"?\[plugin scripts path\]/\w+\.py)"
                   r"(?:[\"']?\[[^\]\n]*\])?[\"']?[^\s`\"']*?\b(\w+\.py)")
 
 
@@ -41,7 +47,8 @@ def sentences(text):
     """Return the sentences of a Markdown text, a list item, heading or table row never joined to the one before."""
     found = []
     for block in re.split(r"\n\s*\n|\n(?=\s*(?:[-*|#]|\d+[a-z]?\. ))", text):
-        found += re.split(r"(?<=[.!?])\s+", " ".join(block.split()))
+        row = block.lstrip().startswith("|")  # a row is one piece, whatever dots its cells hold
+        found += [" ".join(block.split())] if row else re.split(r"(?<=[.!?])\s+", " ".join(block.split()))
     return found
 
 
@@ -59,7 +66,6 @@ def problems(root, not_yet_split=frozenset()):
              for path in glob.glob(os.path.join(root, "**", "*.md"), recursive=True)}
     references = {name for name in every if "/references/" in name}
     beside_rules = {name for name in every if re.fullmatch(r"rules/[^/]+\.md", name)} - {"rules/SKILL.md"}
-    targets = {name.rsplit("/", 1)[1] for name in references | beside_rules}
     for name, text in sorted(every.items()):
         skill, base = name.split("/")[0], name.rsplit("/", 1)[1]
         size = len(text.encode("utf-8"))
@@ -84,9 +90,14 @@ def problems(root, not_yet_split=frozenset()):
             found.append(f"{name}: {size} bytes, over {limit}")
         if len(text.splitlines()) > CONTENTS_OVER_LINES and not CONTENTS.search("\n".join(text.splitlines()[:20])):
             found.append(f"{name}: over {CONTENTS_OVER_LINES} lines and no contents list on top")
-        for other in sorted(targets - {base}):
-            if re.search(r"(?<![\w-])" + re.escape(other) + r"(?![\w-])", text) and (name, other) not in ALLOWED_SEND_ON:
-                found.append(f"{name}: sends on to {other}")
+        for other in sorted(references - {name}):
+            owner, far = other.split("/")[0], other.rsplit("/", 1)[1]
+            # by its path from anywhere; by its bare name from a file of the same skill
+            named = re.search(r"(?<![\w-])references/" + re.escape(far) + r"(?![\w-])", text) or (
+                owner == skill and far not in PROJECT_FILES
+                and re.search(r"(?<![\w/-])" + re.escape(far) + r"(?![\w-])", text))
+            if named and (name, far) not in ALLOWED_SEND_ON:
+                found.append(f"{name}: sends on to {far}")
     for skill in sorted({name.split("/")[0] for name in references}):
         count = " ".join(every.get(f"{skill}/SKILL.md", "").split()).count(DEFINITION)
         if count != 1:
@@ -140,11 +151,16 @@ class Attacks(unittest.TestCase):
         step = self.index("1. Before you fix, read `references/fix.md`.\n2. Before you ship, read `references/ship.md`.")
         self.one("sends on to ship.md", s__SKILL_md=step, s__references__ship_md="# Ship\n",
                  s__references__fix_md=self.FIX + "Then read `ship.md`.\n")
-        self.one("sends on to models.md", rules__models_md="# Models\n",
-                 s__references__fix_md=self.FIX + "Then read `models.md`.\n")
+        self.one("sends on to autonomy.md", rules__SKILL_md=f"# R\n\n{DEFINITION}\n\nIf stuck, read `references/autonomy.md`.\n",
+                 rules__references__autonomy_md="# A\n",
+                 s__references__fix_md=self.FIX + "Then read the rules skill's `references/autonomy.md`.\n")
+        # the person's preflight.md has the name of a reference: the bare name is the project's file
+        step = self.index("1. Before you fix, read `references/fix.md`.\n2. Before a run, read `references/preflight.md`.")
+        self.assertEqual(self.folder(s__SKILL_md=step, s__references__preflight_md="# P\n",
+                                     s__references__fix_md=self.FIX + "Read the split's `preflight.md`.\n"), [])
 
     def test_the_sizes_and_the_contents_list(self):
-        self.one("over 12000", s__SKILL_md=self.INDEX + "x" * 12000)
+        self.one("over 11200", s__SKILL_md=self.INDEX + "x" * 11200)
         self.one("over 12000", s__references__fix_md=self.FIX + "é" * 6000)
         self.one("no contents list", s__references__fix_md=self.FIX + "line\n" * 100)
         self.assertEqual(self.folder(s__references__fix_md="# Fix\n## Contents\n" + "line\n" * 100), [])
@@ -166,7 +182,7 @@ class Attacks(unittest.TestCase):
         step = "1. Before you fix, read `references/fix.md`."
         self.one("0 times", s__SKILL_md=f"# S\n\n## Steps\n{step}\n")
         self.one("2 times", s__SKILL_md=self.index(step) + DEFINITION + "\n")
-        self.one("0 times", s__SKILL_md=self.index(step).replace(", with the script's path in double quotes", ""))
+        self.one("0 times", s__SKILL_md=self.index(step).replace(", in double quotes", ""))
 
 
 class TheShippedSkills(unittest.TestCase):
@@ -185,6 +201,52 @@ class TheShippedSkills(unittest.TestCase):
             self.assertIn(other, read(os.path.join(SKILLS, name)), name)
         for name in ALLOWED_VARIABLE_NAME:
             self.assertIn("CLAUDE_SKILL_DIR", read(os.path.join(SKILLS, name)), name)
+
+
+def code_steps():
+    """Return (script, command, flag or "") for every person's step the gate's code holds."""
+    found = set()
+    for script, commands in person_step.STEPS.items():
+        for command in commands:
+            flags = person_step.FLAGGED_FOR.get((script, command), person_step.FLAGGED.get(command))
+            found |= {(script, command, flag) for flag in flags or ("",)}
+    return found
+
+
+def listed_steps(text):
+    """Return the same triples for the list of gate-person.md: a script's name, then the commands it covers."""
+    paragraph = " ".join(text.split("The steps:", 1)[1].split("\n\n", 1)[0].split())
+    found, script = set(), None
+    for span in re.findall(r"`([^`]+)`", paragraph):
+        words = span.split()
+        if words[0].endswith(".py"):
+            script, words = words[0], words[1:]
+        if not words:
+            continue
+        flags = person_step.FLAGGED_FOR.get((script, words[0]), person_step.FLAGGED.get(words[0]))
+        flag = next((word for word in words[1:] if word in (flags or ())), "")
+        found.add((script, words[0], flag))
+    return found
+
+
+class PersonSteps(unittest.TestCase):
+    """The list an agent reads after a refusal is the gate's, and a full path in quotes is read as the step it is."""
+
+    def test_the_list_in_gate_person_equals_the_list_of_the_gate_in_both_directions(self):
+        listed = listed_steps(read(os.path.join(SKILLS, "rules", "references", "gate-person.md")))
+        self.assertEqual(sorted(code_steps() - listed), [], "the gate asks for these and the list leaves them out")
+        self.assertEqual(sorted(listed - code_steps()), [], "the list names these and the gate has no such step")
+
+    def test_a_full_path_in_quotes_with_a_space_is_a_persons_step_on_posix_and_windows(self):
+        shapes = ("/home/a b/plugin/skills/run/../../scripts/", "C:/Users/A B/plugin/scripts/",
+                  "C:\\Users\\A B\\plugin\\skills\\run\\..\\..\\scripts\\")
+        work = tempfile.gettempdir()
+        for script, command, flag in sorted(code_steps()):
+            words = f"--state s {command} p" if script == "folder_backend.py" else f"{command} {flag} p"
+            for shape in shapes:
+                line = f'python "{shape}{script}" {words}'
+                with self.subTest(line):
+                    self.assertTrue(any(person_step.step_of(tokens) for tokens, _, _ in loop_gate.programs(line, work)))
 
 
 if __name__ == "__main__":

@@ -22,14 +22,14 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 <!-- never:end -->
 
 **Only a person**
-- **Merges into the default branch.** Merge policy: pr-only. Always, for a new settings file: the loop stops at an
-  open, verified pull request. Do not write auto, and do not offer it: only a person merges into the default branch,
-  whatever the line says. An existing settings file keeps what it says.
+- **Merges into the default branch.** Merge policy: pr-only, always, for a new settings file: the loop stops at an
+  open, verified pull request. Never write or offer auto. An existing file keeps what it says; only a person merges
+  whatever it says.
 - **Changes what is enforced** (Chock). You never push Chock. Do not unset the agent marker to get round a refusal.
   What you may run: `chock status`, `chock check`, `chock doctor` and `chock sync --check`. Arming a clone is the
   person's; an item session never does it.
-- **Runs the Chock repo block**: the one block a person types in their own terminal in the whole first run, because only
-  a person changes what is enforced and no permission prompt carries it. The person runs the block when they choose; the loop does not wait for it and never runs it for them.
+- **Runs the Chock repo block**: the one block a person types in their own terminal in the whole first run, when they
+  choose; no permission prompt carries it. The loop never waits for it or runs it.
 - **Allows `onboard.py doctor --fix`** at the app's permission prompt (step 0).
 - **Sets the git identity** (step 6). Never set `user.name` or `user.email` yourself, never commit with an identity
   passed on the command line.
@@ -45,36 +45,31 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 - Never search the disk for a folder. Never work round a failure by hand and never leave a half-made folder.
 
 **Asked once**
-- Step 0 asks **one message** of questions (item 2), and nothing else before it. The split is asked there and never
-  again.
-- On the reference path each of these is asked once: `git init` or folder mode, the specs repo, the sensitive paths,
-  the Chock level, the git hooks.
+- Step 0 asks **one message** of questions (item 2), nothing before it.
+- Reference path, once each: `git init` or folder mode, the specs repo, the sensitive paths, the Chock level, the git
+  hooks.
 
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
-In a file under `references/`, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command, with the script's path in double quotes.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 ## 0. One step (the default path)
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. Exit 2: print its line to the person word for word and stop. Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
    Before you act on a failed machine check, or when the person finds that gh's own sign-in report and `doctor`
    disagree, read `references/doctor.md`.
-   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes nothing and runs nothing: it reads
+   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" detect`. It makes and runs nothing: it reads
    the repo's own files for the test and lint commands, the default branch, the remote and CI, prints the permissions
-   the loop will ask for (show them to the person in those words before the questions), and ends with the one short
-   message of what is left to ask. That message includes the person's yes to run the detected test and lint commands
+   the loop will ask for (show them in those words before the questions), and ends with a short message
+   of what is left to ask. That message includes the person's yes to run the detected test and lint commands
    once (never run before the yes). Everything else is written as a documented
    default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
    conventional commit subjects, 80 agent runs, a cap of 5000000 tokens, a local
-   specs repo). Ask only what that last line names (always the four models: they are never defaulted, and `models.md`
-   names none to suggest), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
-   `detect`, to see the result). The questions below are the full list for a case `detect` does not cover (a specs
-   remote, the project repo, Chock, git hooks, the split name).
-2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
-   `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
-   is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
-   repository with no remote, only as the labelled offline choice (no GitHub at all), good for one direct run, because
-   a project run later needs a remote; a clone whose remote is a path or `file://` is not an answer: the loop's own git
-   cannot read it);
+   specs repo). Ask only what that last line names (always the four models, never defaulted), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
+   `detect`, to see the result). Item 2 is the full list, for a case `detect` does not cover.
+2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (as `status`'s
+   `remote:` line allows: with gh signed in, recommend **a private GitHub repo `<owner>/<project>-specs` made with gh**;
+   else a clone with an ssh remote; `--remote local`, no remote, only as the labelled offline choice, good for one direct
+   run: a project run needs a remote; a clone whose remote is a path or `file://` is no answer);
    whether to make the project's own private GitHub repo `<owner>/<project>` from the folder (the one `project remote:`
    line of `status` says what is possible; **recommended: yes when gh is signed in**; a folder that already has an
    origin keeps it, and that question is left out);
@@ -83,8 +78,8 @@ In a file under `references/`, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/.
    budget per run, its default shown (80 agent runs, a cap of 5000000 tokens); Chock guardrails (recommended: none to start, or
    repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
    not a git repository, `git init` (recommended: yes); and, only when `idea-to-pr` started setup (a project intake),
-   which split this work belongs to, with `release-1` as the recommended answer (the rule is `idea-to-pr` step 0:
-   it is asked here and never again; `run` has no split and leaves the question out).
+   which split this work belongs to, with `release-1` as the recommended answer (`idea-to-pr` step 0; never asked again;
+   `run` has no split and leaves it out).
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
    `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
@@ -92,17 +87,16 @@ In a file under `references/`, `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/.
    first commit when the folder has none, and the push; a file that looks like a secret stops it before anything is
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
-   prints the one fix: an ssh remote, for a path remote `--remote local` (the specs repo's) or another origin (the project's), or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
-   that the loop's own git reads when it reads it, and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
-   person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
+   prints the one fix: an ssh remote, for a path remote `--remote local` (the specs repo's) or another origin (the project's), or `doctor --fix` at its Allow prompt; the last lines say whether a new GitHub remote is https
+   or ssh), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
+   person its message and what to do (for example their `user.name` and `user.email`), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
    person which push is left, then either run the command the message names for each or run it again with the same answers and it finishes the push (it makes nothing twice).
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
-   unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
-   who edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
+   unit, integration, end-to-end, lint, run locally, CI): that line is for you: the person edits nothing. With `--first-run` the lines `detect` found are already written, so only a line still marked `[to detect]` is left: read the repo and fill it in the settings file (before that, read `references/settings.md`; step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: before you give the block in step 4, read `references/chock.md`. Then report as step 6 says and go back to the stage that called you,
-   with no further question: the person's next message is the first intake question.
+   with no further question.
 
 ## Reference path: a case the script does not take
 `--new`, a template, folder mode, a specs repo the person clones from a remote, an existing settings file, a specs folder
@@ -125,8 +119,8 @@ that work.
 Before you check a level or offer one (at most once), read `guardrails.md` (rules skill) and `references/chock.md`.
 
 ## 5. Git hooks (recommended; only with the person's yes)
-Only if the hooks are not installed: before you show or install them, read `gate-layers.md` (rules skill, the gate's
-known limits) and `references/git-hooks.md`.
+Only if the hooks are not installed: before you show or install them, read `references/gate-hooks.md` (rules skill) and
+`references/git-hooks.md`.
 
 ## 6. Commit and report
 **Identity first.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" identity` in the production repo.

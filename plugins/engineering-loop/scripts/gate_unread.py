@@ -11,7 +11,7 @@ from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutio
 ITEM_SESSION = "ENGINEERING_LOOP_ITEM_SESSION"
 SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
 REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see, or puts a reader's output "
-           "where the gate's rules look (gate-layers.md lists what is read). Write the command out without it: run "
+           "where the gate's rules look (docs/gate-layers.md lists what is read). Write the command out without it: run "
            "the inner command first, as its own call, and put its output into this one as plain text; a commit "
            "message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
            "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")

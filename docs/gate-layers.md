@@ -1004,6 +1004,12 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `remote.*.receivepack`, `protocol.*.allow`, a credential helper) is refused in a known repo.
   While the saved links (`repos.json`) cannot be read, a write to a file named like the loop's state is refused by its
   name, since the gate cannot tell whose it is.
+  A reader of the plugin's own files is no longer one when the line gives its name another meaning (a function, an
+  alias, `hash`, or anything but absolute folders in front of `$PATH`); git given a program to run is not one, nor is
+  awk that hands a `-v` value on. Still not seen: a sourced file may redefine a reader; `git diff --output=FILE` or
+  `git log --output=FILE` writes the file; `rg --pre` and `sort --compress-program` run a program on it; a remover
+  inside a here-document that a shell reads; paths piped to awk's `system()`; a name or a command built from a
+  variable.
 
 ### gh lookups, branches, pushes and commits
 
