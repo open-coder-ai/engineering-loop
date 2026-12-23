@@ -16,7 +16,10 @@ def step(name, marker):
     """Return the skill's guard scan step as one line of text."""
     text = read(os.path.join(SKILLS, name, "SKILL.md"))
     start = text.index(marker)
-    return " ".join(re.split(r"\n\d+[a-z]?\. \*\*", text[start:], maxsplit=1)[0].split())
+    found = " ".join(re.split(r"\n\d+[a-z]?\. \*\*", text[start:], maxsplit=1)[0].split())
+    if "`guard-scan.md`" in found:  # verify's step names the file that holds it
+        found = " ".join(read(os.path.join(SKILLS, name, "guard-scan.md")).split())
+    return found
 
 
 def sentences(text):

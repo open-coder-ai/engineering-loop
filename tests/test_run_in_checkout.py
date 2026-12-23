@@ -58,7 +58,7 @@ class StrictRules(unittest.TestCase):
             self.assertFalse(headless.allowed(command, self.rules), command)
 
     def test_the_skill_and_the_verifier_say_to_use_it_and_not_cd_or_env(self):
-        for parts in (("skills", "verify", "SKILL.md"), ("skills", "verify", "agents", "verifier-agent.md")):
+        for parts in (("skills", "verify", "verifier-run.md"), ("skills", "verify", "agents", "verifier-agent.md")):
             text = " ".join(headless.read(*parts).split())
             self.assertIn("run_in_checkout.py", text, parts)
             self.assertIn("never `cd` or `env`", text, parts)
