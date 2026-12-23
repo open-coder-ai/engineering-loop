@@ -13,7 +13,7 @@ import unittest
 from helpers import SCRIPTS
 from test_loop_gate_blind_spots import Blind
 
-SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md")
+SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "finish.md")
 VALUES = {"N": "5", "owner/repo": "o/r", "project branch": "project/demo", "owner": "o", "repo": "r"}
 READS = ("gh pr view 5 --repo o/r --json state,mergedAt", "gh pr view 5 -R o/r --json state,mergedAt",
          "gh pr view 5 --json state,mergedAt", "gh pr view 5 --repo o/r --json state --jq .state",

@@ -225,7 +225,7 @@ def relative(path):
 def instruction_files():
     """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
     files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
+             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "project-lead", "*.md")))
     return sorted(set(files))
 
 

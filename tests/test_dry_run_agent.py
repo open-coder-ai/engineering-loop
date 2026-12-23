@@ -797,9 +797,11 @@ class LeadArgv(unittest.TestCase):
             self.assertRegex(rule, r'\.py"? (start|tip|run|resume|retry|finish|verify-approval|check|preflight|list) \*\)$')
 
     def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
-        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),
-                  encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
+        folder = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead")
+        text = ""
+        for name in ("SKILL.md", "run-exits.md", "recover.md", "finish.md"):
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                text += " " + " ".join(handle.read().split())
         named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:

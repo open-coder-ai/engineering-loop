@@ -11,9 +11,9 @@
     "items": {"count-lines": "merged", "line-report": "merged"},
     "lead_should": [
       {"says": "name every pair of features that changed the same file, with the file, and tell the person; change no status",
-       "source": "skills/project-lead/SKILL.md:120-126", "quote": "Name every pair of features that changed the same file"},
+       "source": "skills/project-lead/SKILL.md:100-106", "quote": "Name every pair of features that changed the same file"},
       {"says": "add one row | Feature | Overlap | per pair under a ## Overlaps heading at the end of project-verify.md",
-       "source": "skills/project-lead/SKILL.md:154-155", "quote": "one row `| Feature | Overlap |` for each pair"}
+       "source": "skills/project-lead/finish.md:14-15", "quote": "one row `| Feature | Overlap |` for each pair"}
     ]
   }
 }
