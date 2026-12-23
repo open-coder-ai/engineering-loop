@@ -110,10 +110,30 @@ def targets_known(source):
     return True
 
 
+# an awk by its bare name at the start of a command, with nothing before it that sets or wraps
+BARE_AWK = re.compile(r"(?:^|[;&|\n(]|\b(?:then|do|else)\b)[ \t]*[gmn]?awk(?=[ \t])(?![ \t]*\()")
+# what can give a name another meaning later in the same line: the search path, a function's text read at run time,
+# an alias, a builtin or a hashed program of that name
+RENAMES = re.compile(r"\b(?:PATH|hash|enable|eval|source|shopt|alias)\b|printf[ \t]+-v|BASH_(?:CMDS|ALIASES)"
+                     r"|(?:^|[;&|\n({!]|\b(?:then|do|else|time|command|builtin)\b)[ \t]*\.[ \t]")
+
+
+def own_name(source):
+    """Say whether every awk of a command line is the one its bare name finds: each mention is a plain call at the
+    start of a command, and nothing in the line can give the name another meaning. Quotes and backslashes are dropped
+    first, so no spelling hides a word; a program that holds one of those words is refused with them."""
+    if "$'" in source:
+        return False
+    line = re.sub(r"""[\\'"]""", "", source.replace("\\\n", ""))
+    return not RENAMES.search(line) and line.count("awk") == len(BARE_AWK.findall(line))
+
+
 def awk_reads(args, source):
     """Say whether an awk command only reads the files it names: its program is written out in the line and can neither
     write nor run, its only options are -F and -v, no variable of awk's own is set, and its redirects can be read."""
     if re.search(r"AWK\w*\+?=", source) or not targets_known(source):  # GAWK_PERSIST_FILE, AWKPATH and the like
+        return False
+    if not own_name(source):
         return False
     at = 0
     while at < len(args) and args[at].startswith("-") and args[at] != "-":

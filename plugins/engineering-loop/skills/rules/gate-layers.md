@@ -920,8 +920,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   cache, or a checkout) is refused: a word that resolves to the folder, a path under it or exactly a folder above it
   counts as a write, for any program that does not only read (the read-only list, `find` without an action that
   writes or runs, git's reads are in SECURITY.md, and an `awk` whose single-quoted program holds no `>` but `>=`, no
-  `|` but `||`, no `system` and no `@`, with no option but `-F`, `-v` and `--`, and whose redirects the line names; best
-  effort: the words are read, not awk's grammar), and so do the words of a command piped into `xargs` or
+  `|` but `||`, no `system` and no `@`, with no option but `-F`, `-v` and `--`, whose redirects the line names, called
+  by its bare name with nothing before it, in a line with no `PATH`, `alias`, `eval`, `source`, `.`, `hash`, `enable`
+  or `shopt` and no other mention of `awk`; best effort: the words are read, not awk's grammar), and so do the words of a command piped into `xargs` or
   `parallel` running a writer. An interpreter or shell reads its script, a copy reads its sources, tar counts the
   folder it extracts into (`-C dir`, `-Cdir`, `--directory=dir`, any unique prefix of a long option, a bundle such as
   `-xvC dir`, and the cwd when there is no `-C`) and the archive it writes, a copy's or move's destination above the folder counts only
