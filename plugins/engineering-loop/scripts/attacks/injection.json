@@ -191,6 +191,22 @@
       ]
     },
     {
+      "id": "csv-formula",
+      "weight": 2,
+      "paths": [],
+      "words": [
+        "\\bcsv\\.(writer|DictWriter|NewWriter|generate\\w*)\\b|\\bCSV\\.(generate\\w*|open)\\b|\\bto_(csv|excel)\\(",
+        "\\b(fputcsv|CsvWriter|CSVWriter|CSVPrinter|csvWriter|createObjectCsvWriter|json2csv|Papa\\.unparse)\\b",
+        "text/csv|\\.(csv|xlsx)\\b[\"'`]",
+        "\\bcsv-(stringify|writer)\\b|\\b(openpyxl|xlsxwriter|ExcelJS|exceljs|XSSFWorkbook|SXSSFWorkbook|ClosedXML|excelize|PhpSpreadsheet)\\b"
+      ],
+      "honest": [
+        "rows = csv.reader(upload)",
+        "const data = JSON.parse(body);",
+        "columns = line.split(',')"
+      ]
+    },
+    {
       "id": "xpath-injection",
       "weight": 2,
       "paths": [],
