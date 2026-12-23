@@ -100,6 +100,73 @@ def mode_and_blob_at(repo, revision, name):
     return found
 
 
+NAMES_CHARS = 8000  # the names one git call is given: Windows ends a command line at 32,767 characters
+
+
+def chunks(names):
+    """Yield the names in runs that fit on one command line."""
+    run, used = [], 0
+    for name in names:
+        if run and used + len(name) > NAMES_CHARS:
+            yield run
+            run, used = [], 0
+        run.append(name)
+        used += len(name) + 3
+    if run:
+        yield run
+
+
+def blob_digests(repo, blobs):
+    """Return {blob id: sha256 of its bytes} read by one cat-file --batch; a blob it does not answer for is left out."""
+    ids = list(dict.fromkeys(blobs))
+    if not ids:
+        return {}
+    read = git_run(repo, ["cat-file", "--batch"], input="".join(f"{blob}\n" for blob in ids).encode())
+    found, at = {}, 0
+    for blob in ids if read.returncode == 0 else ():
+        end = read.stdout.find(b"\n", at)
+        fields = read.stdout[at:end].split()
+        if end < 0 or len(fields) != 3 or fields[1] != b"blob":
+            break
+        size = int(fields[2])
+        found[blob] = hashlib.sha256(read.stdout[end + 1:end + 1 + size]).hexdigest()
+        at = end + size + 2
+    return found
+
+
+def listed(repo, args, names, fits):
+    """Return {name: (mode, blob id)} of the names one listing command shows; `fits` reads an entry's fields.
+
+    A name the listing does not show under that very spelling is left out: the caller asks for it alone."""
+    found = {}
+    for run in chunks(names):
+        result = git_run(repo, [*args, "--", *run], flags=["--literal-pathspecs"])
+        for entry in result.stdout.split(b"\0") if result.returncode == 0 else ():
+            fields, _, path = entry.partition(b"\t")
+            name, held = path.decode("utf-8", "surrogateescape"), fits(fields.split())
+            if held and name in run:
+                found[name] = held
+    return found
+
+
+def digests_at(repo, revision, names):
+    """Return {name: digest_at(repo, revision, name)} with one ls-tree and one cat-file --batch for all of them."""
+    held = listed(repo, ["ls-tree", "-z", "--end-of-options", revision], names,
+                  lambda f: (f[0].decode(), f[2].decode()) if len(f) == 3 else None)
+    read = blob_digests(repo, [blob for mode, blob in held.values() if mode in REGULAR_MODES])
+    return {name: read[held[name][1]] if name in held and held[name][1] in read and held[name][0] in REGULAR_MODES
+            else digest_at(repo, revision, name) for name in names}
+
+
+def digests_staged(repo, names):
+    """Return {name: digest_staged(repo, name)} with one ls-files and one cat-file --batch for all of them."""
+    held = listed(repo, ["ls-files", "-s", "-z"], names,
+                  lambda f: (f[0].decode(), f[1].decode()) if len(f) == 3 and f[2] == b"0" else None)
+    read = blob_digests(repo, [blob for mode, blob in held.values() if mode in REGULAR_MODES])
+    return {name: read[held[name][1]] if name in held and held[name][1] in read and held[name][0] in REGULAR_MODES
+            else digest_staged(repo, name) for name in names}
+
+
 def digest_staged(repo, name):
     """Return the sha256 of a regular file as the index holds it, or None when it has none there (a link is none)."""
     result = git_run(repo, ["ls-files", "-s", "-z", "--", name], flags=["--literal-pathspecs"])

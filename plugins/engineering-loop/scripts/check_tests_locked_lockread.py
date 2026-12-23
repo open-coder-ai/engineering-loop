@@ -3,7 +3,7 @@ import os
 from loop_md import read_text, tracked_at
 from check_tests_locked_approved import approved_changes, approved_drops, entries_of, hashes_held, starts_elsewhere
 from check_tests_locked_files import GitFailed, HistoryUnreadable, UnreadableLock, regular_in_tree
-from check_tests_locked_git import digest_at, digest_staged, digests, git_run
+from check_tests_locked_git import digests, digests_at, digests_staged, git_run
 from check_tests_locked_history import committed_locks, history_for
 from check_tests_locked_parse import (LOCK, InvalidLock, item_of, load_lock, lock_path, locked_files, parse_lock,
                                       project_dir_of)
@@ -21,12 +21,12 @@ def lock_problems(repo, spec_dir, head=None, raw=False, staged=False):
     """
     files = locked_files(load_lock(spec_dir))
     found = {}
-    current = {} if head or staged and not raw else digests(repo, files, raw)
+    if head:
+        current = digests_at(repo, head, list(files))
+    else:
+        current = digests_staged(repo, list(files)) if staged and not raw else digests(repo, files, raw)
     for name, value in files.items():
-        if head:
-            now = digest_at(repo, head, name)
-        else:
-            now = digest_staged(repo, name) if staged and not raw else current[name]
+        now = current[name]
         if raw and now is None and regular_in_tree(repo, name):
             raise loop_paths.CannotCheck(f"{name} is a regular file that cannot be read, so it was not checked")
         if now is None:
