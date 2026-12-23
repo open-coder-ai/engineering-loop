@@ -82,8 +82,8 @@ def settled(tokens, variables, env=None):
 
 
 def git_bash_words(tokens):
-    """Return a command's words as git_bash_word reads each, but an awk or sed program stays as it is: in awk '/d/' it is
-    a pattern, no path."""
+    """Return a command's words as git_bash_word reads each, but an awk or sed program stays as written: the /d/ of
+    awk '/d/' is a pattern, no path."""
     patterned = tokens and program_name(tokens[0]) in ("awk", "gawk", "mawk", "nawk", "sed")
     text = script_word(tokens) if patterned else None
     return [token if at == text else git_bash_word(token) for at, token in enumerate(tokens)]
