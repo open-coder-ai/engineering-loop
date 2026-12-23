@@ -324,7 +324,7 @@
       "new": "run no `gh` command, do not ask the merge policy;"
      },
      {
-      "file": "skills/setup/SKILL.md",
+      "file": "skills/setup/reference.md",
       "old": "Git keeps the guards that read commits, merges and pushes: the gate's refusals to push or merge into the default branch, the git hooks of step 5, and the tests lock that a commit records.",
       "new": "Git keeps the guards that read commits, merges and pushes, and the tests lock that a commit records."
      },
@@ -474,7 +474,7 @@
       "new": "."
      },
      {
-      "file": "skills/setup/SKILL.md",
+      "file": "skills/setup/git-hooks.md",
       "old": "`--no-verify` skips them, and an agent that can write files can delete them or set another hooks path.",
       "new": ""
      },
@@ -509,7 +509,7 @@
       "new": ""
      },
      {
-      "file": "skills/setup/SKILL.md",
+      "file": "skills/setup/git-hooks.md",
       "old": "Do not delete or edit it.",
       "new": ""
      },
