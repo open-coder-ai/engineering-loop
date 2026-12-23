@@ -111,7 +111,9 @@ def judge_words(words, cfg, depth):
             cfg.base = None  # where it goes cannot be read: relative writes after it are refused
         elif cfg.in_git(target):
             return "write-outside-root", "a shell inside .git/ would write git's config with a plain file name"
-        elif cfg.track_cd and os.path.isdir(cfg.resolve(target)):
+        elif cfg.track_cd and (os.path.isdir(cfg.resolve(target))
+                               # Windows: Git Bash has folders such as /etc that are at no such path for Python
+                               or (os.name == "nt" and target.startswith("/"))):
             cfg.base = cfg.resolve(target)
         return None
     if (cfg.base is None or not cfg.inside(cfg.base)) and cmd not in OUTSIDE_OK:

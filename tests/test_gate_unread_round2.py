@@ -1,4 +1,5 @@
 """Security round 2 on G1: here-strings, for loops, inherited shadows, unread refs, and shells fed from stdin."""
+import os
 import unittest
 
 import test_gate_unread_item as item
@@ -119,7 +120,9 @@ class ScriptWords(round1.ItemRefs):
             self.assertIn(CANNOT, self.hook(command, cwd=self.plain) or "", command)
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.person), command)
             self.assertIn(CANNOT, self.hook(command, env=self.person) or "", command)
-        self.assertIsNone(self.hook("""trap 'rm -f "$tmp"' EXIT"""))
+        self.assertIsNone(self.hook("""trap 'rm -f "$scratch"' EXIT"""))
+        if os.name != "nt":  # Windows names have no case: $tmp reads as TMP, which holds this test's loop home
+            self.assertIsNone(self.hook("""trap 'rm -f "$tmp"' EXIT"""))
 
 
 if __name__ == "__main__":

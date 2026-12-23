@@ -153,6 +153,14 @@ class MockScan(HTMLParser):
         self.note("holds a declaration the parser could not read")
 
 
+def to_unclosed_comment(text):
+    """Return the text up to its first comment that is never closed. Python before 3.12.11 reads such openers one by
+    one, in time that grows with the square of their number. A mock with one is refused all the same (MOCK_COMMENT)."""
+    last = max(text.rfind("-->"), text.rfind("--!>"))
+    start = text.find("<!--", max(last - 1, 0))  # an opener is closed by a closer from its third character on
+    return text if start < 0 else text[:start]
+
+
 def mock_problems(text, siblings):
     """Return what a mock holds that is refused: a script or frame, an event handler, or an address outside the folder.
 
@@ -162,7 +170,7 @@ def mock_problems(text, siblings):
     if any(not MOCK_COMMENT.match(text, each.start()) for each in re.finditer(r"<!--", text)):
         scan.note("holds a comment that browsers and the parser may read differently")
     try:
-        scan.feed(text)
+        scan.feed(to_unclosed_comment(text))
         scan.close()
     except Exception:  # the parser cannot make sense of it: refuse, never pass
         return ["cannot be read as HTML"]

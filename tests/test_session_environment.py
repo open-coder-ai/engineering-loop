@@ -2,14 +2,13 @@
 import io
 import json
 import os
-import shlex
 import shutil
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODELS, PY, SCRIPTS
+from helpers import MODELS, SCRIPTS, script_command
 from test_project_run import preflight
 
 sys.path.insert(0, SCRIPTS)
@@ -32,7 +31,10 @@ class SessionEnvironment(unittest.TestCase):
         """Run one session through run_session() and return the environment the stub printed."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        command = f"{PY} -c {shlex.quote(dump)} __PROMPT__ __MODE__"
+        stub = os.path.join(tmp, "dump.py")  # a file: -c code holding quotes is no Windows command word
+        with open(stub, "w", encoding="utf-8") as handle:
+            handle.write(dump)
+        command = f"{script_command(stub)} __PROMPT__ __MODE__"
         ctx = {"agent": agent, "commands": ["git status"], "production": tmp, "sessions_dir": os.path.join(tmp, "s"),
                "specs": tmp, "agent_command": command, "status": os.path.join(tmp, "status.json"),
                "status_md": os.path.join(tmp, "status.md"),

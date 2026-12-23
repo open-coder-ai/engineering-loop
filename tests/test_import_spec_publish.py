@@ -9,6 +9,9 @@ from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case
 
 import import_spec_publish  # noqa: E402
 import import_spec_publish_text  # noqa: E402
+import import_spec_publish_write  # noqa: E402
+import loop_paths_win  # noqa: E402
+from win_fakes import FakeKernel  # noqa: E402
 
 MINE = "# a person's own brief, written while the import ran\n"
 
@@ -167,22 +170,26 @@ class Place(Case):
         os.remove(os.path.join(stage, "split.md"))
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        real, swapped, escaped = os.open, [], []
+        # the call that creates a file: os.open below a descriptor, or on Windows the held folder's open_file
+        owner, call = ((import_spec_publish.os, "open") if import_spec_publish_write.DIR_FD
+                       else (import_spec_publish_write.below, "open_file"))
+        real, swapped, escaped = getattr(owner, call), [], []
 
-        def swapping(path, flags, *args, **kwargs):
-            """Just before the first feature file is created, swap every feature folder for a link out of the repo."""
-            if str(path).endswith("feature.md") and not swapped:
+        def swapping(*args, **kwargs):
+            """Just before the first feature file is created, swap every feature folder for a link out of the repo.
+            A held folder on Windows refuses the rename, which ends the import: either way nothing lands outside."""
+            if "feature.md" in [os.path.basename(str(arg)) for arg in args[:2]] and not swapped:
                 swapped.append(1)
                 for feature in FEATURES:
                     folder = os.path.join(project, "sp", feature)
                     os.rename(folder, folder + ".moved")
                     os.symlink(outside.name, folder)
-            done = real(path, flags, *args, **kwargs)
+            done = real(*args, **kwargs)
             if os.listdir(outside.name):
                 escaped.append(os.listdir(outside.name))  # the rollback would delete it again: look at once
             return done
 
-        with mock.patch.object(import_spec_publish.os, "open", swapping), mock.patch("sys.stderr"):
+        with mock.patch.object(owner, call, swapping), mock.patch("sys.stderr"):
             try:
                 import_spec_publish.publish(stage, os.path.join(project, "sp"))
             except SystemExit:
@@ -190,6 +197,20 @@ class Place(Case):
         self.assertTrue(swapped)
         self.assertEqual(escaped, [])
         self.assertEqual(os.listdir(outside.name), [])
+
+    def test_without_dir_fd_every_folder_is_held_so_none_can_be_renamed_while_a_file_is_made(self):
+        """The Windows calls on fakes: each folder is opened with no FILE_SHARE_DELETE, and the files are written."""
+        out = os.path.join(self.tmp, "held")
+        os.makedirs(out)
+        kernel = FakeKernel()
+        with mock.patch.object(import_spec_publish_write, "DIR_FD", False), \
+                mock.patch.object(import_spec_publish_write.below, "IMPL", loop_paths_win.Windows(kernel)):
+            import_spec_publish_write.write_into(out, {"sp/one/feature.md": b"kept\n"})
+        self.assertEqual(read(out, "sp/one/feature.md"), "kept\n")
+        folders = [(path, share) for path, _, share, _, flags in kernel.opened if flags & loop_paths_win.BACKUP_SEMANTICS]
+        self.assertEqual({os.path.basename(path) for path, _ in folders}, {"held", "sp", "one"})
+        self.assertEqual([path for path, share in folders if share & loop_paths_win.SHARE_DELETE], [])
+        self.assertEqual({path for path, _ in folders} - set(kernel.closed), set())
 
     def test_the_out_folder_being_a_file_is_a_clean_refusal(self):
         out = write(self.tmp, "proj", "a file\n")

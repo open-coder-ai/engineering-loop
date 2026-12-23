@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import MODELS, PY, SCRIPTS
+from helpers import MODELS, PY, SCRIPTS, script_command
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -235,7 +235,7 @@ while time.time() < end:
         handle.write('{"type": "attachment", "sessionId": "%s"}\\n' % sys.argv[3])
     time.sleep(0.1)
 """
-QUIET = "import time; time.sleep(float(__import__('sys').argv[1]))"
+QUIET = "import sys, time\ntime.sleep(float(sys.argv[1]))\n"
 
 
 class Watchdog(Layout):
@@ -253,6 +253,10 @@ class Watchdog(Layout):
         self.writer = os.path.join(self.tmp, "writer.py")
         with open(self.writer, "w", encoding="utf-8") as handle:
             handle.write(WRITER)
+        quiet = os.path.join(self.tmp, "quiet.py")  # a file: -c code holding quotes is no Windows command word
+        with open(quiet, "w", encoding="utf-8") as handle:
+            handle.write(QUIET)
+        self.quiet = script_command(quiet)
 
     def session(self, command, stall=1):
         """Run one session through run_session(); return (finished, entry, status, seconds)."""
@@ -272,7 +276,7 @@ class Watchdog(Layout):
 
     def test_a_session_that_writes_nothing_is_stopped_and_marked_stalled(self):
         finished, entry, status, seconds = self.session(
-            f"{PY} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
+            f"{self.quiet} 30 __PROMPT__ __MODE__")
         self.assertFalse(finished)
         self.assertEqual(entry["stalled"], 1)
         self.assertLess(seconds, 10)
@@ -306,7 +310,7 @@ class Watchdog(Layout):
 
     def test_none_turns_the_watchdog_off(self):
         finished, entry, _, seconds = self.session(
-            f"{PY} -c {shlex.quote(QUIET)} 2.0 __PROMPT__ __MODE__", stall=None)
+            f"{self.quiet} 2.0 __PROMPT__ __MODE__", stall=None)
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 1.5)
@@ -319,7 +323,7 @@ class Watchdog(Layout):
         put_rows(self.main_path(), [assistant("msg_1"), row("cost-state", totalCostUSD=0.75)])
         put_rows(self.agent_path("a1"), [assistant("msg_2")])
         finished, entry, status, _ = self.session(
-            f"{PY} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
+            f"{self.quiet} 30 __PROMPT__ __MODE__")
         self.assertEqual(entry["stalled"], 1)
         totals = status["totals"]
         self.assertEqual((totals["tokens"], totals["usd"], totals["sessions_measured"], totals["sessions_costed"]),
