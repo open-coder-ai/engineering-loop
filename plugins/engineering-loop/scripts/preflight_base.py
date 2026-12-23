@@ -56,7 +56,7 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     end, finished = loop_paths.ender(made), []
     try:
         try:
-            started = None if shell else interpreter.started(argv)
+            started = None if shell else interpreter.started(argv) or interpreter.agent_image(argv, cwd)
             process = subprocess.Popen(argv, executable=started, cwd=cwd, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, text=True,

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, can_symlink
 
 PLUGIN = os.path.dirname(SCRIPTS)
 ROOT = os.path.dirname(os.path.dirname(PLUGIN))
@@ -79,6 +79,50 @@ class Floor(unittest.TestCase):
                 os.path.join(ROOT, "tools", "*.py")):
             with open(path, encoding="utf-8") as handle:
                 ast.parse(handle.read(), path, feature_version=(3, 9))
+
+
+class NpmClaude(unittest.TestCase):
+    """npm on Windows puts claude.cmd on PATH, and a bare name reaches only an .exe: the package's claude.exe is started.
+    The folder is a fake one; the launcher npm writes is not read."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.folder = os.path.realpath(folder)
+        self.cmd = os.path.join(self.folder, "claude.cmd")
+        self.exe = os.path.join(self.folder, *interpreter.NPM_CLAUDE)
+        os.makedirs(os.path.dirname(self.exe))
+        for path in (self.cmd, self.exe):
+            open(path, "w", encoding="utf-8").close()
+
+    def image(self, found, argv=("claude", "-p"), *named, windows=True):
+        """Return agent_image where the search finds `found`."""
+        with mock.patch.object(interpreter.shutil, "which", return_value=found):
+            return interpreter.agent_image(list(argv), *named, windows=windows)
+
+    def test_the_cmd_launcher_is_passed_by_for_the_packages_exe(self):
+        self.assertEqual(self.image(self.cmd), self.exe)
+        self.assertEqual(self.image(self.cmd[:-4] + ".CMD"), self.exe)
+
+    def test_every_other_case_is_as_before(self):
+        self.assertIsNone(self.image(self.cmd, windows=False))
+        self.assertIsNone(self.image(None))
+        self.assertIsNone(self.image(os.path.join(self.folder, "claude.exe")))  # a bare name reaches it
+        self.assertIsNone(self.image(self.cmd, argv=("codex", "exec")))
+        self.assertIsNone(self.image(self.cmd, argv=(self.cmd, "-p")))  # a path the person named stays
+        os.remove(self.exe)
+        self.assertIsNone(self.image(self.cmd))  # an older package: today's message
+
+    def test_a_launcher_or_exe_of_the_project_is_not_started(self):
+        self.assertIsNone(self.image(self.cmd, ("claude",), self.folder))
+        with tempfile.TemporaryDirectory() as outside:
+            launcher = os.path.join(outside, "claude.cmd")
+            modules = os.path.join(outside, "node_modules")
+            open(launcher, "w", encoding="utf-8").close()
+            if not can_symlink():
+                self.skipTest("this process cannot create symbolic links")
+            os.symlink(os.path.join(self.folder, "node_modules"), modules, target_is_directory=True)
+            self.assertIsNone(self.image(launcher, ("claude",), self.folder))  # the exe itself is the project's
 
 
 if __name__ == "__main__":

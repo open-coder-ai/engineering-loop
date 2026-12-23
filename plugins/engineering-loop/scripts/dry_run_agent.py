@@ -222,8 +222,8 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, mod
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     with open(os.path.join(sandbox, FOLDER, entry["output"]), "w", encoding="utf-8") as out:
         try:
-            process = subprocess.Popen(argv, cwd=production, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                                       stderr=subprocess.STDOUT, **flags)
+            process = subprocess.Popen(argv, executable=project_run.agent_image(argv, production), cwd=production,
+                                       env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **flags)
         except OSError as error:
             out.write(f"could not start the lead session: {error}\n")
             process, entry["exit"] = None, 127
