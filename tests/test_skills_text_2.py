@@ -33,12 +33,12 @@ class RulesAgree(unittest.TestCase):
     """L3-n7: a planner choice is a question only before the plan stage; the line it leaves is written the allowed way."""
 
     def test_the_planner_choice_is_not_called_a_question_to_ask_from_the_plan_stage_on(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "autonomy.md")
         self.assertIn("is a question, and from the plan stage on it is answered by the next rule", text)
         self.assertIn("A decision already made is never a question.", text)
 
     def test_the_assumed_line_is_written_by_reading_the_file_first_not_by_a_plain_write(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "autonomy.md")
         self.assertNotIn("with a plain write", text)
         self.assertIn("read the file first when it exists", text)
         self.assertIn("`[stage]: [question] -> [recommendation taken]`", text)  # the form of the line is unchanged
@@ -97,7 +97,7 @@ class NoTypedCommandsForThePerson(unittest.TestCase):
         self.assertIn("`snapshot` is a person's step", read("rules", "folder-mode.md"))
 
     def test_migrate_is_run_by_the_agent_with_apply_only_after_the_person_agrees(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "specs-repo.md")
         self.assertNotIn("tell the person to run `loop_migrate.py", text)
         self.assertIn("run `loop_migrate.py --repo [production repo]` yourself", text)
         self.assertIn("you add only when the person agrees to the plan: an instruction, not something the plugin "

@@ -83,7 +83,7 @@ PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "proj
 def fill(text, shape, skill):
     """Return a command with ${CLAUDE_SKILL_DIR} and each [placeholder] swapped for a realistic value."""
     # a file under skills/ that is read later writes the folder this way; SKILL.md says to put the path in quotes
-    text = re.sub(r"\[plugin scripts path\]/(\w+\.py)", r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', text)
+    text = re.sub(r"\"?\[plugin scripts path\]/(\w+\.py)\"?", r'"${CLAUDE_SKILL_DIR}/../../scripts/\1"', text)
     text = text.replace("${CLAUDE_SKILL_DIR}", f"{shape['root']}/skills/{skill}")
     inner = re.compile(r"\[([^\[\]]*)\]")
     while inner.search(text):
