@@ -7,8 +7,9 @@ import { ground, mark, MONO, SANS } from '../docs/assets/mould.mjs';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// The mould's ground stands a little lower than the frame: its sunrise stays under all words.
-const sky = (C) => `<svg class="sky" width="1280" height="541" viewBox="0 0 1280 541">${ground(C, 1280, 567)}</svg>`;
+// The mould's ground stands lower than the frame: its sunrise stays under all words, and its bright rim leaves the
+// frame at the bottom before it reaches a side.
+const sky = (C) => `<svg class="sky" width="1280" height="541" viewBox="0 0 1280 541">${ground(C, 1280, 576)}</svg>`;
 
 const css = (C) => {
   const M = C.mould;
