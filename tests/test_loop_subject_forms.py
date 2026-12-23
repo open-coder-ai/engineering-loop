@@ -23,7 +23,7 @@ class SkillText(unittest.TestCase):
 
     def test_each_skill_spells_its_subject_in_the_new_form(self):
         build, ship, rules = skill("build", "SKILL.md"), skill("ship", "SKILL.md"), skill("rules", "references", "specs-repo.md")
-        self.assertIn('"test: [nnn] T[nn] tests: title"', skill("build", "tests-first.md"))
+        self.assertIn('"test: [nnn] T[nn] tests: title"', skill("build", "references", "tests-first.md"))
         self.assertIn('"[type]: [nnn] T[nn] title"', build)
         self.assertIn('title "[type]: [nnn] [title]"', skill("ship", "references", "pull-request.md"))
         self.assertIn('commit -m "chore: notes [project] [nnn] [stage word]"', rules)

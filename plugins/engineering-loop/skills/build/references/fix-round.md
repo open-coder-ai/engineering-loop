@@ -3,7 +3,7 @@
 7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round) for the first two
    and a fresh one for the third, from the findings files or the failing output (evidence.md: the tail and the path of
    the full log). Before each round after a failed check, pipe that output to `python
-   "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
+   "[plugin scripts path]/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
    "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
    task keeps failing". Also compare `git status --short` (it lists untracked files) and `git diff --stat` (tracked changes) taken before and
    after the round that just returned: both identical means it changed nothing, which counts as the same failure, so start no further round and go to "When a task keeps failing" the same way. Each round's agent is given the task's `Ruled out:` lines (`run-log.md`). The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
@@ -11,7 +11,7 @@
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
    the builder agent, tests only) writes one new test from the input the finding names, you commit it
-   "test: [nnn] T[nn] tests: title" and lock it as step 3 (`tests-first.md`) does, run it on the unfixed code and record its red run
+   "test: [nnn] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
    (`record ... red`); only then does the implementer or builder agent fix. Before you record
    the task, check that each `[behaviour]` finding has a red record after its return (`run-log-build.md`, Behaviour
    findings); nothing prints them for you. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's

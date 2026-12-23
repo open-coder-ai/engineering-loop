@@ -6,8 +6,8 @@ argument-hint: "[feature]"
 
 # Engineering loop: build
 
-Stage 3: build the tasks in plan.md on the feature branch, tests first, with separate agents writing tests, writing
-code and reviewing, and every test really run.
+Build the tasks in plan.md on the feature branch, tests first, with separate agents and every test really run.
+Not for work that has no plan.md yet: that is the plan stage's.
 
 ## Musts of this stage
 
@@ -15,6 +15,7 @@ code and reviewing, and every test really run.
 - The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP. You never edit plan.md.
 - A security finding is routed exactly like the reviewer's; you never waive one.
 - Never commit with hooks skipped.
+- A real file is never dropped from the tests lock, and one locked by mistake needs a person.
 - Every agent here carries a RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log; the small path's
   builder and reviewer agents included).
 
@@ -25,19 +26,24 @@ code and reviewing, and every test really run.
 - Commit a .env or private-key file (secrets stay out of history): refused by the gate.
 <!-- never:end -->
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on.
+**When a guardrail refuses.** A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
+a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`; the refusal's own text names its fix, so use it first. If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else. Its text goes
+to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Every one is recorded with
+`collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
+
+After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
 ## Start
 
 Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md`, `run-log-build.md` and `findings-format.md` from its folder.
 Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
-In the other files of this skill, `CLAUDE_SKILL_DIR` in a command is this folder, the one `SKILL.md` is in.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 **Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Otherwise read the `build` section of `folder-mode.md` in the rules skill, and follow it with this stage.
 
 ## Before the first task: the baseline
-Read `before-first-task.md` now: how the project's python runs, and the one run of the whole suite before any task,
-kept as `baseline.log` with its failing tests named in `baseline.md`.
+Before the first task, read `references/before-first-task.md`, then run the baseline it describes (`baseline.log`, its
+failing tests named in `baseline.md`).
 
 ## For each task whose "After" tasks are done
 1. **Check the task against the plan.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/render_task_extract.py"
@@ -52,31 +58,22 @@ kept as `baseline.log` with its failing tests named in `baseline.md`.
    neither. Each agent is handed only the section it applies, printed by `python
    "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
    or Review]` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
-3. **Tests first.**
-   - Full: start `engineering-loop:test-author-agent`.
-   - Small: start `engineering-loop:builder-agent` and ask for tests only.
-   Read `tests-first.md` now, before you run or lock them: the red run, the stubs, the pin test, the lock, and how a
-   locked test is corrected.
-4. **Code.**
-   - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
-   - Small: continue the same builder agent; it may not touch the committed tests.
-5. **Check it yourself**, then **5a. Guard scan.** Read `check-task.md` now and do both: the task's tests, the whole
-   suite, lint and types, the four check scripts, the new dependencies and the guard scan.
-6. **Review.** Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
+3. **Tests first.** Small task: start `engineering-loop:builder-agent` and ask for tests only. Full task: before you
+   start any agent, read `references/full-task.md` (it holds steps 3 and 4 of a full task).
+   Then, before you run or lock the new tests, read `references/tests-first.md`.
+4. **Code.** Small task: continue the same builder agent; it may not touch the committed tests.
+5. **Check it yourself**, then **5a. Guard scan.** Before you check the returned code, read `references/check-task.md`
+   and do both steps.
+6. **Review.** Only if the diff selection said "security reviewer agent: yes": before you start either reviewer, read
+   `references/security-review.md`. Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
    (below), with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
    the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
    of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, the `added dependency` lines of the diff selection, and one line: "tests and code by: one agent / separate agents".
-   When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
-   the same time, in its own session, and start both in one message, before either returns, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
-   of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
-   --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
-   `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
-   neither reviewer the other's findings. Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
-   line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`, `findings-security.md` for the security
-   reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
-   save its reply unchanged and in full, never retyped (the branch review's reply is the one cut, `after-last-task.md`): Write it with the Write tool to a file of its own in `.run` and run
+   Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
+   line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
+   save its reply unchanged and in full, never retyped (the branch review's reply is the one cut, after the last task): Write it with the Write tool to a file of its own in `.run` and run
    `save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`. The script refuses any
    other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
    correct) and records nothing. Read the file
@@ -85,21 +82,14 @@ kept as `baseline.log` with its failing tests named in `baseline.md`.
    line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
    what you tried; only that reviewer's own withdrawal removes it, you never drop one. A security finding, or one
    from the security reviewer, is routed whether or not you reproduced it and is never sent back.
-   The fix round starts only after both have returned and both replies are saved.
-7. **Fix rounds**, at most three. Read `fix-rounds.md` now, before the first round; it also holds "When a task keeps
-   failing" and "A SPEC GAP" (a requirement that cannot be met as written).
+7. **Fix rounds**, at most three. Before a fix round, or on a finding that a requirement cannot be met as written, read
+   `references/fix-round.md` (it holds "When a task keeps failing" and "A SPEC GAP").
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[type]: [nnn] T[nn] title" (`[type]` is the task's `Type:` line), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
    printed) beside the agents, findings, wrong reports caught and rounds already recorded, then update
    progress.md for stage build (the rules' `.run/` entry).
-
-## When a guardrail refuses
-A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
-a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`; the refusal's own text names its fix, so use it first. If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else. Its text goes
-to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Every one is recorded with
-`collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## A PLAN GAP
 An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED, or the reviewer finds a dependency not named in the plan: stop that task and
@@ -108,7 +98,8 @@ step 6), read the amended task again (step 1) and resume; independent tasks carr
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").
 
 ## After the last task
-Read `after-last-task.md` now: the non-blocking lines' verdicts and the branch review.
+Only if there are two or more tasks or any findings file holds a `non-blocking:` line: before verify, read
+`references/branch-review.md`.
 - The full suite runs at the start of verify. Go straight on to verify in the same turn: asking whether to continue is a stop the rules do not allow.
   If any task is failed, stop and report. Where a fix round ends with blocking findings, the rules (Autonomy) say what
   follows: one more round, then the finding is listed as open; build asks the person nothing.

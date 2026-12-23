@@ -270,7 +270,8 @@ class ParallelFeatures(unittest.TestCase):
         self.assertIn("Only a person opens and merges the final pull request; you run neither.", self.text)
 
     def test_the_two_reviews_of_a_task_start_together_and_the_fix_round_waits_for_both(self):
-        self.assertIn("start both in one message, before either returns", self.build)
-        self.assertIn("The fix round starts only after both have returned and both replies are saved", self.build)
-        self.assertIn("Give neither reviewer the other's findings.", self.build)
+        security = flat(os.path.join(PLUGIN, "skills", "build", "references", "security-review.md"))
+        self.assertIn("start both in one message, before either returns", security)
+        self.assertIn("The fix round starts only after both have returned and both replies are saved", security)
+        self.assertIn("Give neither reviewer the other's findings.", security)
         self.assertIn("Both are read-only", self.build)

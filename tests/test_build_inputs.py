@@ -27,15 +27,15 @@ class BuildInputs(unittest.TestCase):
         self.assertIn("baseline.md", text)
 
     def test_a_repeated_fingerprint_stops_the_fix_rounds_and_the_last_round_is_fresh(self):
-        text = read("build", "fix-rounds.md")
+        text = read("build", "references", "fix-round.md")
         self.assertIn("collect_run_summary.py\" fingerprint", text)
         self.assertIn("start no further round", text)
         self.assertIn("a fresh one for the third", text)
         self.assertIn("diagnosis", text[text.index("The third round's agent"):])
 
     def test_step_seven_reruns_the_whole_suite_after_a_fix_that_changed_code(self):
-        text = read("build", "fix-rounds.md")
-        step = text[text.index("7. **Fix rounds**"):text.index("## When a task keeps failing")]
+        text = read("build", "references", "fix-round.md")
+        step =text[text.index("7. **Fix rounds**"):text.index("## When a task keeps failing")]
         self.assertIn("after any fix round that changed code, re-run step 5's whole-suite run before the commit", step)
         self.assertIn("only on green", step)
 
@@ -46,17 +46,17 @@ class BuildInputs(unittest.TestCase):
 
     def test_failing_output_goes_by_path_with_its_tail(self):
         self.assertIn("the last 40 lines and the path", read("rules", "evidence.md"))
-        self.assertIn("--tail [N from evidence.md]", read("build", "check-task.md"))
+        self.assertIn("--tail [N from evidence.md]", read("build", "references", "check-task.md"))
 
     def test_the_branch_review_triages_the_non_blocking_lines(self):
-        self.assertIn("non-blocking.md", read("build", "after-last-task.md"))
+        self.assertIn("non-blocking.md", read("build", "references", "branch-review.md"))
         self.assertIn("non-blocking.md", read("build", "agents", "reviewer-agent.md"))
 
     def test_a_pin_test_is_written_against_the_original_code_and_must_pass(self):
         for parts in (("rules", "templates", "spec.md"), ("rules", "templates", "plan.md")):
             self.assertIn("Unchanged:", read(*parts), parts)
         self.assertIn("against the original code", read("rules", "templates", "plan.md"))
-        self.assertIn("must pass before any change", read("build", "tests-first.md"))
+        self.assertIn("must pass before any change", read("build", "references", "tests-first.md"))
         self.assertIn("must pass", read("build", "agents", "test-author-agent.md"))
 
 

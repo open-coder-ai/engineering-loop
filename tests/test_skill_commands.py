@@ -504,7 +504,7 @@ class FindingsFiles(unittest.TestCase):
         self.assertIn("never retyped", build)
         self.assertIn("the count, not the wording", build)
         self.assertIn("after a `## Verdicts` line",
-                      " ".join(read(os.path.join(SKILLS, "build", "after-last-task.md")).split()))
+                      " ".join(read(os.path.join(SKILLS, "build", "references", "branch-review.md")).split()))
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
         shared = " ".join(read(os.path.join(SKILLS, "rules", "findings-format.md")).split())
@@ -570,7 +570,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
         self.assertEqual(rules.count("A changed locked test needs a person at merge only where "
                                      "`verify_record.py ci --merge` runs"), 1)
-        build = " ".join(read(os.path.join(SKILLS, "build", "tests-first.md")).split())
+        build = " ".join(read(os.path.join(SKILLS, "build", "references", "tests-first.md")).split())
         self.assertIn("when a changed locked test needs a person at merge is in the rules, rule 1", build)
         for text in (rules, build, self.text("ship")):
             self.assertNotIn("always needs a person at merge", text)
@@ -811,7 +811,7 @@ class SpecScope(unittest.TestCase):
         shared = self.flat("rules", "findings-format.md")
         self.assertIn("cannot be met as written, on this platform or at all, is `blocking:`. Never mark it `non-blocking:`", shared)
         self.assertIn("it goes back to the spec, not to a fix round", shared)
-        build = self.flat("build", "fix-rounds.md")
+        build = self.flat("build", "references", "fix-round.md")
         self.assertIn("cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP (below)", build)
         self.assertIn("never send it to the implementer", build)
 
@@ -824,7 +824,7 @@ class SpecGap(unittest.TestCase):
         return " ".join(read(os.path.join(SKILLS, *parts)).split())
 
     def test_build_routes_it_through_a_spec_gap_with_a_record_and_one_respec(self):
-        text = self.flat("build", "fix-rounds.md")
+        text = self.flat("build", "references", "fix-round.md")
         self.assertIn("## A SPEC GAP", text)
         self.assertIn("record [spec-folder] spec-gap --task T[nn] --why", text)
         self.assertIn("run spec step 6 once for that requirement", text)
