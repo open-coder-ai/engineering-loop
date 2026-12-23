@@ -1,12 +1,12 @@
 {
  "_": "Every word of the guardrails figure (guardrails.svg). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs.",
  "layout": "project",
- "columns": "32px 448px 38px 280px",
+ "columns": "32px 420px 38px 308px",
  "eyebrow": "The loop's guardrails",
  "headline": [{"t": "Where they connect, "}, {"t": "what they protect.", "accent": true}],
  "intro": "The loop's controls: in the session, in the run step, and with you.",
  "bands": [
-  {"tag": "Agent session", "from": "agent", "to": "limits"},
+  {"tag": "Agent session", "wide": 740, "from": "agent", "to": "limits"},
   {"tag": "The run step", "from": "driver", "to": "c6"},
   {"tag": "Protects", "from": "p1", "to": "p6", "col": 2},
   {"tag": "You: four steps", "from": "approve", "to": "fixture", "you": true, "col": "both"}

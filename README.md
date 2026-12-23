@@ -59,8 +59,6 @@ For an idea that needs several items, `idea-to-pr` asks its questions at the sta
 <!-- video: how-it-works -->
 <p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.svg" width="100%" alt="How it works, in 40 seconds"></a></p>
 
-▶ Full video: click to open it.
-
 More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
 
 [Every skill and agent, in one picture](docs/overview.md#skills-and-agents).

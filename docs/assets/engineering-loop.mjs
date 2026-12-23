@@ -279,6 +279,8 @@ const SIGNS = {
 const badgeOf = (k) => (k.kind === 'loop' ? `<div class="cycle"><i>↻</i><span>${esc(k.label)}</span></div>`
   : `<div class="badge ${k.kind}">${k.kind === 'client' ? '<span class="dot"></span>' : '<span class="diamond"></span>'}${esc(k.label)}</div>`);
 
+const ROW = 28; // the gap between two rows: a short arrow and its label
+
 // A flow: cards in two columns (col 1 is the path, col 2 what stands beside it; "both" spans them), bands round
 // groups of rows, and the arrows the JSON lists, each drawn between the cards the browser has laid out. The project
 // figure is drawn in parts: its words are one file's, and each part's "part" lists the cards it shows.
@@ -290,18 +292,28 @@ const flow = () => {
   const column = { 1: '2', 2: '4', both: '2/5' };
   const chips = (c) => {
     const list = [...(c.checks || []).map((k) => ({ kind: k.gate ? 'gate' : 'script', label: k.label })), ...(c.chips || [])];
-    return list.length > 6 ? `<div class="chips">${list.map(badgeOf).join('')}</div>` : list.map(badgeOf).join('');
+    return list.length ? `<div class="chips">${list.map(badgeOf).join('')}</div>` : '';
   };
-  const block = (c) => `<div class="card${person(c.fill)}${(c.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${column[c.col]};background:${P.fill[c.fill]}">`
+  const at = (id) => shown.find((c) => c.id === id);
+  const bands = [W.intake_band, W.band, ...(W.bands || [])].filter((b) => b && ids.includes(b.from));
+  // Every row that opens a band leaves room for the band's tag. In a wide band, a card of the path with nothing
+  // beside it is the band's "wide" px: the band reaches past it, and still stops short of the cards beside the path.
+  // A "lift" card stands beside two rows, up from its own, so that its own row is no taller than the path's card.
+  // A band that names a skill has a tag of two lines, so its row leaves more.
+  const opens = new Map([...bands].sort((a, b) => !!a.skill - !!b.skill).map((b) => [at(b.from).row, b.skill ? 'opens named' : 'opens']));
+  const alone = (c) => c.col === 1 && !shown.some((other) => other !== c && (other.row === c.row || (other.lift && other.row - 1 === c.row)));
+  const wider = (c) => (alone(c) && bands.find((b) => b.wide && c.row >= at(b.from).row && c.row <= at(b.to).row)?.wide) || 0;
+  const rowOf = (c) => (c.lift ? `${c.row - 1}/${c.row + 1};align-self:end` : `${c.row}${c.rows ? `/${c.row + c.rows}` : ''}`);
+  const tracks = (W.columns || '30px 428px 90px 250px').split(' ').map((v) => parseInt(v, 10));
+  const block = (c) => `<div class="card${person(c.fill)}${(c.actor || []).join() === 'AGENT' ? ' agentbox' : ''}${opens.has(c.row) ? ` ${opens.get(c.row)}` : ''}" id="${c.id}" style="grid-row:${rowOf(c)};grid-column:${wider(c) ? '2/5' : column[c.col]};${wider(c) ? `width:${wider(c)}px;` : ''}background:${P.fill[c.fill]}">`
     + (c.actor ? `<div class="actors">${c.actor.map(actor).join('')}</div>` : '')
     + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
     + (c.cycle ? `<div class="cycle"><i>↻</i><span>${esc(c.cycle)}</span></div>` : '')
     + (c.agents ? `<div class="chips">${c.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>` : '')
     + chips(c)
     + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
-  const at = (id) => shown.find((c) => c.id === id);
-  const bandOf = (b) => `<div class="band${b.you ? ' person' : ''}" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:${{ 2: '4/5', both: '1/5' }[b.col] || '1/3'}"><span class="tag">${esc(b.tag)}${b.skill ? `<span class="mono">${esc(b.skill)}</span>` : ''}</span></div>`;
-  const band = [W.intake_band, W.band, ...(W.bands || [])].filter((b) => b && ids.includes(b.from)).map(bandOf).join('');
+  const bandOf = (b) => `<div class="band${b.you ? ' person' : ''}${b.skill ? ' named' : ''}" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:${{ 2: '4/5', both: '1/5' }[b.col] || '1/3'}${b.wide ? `;margin-right:${tracks[1] - b.wide - 8}px` : ''}"><span class="tag">${esc(b.tag)}${b.skill ? `<span class="mono">${esc(b.skill)}</span>` : ''}</span></div>`;
+  const band = bands.map(bandOf).join('');
   const DRAW = `(() => {
   const F = ${JSON.stringify({ arrows })};
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
@@ -311,9 +323,9 @@ const flow = () => {
   const label = (text, x, y, anchor, turned) => { if (!text) return; const e = document.createElement('div'); e.className = 'label'; e.textContent = text; if (turned) e.style.cssText = 'writing-mode:vertical-rl;transform:rotate(180deg)'; grid.appendChild(e); const r = e.getBoundingClientRect(); e.style.left = (turned || anchor === 'center' ? x - r.width / 2 : x) + 'px'; e.style.top = (turned ? y - r.height / 2 : y - 9) + 'px'; };
   F.arrows.forEach((a) => {
     const s = box(a.from), t = box(a.to), strong = !!a.strong;
-    if (a.dir === 'down') { line('M' + (s.x + 24) + ' ' + s.b + ' V' + t.y, strong); label(a.label, s.x + 36, Math.min((s.b + t.y) / 2, t.y - 52), 'left'); }
+    if (a.dir === 'down') { line('M' + (s.x + 24) + ' ' + s.b + ' V' + t.y, strong); label(a.label, s.x + 36, (s.b + t.y) / 2, 'left'); }
     else if (a.dir === 'right') { const y = Math.min(Math.max(s.y + 30, t.y + 20), t.b - 14, s.b - 14); line('M' + s.r + ' ' + y + ' H' + t.x, strong); label(a.label, (s.r + t.x) / 2, y - 13, 'center'); }
-    else if (a.dir === 'both') { line('M' + s.r + ' ' + (s.y + 30) + ' H' + t.x); label(a.label, (s.r + t.x) / 2, s.y + 16, 'center'); line('M' + t.x + ' ' + (s.y + 52) + ' H' + s.r); label(a.label2, (s.r + t.x) / 2, s.y + 67, 'center'); }
+    else if (a.dir === 'both') { line('M' + s.r + ' ' + (s.y + 24) + ' H' + t.x); label(a.label, (s.r + t.x) / 2, s.y + 11, 'center'); line('M' + t.x + ' ' + (s.y + 42) + ' H' + s.r); label(a.label2, (s.r + t.x) / 2, s.y + 55, 'center'); }
     else if (a.dir === 'back') { const x = s.x - (a.out || 17); line('M' + s.x + ' ' + (s.y + Math.min(s.h / 2, 60)) + ' H' + x + ' V' + (t.y + t.h / 2) + ' H' + t.x, true); label(a.label, x, (s.y + Math.min(s.h / 2, 60) + t.y + t.h / 2) / 2, 'center', true); }
   });
 })()`;
@@ -322,7 +334,7 @@ const flow = () => {
   const legend = F.legend ? `<div class="keys wrap">${F.legend.map((k) => `<div class="key">${k.tag ? actor(k.tag) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>` : '';
   const pills = F.pills ? `<div class="eyebrow">${esc(F.pills_title)}</div><div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>` : '';
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '30px 428px 90px 250px'};row-gap:74px}.grid.flow .band{margin-top:-42px}.grid.flow .band .tag{left:auto;right:14px;top:-22px;flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:${W.columns || '30px 428px 90px 250px'};row-gap:${ROW}px}.grid.flow .card.opens{margin-top:22px}.grid.flow .band{margin-top:-14px}.grid.flow .card.named{margin-top:40px}.grid.flow .band.named{margin-top:-16px}.grid.flow .band .tag{left:auto;right:14px}.grid.flow .band.named .tag{flex-direction:column;align-items:flex-end;gap:0;border-radius:12px}.grid.flow .chips .cycle{margin-top:0}.grid.flow .card{display:flex;flex-wrap:wrap;align-items:baseline;align-content:flex-start;gap:4px 10px}.grid.flow .card>.line,.grid.flow .card>.chips,.grid.flow .card>.where,.grid.flow .card>.cycle{margin-top:0}.grid.flow .card{padding:8px 12px 7px}.grid.flow .card .line{line-height:18px}.heading:has(.intro){margin-bottom:36px}.grid.flow~.below{margin-top:24px}.grid.flow~.below .key{margin-top:5px}.grid.flow~.below .eyebrow{margin-top:14px}.grid.flow~.below .rules{margin-top:8px}.grid.flow~.below .footer{margin-top:12px}</style></head><body><div class="figure">
 ${heading(part || F, F.intro)}
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg">${markers}</svg>

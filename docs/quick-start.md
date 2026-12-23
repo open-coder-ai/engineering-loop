@@ -5,8 +5,6 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
 <p><a href="videos/install.mp4"><img src="videos/install.svg" width="100%" alt="Install and set up"></a></p>
 
-▶ Full video: click to open it.
-
 **1. Install, in Claude Code (two lines):**
 
     /plugin marketplace add open-coder-ai/engineering-loop
@@ -43,8 +41,6 @@ To try the loop first without touching any repo of yours, run `/engineering-loop
 The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
 
 <p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.svg" width="100%" alt="Start a project"></a></p>
-
-▶ Full video: click to open it.
 
 **2. Start, in the folder of your project (or an empty one):**
 

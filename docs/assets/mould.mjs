@@ -125,7 +125,14 @@ const inside = (C, x, y, inset, inner, n, step, c) => badge(C, x + inset, y + 26
   + c.names.map((line, i) => text(x + inset, y + 68 + i * NAME, TITLE, C.mould.title, esc(line), inner, bold)).join('')
   + c.rows.map((line, i) => text(x + inset, y + 68 + (c.names.length - 1) * NAME + 28 + i * LINE, READ, C.mould.text, esc(line), inner)).join('');
 
-// The steps of one path, three to a row.
+// A footer's box in the last row's free place: no number and no shadow, a dark ground with a thin line.
+const aside = (C, [x, y, w, h], said, inset) => {
+  const inner = w - 2 * inset, rows = wrap(said, inner, READ), top = y + Math.round((h - rows.length * LINE) / 2) + READ;
+  return rect(x, y, w, h, 13, C.mould.tag, ` stroke="${C.sky.mark_line}" stroke-width="1"`)
+    + rows.map((line, i) => text(x + inset, top + i * LINE, READ, C.ink, esc(line), inner)).join('');
+};
+
+// The steps of one path, three to a row. A footer takes the last row's free place, else it stands below the cards.
 export const cards = (C, F, T) => {
   const W = F.width, left = 16, gap = 8, inset = 12, w = Math.floor((W - 2 * left - 2 * gap) / 3), inner = w - 2 * inset;
   const made = T.steps.map((step) => card(step, step.wide || step.lines, inner));
@@ -136,13 +143,15 @@ export const cards = (C, F, T) => {
     made.slice(row, row + 3).forEach((c, i) => at.push([left + i * (w + gap), next, w, tall]));
     next += tall + gap;
   }
-  const footer = T.footer ? wrap(T.footer, W - 2 * left, READ) : [];
+  const n = made.length, free = T.footer && n % 3 ? [left + (n % 3) * (w + gap), at[n - 1][1], w, at[n - 1][3]] : null;
+  const footer = T.footer && !free ? wrap(T.footer, W - 2 * left, READ) : [];
   const H = next + (footer.length ? 12 + footer.length * LINE : 0) + 66;
   return page(C, W, H, markAt(C, left, 20)
     + text(left + 40, 41, GOLD, C.accent, esc(T.eyebrow), 500, label, MONO)
     + text(left, 92, 32, C.ink, spans(C, T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line))), W - 2 * left, bold)
     + sheets(C, at)
     + T.steps.map((step, i) => inside(C, at[i][0], at[i][1], inset, inner, i + 1, step, made[i])).join('')
+    + (free ? aside(C, free, T.footer, inset) : '')
     + footer.map((line, i) => text(left, next + 22 + i * LINE, READ, C.mould.lede, esc(line), W - 2 * left)).join(''));
 };
 

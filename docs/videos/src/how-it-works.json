@@ -3,6 +3,7 @@
  "name": "how-it-works",
  "scenes": [
   {"kind": "title", "eyebrow": "Engineering Loop", "text": "One idea. One plan. One pull request.", "gold": "One pull request.",
+   "card": {"text": "How it works", "gold": "works"},
    "sub": "You merge it.", "seconds": 3.5},
   {"kind": "step", "you": true, "n": 1,"head": "You type one idea",
    "card": {"label": "In Claude Code", "lines": ["> a reading-list tracker"]}, "seconds": 4.5},

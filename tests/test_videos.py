@@ -81,11 +81,10 @@ class VideoTests(unittest.TestCase):
     def test_no_gif_and_no_poster_is_left_behind(self):
         self.assertEqual([f for f in os.listdir(VIDEOS) if f.endswith((".gif", ".png"))], [])
 
-    def test_each_card_on_the_pages_links_to_its_own_mp4_with_a_caption(self):
+    def test_each_card_on_the_pages_links_to_its_own_mp4_with_no_caption_under_it(self):
         """A card is a picture: it links to its own mp4 (the blob page, not a raw link; whether GitHub plays it there is
-        unmeasured) with a caption."""
-        caption = "\u25b6 Full video: click to open it."
-        pattern = re.compile(r'<a href="([^"]+)\.mp4"><img src="([^"]+)\.svg"[^>]*></a></p>\n\n(.*)')
+        unmeasured). The card says to watch it, so no line under it says so again."""
+        pattern = re.compile(r'<a href="([^"]+)\.mp4"><img src="([^"]+)\.svg"[^>]*></a></p>\n')
         for page in ("README.md", "docs/videos.md", "docs/quick-start.md"):
             with open(os.path.join(ROOT, *page.split("/")), encoding="utf-8") as handle:
                 text = handle.read()
@@ -93,9 +92,9 @@ class VideoTests(unittest.TestCase):
             self.assertTrue(gifs, page)
             found = pattern.findall(text)
             self.assertEqual(len(found), len(gifs), f"{page}: a card is not wrapped in a link to an mp4")
-            for mp4, gif, line in found:
+            for mp4, gif in found:
                 self.assertEqual(mp4, gif, f"{page}: {gif} links to another video")
-                self.assertEqual(line, caption, f"{page}: {gif} has no caption under it")
+            self.assertNotIn("Full video", text, page)
 
     def test_each_source_hash_is_recorded_and_fresh(self):
         with open(os.path.join(VIDEOS, "hashes.json"), encoding="utf-8") as handle:
@@ -175,7 +174,8 @@ class VideoTests(unittest.TestCase):
             words = [element for element in drawing.iter() if element.tag.endswith("}text")]
             said = ["".join(element.itertext()) for element in words]
             seconds = int(sum(scene["seconds"] for scene in scenes))
-            self.assertEqual(said, [scenes[0]["eyebrow"], scenes[0]["text"], f"Watch, {seconds} seconds"], name)
+            title = scenes[0].get("card", scenes[0])["text"]
+            self.assertEqual(said, [scenes[0]["eyebrow"], title, f"Watch, {seconds} seconds"], name)
             for element in words:  # as shown in an 838 px column, one unit a pixel
                 least = 14 if element.get("class") == "label" else 17
                 self.assertGreaterEqual(int(element.get("font-size")), least, name)
@@ -192,6 +192,11 @@ def read(path):
 
 class VideoPageTests(unittest.TestCase):
     ORDER = ["how-it-works", "install", "start-a-project", "a-run", "check-and-merge"]
+
+    def test_the_how_it_works_card_does_not_repeat_the_picture_above_it(self):
+        first = read_json("docs/videos/src/how-it-works.json")["scenes"][0]
+        self.assertEqual((first["card"]["text"], first["card"]["gold"]), ("How it works", "works"))
+        self.assertEqual(first["text"], "One idea. One plan. One pull request.")
 
     def test_the_videos_are_the_five_in_the_page_order(self):
         self.assertEqual(sorted(self.ORDER), names())
