@@ -120,3 +120,12 @@ def once(cache, repo, args, run, *, flags=(), env=None, extra=None, programs=Fal
         cache[key] = run()
     done = cache[key]
     return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr)
+
+
+def kept_runs(read):
+    """Return run_in: read() gives (the cache of this hook call, or None; the function that starts git), looked up at
+    each call, and a read is asked once while the cache lives (once)."""
+    def run_in(repo, args, **asked):
+        cache, run = read()
+        return once(cache, repo, args, lambda: run(repo, args, **asked), **asked)
+    return run_in

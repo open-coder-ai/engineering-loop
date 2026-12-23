@@ -167,6 +167,7 @@ RAW_RUN = loop_run_ended.bounded(subprocess.run)  # as imported: the gate swaps 
 REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
 HOOK_VERBS = ("commit", "merge")  # these keep the transport too: the specs repo's own hooks run beneath them
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
+run_in = loop_paths_kept.kept_runs(lambda: (GIT_CACHE, run_git_in))  # run_git_in, one read asked once in a hook call
 
 
 ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
@@ -811,9 +812,8 @@ class Snapshot:
     """One git command's private git folder. Git is given the checked config entries in its environment (never a config
     file: the folder's own `config` is an empty file made for the command), HEAD, refs, the index and a private object
     folder that reaches the real objects read-only through the environment. What the command changed is synced back
-    through folder descriptors (no link followed at any level), never over a file that changed meanwhile.
-    With `strict` False (a work checkout read only for a question) a setting outside the allow-list is dropped, not
-    refused."""
+    through folder descriptors (no link followed at any level), never over a file that changed meanwhile. With `strict`
+    False (a work checkout read only for a question) a setting outside the allow-list is dropped, not refused."""
 
     def __init__(self, top, word, strict=True, raw=False, read_only=False, writes=True):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
@@ -1392,24 +1392,17 @@ def config_signature(top):
 
 
 NO_REPLACE = ("--no-replace-objects",)  # git then reads the real objects: a replace ref swaps none
-# git 2.43 still reads info/grafts, which also swaps a commit's parents; a file that cannot exist (not the null device
-# itself: git then prints a deprecation hint on every call)
+# git 2.43 reads info/grafts (they swap parents): name a file that cannot exist, not the null device (git then hints)
 NO_GRAFTS = {"GIT_GRAFT_FILE": os.path.join(os.devnull, "grafts")}
 
 
-def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
-    """Run git as run_git_in does; while the gate's hook runs, one read is asked once (loop_paths_kept.once)."""
-    asked = {"flags": flags, "env": env, "extra": extra, "programs": programs, **options}
-    return loop_paths_kept.once(GIT_CACHE, repo, args, lambda: run_git_in(repo, args, **asked), **asked)
-
-
 def run_git_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
-    """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
-    hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
+    """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it
+    is hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
-    `extra` is added to it after the cleaning. With `programs` the call also runs none of the programs the repository's
-    config names (harden's `programs`), and `args` get --no-ext-diff and --no-textconv after a diff-like verb
-    (loop_md.no_programs). A refusal raises NotSet."""
+    `extra` is added to it after the cleaning. With `programs` the call also runs none of the programs the
+    repository's config names (harden's `programs`), and `args` get --no-ext-diff and --no-textconv after a diff-like
+    verb (loop_md.no_programs). A refusal raises NotSet."""
     args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:

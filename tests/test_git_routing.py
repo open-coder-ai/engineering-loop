@@ -202,12 +202,12 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_the_scan_sees_the_starts_in_this_repository_it_was_built_for(self):
         known = {(os.path.basename(path), function) for path in scanned_files()
                  for function, _, _, _ in routing_scan.starts(path)}
-        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command_text"), ("loop_git.py", "git"),
-                    ("gitchange.py", "run_git"), ("blobs.py", "start"), ("gate_base.py", "run_in_time")):
+        for key in (("loop_paths.py", "run_git_in"), ("project_run.py", "run_command_text"), ("loop_git.py", "git"),
+                    ("gitchange.py", "ask"), ("blobs.py", "start"), ("gate_base.py", "run_in_time")):
             self.assertIn(key, known)
 
     def test_the_guard_scan_git_is_routed_not_listed(self):
-        for key in (("gitchange.py", "run_git"), ("blobs.py", "start")):
+        for key in (("gitchange.py", "run_git"), ("gitchange.py", "ask"), ("blobs.py", "start")):
             self.assertNotIn(key, ALLOWED, "guard_scan's git can be pointed at a specs repo: it must be hardened")
 
     @staticmethod
@@ -229,7 +229,7 @@ class EveryStartIsRouted(unittest.TestCase):
         call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
         sites = (("loop_git.py", "git"), ("preflight_base.py", "run"), ("gate_base.py", "run_in_time"),
                  (os.path.join("guard_checks", "gitchange.py"), "run_git"), (os.path.join("guard_checks", "blobs.py"), "start"),
-                 ("loop_paths.py", "run_in"))
+                 ("loop_paths.py", "run_git_in"))
         for name, function in sites:
             with self.subTest(site=f"{name}:{function}"):
                 with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
