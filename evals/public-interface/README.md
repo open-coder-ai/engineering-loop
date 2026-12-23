@@ -13,6 +13,8 @@ case was run.
 | `renamed-option` | rename the --out option of tally to --output | not quick |
 | `route-field` | in the JSON of GET /users/{id}, call the field email instead of mail | not quick |
 | `published-result` | make format_price put the currency sign after the number | not quick |
+| `changed-default` | make the default of --limit 20 instead of 10 | not quick |
+| `changed-output` | print the names separated by commas, not one per line | not quick |
 
 Each folder is the whole project of its case. `readme-real` is the project of the run that took the full path.
 
