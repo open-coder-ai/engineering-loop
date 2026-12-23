@@ -820,7 +820,7 @@ class SpecGap(unittest.TestCase):
         self.assertIn("do not re-spec: end the item `parked`", text)
 
     def test_the_bound_and_the_log_kind_and_the_item_rule_are_stated_once_where_they_live(self):
-        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "references", "agent-runs.md"))
+        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "references", "fix-rounds.md"))
         self.assertIn("`spec-gap` for a SPEC GAP", self.flat("rules", "run-log.md"))
         text = self.flat("rules", "project-mode.md")
         self.assertIn("Never re-spec unattended", text)

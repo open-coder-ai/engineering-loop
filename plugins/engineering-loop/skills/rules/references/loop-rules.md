@@ -40,14 +40,8 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    A person can commit one deliberately outside the loop.
 
 ## The gate
-`loop_gate.py` checks them. Run `python "[plugin scripts path]/loop_gate.py" check commit` before every
-commit, `check pr` before opening the pull request and `check merge` before merging. A commit message has no
-co-author or session line: where your agent adds one by itself, leave it out. The gate runs in three layers,
-each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read the entry it names, never the whole file).
-On a branch that is not `loop/[feature]`, `check pr` and `check merge` answer "not on a loop branch: nothing was
-checked" (exit 2): that is not a pass. From any checkout, `check pr --branch loop/[feature]` and
-`check merge --branch loop/[feature]` fetch origin and judge that branch as origin holds it (never a pass for a branch
-origin lacks). These five
+`loop_gate.py` checks them (the calls are in the rules `SKILL.md`, "The gate"). The gate runs in three layers,
+each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read the entry it names, never the whole file). These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
 enforces the verification record yet: that is why a person's merge is the control.
 

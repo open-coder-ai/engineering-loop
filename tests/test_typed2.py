@@ -24,7 +24,7 @@ IN_SCOPE = ("dry-run/SKILL.md", "run/SKILL.md", "project-lead/SKILL.md", "rules/
             "rules/project-mode.md", "rules/folder-mode.md",
             "rules/references/autonomy.md", "rules/references/agent-runs.md", "rules/references/loop-rules.md",
             "rules/references/specs-repo.md", "rules/references/untrusted-content.md",
-            "rules/references/check-scripts.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
+            "rules/references/fix-rounds.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
