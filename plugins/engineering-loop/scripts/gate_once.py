@@ -18,6 +18,16 @@ def once(key, compute):
     return CACHE[key]
 
 
+def split_once(split, text, windows):
+    """Return split(text, windows), or the text's blank-separated parts when its quoting cannot be read."""
+    def compute():
+        try:
+            return tuple(split(text, windows))
+        except ValueError:
+            return tuple(text.split())
+    return list(once(("words", text, windows), compute))
+
+
 def reading():
     """Return what besides the files shapes a kept answer: the environment, the current folder and the reading mode."""
     held = getattr(os.environ, "_data", os.environ)  # the raw mapping: a changed variable, at a fraction of the cost
