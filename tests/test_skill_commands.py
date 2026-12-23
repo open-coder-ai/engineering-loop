@@ -412,7 +412,7 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_no_shipped_text_tells_a_session_to_run_a_denied_git_c_form(self):
         denied = re.compile(r"git\s+-C\s+\S+(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+(?:status|diff|ls-tree)\b")
-        explained = (("SKILL.md", "denies `git -C [folder] status` and `git -C [folder] diff`"),)
+        explained = (("project-case.md", "denies `git -C [folder] status` and `git -C [folder] diff`"),)
         found = []
         for folder, _, names in os.walk(PLUGIN):
             for name in names:
@@ -428,7 +428,7 @@ class ScriptInvocations(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_the_dry_run_skill_gives_the_judge_the_loop_git_forms(self):
-        with open(os.path.join(SKILLS, "dry-run", "SKILL.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SKILLS, "dry-run", "references", "project-case.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("loop_git.py\" status [folder]", text)
         self.assertIn("diff-stat [folder] [base] [head]", text)
