@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, person_only, stand_in, write
+from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, exe_stand_in, person_only, stand_in, write
 from test_preflight import GH, WORKFLOW, Case, preflight_text
 from test_preflight_layout2 import Layout2
 from test_project_step import BACKLOG, WRAPPER
@@ -36,6 +36,8 @@ class RealPreflight(Case):
         """Add the stand-in claude and the backlog, and approve again."""
         super().setUp()
         stand_in(self.tools, "claude", CLAUDE)
+        for name in ("gh", "claude"):  # preflight starts both by their bare names
+            exe_stand_in(self.tools, name)
         write(self.folder, "backlog.md", BACKLOG)
         self.approve()
         self.env = {**os.environ, "PATH": self.tools + os.pathsep + os.environ["PATH"], **PERSON}
@@ -159,7 +161,7 @@ class RealPreflightLayout2(Layout2):
         production, remote, home = (tempfile.TemporaryDirectory() for _ in range(3))
         for one in (production, remote, home):
             self.addCleanup(one.cleanup)
-        self.origin = os.path.join(production.name, "o", "demo.git")
+        self.origin = os.path.join(production.name, "o", "demo.git").replace(os.sep, "/")  # read as o/demo
         self.git("init", "-q", "--bare", "-b", "main", self.origin)
         self.git("remote", "add", "origin", self.origin)
         self.git("push", "-q", "-u", "origin", "main")
@@ -177,6 +179,8 @@ class RealPreflightLayout2(Layout2):
         self.tools = tools.name
         self.gh = stand_in(self.tools, "gh", GH)
         stand_in(self.tools, "claude", CLAUDE)
+        for name in ("gh", "claude"):
+            exe_stand_in(self.tools, name)
         subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "git-hooks", "install", "--repo",
                         self.repo], check=True, capture_output=True)
         self.env = {**os.environ, "PATH": self.tools + os.pathsep + os.environ["PATH"], **PERSON}

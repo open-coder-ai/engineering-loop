@@ -321,6 +321,13 @@ class FailsOpen(Case):
             code, out, err = run_script("run_log_hook.py", "pre", stdin=text)
             self.assertEqual((code, out), (0, ""), (text, err))
 
+    def test_a_word_quoted_whole_is_read_on_windows_as_the_shell_reads_it_elsewhere(self):
+        line = "RUN-LOG: 'spec=C:\\a b\\s' stage=verify \"agent=verifier-agent\""
+        expected = {"spec": "C:\\a b\\s", "stage": "verify", "agent": "verifier-agent"}
+        self.assertEqual(run_log_hook.run_log_line(line, windows=True), expected)
+        kept = run_log_hook.run_log_line("RUN-LOG: spec=C:\\it's stage=verify", windows=True)
+        self.assertEqual(kept, {"spec": "C:\\it's", "stage": "verify"})
+
     def test_a_run_log_line_that_is_incomplete_or_wrong_says_so_and_lets_the_call_through(self):
         for prompt, expect in ((f"RUN-LOG: spec={self.spec.replace(os.sep, "/")} agent=planner-agent", "no stage"),
                                ("RUN-LOG: stage=plan agent=planner-agent", "no spec"),

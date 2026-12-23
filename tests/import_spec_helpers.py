@@ -10,6 +10,8 @@ from unittest import mock
 from helpers import SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
+import import_spec_publish  # noqa: E402
+import import_spec_publish_write  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "import_spec")
@@ -26,6 +28,13 @@ def read(folder, name):
     """Return one file of a folder."""
     with open(os.path.join(folder, name), encoding="utf-8") as handle:
         return handle.read()
+
+
+def creating_call():
+    """Return (owner, name) of the call that creates a file: os.open, or on Windows the held folder's open_file."""
+    if import_spec_publish_write.DIR_FD:
+        return import_spec_publish.os, "open"
+    return import_spec_publish_write.below, "open_file"
 
 
 class Case(unittest.TestCase):

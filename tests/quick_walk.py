@@ -4,13 +4,14 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, allow_remote, bashed, fake_gh, run_script, write
 import test_quick_path as pieces
 from helpers import stand_in
 
@@ -117,7 +118,7 @@ class Walk(RepoCase):
 
     def q(self, *words, code=0):
         """Run one stage command; assert its exit code; return the output."""
-        line = shlex.join([*self.python, os.path.join(self.scripts, "quick_step.py"), *words])
+        line = shlex.join([*self.python, bashed(os.path.join(self.scripts, "quick_step.py")), *words])
         found, out = self.shell(line)
         self.assertEqual(found, code, f"{words}: {out}")
         return out
@@ -157,9 +158,11 @@ class Walk(RepoCase):
     def run_words(self, words, extra=None):
         """Run one command's words as the lead's shell does; return (exit code, output)."""
         words = [sys.executable, *words[1:]] if words[0].startswith("python") else words
+        env = {**os.environ, **self.env, **AGENT, **(extra or {})}
+        if os.name == "nt":  # the lead's shell searches the PATH it is given; CreateProcess searches this process's
+            words = [shutil.which(words[0], path=env.get("PATH")) or words[0], *words[1:]]
         done = subprocess.run(words, cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=300,
-                              env={**os.environ, **self.env, **AGENT, **(extra or {})})
+                              errors="replace", check=False, timeout=300, env=env)
         return done.returncode, done.stdout + done.stderr
 
     def run_printed(self, out, start):
@@ -205,7 +208,7 @@ class Walk(RepoCase):
 
     def gate_script(self):
         """Return how a printed gate command starts."""
-        return shlex.join([*self.python, os.path.join(self.scripts, "loop_gate.py")])
+        return shlex.join([*self.python, bashed(os.path.join(self.scripts, "loop_gate.py"))])
 
     def rewrite(self, spec, name, text):
         """Write a file of the spec folder, as an agent does."""

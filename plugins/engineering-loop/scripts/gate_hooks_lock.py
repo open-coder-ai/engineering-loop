@@ -4,6 +4,22 @@ import os
 import stat
 import time
 
+from loop_paths_wincalls import (GENERIC_READ, OPEN_EXISTING, OPEN_REPARSE_POINT, SHARE_DELETE, SHARE_READ,
+                                 SHARE_WRITE, Kernel)
+
+WINDOWS = os.name == "nt"
+
+
+def open_lock(path):
+    """Open a lock file to read it. Windows removes no file that someone has open without sharing delete, as open()
+    does, so waiters that keep reading a lock would keep its holder from removing it: delete is shared there."""
+    if not WINDOWS:
+        return open(path, encoding="ascii", errors="replace")
+    kernel = Kernel()
+    handle = kernel.create(kernel.extend(path), GENERIC_READ, SHARE_READ | SHARE_WRITE | SHARE_DELETE, OPEN_EXISTING,
+                           OPEN_REPARSE_POINT)
+    return os.fdopen(kernel.to_fd(handle, os.O_RDONLY), encoding="ascii", errors="replace")
+
 
 def not_a_file(path):
     """Say whether something other than a regular file is at the path (one look, so a lock taken or put back as it is
@@ -81,7 +97,7 @@ def break_stale_lock(lock, dead=None):
 def lock_holder(lock):
     """Return the owner a lock file names, '' while its taker has not written it yet, or None when there is none."""
     try:
-        with open(lock, encoding="ascii", errors="replace") as handle:
+        with open_lock(lock) as handle:
             return handle.read()
     except OSError:
         return None

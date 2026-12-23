@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from helpers import SCRIPTS, write
 
@@ -128,6 +129,14 @@ class SameReading(unittest.TestCase):
     def test_a_mock_comment_never_closed_still_leaves_its_opener_to_be_noticed(self):
         self.assertTrue(any("comment" in each or "markup" in each for each in mock("<html><!-- a")))
         self.assertTrue(any("markup" in each for each in mock("<html><style>a{}")))
+
+    def test_the_parser_is_not_given_what_follows_a_comment_that_is_never_closed(self):
+        """Python before 3.12.11 (the last for Windows is 3.12.10) takes time squared over such openers."""
+        for text, given in (("<html>" + "<!--" * 3, "<html>"), ("<a><!-- b --><!-- c", "<a><!-- b -->"),
+                            ("<a><!--><p>", "<a><!--><p>"), ("<a><!--> <!-- b --!> <p>", "<a><!--> <!-- b --!> <p>")):
+            with patch.object(check_backlog_mock.MockScan, "feed", autospec=True) as feed:
+                self.assertTrue(mock(text), text)  # refused, as before
+            self.assertEqual(feed.call_args.args[1], given, text)
 
 
 if __name__ == "__main__":

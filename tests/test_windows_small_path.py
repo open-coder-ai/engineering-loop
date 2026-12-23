@@ -1,6 +1,7 @@
 """The small path's Windows faults, each proven on Linux by what stands in for Windows: a cp1252 console, a removal
 that is refused while another process reads the file, os.name read as `nt`, a path with a space. Only a native run can
 settle how Windows itself answers."""
+import contextlib
 import io
 import json
 import os
@@ -40,6 +41,8 @@ def bytes_run(script, args, data, env):
     done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *args], input=data, capture_output=True,
                           env={**os.environ, **env}, check=False)
     return done.returncode, done.stdout, done.stderr.decode("utf-8", "replace")
+
+PYTHON3 = "python3.exe" if os.name == "nt" else "python3"  # Windows finds a program only with its suffix
 
 
 class Console(unittest.TestCase):
@@ -180,15 +183,18 @@ class Lookup(unittest.TestCase):
             os.remove(os.path.join(self.tools, name))
 
     def test_the_one_found_is_started_by_its_full_path_and_named_by_its_word(self):
-        self.plant(self.project, "python3")
-        self.plant(self.tools, "python3")
+        self.plant(self.project, PYTHON3)
+        self.plant(self.tools, PYTHON3)
         path = os.pathsep.join([".", self.tools])
-        self.assertEqual(self.started(path), [os.path.join(self.tools, "python3")])
-        with mock.patch.dict(os.environ, {"PATH": path}):
+        self.assertEqual(self.started(path), [os.path.join(self.tools, PYTHON3)])
+        # Windows cannot execute the planted text file, so there the run of the one found is stood in for
+        runs = mock.patch.object(interpreter.subprocess, "run", return_value=mock.Mock(returncode=0)) \
+            if os.name == "nt" else contextlib.nullcontext()
+        with mock.patch.dict(os.environ, {"PATH": path}), runs:
             self.assertEqual(interpreter.command(), "python3")
 
     def test_the_python_already_running_is_not_started_again(self):
-        os.symlink(sys.executable, os.path.join(self.tools, "python3"))
+        os.symlink(sys.executable, os.path.join(self.tools, PYTHON3))
         self.assertEqual(self.started(self.tools), [])
         with mock.patch.dict(os.environ, {"PATH": self.tools}), \
                 mock.patch.object(interpreter.subprocess, "run", side_effect=AssertionError("started")):

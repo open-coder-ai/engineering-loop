@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, bashed, write
 from quick_walk import Walk
 
 LONG = "def slugify(text):\n    return text\n" + "\n" * 8 + "def other():\n    return 1\n"
@@ -43,7 +43,7 @@ class Moving(Walk):
         self.verified(spec)
         create = self.open_pr()
         self.assertIn("gh pr create", create)
-        code, said = self.shell("python3 " + os.path.join(SCRIPTS, "loop_gate.py") + " check pr")
+        code, said = self.shell("python3 " + bashed(os.path.join(SCRIPTS, "loop_gate.py")) + " check pr")
         self.assertEqual(code, 0, said)
 
     def test_a_clean_merge_into_a_file_of_the_run_is_no_change_to_review(self):

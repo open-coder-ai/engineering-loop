@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from test_workflows import ROOT
 
@@ -16,8 +17,10 @@ from approver_paths import Config, StartError  # noqa: E402
 
 REPOS = ["acme/el-test-s1", "acme/el-test-s1-specs"]
 TOOL = os.path.join(ROOT, "tools", "approver.py")
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32", "approver.py refuses to start on Windows: it reads POSIX paths")
 
 
+@POSIX_ONLY
 class Base(unittest.TestCase):
     """A test root and a config in a scratch folder."""
 
@@ -771,6 +774,14 @@ class Start(unittest.TestCase):
                               capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual((done.returncode, done.stdout), (2, ""))
 
+    def test_on_windows_it_refuses_to_start_and_serves_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(approver.sys, "platform", "win32"), mock.patch.object(approver, "serve") as serve:
+                code, text = self.run_main(["--test-root", tmp, "--repo", "a/b"])
+        self.assertEqual((code, serve.called), (2, False))
+        self.assertIn("native Windows", text)
+
+    @POSIX_ONLY
     def test_a_startup_with_both_serves_the_mcp_calls_and_logs_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(os.path.realpath(tmp), "r")

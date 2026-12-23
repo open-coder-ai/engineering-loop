@@ -224,7 +224,7 @@ def literal_dollars(args, source):
 # A whole command line that is one loop over written-out files (under a one-letter root set in the same line, if any)
 # whose every command reads: sed -n N,Mp, cat, head, tail, wc or echo, of the loop's own variable. No glob, other
 # variable, redirect, pipe or command beside it, so no file word holds a blank or a glob and a bare $f is that word.
-_PATH = r'[\w./][\w./+-]*'
+_PATH = r'(?:[A-Za-z]:(?=/))?[\w./][\w./+-]*'  # Windows: a drive letter's colon, and no other
 _USE = r'\$(?:(?P=var)(?!\w)|\{(?P=var)\})'
 _VAR = r'(?:' + _USE + r'|"' + _USE + r'")'
 _ECHO = r'echo(?: +(?:' + _VAR + r'|"[^"$`\\]*(?:' + _USE + r'[^"$`\\]*)?"|[\w=.-]+))*'

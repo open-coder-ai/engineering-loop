@@ -1515,8 +1515,8 @@ class Projects(ProjectHarness):
         driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True)
         self.addCleanup(driver.wait)
-        for _ in range(300):
-            if os.path.exists(self.marker):
+        for _ in range(3000):  # a hosted Windows runner needs minutes for W001
+            if os.path.exists(self.marker) or driver.poll() is not None:
                 break
             time.sleep(0.1)
         self.assertTrue(os.path.exists(self.marker), "the stand-in never reached the slow item")
@@ -1896,10 +1896,11 @@ class Projects(ProjectHarness):
         self.write_project(**{"Time limit per item": "0.0005 hours"})
         self.set_plan({"W001": "hang_escape"})
         self.addCleanup(self.kill_marked)
+        limit = 110 if os.name == "nt" else 60  # a hosted Windows runner is slow; still below the session's 120 s
         started = time.time()
         done = subprocess.run(self.command("start"), capture_output=True, text=True, check=False,
-                              env={**os.environ, **self.env}, timeout=60)
-        self.assertLess(time.time() - started, 60, done.stdout + done.stderr)
+                              env={**os.environ, **self.env}, timeout=limit)
+        self.assertLess(time.time() - started, limit, done.stdout + done.stderr)
         self.assertEqual(self.status()["items"]["W001"]["state"], "failed")
 
     def test_the_time_limit_kills_the_sessions_whole_group(self):

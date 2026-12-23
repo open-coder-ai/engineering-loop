@@ -6,13 +6,18 @@ import tempfile
 
 import check_backlog
 import loop_paths
+import loop_paths_below as below
 from import_spec_publish_files import linked
 from loop_md import stop
 
 LOCK = ".import-spec.lock"
 CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a file is never created through a link
 DIR_FD = os.open in os.supports_dir_fd  # decided at import: a test may swap os.open later
-DIR_FLAGS = os.O_RDONLY | (0 if sys.platform == "win32" else os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def private(path, flags):
+    """Open a file that, if this creates it, only its owner reads: a spec draft is the person's own."""
+    return os.open(path, flags, 0o600)
 
 
 def refuse_unsafe(out, names=check_backlog.FILES):
@@ -46,7 +51,7 @@ def write_whole(out, files):
     try:
         for name in files:
             os.makedirs(os.path.dirname(os.path.join(stage, name)), exist_ok=True)
-            with open(os.path.join(stage, name), "wb") as handle:
+            with open(os.path.join(stage, name), "wb", opener=private) as handle:
                 handle.write(files[name])
         for root, folders, _ in os.walk(stage):
             for folder in folders:
@@ -64,44 +69,46 @@ def write_whole(out, files):
 
 
 def folder_fd(out, folder, made=None):
-    """Return a descriptor of out/folder, opened one component at a time without following a link; a folder that is
-    missing is made when `made` is a list (its path is added to it), else the missing one raises."""
-    fd, path = os.open(out, DIR_FLAGS), ""
+    """Return out/folder held open (a descriptor; on Windows a handle that stops a rename or delete), opened one
+    component at a time without following a link; a folder that is missing is made when `made` is a list (its path is
+    added to it), else the missing one raises."""
+    held, path = below.open_dir(out), ""
     try:
         for part in [part for part in folder.split("/") if part]:
             path = f"{path}/{part}" if path else part
             try:
-                step = os.open(part, DIR_FLAGS, dir_fd=fd)
+                step = below.open_child_dir(held, part)
             except FileNotFoundError:
                 if made is None:
                     raise
-                os.mkdir(part, 0o755, dir_fd=fd)
+                below.mkdir(held, part, 0o755)
                 made.append(path)
-                step = os.open(part, DIR_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = step
+                step = below.open_child_dir(held, part)
+            below.close(held)
+            held = step
     except BaseException:
-        os.close(fd)
+        below.close(held)
         raise
-    return fd
+    return held
 
 
 def create_file(out, name, content, created, made):
     """Create out/name that did not exist and write it; the name goes in `created` once its creation succeeded."""
     folder, base = os.path.split(name)
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS
-    if DIR_FD:  # every folder and the file are opened relative to the one before: a swap for a link is refused
+    if below.supported():  # every folder and the file are opened below the one before: a swap for a link is refused
         parent = folder_fd(out, folder, made)
         try:
-            target = os.open(base, flags, 0o644, dir_fd=parent)
+            target = below.open_file(parent, base, flags, 0o600) if not DIR_FD else os.open(base, flags, 0o600,
+                                                                                           dir_fd=parent)
         finally:
-            os.close(parent)
-    else:  # no descriptors on this system: the path checks stand in
+            below.close(parent)
+    else:  # neither kind of held folder on this system: the path checks stand in
         if folder and not os.path.isdir(os.path.join(out, folder)):
             os.makedirs(os.path.join(out, folder))
             made.append(folder)
         check_components(out, name)
-        target = os.open(os.path.join(out, name), flags, 0o644)
+        target = private(os.path.join(out, name), flags)
     created.append(name)
     with os.fdopen(target, "wb") as handle:
         handle.write(content)
@@ -112,12 +119,12 @@ def take_back(out, created, made):
     for name in [*created, *sorted(made, reverse=True)]:
         folder, base = os.path.split(name)
         with contextlib.suppress(OSError):
-            if DIR_FD:
+            if below.supported():
                 parent = folder_fd(out, folder)
                 try:
-                    (os.rmdir if name in made else os.remove)(base, dir_fd=parent)
+                    (below.rmdir if name in made else below.unlink)(parent, base)
                 finally:
-                    os.close(parent)
+                    below.close(parent)
             elif not linked(os.path.join(out, folder)):
                 (os.rmdir if name in made else os.remove)(os.path.join(out, name))
 

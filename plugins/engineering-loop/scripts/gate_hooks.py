@@ -2,7 +2,8 @@
 import datetime
 import gate_seen
 import gate_unread
-from gate_hooks_lock import break_stale_lock, holder_gone, lock_holder, not_a_file  # noqa: F401
+from gate_hooks_lock import break_stale_lock, holder_gone, lock_holder, not_a_file, open_lock  # noqa: F401
+from loop_paths_lock import RELEASE_TRIES, remove_lock  # noqa: F401
 import json
 import loop_paths
 import os
@@ -19,9 +20,6 @@ HOOK_VERSION_LINE = re.compile(r"^# engineering-loop git hook version: (\S+)$", 
 
 
 HOOK_BUDGET = HOOK_SECONDS - 20
-
-
-RELEASE_TRIES = 100
 
 
 def mark_hook_seen(repo, session=None, denied=None):
@@ -119,19 +117,14 @@ def mark_hook_seen(repo, session=None, denied=None):
 
 
 def release(lock, owner):
-    """Remove this call's own lock. Windows refuses that while a waiter has the file open to read it, so a refusal is
-    tried again, for 2 seconds in all; a lock still there names this process, and is passed over once it has gone."""
-    for _ in range(RELEASE_TRIES):
-        try:
-            with open(lock, encoding="ascii") as held:
-                if held.read() != owner:
-                    return
-            os.remove(lock)
-            return
-        except PermissionError:
-            time.sleep(0.02)
-        except (OSError, ValueError):
-            return
+    """Remove this call's own lock, if it still holds it (remove_lock tries again where Windows refuses)."""
+    try:
+        with open_lock(lock) as held:
+            mine = held.read() == owner
+        if mine:
+            remove_lock(lock)
+    except (OSError, ValueError):
+        pass
 
 
 def hook_environment(root):

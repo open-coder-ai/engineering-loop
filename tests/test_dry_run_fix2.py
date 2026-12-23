@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, exe_stand_in, run_script, stand_in, write
 from test_dry_run import Sandbox
 from test_dry_run_layout2 import AGENT, TWO, Stepper, load
 
@@ -166,10 +167,12 @@ class Exec(Sandbox):
         path = os.path.join(self.sandbox, "loop-home", "repos.json")
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn(self.specs, text)
         code, out = self.run_exec("loop_paths.py", "show")
         self.assertEqual(code, 0, out)  # as start made it: the correct case
-        write(os.path.dirname(path), "repos.json", text.replace(self.specs, real))  # what a session that writes it can do
+        written = json.dumps(self.specs)[1:-1]  # as JSON holds it: a Windows path has its backslashes doubled
+        self.assertIn(written, text)
+        changed = text.replace(written, json.dumps(real)[1:-1])
+        write(os.path.dirname(path), "repos.json", changed)  # what a session that writes it can do
         code, out = self.run_exec("loop_paths.py", "show")
         self.assertEqual(code, 2, out)
         self.assertIn("outside it", out)
@@ -220,8 +223,14 @@ class Drive(Sandbox):
         self.begin("project-three-items")
         code, out, err = run_script("dry_run.py", "drive", "--dry", env=self.person)
         self.assertEqual(code, 0, err)
-        self.assertIn(f"project_run.py start --repo {self.production} --preflight", out)
-        self.assertIn("dry_run.py preflight __FOLDER__", out)
+        command = next(row for row in out.splitlines() if row.startswith("driver command: "))
+        argv = shlex.split(command.split(": ", 1)[1])  # read back: a Windows path is quoted in the printed line
+        at = argv.index("start")
+        self.assertEqual(os.path.basename(argv[at - 1]), "project_run.py", out)
+        self.assertEqual(argv[at + 1:at + 4], ["--repo", self.production, "--preflight"], out)
+        preflight = shlex.split(argv[at + 4])
+        self.assertEqual(os.path.basename(preflight[-3]), "dry_run.py", out)
+        self.assertEqual(preflight[-2:], ["preflight", "__FOLDER__"], out)
         self.assertIn(f"loop home: {os.path.join(self.sandbox, 'loop-home')}", out)
         self.assertNotIn("ENGINEERING_LOOP_HOME=", out)
 
@@ -250,8 +259,9 @@ class Drive(Sandbox):
         self.begin("project-three-items")
         bin_ = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_, True)
-        claude = write(bin_, "claude", "#!/bin/sh\necho '{\"session_id\": \"x\"}'\nexit 1\n")
-        os.chmod(claude, 0o700)
+        # a Python stand-in: Windows finds no "#!/bin/sh" file on PATH, and starts only an .exe by a bare name
+        stand_in(bin_, "claude", "#!{python}\nimport sys\nprint('{\"session_id\": \"x\"}')\nsys.exit(1)\n")
+        exe_stand_in(bin_, "claude")
         env = {**self.person, **AGENT_SIGNAL, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
         code, out, err = run_script("dry_run.py", "drive", *MODELS, env=env)
         self.assertNotIn("no specs repo", out + err)

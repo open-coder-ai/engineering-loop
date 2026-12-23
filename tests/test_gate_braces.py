@@ -6,6 +6,7 @@ import subprocess
 import time
 import unittest
 
+from helpers import BASH
 from test_gate_plugin_root import MARK, PluginRoot
 
 import gate_folders
@@ -44,7 +45,7 @@ class Braces(unittest.TestCase):
         words = ["".join(pick.choice(PIECES) for _ in range(pick.randint(1, 12))) for _ in range(3000)]
         words += ["{a},}", "x{a},}-", "{a}3,}{}", "}{},}..", "{..},}", "{001..3}{a..c}", "{,{a,b}}{c,d}"]
         script = "".join(f"printf '%s\\n' {word}; printf '\\036\\n'\n" for word in words)
-        done = subprocess.run(["bash", "-f"], input=script, capture_output=True, text=True, check=True, timeout=120)
+        done = subprocess.run([BASH, "-f"], input=script, capture_output=True, text=True, check=True, timeout=120)
         blocks = done.stdout.split("\x1e\n")[:-1]
         self.assertEqual(len(blocks), len(words))
         for word, block in zip(words, blocks):

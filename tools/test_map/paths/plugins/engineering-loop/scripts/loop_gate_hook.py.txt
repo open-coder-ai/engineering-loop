@@ -54,6 +54,7 @@ test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
 test_gate_wrappers
+test_git_kept
 test_git_routing
 test_hook_seen_count
 test_hook_seen_env
@@ -80,6 +81,7 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_quick_gate
 test_quick_runs
 test_readme_contracts
 test_run_trace

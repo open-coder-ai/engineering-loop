@@ -9,6 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.148.
+
+- On native Windows the gate no longer refuses a script named by a quoted drive path with `push` after it, calls made
+  at the same time are each counted, and a docker volume source written with a drive letter is seen.
+- On native Windows a `claude` installed by npm (`claude.cmd`) can be started: the package's `claude.exe` is run.
+- The gate asks git each question once in a hook call, so it takes less time.
+- A mock with a comment that is never closed is refused without the long wait older Pythons took over it.
+- Importing a spec on Windows holds each folder while a file is made in it, so none can be swapped for a link.
+- The quick skill says to write the plugin's path with forward slashes.
+- On native Windows a `RUN-LOG` line with a word quoted whole is read, so that agent call is recorded.
+- The repository's test approver (not part of the plugin) refuses to start on Windows.
+- The changes for Windows have not all run on Windows.
+
 Version 0.3.147.
 
 - A small task now takes the small path by itself: `/engineering-loop:run <request>` needs no `--quick`. A request

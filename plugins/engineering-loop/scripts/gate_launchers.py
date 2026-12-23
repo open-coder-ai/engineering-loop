@@ -55,17 +55,24 @@ def own_words(tokens, program, found):
 
 MOUNT = re.compile(r"(?:^|[,\s])(?:src|source)=([^,\s]+)|(?:WorkingDirectory|RootDirectory|BindPaths|ReadWritePaths)="
                    r"([^,\s]+)")
+# the source of a docker or podman volume, alone or attached to -v, a bundle ending in v, or --volume=: up to the colon
+# before the place it is mounted, which on Windows is not the one after the drive letter
+VOLUME = re.compile(r"^(?:--volume=|-[A-Za-z]*?v=?)?((?:[A-Za-z]:(?=[\\/]))?[^:]*):")
 
 
 def named_paths(name, words):
     """Return the paths a launcher's words name that the generic reading drops: a docker or podman --mount src= or
-    source=, an attached -v<dir>, an attached -w<dir> of nsenter or unshare, and systemd-run's -p WorkingDirectory=,
-    RootDirectory=, BindPaths= and ReadWritePaths= (which run the command there, or give it the folder)."""
+    source=, the source of a volume in any spelling, an attached -w<dir> of nsenter or unshare, and systemd-run's -p
+    WorkingDirectory=, RootDirectory=, BindPaths= and ReadWritePaths= (which run the command there, or give it the
+    folder)."""
     found = []
     for word in words:
         found += [group for match in MOUNT.finditer(word) for group in match.groups() if group]
         if name in ("docker", "podman") and re.match(r"^-v[^-]", word):
             found.append(word[2:].partition(":")[0])
+        volume = VOLUME.match(word) if name in ("docker", "podman") else None
+        if volume and volume.group(1):
+            found.append(volume.group(1))
         if name in ("nsenter", "unshare") and re.match(r"^-w.", word):
             found.append(word[2:])
     return found

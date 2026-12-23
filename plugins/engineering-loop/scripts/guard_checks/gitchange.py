@@ -6,6 +6,7 @@ import subprocess
 
 import loop_git
 import loop_paths
+import loop_paths_kept
 from loop_md import git_failed, no_programs, stop
 
 from guard_checks.base import ChangedFile, data
@@ -24,18 +25,24 @@ def run_git(repo, *args, check=True):
     git pinned to the repo itself), and run without any program the repository's config names (loop_md.filters_off).
     """
     env, args = loop_git.stripped_env(args), no_programs(args)
-    try:
+
+    def ask():
+        """Run git once on the hardened argv."""
         made = set(loop_paths.SNAPSHOTS)
-        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient",
+        argv, full = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient",
                                        programs=(repo, args))
         end = loop_paths.ender(made)
         try:
             done = subprocess.run(argv, stdin=subprocess.DEVNULL,
-                                  capture_output=True, check=False, env=env, timeout=loop_paths.GIT_LIMIT)
+                                  capture_output=True, check=False, env=full, timeout=loop_paths.GIT_LIMIT)
         except BaseException:
             end(False)
             raise
         end(True)
+        return done
+    try:
+        done = loop_paths_kept.once(loop_paths.GIT_CACHE, repo, args, ask, flags=HARDENED, env=env, programs=True,
+                                    capture_output=True)
     except loop_paths.NotSet as error:
         stop(str(error))
     except subprocess.TimeoutExpired:

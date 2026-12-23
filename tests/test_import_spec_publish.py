@@ -5,10 +5,13 @@ import unittest
 from unittest import mock
 
 from helpers import SYMLINKS, run_script, write
-from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, read
+from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, creating_call, read
 
 import import_spec_publish  # noqa: E402
 import import_spec_publish_text  # noqa: E402
+import import_spec_publish_write  # noqa: E402
+import loop_paths_win  # noqa: E402
+from win_fakes import FakeKernel  # noqa: E402
 
 MINE = "# a person's own brief, written while the import ran\n"
 
@@ -17,6 +20,26 @@ def tree(folder):
     """Return {relative name: text} of every file under a folder."""
     return {os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/"): read(root, name)
             for root, _, names in os.walk(folder) for name in names}
+
+
+class RecordingKernel(loop_paths_win.Kernel):
+    """The real Windows calls, noting what was opened and closed as the fake does."""
+
+    def __init__(self):
+        super().__init__()
+        self.opened, self.closed, self.held = [], [], {}
+
+    def create(self, path, access, share, disposition, flags):
+        """Open as the real call does, and note it."""
+        self.opened.append((path, access, share, disposition, flags))
+        handle = super().create(path, access, share, disposition, flags)
+        self.held[handle] = path
+        return handle
+
+    def close(self, handle):
+        """Close, and note which path it was."""
+        self.closed.append(self.held.get(handle))
+        super().close(handle)
 
 
 class Writes(Case):
@@ -37,6 +60,20 @@ class Writes(Case):
         write(out, "notes.txt", "mine\n")
         self.assertEqual(self.publish(self.stage(), out)[0], 0)
         self.assertEqual(sorted(os.listdir(out)), sorted([*SIX, "notes.txt"]))
+
+    def test_an_imported_file_is_its_owners_alone_in_a_new_folder_and_in_one_that_is_there(self):
+        held = os.path.join(self.tmp, "held")
+        os.makedirs(held)
+        for out in (os.path.join(self.tmp, "new"), held):
+            with self.subTest(os.path.basename(out)):
+                before = os.umask(0o022)
+                try:
+                    code, _, error = self.publish(self.stage(), out)
+                finally:
+                    os.umask(before)
+                self.assertEqual(code, 0, error)
+                if os.name != "nt":  # Windows keeps no permission bits
+                    self.assertEqual({oct(os.stat(os.path.join(out, name)).st_mode & 0o777) for name in SIX}, {"0o600"})
 
     def test_staged_files_that_are_not_exactly_the_six_are_refused(self):
         for number, change in enumerate(("remove", "approval", "other")):
@@ -167,22 +204,24 @@ class Place(Case):
         os.remove(os.path.join(stage, "split.md"))
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        real, swapped, escaped = os.open, [], []
+        owner, call = creating_call()
+        real, swapped, escaped = getattr(owner, call), [], []
 
-        def swapping(path, flags, *args, **kwargs):
-            """Just before the first feature file is created, swap every feature folder for a link out of the repo."""
-            if str(path).endswith("feature.md") and not swapped:
+        def swapping(*args, **kwargs):
+            """Just before the first feature file is created, swap every feature folder for a link out of the repo.
+            A held folder on Windows refuses the rename, which ends the import: either way nothing lands outside."""
+            if "feature.md" in [os.path.basename(str(arg)) for arg in args[:2]] and not swapped:
                 swapped.append(1)
                 for feature in FEATURES:
                     folder = os.path.join(project, "sp", feature)
                     os.rename(folder, folder + ".moved")
                     os.symlink(outside.name, folder)
-            done = real(path, flags, *args, **kwargs)
+            done = real(*args, **kwargs)
             if os.listdir(outside.name):
                 escaped.append(os.listdir(outside.name))  # the rollback would delete it again: look at once
             return done
 
-        with mock.patch.object(import_spec_publish.os, "open", swapping), mock.patch("sys.stderr"):
+        with mock.patch.object(owner, call, swapping), mock.patch("sys.stderr"):
             try:
                 import_spec_publish.publish(stage, os.path.join(project, "sp"))
             except SystemExit:
@@ -190,6 +229,20 @@ class Place(Case):
         self.assertTrue(swapped)
         self.assertEqual(escaped, [])
         self.assertEqual(os.listdir(outside.name), [])
+
+    def test_without_dir_fd_every_folder_is_held_so_none_can_be_renamed_while_a_file_is_made(self):
+        """The Windows calls on fakes: each folder is opened with no FILE_SHARE_DELETE, and the files are written."""
+        out = os.path.join(self.tmp, "held")
+        os.makedirs(out)
+        kernel = RecordingKernel() if os.name == "nt" else FakeKernel()  # the fakes are POSIX calls
+        with mock.patch.object(import_spec_publish_write, "DIR_FD", False), \
+                mock.patch.object(import_spec_publish_write.below, "IMPL", loop_paths_win.Windows(kernel)):
+            import_spec_publish_write.write_into(out, {"sp/one/feature.md": b"kept\n"})
+        self.assertEqual(read(out, "sp/one/feature.md"), "kept\n")
+        folders = [(path, share) for path, _, share, _, flags in kernel.opened if flags & loop_paths_win.BACKUP_SEMANTICS]
+        self.assertEqual({os.path.basename(path) for path, _ in folders}, {"held", "sp", "one"})
+        self.assertEqual([path for path, share in folders if share & loop_paths_win.SHARE_DELETE], [])
+        self.assertEqual({path for path, _ in folders} - set(kernel.closed), set())
 
     def test_the_out_folder_being_a_file_is_a_clean_refusal(self):
         out = write(self.tmp, "proj", "a file\n")
@@ -349,17 +402,19 @@ class Refusals(Case):
     def test_a_file_another_writer_created_just_before_ours_is_not_removed_by_the_rollback(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")
-        real, creates = os.open, []
+        owner, call = creating_call()
+        real, creates, first = getattr(owner, call), [], 0 if import_spec_publish_write.DIR_FD else 1
 
-        def racing(path, flags, *args, **kwargs):
+        def racing(*args, **kwargs):
             """Let another writer create the third file just before this import does."""
+            path, flags = args[first:first + 2]
             if flags & os.O_EXCL and not str(path).endswith(".lock"):
                 creates.append(path)
                 if len(creates) == 3:
                     write(out, os.path.basename(str(path)), MINE)
-            return real(path, flags, *args, **kwargs)
+            return real(*args, **kwargs)
 
-        with mock.patch.object(import_spec_publish.os, "open", racing), self.assertRaises(SystemExit), \
+        with mock.patch.object(owner, call, racing), self.assertRaises(SystemExit), \
                 mock.patch("sys.stderr"):
             import_spec_publish.publish(self.stage(), out)
         theirs = os.path.basename(str(creates[2]))

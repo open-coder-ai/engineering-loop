@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import time
+import loop_paths
 from loop_md import stop
 from check_tests_locked_files import HistoryUnreadable
 from check_tests_locked_git import git_run
@@ -145,7 +146,14 @@ def history_of(spec_dir):
         return None
     root = os.path.realpath(top.stdout.strip())
     project = os.path.relpath(os.path.realpath(folder), root).replace(os.sep, "/")
-    return History(root, "" if project == "." else project, split_of(spec_dir) is not None)
+    project, layout2 = "" if project == "." else project, split_of(spec_dir) is not None
+    kept = loop_paths.GIT_CACHE  # one gate hook call: the second read of a project's history is the first one's
+    if kept is None:
+        return History(root, project, layout2)
+    key = ("history", root, project, layout2)
+    if key not in kept:
+        kept[key] = History(root, project, layout2)
+    return kept[key]
 
 
 def history_for(spec_dir, history=None):

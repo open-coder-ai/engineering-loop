@@ -18,6 +18,7 @@ whose GitHub access covers only the scenario's repositories, with credentials he
 The approver adds a record of every stop, and refuses the obvious mistakes. It cannot stop a determined agent.
 
 What it does:
+- It refuses to start on native Windows: its path and credential rules read POSIX paths.
 - It refuses to start without a test root and a repository list. The root may not be a system folder, a credentials
   folder, the home folder or a folder that holds it. The log must be outside the root.
 - It answers only for Bash, Monitor (its command is judged like a Bash command), Read, Write, Edit, MultiEdit, Glob, Grep and NotebookEdit. Every other tool (MCP tools,

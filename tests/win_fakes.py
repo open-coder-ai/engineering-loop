@@ -42,7 +42,7 @@ class FakeKernel:
         if os.path.islink(path):
             os.lstat(path)
             return Handle(path, True, None)
-        return Handle(path, False, os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+        return Handle(path, False, os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)))
 
     def info(self, handle):
         """Return (attributes, type): a link has the reparse bit, a folder the folder bit, a pipe is not a disk file."""

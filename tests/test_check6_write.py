@@ -8,6 +8,7 @@ from test_check6_cause import BOX, Project
 from test_onboard_all_or_nothing import Base
 
 sys.path.insert(0, SCRIPTS)
+import interpreter  # noqa: E402
 import onboard_remote  # noqa: E402
 import preflight_commands_why  # noqa: E402
 
@@ -65,7 +66,7 @@ class OneInstruction(Base):
         self.assertEqual(code, 1, said)
         self.assertNotIn("run this again", said)
         self.assertIn("run setup again with the same answers and it finishes the pushes", said)
-        self.assertIn(f"git -C {specs} push -u origin HEAD", said)
+        self.assertIn(f"git -C {interpreter.path_word(specs)} push -u origin HEAD", said)  # as the message writes it
 
     def test_the_doctor_fix_still_says_to_run_again(self):
         """Nothing was made yet when doctor reads a remote it cannot use: running it again is the right step."""

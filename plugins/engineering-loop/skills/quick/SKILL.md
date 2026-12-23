@@ -18,8 +18,8 @@ You are the **orchestrator agent**.
 `Q` is `[python] [plugin]/scripts/quick_step.py`, run from the production repo with the Bash tool (Windows: Git Bash,
 never PowerShell).
 `[python]` is `python3`, else `python` or py -3 (3.9+); `[plugin]` is the folder holding `skills/quick`, written
-without `..`. Run each printed line exactly, in one call, `&&` parts together: no variable for a path, no assignment in
-front, no `cd` before git (`git -C`). `build`, `red`, `check-task`, `sealed` take the longest shell timeout. A refusal
+with forward slashes, without `..`. Run each printed line exactly, in one call, `&&` parts together: no variable
+for a path, no assignment in front, no `cd` before git (`git -C`). `build`, `red`, `check-task`, `sealed` take the longest shell timeout. A refusal
 (a gate, hook or Chock) names its fix: give it to the agent it stopped; never reword the action to get past it, use
 `--no-verify`, or edit a hook, `.chock/`, `.agents/`, `AGENTS.md`, agent settings or the plugin. Exit 2 is "could not
 check", never a pass. A refusal with no fix: search `[plugin]/skills/rules/gate-layers.md` for its first words (large:

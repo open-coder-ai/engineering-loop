@@ -353,7 +353,8 @@ class Scenario(FolderProject):
         found = [row.split(": ", 1)[1] for row in out.splitlines() if row.startswith("handoff: ")]
         self.assertEqual(len(found), 1, out)
         self.assertTrue(os.path.isdir(found[0]), out)
-        self.assertTrue(found[0].startswith(self.specs), out)
+        specs = os.path.normcase(os.path.realpath(self.specs))  # Windows: the temp path may be the short 8.3 name
+        self.assertTrue(os.path.normcase(os.path.realpath(found[0])).startswith(specs + os.sep), out)
         self.assertIsNone(self.status()["stopped"], out)
 
     def test_the_scenario_runs_from_start_to_the_handoff_in_order(self):

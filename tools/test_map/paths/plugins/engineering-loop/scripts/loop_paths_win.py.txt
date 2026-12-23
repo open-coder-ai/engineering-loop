@@ -1,3 +1,5 @@
 test_figure
+test_hook_seen_count
+test_import_spec_publish
 test_loop_paths_windows
 test_skill_commands

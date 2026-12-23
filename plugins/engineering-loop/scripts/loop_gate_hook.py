@@ -200,12 +200,18 @@ def hook_event_judged(payload=None):
 
 def late_end(payload, command, repo):
     """Before a quick stage command runs, seal or save what a background agent left (quick_late). It never changes the
-    gate's answer: a fault seals nothing, and `sealed` then says so."""
+    gate's answer: a fault seals nothing, and `sealed` then says so.
+
+    It writes, partly through other processes that no runner of the gate sees, so it keeps no answer of git: the
+    cache is off while it works and empty afterwards, for a further call judged in the same process."""
+    kept, loop_paths.GIT_CACHE = loop_paths.GIT_CACHE, None
     try:
         import quick_late
         quick_late.at_stage(payload, command, repo)
     except Exception:  # noqa: BLE001 - nothing is sealed or saved; the stage command names what is missing
         pass
+    finally:
+        loop_paths.GIT_CACHE = None if kept is None else {}
 
 
 def refuse(reason, repo, payload, ids):

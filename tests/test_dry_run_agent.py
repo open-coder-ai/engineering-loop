@@ -35,7 +35,7 @@ RESULT = 'print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
 WITH_RESULT = 'print(json.dumps({"session_id": hook["session_id"], "usage": {"input_tokens": 10, "output_tokens": 5}}))'
 WITH_ID = ('import glob\nhook = {"session_id": json.load(open(glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], '
            '"project-run", "*-sessions", item + ".session.json"))[0]))["session_id"], "hook_event_name": "PreToolUse", ')
-LEAD = '''import json, os, subprocess, sys, time
+LEAD = '''import json, os, signal, subprocess, sys, time
 
 world = json.load(open(os.environ["WORLD"]))
 how = json.load(open(world["plan"])).get("lead", "")
@@ -74,7 +74,8 @@ must(0, "start")
 must(0, "tip")
 for item in list(status()["items"]):
     if how == "resume" and item == "W002":  # the run is cut off while its item session runs: 130, nothing delivered
-        must(130, "run", "--item", item, agent="stopper")
+        # Windows: the stand-in's os.kill is TerminateProcess, which no step can handle: it exits with the number
+        must(int(signal.SIGTERM) if os.name == "nt" else 130, "run", "--item", item, agent="stopper")
         if [entry["state"] for entry in status()["items"].values()].count("merged") != 1:
             print("the run that should be cut off after one item was not")
             sys.exit(1)
@@ -154,7 +155,8 @@ deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, an
 while time.monotonic() < deadline and not recorded():
     time.sleep(0.05)
 os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
-time.sleep(60)
+if os.name != "nt":  # Windows: the step is gone at once and ends nothing, so this session ends itself
+    time.sleep(60)
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
 STEP = """import sys

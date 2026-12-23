@@ -54,3 +54,78 @@ def kept_by_bytes(parse, limit=256):
 
     wrapper.kept = kept
     return wrapper
+
+
+# git words that change nothing in a repo in any form; symbolic-ref, config and remote only in the forms `reads` names
+READ_VERBS = frozenset({"rev-parse", "rev-list", "show", "log", "diff", "diff-tree", "ls-tree", "ls-files", "cat-file",
+                        "merge-base", "for-each-ref", "status", "check-attr", "check-ignore", "show-ref", "var"})
+CONFIG_READS = frozenset({"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"})
+CONFIG_WRITES = frozenset({"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section",
+                           "--edit", "-e"})
+# what may stand beside the one name of `git config <name>`, which reads it; a flag not listed here is not read
+CONFIG_PLAIN = frozenset({"--bool", "--int", "--path", "--null", "-z", "--includes", "--no-includes", "--local",
+                          "--global", "--system", "--worktree", "--show-origin", "--show-scope"})
+KEYED = frozenset({"capture_output", "check", "text", "encoding", "errors", "stdin", "timeout", "universal_newlines"})
+
+
+def reads(args):
+    """Say whether git arguments (with any leading -c settings) are in a form that changes nothing in the repository."""
+    while args[:1] == ["-c"] and len(args) > 1:
+        args = args[2:]
+    word, rest = (args[0], args[1:]) if args else ("", [])
+    if any(arg.startswith("--output") for arg in rest):
+        return False
+    if word == "hash-object":
+        return "-w" not in rest
+    if word in READ_VERBS:
+        return True
+    if word == "symbolic-ref":  # with two names, or -d, it writes
+        return len([arg for arg in rest if not arg.startswith("-")]) == 1 and not {"-d", "--delete", "-m"} & set(rest)
+    if word == "config":
+        if CONFIG_WRITES & set(rest):
+            return False
+        names = [arg for arg in rest if not arg.startswith("-")]
+        plain = all(arg in CONFIG_PLAIN or arg.startswith("--type=") for arg in rest if arg.startswith("-"))
+        return bool(CONFIG_READS & set(rest)) or plain and len(names) == 1 and "." in names[0]
+    if word == "branch":
+        return rest == ["--show-current"]
+    return word == "remote" and (not rest or rest[0] == "get-url")
+
+
+def scratch_hash(args, extra):
+    """Say whether this is hash-object writing into a throwaway object folder: it leaves the repository as it was."""
+    return args[:1] == ["hash-object"] and "GIT_OBJECT_DIRECTORY" in (extra or {})
+
+
+def once(cache, repo, args, run, *, flags=(), env=None, extra=None, programs=False, **options):
+    """Return run()'s finished git process, asked once while `cache` lives (one gate hook call; None keeps nothing).
+
+    Kept only for a read form with no standard input, under all that shapes the answer: folder, arguments, leading
+    options, environment, current folder and how the output is read. A form that may change the repository empties the
+    whole cache first. A call that raises keeps nothing."""
+    if cache is None:
+        return run()
+    args = [str(arg) for arg in args]
+    if not reads(args):
+        if not scratch_hash(args, extra):
+            cache.clear()
+        return run()
+    if options.get("input") is not None or options.get("stdin") not in (None, subprocess.DEVNULL) \
+            or set(options) - KEYED - {"input"}:
+        return run()
+    shape = sorted((name, value) for name, value in options.items() if name not in ("timeout", "input", "stdin"))
+    key = ("git", str(repo), tuple(args), tuple(flags), tuple(sorted((os.environ if env is None else env).items())),
+           tuple(sorted((extra or {}).items())), programs, os.getcwd(), tuple(shape))
+    if key not in cache:
+        cache[key] = run()
+    done = cache[key]
+    return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr)
+
+
+def kept_runs(read):
+    """Return run_in: read() gives (the cache of this hook call, or None; the function that starts git), looked up at
+    each call, and a read is asked once while the cache lives (once)."""
+    def run_in(repo, args, **asked):
+        cache, run = read()
+        return once(cache, repo, args, lambda: run(repo, args, **asked), **asked)
+    return run_in

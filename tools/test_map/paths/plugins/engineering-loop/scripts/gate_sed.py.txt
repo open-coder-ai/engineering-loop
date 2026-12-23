@@ -1,4 +1,5 @@
 test_figure
+test_gate_plugin_root
 test_gate_sed
 test_gate_trial_refusals
 test_skill_commands
