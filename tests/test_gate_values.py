@@ -57,6 +57,11 @@ DERIVED = (
     "S=__S__; F=$S/__B__; f() { :\n}#\nF=$S/__A__; f; git -C $S add -- $F/spec.md",
     # the paren of a case pattern is not the end of the substitution
     "S=__S__; F=$S/__B__; x=$(case a in a) F=$S/__A__ #)\nesac); git -C $S add -- $F/spec.md",
+    # other ways bash sets a name: a descriptor of a redirect, and printf -v however its option is quoted
+    "S=__S__; F=$S/__A__; true {F}> x; git -C $S add -- $F/spec.md",
+    "S=__S__; F=$S/__A__; printf \"-\"v F %s $S/__B__; git -C $S add -- $F/spec.md",
+    "S=__S__; F=$S/__A__; printf \\-v F %s $S/__B__; git -C $S add -- $F/spec.md",
+    "S=__S__; F=$S/__A__; printf -{v,v} F %s $S/__B__; git -C $S add -- $F/spec.md",
 )
 
 # A function's argument that leads out of the verify checkout, or takes it away.
