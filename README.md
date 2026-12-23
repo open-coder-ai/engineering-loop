@@ -19,9 +19,9 @@ You need Claude Code on Linux or Windows via WSL (native Windows: small tasks on
 
 ## What happens
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You approve a short brief. What changes, how it is tested. Nothing is built before that. 2, Agents: Agents build it. Tests first, then the code. Fresh agents review it. 3, You: You merge. One pull request. The merge is yours."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You approve a brief. What changes, how it is tested. Nothing is built before that. 2, Agents: Agents build it. Tests first, then the code. Fresh agents review it. 3, You: You merge. One pull request. The merge is yours."></picture>
 
-1. **You approve a short brief.** What will change, how it will be tested, which files. A second agent reads it critically. You approve it at an Allow prompt; nothing is built before that. If it is wrong, deny it and say what to change.
+1. **You approve a brief.** What will change, how it will be tested, which files. A second agent reads it critically. You approve it at an Allow prompt; nothing is built before that. If it is wrong, deny it and say what to change.
 2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the change. A verifier that did not build it checks each requirement.
 3. **You merge.** The pull request is on a `loop/<name>` branch, and the loop watches CI.
 

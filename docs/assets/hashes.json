@@ -1,50 +1,50 @@
 {
  "bigger-work": {
-  "source": "f617214a12ee8dec956b16fc793064fbb5eec14e566bd0e9cd36afe6fc21b957",
-  "picture": "8ee97766785505b0709a51477a4f65683e452f7031a81027cc0111dc4d5a96b8"
+  "source": "83acf40cd66efb1f8e51613cf3fb7e2c4d7fb01a34607cca3135880b40200f97",
+  "picture": "ab84e65a06a611fdecf7b775b727948604ae60d8b91656eb67dce91a6dcc46a0"
  },
  "bigger-work-wide": {
-  "source": "4493ee84c44f668fa3a71d377c972743f397bb4d51b638d9f0588d6cb10943af",
-  "picture": "d4c26461d1cb72ab4f2ccd90d2b2c01946bf836d3ef4afcb0d149e7d8e69fb10"
+  "source": "37eee045b177beba4ce5519c7159492c056eafc2c06486c47598e2ef5eef3d43",
+  "picture": "c2e8c1117cb6d22528ed9eb8504a755f4ffb295877a60c84d8e14d2dadb9d1d1"
  },
  "engineering-loop": {
-  "source": "570f305c9380daf739c6477c85a29d65a52f5bb898dde79437fd4f009f77ed13",
-  "picture": "314df970684fe9541521d253de6ada0425664c61ddc42ab396c5db2c941c33ec"
+  "source": "45527d38aa295b51975d3ecbde920c8893b40f9eaffc3287bd32cf6c7fee9462",
+  "picture": "f457b674c77682a43fb73fe17e0cbcec592368aaa242b1edf900c45e032fb7d3"
  },
  "guardrails": {
-  "source": "61a5eab5aa8e75819a4603310cf7e1a470f84d41c7d4c19bf3e6c41adb1616cd",
-  "picture": "ea8c3bed977bbda28978399c8f8ddc3e4e1bae07eb2a911350c606a5e05377fb"
+  "source": "3d9eb20e4fe39f67ce0de01b4dea207cb7afdb628e9bc9aa603c72355e2acfd2",
+  "picture": "061d44ed1c6f3716e8fee752da879c8bf1a8ba147d52c83aa52466bc58a69596"
  },
  "hero": {
-  "source": "5a806b637755652db1718183c1ebad02de990f70525baa394b678d2d85587f14",
-  "picture": "bacc7f6ec80c442b03cd0c1d1a76feac954ad7cc2dc3a418eae0ab50bbfd2387"
+  "source": "94b37141370ecea90668cf7b0e5eadcf6626f1c08dc1f5898ee248bc21ce8b07",
+  "picture": "683f6ba72fb3b9058f9b78333d00c3f96ec58fa061be4f661cb7d36cbaa19e3f"
  },
  "hero-narrow": {
-  "source": "dd6b08a5883a4608df1c362434502ec3ed3c08c3333c19e3f4577961ec4419ee",
-  "picture": "57bc24493df5827a65e7bbac4b274e8740e56a61e2aba7dbb80b862567e6344c"
+  "source": "dd33b0e3b30d6be5a589f6d54461c2f7e8c75dcb60b8412fadff8107ad1ab028",
+  "picture": "24ca2a934d8db2995babe6becacbbf68b63a50177ff381d7c78b983e9dc9b1db"
  },
  "overview": {
-  "source": "cda790e3cca6f86429a70e70ed966edf91fd578b4dd094ffba11556d45f7292e",
-  "picture": "7907cdb851d8e00870842024ddd5cd9789c3de4c23bd7334c7cf07029ff97334"
+  "source": "252e38c34ca7345d52049000c27ddd9712332986f48a8dc661a320621f88ae28",
+  "picture": "5ce75a0ddbfda6bf9aee67c18fc66a9aadb888a1fbd525a666b15f3da05ab477"
  },
  "project-loop": {
-  "source": "54c15d5f8c1a17e005959256c7e19923d565c04590db898a0dc95796fe6cde3f",
-  "picture": "084326fa0f7c14c3f08cb7bdaedc00e97e39e7c3eafa8516f1035079b543fd46"
+  "source": "752799186f6e8989dcca61f5846b931c13969600c5e227ea48cc35cdd9ef06ca",
+  "picture": "f219ab6d2ce4d17fb88d3f32b6e549df03840f83d0a2174a3f6b748e0bc88e80"
  },
  "project-loop-finish": {
-  "source": "4cd8e3035b5e437e7a3373cef3ee1b39d6a9ca5c824b225189088f0e3bd2ce2b",
-  "picture": "c7a4345e6a01bbdbc81d9ac135cbb4de9be114643122e9fb0ae23055dfdbdf30"
+  "source": "d63855ec9d2879648fb7826984ec78f7f219f243199c539718ea3cf8586e527a",
+  "picture": "7f44b9bb2b4e8f2918c1ddf19004eb0ceb5ac9ddd12f746323b41bbbc6f657f6"
  },
  "project-loop-item": {
-  "source": "462fbd0529c83f7a3129681102ce0b52f87ce95660fffd0d21c88287b3a34a03",
-  "picture": "827221842f37bde9a15f91ce7ed9cf494e56b72e6be93381a63200abeaeb3b71"
+  "source": "7d68722b153ff7aa39b276023b80ca0b0957e834493b274e80aaa8ed9303c92e",
+  "picture": "703ba7313b133f234a8216d469bb7b16647603d159621be664b63e04e97149e9"
  },
  "small-task": {
-  "source": "19a3d770937cf51c827e846a29596a5eb94633757f0edaa63be055f2eff08f35",
-  "picture": "c01478fb6eaa8c4a61843d2b04c989953d59ad9bf6761b32bce5e98dc47a9c49"
+  "source": "3a2ad48db432fbf0dafb2f9e8ece644c4f90d3d4daa5e1f9f4bda887dc1c7fcb",
+  "picture": "867df7f6d4fecd35d185943325bc318503ee186506390b838fe7ef4a4a999f6d"
  },
  "small-task-wide": {
-  "source": "a2147e666e576beda136b2f5ce2c0cb85e1c9f565d48dcae0a2af05dc6ba710e",
-  "picture": "1bb6131441b14780046664b6920f4c6c69a486a40a28a007b57d009d29f601a9"
+  "source": "3a2d97268455521b1b80f8994ad486b30f8ae136480c64d67d72a6588282a1ca",
+  "picture": "1aabefe968d01f37e23a2104fe88956b1bd406c2ad0a86f248046bd63611b878"
  }
 }

@@ -20,7 +20,7 @@ The first time, setup starts by itself: one message with four questions (the mod
 every default. Specs, plans and records go to a new local git repository beside your
 project; nothing of it is published. Then:
 
-1. **You approve a short brief.** What will change, how it will be tested, which files. A second agent reads it
+1. **You approve a brief.** What will change, how it will be tested, which files. A second agent reads it
    critically. You approve it at an Allow prompt; nothing is built before that. The approval needs a person: without one
    at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
 2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the

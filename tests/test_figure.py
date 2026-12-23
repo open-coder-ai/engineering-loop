@@ -491,7 +491,7 @@ def alt_of(name):
 
 
 SMALL_STEPS = [
-    ("You approve a short brief", "What changes, how it is tested. Nothing is built before that.", True),
+    ("You approve a brief", "What changes, how it is tested. Nothing is built before that.", True),
     ("Agents build it", "Tests first, then the code. Fresh agents review it.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
@@ -573,7 +573,7 @@ class StepFigures(unittest.TestCase):
         self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
         listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
-                         [("1", "You approve a short brief"), ("2", "Agents build it"), ("3", "You merge")])
+                         [("1", "You approve a brief"), ("2", "Agents build it"), ("3", "You merge")])
         for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
                      "deny it and say what to change", "The new tests must fail first. Then they are locked",
                      "A reviewer reads the change", "A verifier that did not build it checks each requirement",
@@ -738,21 +738,29 @@ class SharpPictures(unittest.TestCase):
             self.assertNotIn("http://", code.replace("http://www.w3.org/2000/svg", ""), name)
 
     def test_at_838_px_and_at_390_no_word_is_under_its_least_size(self):
-        """A README picture: 15 px for reading and 13 for a label; a board: 14 and 13."""
+        """A README picture: 17 px for reading and 14 for a label; a board: 14 and 13."""
         for name in README_PICTURES + BOARDS:
             drawing = ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))
             width = float(drawing.get("width"))
-            self.assertIn(width, (880, 390), name)
+            self.assertIn(width, (838, 358) if name in README_PICTURES else (880,), name)
             shown = min(838, width) / width
             words = [element for element in drawing.iter() if element.tag.endswith("}text")]
             self.assertTrue(words, name)
             for element in words:
-                least = 13 if element.get("class") == "label" else 15 if name in README_PICTURES else 14
+                label = element.get("class") == "label"
+                least = (14 if label else 17) if name in README_PICTURES else (13 if label else 14)
                 self.assertGreaterEqual(float(element.get("font-size")) * shown, least, (name, "".join(element.itertext())))
 
+    def test_a_readme_pictures_boxes_and_words_stand_on_whole_pixels(self):
+        for name in README_PICTURES:
+            for element in ElementTree.fromstring(text_of("docs", "assets", name + ".svg")).iter():
+                if element.tag.endswith(("}text", "}rect")):
+                    for said in ("x", "y", "width", "height", "font-size"):
+                        self.assertRegex(element.get(said, "0"), r"^-?\d+$", (name, said))
+
     def test_a_wide_cards_own_line_breaks_say_the_same_words(self):
-        for step in load(ASSETS, "bigger-work.json")["steps"]:
-            self.assertEqual(" ".join(step["wide"]), " ".join(step["lines"]), step["name"])
+        for step in load(ASSETS, "small-task.json")["steps"]:
+            self.assertEqual(" ".join(step.get("wide", step["lines"])), " ".join(step["lines"]), step["name"])
 
     def test_no_star_stands_beside_a_letter(self):
         mould = text_of("docs", "assets", "mould.mjs")
@@ -761,7 +769,8 @@ class SharpPictures(unittest.TestCase):
 
     def test_the_renderer_refuses_small_text_and_a_box_with_less_than_6_percent_spare(self):
         mould = text_of("docs", "assets", "mould.mjs")
-        self.assertIn("t.classList.contains('label') ? 13 : 15", mould)
+        self.assertIn("t.classList.contains('label') ? 14 : 17", mould)
+        self.assertIn("off the pixel grid: ", mould)
         self.assertIn("wide > 0.94 * t.dataset.w", mould)
 
 

@@ -1,18 +1,18 @@
 {
  "_": "Every word of the picture of bigger work (bigger-work.svg for phones, bigger-work-wide.svg). mould.mjs draws it (node docs/assets/engineering-loop.mjs bigger-work) with the colours of palette.json; overview.json and project-loop.json hold the detail.",
  "layout": "cards-narrow",
- "width": 390,
+ "width": 358,
  "eyebrow": "Bigger work",
  "headline": [
   [{"t": "One idea. One plan."}],
   [{"t": "One pull request.", "accent": true}]
  ],
  "steps": [
-  {"name": "You answer", "lines": ["Setup, then questions", "about your idea."], "wide": ["Setup, then", "questions about", "your idea."], "you": true},
-  {"name": "Agents plan it", "lines": ["Every item, in order.", "Then a second check."], "wide": ["Every item,", "in order. Then", "a second check."]},
-  {"name": "You approve", "lines": ["The whole plan, before", "the building starts."], "wide": ["The whole plan,", "before the", "building starts."], "you": true},
-  {"name": "Agents build it", "lines": ["Item by item. Scripts", "check each one."], "wide": ["Item by item.", "Scripts check", "each one."]},
-  {"name": "You merge", "lines": ["One pull request", "for the whole idea."], "wide": ["One pull request", "for the whole", "idea."], "you": true}
+  {"name": "You answer", "lines": ["Setup, then questions", "about your idea."], "you": true},
+  {"name": "Agents plan it", "lines": ["Every item, in order.", "Then a second check."]},
+  {"name": "You approve", "lines": ["The whole plan, before", "the building starts."], "you": true},
+  {"name": "Agents build it", "lines": ["Item by item. Scripts", "check each one."]},
+  {"name": "You merge", "lines": ["One pull request", "for the whole idea."], "you": true}
  ],
  "footer": "It also waits for you when the run stops, and before a new project's first push."
 }

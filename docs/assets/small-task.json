@@ -1,14 +1,14 @@
 {
  "_": "Every word of the picture of one small task (small-task.svg for phones, small-task-wide.svg). mould.mjs draws it (node docs/assets/engineering-loop.mjs small-task) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. Its three steps are those of the README's list.",
  "layout": "cards-narrow",
- "width": 390,
+ "width": 358,
  "eyebrow": "What happens",
  "headline": [
   [{"t": "One small task."}],
   [{"t": "Three steps.", "accent": true}]
  ],
  "steps": [
-  {"name": "You approve a short brief", "lines": ["What changes, how it is tested.", "Nothing is built before that."], "you": true},
+  {"name": "You approve a brief", "lines": ["What changes, how it is tested.", "Nothing is built before that."], "wide": ["What changes,", "how it is tested.", "Nothing is built before that."], "you": true},
   {"name": "Agents build it", "lines": ["Tests first, then the code.", "Fresh agents review it."]},
   {"name": "You merge", "lines": ["One pull request.", "The merge is yours."], "you": true}
  ]

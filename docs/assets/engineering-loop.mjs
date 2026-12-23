@@ -344,7 +344,7 @@ const MOULD = { cover: mould(cover), 'cover-narrow': mould(coverNarrow), cards: 
 // It is held to the same check as the mould's pictures.
 const catalogPicture = () => {
   const W = F.width, H = F.height, G = F.groups, mono = ` style="font-family:${MONO}"`, small = ' class="label"';
-  const text = (x, y, size, weight, fill, s, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" font-weight="${weight}" fill="${fill}" data-w="${w}"${extra}>${esc(s)}</text>`;
+  const text = (x, y, size, weight, fill, s, w, extra = '') => `<text x="${Math.round(x)}" y="${Math.round(y)}" font-family="${SANS}" font-size="${size}" font-weight="${weight}" fill="${fill}" data-w="${w}"${extra}>${esc(s)}</text>`;
   const sign = (x, y, g) => `<circle cx="${x}" cy="${y}" r="10" fill="${C[G[g]]}"/>`
     + text(x, y + 5, 14, 700, C.on_accent, g[0].toUpperCase(), 18, ` text-anchor="middle"${small}`);
   // A skill is a white card; the lead's colour tops it.
@@ -385,7 +385,7 @@ ${[...F.skills, K].map((b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height
 ${spine}${F.skills.map(skill).join('')}${F.agents.map(chip).join('')}
 ${key}${guards}
 </svg></div></body></html>`;
-  return { HTML, DRAW: CHECK.replace("? 13 : 15", `? ${LEAST_LABEL} : ${LEAST}`) };
+  return { HTML, DRAW: CHECK.replace("? 14 : 17", `? ${LEAST_LABEL} : ${LEAST}`) };
 };
 
 const LAYOUTS = { ...MOULD, catalog: catalogPicture, project: flow };
