@@ -3,7 +3,6 @@
 Part of `engineering-loop:setup`. `...` stands for the script folder of the commands in `SKILL.md`.
 
 Recommended; only with the person's yes.
-Read `gate-layers.md` (rules skill, the gate's known limits) now.
 The loop's gate also runs in Claude Code as a hook that reads the text of the agent's shell commands before they run.
 That hook is a guard against mistakes, not a boundary: it judges the tree as it was before the command and cannot see
 every way of building a command. Git hooks in the production clone judge what is actually committed, merged and

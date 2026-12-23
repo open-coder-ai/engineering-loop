@@ -1,7 +1,7 @@
 # Step 4: guardrails (Chock)
 The rules on what only a person changes stand under Musts in `SKILL.md`.
 
-Chock can sit at two levels (repo, agent: `guardrails.md`), and they are offered as two separate choices. Neither is
+Chock can sit at two levels (repo, agent), and they are offered as two separate choices. Neither is
 required, and the repo is never the default. The agent level writes nothing into the repo and has no commit gate or CI
 gate.
 

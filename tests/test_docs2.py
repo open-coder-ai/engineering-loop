@@ -198,7 +198,7 @@ class GhStatusAndDoctor(unittest.TestCase):
         text = read("plugins/engineering-loop/skills/setup/SKILL.md")
         self.assertIn("gh's own sign-in report and `doctor` disagree", text)
         self.assertEqual(text.count("gh auth status"), 0)
-        self.assertEqual(read("plugins/engineering-loop/skills/setup/reference.md").count("gh auth status"), 1)
+        self.assertEqual(read("plugins/engineering-loop/skills/setup/references/current-repo.md").count("gh auth status"), 1)
 
 
 class DoctorFixPromptHasOneMeaning(unittest.TestCase):

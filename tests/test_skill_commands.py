@@ -225,7 +225,7 @@ def relative(path):
 def instruction_files():
     """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
     files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "setup", "*.md")))
+             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "setup", "references", "*.md")))
     return sorted(set(files))
 
 
@@ -690,7 +690,7 @@ class StepOneFixes(unittest.TestCase):
         return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
 
     def test_setup_tests_github_with_an_api_call_and_never_with_auth_status(self):
-        text = " ".join(read(os.path.join(SKILLS, "setup", "reference.md")).split())
+        text = " ".join(read(os.path.join(SKILLS, "setup", "references", "current-repo.md")).split())
         self.assertIn("gh api \"repos/[owner]/[repo]\" --jq .full_name", text)
         self.assertIn("never `gh auth status`", text)
         self.assertEqual(text.count("gh auth status"), 1)
