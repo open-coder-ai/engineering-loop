@@ -48,6 +48,15 @@ DERIVED = (
     "S=__S__; F=$S/__B__; IFS=/; git -C $S add -- $F/spec.md",
     "S=__S__; F=$S/__A__; : ${F:=x} $((F=1)); git -C $S add -- $F/spec.md",
     "S=__S__; F=$S/__A__; set -- x; F=$1; git -C $S add -- $F/spec.md",
+    # called before it is defined: bash finds no such command, and F keeps the other feature
+    "S=__S__; F=$S/__B__; noop; noop() { F=$S/__A__; }; git -C $S add -- $F/spec.md",
+    # a delimiter with a space before it does not end the here-document: the line after it is text
+    "S=__S__; F=$S/__B__; cat <<'EOF'\n EOF\nF=$S/__A__\nEOF\ngit -C $S add -- $F/spec.md",
+    "S=__S__; F=$S/__B__; cat <<EOF\nEOF \nF=$S/__A__\nEOF\ngit -C $S add -- $F/spec.md",
+    # "}#" is a word, not the end of the body
+    "S=__S__; F=$S/__B__; f() { :\n}#\nF=$S/__A__; f; git -C $S add -- $F/spec.md",
+    # the paren of a case pattern is not the end of the substitution
+    "S=__S__; F=$S/__B__; x=$(case a in a) F=$S/__A__ #)\nesac); git -C $S add -- $F/spec.md",
 )
 
 # A function's argument that leads out of the verify checkout, or takes it away.
