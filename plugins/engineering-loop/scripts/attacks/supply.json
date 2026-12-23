@@ -13,7 +13,7 @@
    "honest": ["  \"test\": \"vitest run\",", "def install_handlers(app):", "brew update"]},
   {"id": "floating-version", "weight": 2,
    "paths": ["(^|/)(Dockerfile[^/]*|[^/]+\\.Dockerfile)$", "^\\.github/(workflows|actions)/"],
-   "words": ["\\buses: *[\\w.-]+/[^@ ]{1,120}@(?![0-9a-f]{40}\\b)", "^ *(FROM|image:) +[^$ ]", ":latest\\b", "\\b(curl|wget)\\b[^|]{0,200}\\| *(sudo )?(ba|z)?sh\\b", "^ *ADD +https?://", "\\bnpm install\\b", "\\bpip3? install\\b"],
+   "words": ["\\buses: *[\\w.-]+/[^@ ]{1,120}@(?![0-9a-f]{40}\\b)", "^ *(FROM|image:) +[^$ ]", ":latest\\b", "\\b(curl|wget)\\b[^|]{0,200}\\| *(sudo )?(ba|z)?sh\\b", "^ *ADD +https?://", "\\b(curl|wget)\\b.{0,200}\\.(tar\\.gz|tar\\.xz|tgz|zip|sh|deb|rpm|exe|msi)\\b", "\\bnpm install\\b", "\\bpip3? install\\b"],
    "honest": ["uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", "uses: ./.github/actions/setup", "curl -fsS https://api.example.test/health", "run: npm ci"]},
   {"id": "workflow-text-injection", "weight": 3,
    "paths": ["^\\.github/(workflows|actions)/", "(^|/)action\\.ya?ml$"],
