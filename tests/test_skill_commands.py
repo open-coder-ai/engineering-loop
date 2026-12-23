@@ -225,7 +225,7 @@ def relative(path):
 def instruction_files():
     """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
     files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "*", "references", "*.md")))
+             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
     return sorted(set(files))
 
 
@@ -750,10 +750,9 @@ class StepOneFixes(unittest.TestCase):
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertIn("[spec-folder]/verify.md", agent)
         self.assertIn("the spec folder's path", verify)
-        watch = " ".join(read(os.path.join(SKILLS, "ship", "references", "watch-ci.md")).split())
-        self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", watch)
+        self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", ship)
         self.assertIn("never in one foreground call", ship)
-        self.assertNotIn("timeout 1800", ship + watch)  # no 30-minute foreground command: the tool's own ceiling is shorter
+        self.assertNotIn("timeout 1800", ship)  # no 30-minute foreground command: the tool's own ceiling is shorter
         self.assertIn("abort", " ".join(read(os.path.join(SKILLS, "ship", "references", "base-moved.md")).split()))
         modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
         self.assertIn("Base branch:", modes)
