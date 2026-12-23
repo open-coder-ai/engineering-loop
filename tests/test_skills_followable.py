@@ -23,8 +23,8 @@ def flat(stage):
 
 
 def lead_step(name):
-    """Return one of the project lead's step files with its white space folded."""
-    with open(os.path.join(SKILLS, "project-lead", name), encoding="utf-8") as handle:
+    """Return one of the project lead's references with its white space folded."""
+    with open(os.path.join(SKILLS, "project-lead", "references", name), encoding="utf-8") as handle:
         return " ".join(handle.read().split())
 
 

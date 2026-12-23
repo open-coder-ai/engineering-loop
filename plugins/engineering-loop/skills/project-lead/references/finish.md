@@ -40,8 +40,3 @@
    `git -C [production repo] pull --ff-only`. Otherwise run nothing and say in one line why: the clone is on [branch] or
    holds uncommitted changes. If the pull is refused, say that in one line too. Never another form of `pull`, never
    `--rebase`, `checkout`, `stash` or `reset` to make it possible, and never on any other branch or repo.
-
-The person's steps are the ones `person_step.py` lists: approve the split and its features (the prompt), lift a park
-(the prompt), and open and merge the final pull request. Others exist only for a fault: `accept`, lifting a stop the person
-made (`resume --lift-stop`), and clearing a killed run's launch (`clear-session`). For a split, `reopen` and `ship` open and
-end it again, and for a split a run has started, `amend`, `amend --cancel` and `resume --approval HASH` change what was approved.

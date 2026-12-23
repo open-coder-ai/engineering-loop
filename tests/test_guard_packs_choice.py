@@ -283,7 +283,7 @@ class Intake(unittest.TestCase):
                               pack)
 
     def test_project_lead_points_at_the_choice(self):
-        self.assertIn("`Packs:` segment", " ".join(self.read("skills", "project-lead", "SKILL.md").split()))
+        self.assertIn("`Packs:` segment", " ".join(self.read("skills", "project-lead", "references", "start.md").split()))
 
 
 class Approved(Folder):

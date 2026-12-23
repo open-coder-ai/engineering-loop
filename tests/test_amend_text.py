@@ -31,7 +31,7 @@ CHALLENGER = os.path.join(SKILLS, "idea-to-pr", "agents", "backlog-challenger-ag
 MODE = os.path.join(SKILLS, "rules", "project-mode.md")
 SPLIT = os.path.join(SKILLS, "rules", "project-split.md")  # the amendment section moved here: item sessions never read it
 GATE_LAYERS = os.path.join(ROOT, "docs", "gate-layers.md")
-LEAD = os.path.join(SKILLS, "project-lead", "run-exits.md")
+LEAD = os.path.join(SKILLS, "project-lead", "SKILL.md")
 SECURITY = os.path.join(ROOT, "SECURITY.md")
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 COMMAND = re.compile(r"(\w+\.py)\"?\s+((?:amend|resume)\b.*)$")
@@ -153,7 +153,7 @@ class PersonSteps(unittest.TestCase):
     def test_each_text_names_every_step_of_steps_and_flagged(self):
         doc = person_step.__doc__
         for name, text in (("gate-layers.md", read(GATE_LAYERS)), ("SECURITY.md", read(SECURITY)),
-                           ("project-lead/run-exits.md", read(LEAD)), ("the person_step.py docstring", doc)):
+                           ("project-lead/SKILL.md", read(LEAD)), ("the person_step.py docstring", doc)):
             self.assertEqual(names_every_step(text), [], name)
 
     def test_a_text_that_omits_a_step_is_found_out(self):
