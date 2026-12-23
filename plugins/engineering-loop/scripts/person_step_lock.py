@@ -1,4 +1,4 @@
-"""The lock on the per-line grant folder: a stale lock is taken over by one waiter."""
+"""The lock on the per-line grant folder (a stale lock is taken over by one waiter), and the wait for a held file."""
 import contextlib
 import os
 import time
@@ -7,8 +7,33 @@ LOCK_NAME = ".lock"  # in GRANT_DIR: held while a session's grants are deleted a
 LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 100, 0.05, 30  # tries, seconds between them, seconds before a lock is stale
 
 
+WINDOWS = os.name == "nt"
+HELD_TRIES, HELD_WAIT = 100, 0.02  # about 2 seconds
+
+
 class GrantError(OSError):
     """A grant that cannot be written safely (an OSError, so the hook already refuses on it)."""
+
+
+class Held(GrantError):
+    """A file Windows still refused after the whole wait."""
+
+
+def waiting(call, *args):
+    """Run a file call, and on Windows wait out PermissionError: a file another program has open for a moment (a second
+    hook, a virus scanner) refuses open, replace and remove. Every other error, and any on another system, raises as
+    before; a refusal that lasts the whole wait raises Held."""
+    for attempt in range(HELD_TRIES):
+        try:
+            return call(*args)
+        except PermissionError as error:
+            if not WINDOWS:
+                raise
+            if attempt == HELD_TRIES - 1:
+                raise Held(f"{error}; it stayed refused for the whole wait: run the command again, and if it repeats, "
+                           "see what holds that file open (another session, a virus scanner) or who may write it"
+                           ) from error
+            time.sleep(HELD_WAIT)
 
 
 def stale(path):
@@ -19,35 +44,44 @@ def stale(path):
         return False
 
 
+def remove_stale(path):
+    """Remove a lock that is stale at this try, so one made while an earlier try was refused is left."""
+    if stale(path):
+        os.remove(path)
+
+
 def take_over(path):
     """Remove a stale lock so that one waiter alone does: the takeover file (made with O_EXCL) is a mutex around the
     check and the removal, and only its holder removes the lock, so a lock another waiter just made is never taken."""
     mutex = path + ".takeover"
     try:
-        handle = os.open(mutex, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        handle = waiting(os.open, mutex, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         if stale(mutex):  # its holder died: one rename moves it aside for whoever wins it
             try:
                 aside = f"{mutex}.{os.getpid()}.{time.monotonic_ns()}"
-                os.rename(mutex, aside)
+                waiting(os.rename, mutex, aside)
                 if not stale(aside):  # a fresh one was made between the look and the rename: it goes back
                     try:
                         os.link(aside, mutex)  # fails, and leaves the newer one, if another has been made since
                     except OSError:
                         pass
-                os.remove(aside)
+                waiting(os.remove, aside)
+            except Held:
+                raise
             except OSError:
                 pass
         return
     try:
-        if stale(path):
-            os.remove(path)
+        waiting(remove_stale, path)
+    except Held:
+        raise
     except OSError:
         pass
     finally:
         os.close(handle)
         try:
-            os.remove(mutex)
+            waiting(os.remove, mutex)
         except OSError:
             pass
 
@@ -60,7 +94,7 @@ def grants_locked(folder):
     path = os.path.join(folder, LOCK_NAME)
     for _ in range(LOCK_TRIES):
         try:
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            handle = waiting(os.open, path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except FileExistsError:
             if stale(path):
@@ -74,6 +108,6 @@ def grants_locked(folder):
     finally:
         os.close(handle)
         try:
-            os.remove(path)
+            waiting(os.remove, path)
         except OSError:
             pass
