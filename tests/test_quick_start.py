@@ -219,6 +219,15 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertIn("/engineering-loop:run make slugify join words with hyphens",
                       commands(section(self.TEXT, "Quick start")))
 
+    def test_the_readme_speaks_of_coding_agents_and_says_once_which_were_tried(self):
+        self.assertEqual(self.TEXT.count("A plugin for coding agents. Agents write the brief"), 1)
+        self.assertNotIn("A plugin for Claude Code", self.TEXT)
+        start = section(self.TEXT, "Quick start")
+        self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "
+                      "them yet. In Claude Code, type these in your project's folder:", start)
+        self.assertIn("You need Claude Code on Linux", start)
+        self.assertEqual(self.TEXT.count("ten other agents"), 1)
+
     def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
         for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):
             text, folder = read(name), os.path.dirname(os.path.join(ROOT, *name.split("/")))

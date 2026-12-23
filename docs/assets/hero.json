@@ -4,7 +4,7 @@
  "width": 1280,
  "height": 440,
  "name": "Open Coder Engineering Loop",
- "eyebrow": "A plugin for Claude Code",
+ "eyebrow": "A plugin for coding agents",
  "headline": [
   [{"t": "Agents build it."}],
   [{"t": "You merge it.", "accent": true}]

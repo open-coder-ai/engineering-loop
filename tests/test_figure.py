@@ -485,15 +485,15 @@ def alt_of(name):
 
 
 SMALL_STEPS = [
-    ("You approve a short brief", "What changes, how it is tested, which files. Nothing is built before that.", True),
-    ("Agents build it", "Tests first, then the code. Then agents that did not write it review and check it.", False),
+    ("You approve a short brief", "What changes and how it is tested. Nothing is built before that.", True),
+    ("Agents build it", "Tests first, then the code. Fresh agents review and check it.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
 BIGGER_STEPS = [
     ("You answer", "Setup, then questions about your idea.", True),
-    ("Agents plan it", "Every item, in order. One agent seeks gaps.", False),
+    ("Agents plan it", "Every item, in order. Then a second check.", False),
     ("You approve", "The whole plan, before the building starts.", True),
-    ("Agents build it", "Each item in a fresh session. Scripts check.", False),
+    ("Agents build it", "Item by item. Scripts check each one.", False),
     ("You merge", "One pull request for the whole idea.", True),
 ]
 ALSO_WAITS = "It also waits for you when the run stops, and before a new project's first push."
@@ -512,10 +512,13 @@ class CoverFigure(unittest.TestCase):
         self.assertEqual(words(self.figure["headline"]), ["Agents build it.", "You merge it."])
         accents = [span["t"] for line in self.figure["headline"] for span in line if span.get("accent")]
         self.assertEqual(accents, ["You merge it."])
+        said = " ".join(words(self.figure["headline"]))
+        self.assertIn(f'The README\'s cover says "{said}"', text_of("docs", "decisions.md"))
+        self.assertIn('"From idea to one governed pull request" stays the line for bigger work', text_of("docs", "decisions.md"))
 
     def test_its_words_are_these_and_gold_is_the_persons(self):
         figure, card = self.figure, self.figure["card"]
-        self.assertEqual((figure["name"], figure["eyebrow"]), ("Open Coder Engineering Loop", "A plugin for Claude Code"))
+        self.assertEqual((figure["name"], figure["eyebrow"]), ("Open Coder Engineering Loop", "A plugin for coding agents"))
         self.assertEqual(figure["description"], ["On a small task you approve a short brief first.",
                                                  "Then tests, code, review and one pull request."])
         self.assertEqual([(label["t"], label.get("you", False)) for label in figure["labels"]],

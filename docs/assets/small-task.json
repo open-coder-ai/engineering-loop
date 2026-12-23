@@ -8,8 +8,8 @@
   [{"t": "Three steps.", "accent": true}]
  ],
  "steps": [
-  {"name": "You approve a short brief", "lines": ["What changes, how it is tested, which files.", "Nothing is built before that."], "you": true},
-  {"name": "Agents build it", "lines": ["Tests first, then the code. Then agents that", "did not write it review and check it."]},
+  {"name": "You approve a short brief", "lines": ["What changes and how it is tested.", "Nothing is built before that."], "you": true},
+  {"name": "Agents build it", "lines": ["Tests first, then the code.", "Fresh agents review and check it."]},
   {"name": "You merge", "lines": ["One pull request.", "The merge is yours."], "you": true}
  ]
 }

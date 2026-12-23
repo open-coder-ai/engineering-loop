@@ -78,9 +78,11 @@ const wrap = (words, most) => words.split(' ').reduce((rows, word) => {
   return rows;
 }, []);
 
+const INSET = 18; // a card's words keep this much from both its sides
+
 // The steps of one path, side by side, with the cover's left and right edge.
 export const cards = (C, F, T) => {
-  const W = F.width, H = F.height, n = T.steps.length, gap = 14, left = 64, w = (W - 2 * left - gap * (n - 1)) / n;
+  const W = F.width, H = F.height, n = T.steps.length, gap = 12, left = 64, w = (W - 2 * left - gap * (n - 1)) / n;
   const at = T.steps.map((step, i) => [left + i * (w + gap), 164, w, 184]);
   return page(C, W, H, mark(C, left, 34)
     + text(left + 50, 59, 18, C.accent, esc(T.eyebrow), 500, '', MONO)
@@ -88,9 +90,9 @@ export const cards = (C, F, T) => {
     + sheets(C, at)
     + T.steps.map((step, i) => {
       const [x, y] = at[i];
-      return badge(C, x + 14, y + 36, i + 1, step)
-        + text(x + 14, y + 93, 22.5, C.mould.title, esc(step.name), w - 20, `${bold} letter-spacing="-.6"`)
-        + step.lines.map((line, j) => text(x + 14, y + 127 + j * 27, 18.5, C.mould.text, esc(line), w - 20)).join('');
+      return badge(C, x + INSET, y + 36, i + 1, step)
+        + text(x + INSET, y + 93, 22.5, C.mould.title, esc(step.name), w - 2 * INSET, `${bold} letter-spacing="-.6"`)
+        + step.lines.map((line, j) => text(x + INSET, y + 127 + j * 27, 18, C.mould.text, esc(line), w - 2 * INSET)).join('');
     }).join('')
     + (T.footer ? text(left, 384, 19, C.soft, esc(T.footer), W - 2 * left) : ''));
 };
@@ -113,9 +115,9 @@ export const cardsNarrow = (C, F, T) => {
     + sheets(C, at)
     + T.steps.map((step, i) => {
       const [x, y] = at[i];
-      return badge(C, x + 16, y + 29, i + 1, step)
-        + text(x + 16, y + 72, 22, C.mould.title, esc(step.name), w - 28, `${bold} letter-spacing="-.5"`)
-        + rows[i].map((line, j) => text(x + 16, y + 98 + j * 23, 17.5, C.mould.text, esc(line), w - 28)).join('');
+      return badge(C, x + INSET, y + 29, i + 1, step)
+        + text(x + INSET, y + 72, 22, C.mould.title, esc(step.name), w - 2 * INSET, `${bold} letter-spacing="-.5"`)
+        + rows[i].map((line, j) => text(x + INSET, y + 98 + j * 23, 17.5, C.mould.text, esc(line), w - 2 * INSET)).join('');
     }).join('')
     + footer.map((line, i) => text(left, next + 14 + i * 22, 15.5, C.soft, esc(line), w)).join(''));
 };
