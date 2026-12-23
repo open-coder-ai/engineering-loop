@@ -2,10 +2,10 @@
 
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
-   task's tests, lint and types. Run each through `run_in_worktree.py --log [spec-folder]/.run/handoff/T[nn]/[name].log` where the Project python paragraph (`before-first-task.md`) applies, so the whole output is kept there and only its last 40 lines come back (otherwise save the output there with the Write tool); read the end first, the file only when it does not show the cause, and hand
+   task's tests, lint and types. Run each through `run_in_worktree.py --log [spec-folder]/.run/handoff/T[nn]/[name].log` where the Project python paragraph (read before the first task) applies, so the whole output is kept there and only its last 40 lines come back (otherwise save the output there with the Write tool); read the end first, the file only when it does not show the cause, and hand
    an agent only what `evidence.md` says. Then run the four scripts in one call and read
    its four lines:
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
+   `python "[plugin scripts path]/check_task.py" [spec-folder] --task T[nn] --base [commit the task
    started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py`, `select_checks.py diff` and `check_tool_configs.py` and
    prints one line each, the full text only for one that fails.
    In folder mode add `--repo [project folder] --anchor [hash]`, with `[base]` a snapshot number: without the anchor
@@ -28,7 +28,7 @@
 5a. **Guard scan.** Read the packs from the `Packs:` segment of the `Guardrails:` line in the item's approved
    `preflight.md` (no segment: every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs,
    or `Guard scan: off`, skip the step and write one line, "guard scan skipped: [why]", in the run summary: a skip is
-   never a refusal. Otherwise run `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo . --base [base]
+   never a refusal. Otherwise run `python "[plugin scripts path]/guard_scan.py" scan --repo . --base [base]
    --head HEAD --packs [ids, comma-separated]` (`[base]` is the commit the task started from, as in step 6). A row that
    starts `blocking:` is a blocker finding: give it to the fix round (step 7) as `blocking: [other] [row]`. A row that
    starts `non-blocking:` (the default `report` mode, also when the line is absent, lists what would block in enforce
@@ -38,5 +38,4 @@
    result. Report the scan in the run summary on one line, exactly "layer-2 guard scan: [report|enforce] mode, [N]
    findings", or, for an error, "layer-2 guard scan not run ([exit code]): [its text]", never a line starting "Guard
    scan:": the driver's own block is the only `Guard scan:` text the run summary may hold, and the driver refuses any
-   other line with those words and a colon. The driver's scan at merge stays the enforcement; this step is advisory
-   and only finds it earlier.
+   other line with those words and a colon. The driver's scan at merge stays the enforcement; this step is advisory.

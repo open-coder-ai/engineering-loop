@@ -9,7 +9,7 @@ from test_skill_commands import SKILLS, read
 STEPS = (("build", "5a. **Guard scan.**", "--repo . --base [base]", "(step 7)"),
          ("verify", "5b. **Guard scan.**", "--repo [checkout folder] --base [where the branch left the default branch]",
           "fail in step 6"))
-FILES = {"build": "check-task.md"}  # the file that holds a skill's step, where it is not SKILL.md
+FILES = {"build": os.path.join("references", "check-task.md")}  # the file that holds a skill's step, where it is not SKILL.md
 ROW = r"starts `{}`"
 
 

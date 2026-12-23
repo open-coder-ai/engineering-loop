@@ -290,7 +290,7 @@ class BuildStepSeven(unittest.TestCase):
     """A fix-round return with no Cause: goes back to the same agent and is not counted toward the PLAN GAP route."""
 
     def test_the_return_without_a_cause_does_not_count_toward_the_plan_gap_route(self):
-        text = step(read("build", "fix-rounds.md"), "7. **Fix rounds**", "## When a task keeps failing")
+        text = step(read("build", "references", "fix-round.md"), "7. **Fix rounds**", "## When a task keeps failing")
         self.assertIn("A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it "
                       "cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never "
                       "accept a report); it does not count toward the two wrong reports that send a task's path to "

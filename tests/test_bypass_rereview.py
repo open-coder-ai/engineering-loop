@@ -5,7 +5,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-BUILD = os.path.join(SKILLS, "build", "fix-rounds.md")
+BUILD = os.path.join(SKILLS, "build", "references", "fix-round.md")
 REVIEWER = os.path.join(SKILLS, "build", "agents", "reviewer-agent.md")
 FORMAT = os.path.join(SKILLS, "rules", "findings-format.md")
 

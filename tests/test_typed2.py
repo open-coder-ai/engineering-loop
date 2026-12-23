@@ -71,7 +71,7 @@ class TheScan(unittest.TestCase):
             self.assertEqual(terminal_sentences(text_of(name)), [], name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
-        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md", "build/*.md")
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md", "build/references/*.md")
                        for path in glob.glob(os.path.join(SKILLS, pattern)))
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
