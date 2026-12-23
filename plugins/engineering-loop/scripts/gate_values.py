@@ -18,6 +18,7 @@ ASSIGNMENT = re.compile(rf"({NAME})(\+?)=")
 SETTLED = re.compile(r"[A-Za-z0-9_./:@%+,=-]*\Z")  # a value no quoting, splitting, glob, tilde or brace changes
 PROGRAM = re.compile(r"[A-Za-z0-9_./:+-]+\Z|\[\Z|:\Z")
 FUNCTION = re.compile(rf"(?:function[ \t]+)?({NAME})[ \t]*\([ \t]*\)[ \t\n]*\{{(?=[ \t\n])")
+BODY_END = re.compile(r"\}(?=[ \t\n;]|$)")  # "}#" and "}x" are words, not the end of a body
 REDIRECTION = re.compile(r"\d*(?:<<<|<<-?|>>|>\||<>|>&|<&|>|<)|&>>?")
 # Builtins and reserved words that set a variable, run text, or move the flow: a line with one is not written out.
 UNREAD = frozenset((
@@ -47,8 +48,12 @@ class Line:
     def __init__(self, text):
         """Split the text; Unread for anything outside the grammar."""
         self.text, self.commands, self.functions, self.inners = text, [], {}, []
-        self.spans = {start: (after, quoted) for start, _, after, quoted in gate_heredoc.heredocs(text)}
+        self.spans = {start: (line, after, quoted)
+                      for start, line, after, quoted in gate_heredoc.heredocs(text)}
+        self.ends = []  # (delimiter, tabs stripped) of each << still waiting for its body
         self.parse(0, self.commands, body=False)
+        if self.ends:
+            raise Unread
 
     def parse(self, at, out, body):
         """Read commands into out from at, to the end of the text or, in a function body, to its closing brace."""
@@ -65,9 +70,11 @@ class Line:
 
         while at < len(text):
             if at in self.spans:
-                after, quoted = self.spans[at]
-                part = text[at:after]
-                if not quoted and re.search(r"[$`]", part) or not out:
+                line, after, quoted = self.spans[at]
+                part, last = text[at:after], text[line:after].rstrip("\n")
+                word, tabs = self.ends.pop(0) if self.ends else (None, False)
+                expands = not quoted and re.search(r"[$`\\]", part)
+                if (last.lstrip("\t") if tabs else last) != word or expands or not out:
                     raise Unread
                 out[-1] = (out[-1][0], out[-1][1], out[-1][2] + part)
                 at = after
@@ -80,6 +87,8 @@ class Line:
                 stop = text.find("\n", at)
                 at = len(text) if stop < 0 else stop
             elif char == "\n":
+                if self.ends and at + 1 not in self.spans:
+                    raise Unread
                 if words:
                     end(";")
                 elif sep not in ("&&", "|"):
@@ -90,6 +99,9 @@ class Line:
                 while text[stop:stop + 1] in (" ", "\t"):
                     stop += 1
                 word, stop = self.word(stop)
+                if redirect.group(0).lstrip("0123456789") in ("<<", "<<-"):
+                    written = "".join(part for _, part in word)
+                    self.ends.append((re.sub(r"[\\'\"]", "", written), redirect.group(0).endswith("-")))
                 words.append(("redirect", redirect.group(0), word))
                 at = stop
             elif text.startswith("&&", at) or char in ";|":
@@ -103,12 +115,13 @@ class Line:
                 if sep != ";" or name in self.functions or name in UNREAD:
                     raise Unread
                 self.functions[name] = []
+                out.append(("def", name, ""))
                 at = self.parse(found.end(), self.functions[name], body=True)
                 rest = text[at:].lstrip(" \t")
                 if rest and rest[0] not in ";\n#":
                     raise Unread
                 at = len(text) - len(rest) + (1 if rest[:1] == ";" else 0)
-            elif body and not words and char == "}" and sep in (";", "\n"):
+            elif body and not words and sep == ";" and BODY_END.match(text, at):
                 return at + 1
             elif char in "()&<>":
                 raise Unread
@@ -160,7 +173,8 @@ class Line:
         if text.startswith("$(", at):
             stop = closing(text, at + 2)
             inner = text[at + 2:stop]
-            if stop >= len(text) or "<<" in inner or "${" in inner and re.search(r"\$\{[^}]*[:=]", inner):
+            moved = "#" in inner or re.search(r"\bcase\b", inner)  # either can move where it really ends
+            if stop >= len(text) or "<<" in inner or moved or "${" in inner and re.search(r"\$\{[^}]*[:=]", inner):
                 raise Unread
             self.inners.append(inner)
             parts.append(("sub", text[at:stop + 1]))
@@ -187,7 +201,8 @@ class Run:
     def __init__(self, line):
         """Keep the line and start with nothing settled."""
         self.line, self.values, self.out, self.calls, self.size = line, {}, [], 0, 0
-        self.called, self.assigned, self.open = set(), set(), set()  # open: names used where nothing settles them
+        self.defined, self.called = set(), set()
+        self.assigned, self.open = set(), set()  # open: names used where nothing settles them
         self.derived = set()  # names whose value the gate cannot read itself: built from a variable or an argument
 
     def filled(self, parts, params):
@@ -221,12 +236,13 @@ class Run:
                 value += part
         return shown, value
 
-    def assign(self, name, plus, parts, params):
+    def assign(self, name, plus, parts, params, sep=";"):
         """Take one NAME=value or NAME+=value; return it as written out."""
         if SPECIAL.match(name):
             raise Unread
+        twice = name in self.assigned
         self.assigned.add(name)
-        if plus or any(kind == "use" for kind, _ in parts):
+        if twice or plus or sep == "&&" or params is not None or any(kind == "use" for kind, _ in parts):
             self.derived.add(name)
         shown, value = self.filled(parts, params)
         if plus:
@@ -241,6 +257,9 @@ class Run:
         """Write out each command; params are the words of the call, inside a function."""
         tentative, local = set(), {}
         for index, (sep, words, heredoc) in enumerate(commands):
+            if sep == "def":
+                self.defined.add(words)
+                continue
             if sep == ";":
                 for name in tentative:
                     self.values.pop(name, None)
@@ -266,7 +285,7 @@ class Run:
             if not rest:
                 if redirects or piped:
                     raise Unread
-                shown = [self.assign(name, plus, parts, params) for name, plus, parts in pairs]
+                shown = [self.assign(name, plus, parts, params, sep) for name, plus, parts in pairs]
                 if sep == "&&":
                     tentative.update(name for name, _, _ in pairs)
             else:
@@ -275,6 +294,8 @@ class Run:
                 if any(kind != "text" for kind, _ in rest[0]) or not PROGRAM.match(program):
                     raise Unread
                 if program in self.line.functions:
+                    if program not in self.defined:
+                        raise Unread
                     if pairs or any(value is None or not SETTLED.match(value) or not value
                                     for _, value in filled[1:]):
                         raise Unread
@@ -324,7 +345,7 @@ class Run:
         if self.calls > CALLS:
             raise Unread
         body = self.line.functions[name]
-        if any(program_of(words) in self.line.functions for _, words, _ in body):
+        if any(sep == "def" or program_of(words) in self.line.functions for sep, words, _ in body):
             raise Unread
         if piped and any(program_of(words) in ("cd", "pushd", "popd") for _, words, _ in body):
             raise Unread  # it moves only the pipe's own shell
