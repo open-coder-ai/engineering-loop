@@ -92,7 +92,7 @@ class Stages(unittest.TestCase):
     def test_a_hard_stop_that_needs_a_person_is_still_a_stop(self):
         text = flat("rules")
         self.assertIn("Merge a pull request; only a person merges", text)
-        self.assertIn("If any task is failed at the end, do not ship: stop and report", reference("agent-runs.md"))
+        self.assertIn("If any task is failed at the end, do not ship: stop and report", reference("fix-rounds.md"))
 
 
 if __name__ == "__main__":

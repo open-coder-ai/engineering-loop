@@ -1,4 +1,4 @@
-# Agent runs: starting, logging, fixing, sizing, limits
+# Agent runs: starting, logging, sizing, budget
 
 Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
 
@@ -21,7 +21,7 @@ Other files named here are in the rules skill's folder, one level up, unless the
 - No tool has been verified to give agents separate credentials, file permissions or network access: the build and
   review agents share this session's. That is why the driver's delivery of an item needs GitHub's own required checks.
 
-## Run log, fix rounds and spec changes
+## Run log
 - **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, a hook on
   the Agent tool (`run_log_hook.py`) writes the agent's `begin` and `end`; you run neither (a second `begin` by hand
   for an agent the hook recorded is refused, so the start is never counted twice).
@@ -34,12 +34,6 @@ Other files named here are in the rules skill's folder, one level up, unless the
   check of a return that shows it wrong: `end --amend --wrong-report`. `write` refuses while a `start` has no `agent` or
   `cancelled` record; check that every committed task has a build agent run (`run-log.md`, Before `write`). The
   other record kinds and `collect_run_summary.py save-findings` are in `run-log.md`, read where a stage names it.
-- **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
-  spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
-  one for the last), with its own RUN-LOG line, and record a `fix-round`.
-  Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.
-- **spec.md changed after the spec stage.** The spec critic agent reads the changed requirements again before any work
-  goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
 
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts.
@@ -58,11 +52,6 @@ Each task in the plan has a sizing block of facts.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
 ## Limits
-- Fix rounds: three per task in build; in spec and plan two, or one for the small class; a round with no blocking finding is the last critic or challenger round; three for CI failures in ship; two build↔verify cycles.
-  At most two PLAN GAPs per task; a third marks the task failed and its dependents blocked.
-  At most one SPEC GAP (build) per run; a second marks its task failed, with the finding as the reason.
-- A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
-  that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
   tool reports them, tokens. Before starting each agent, run
   `python "[plugin scripts path]/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:

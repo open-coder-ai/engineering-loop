@@ -247,7 +247,7 @@ class SkillText(unittest.TestCase):
         self.assertIn("A round with no blocking finding is the last: start no further challenger round",
                       text("plan", "SKILL.md"))
         self.assertIn("a round with no blocking finding is the last critic or challenger round",
-                      text("rules", "references", "agent-runs.md"))
+                      text("rules", "references", "fix-rounds.md"))
 
     def test_the_size_class_never_removes_a_safety_check(self):
         rules = text("rules", "references", "agent-runs.md")
