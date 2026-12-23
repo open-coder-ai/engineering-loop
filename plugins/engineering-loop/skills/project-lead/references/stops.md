@@ -1,9 +1,7 @@
-# Step 2: what each exit of a run or a step means
+# A run that exited 1, and a refusal that names a person's command
 
-When a run ends, read its
-output and `status.json`:
-- exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then start every newly ready feature the cap allows, without asking. When `tip` names a repair item for a red project branch, run it the same way
-  before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N); a second red is its stop.
+Contents: a failed item; a parked feature; a stop it names; a person's command.
+
 - exit 1 with the item failed and no stop named ("stopped:" is not in the output): the split goes on. Report the
   feature and its reason (quote the last 20 lines of the `.err` file its failure line names), run `tip`, and take the next ready item; the items after the failed one stay blocked. In a
   split, start every other ready feature first, then put a failed feature back with
@@ -25,15 +23,10 @@ output and `status.json`:
   until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop --repo [production repo]` at the
   app's permission prompt, which you run written out the same way once they say to carry on.
   It runs no item; then `resume` as in step 3.
-- exit 2: refused. Report the refusal as it stands, change nothing, start no new feature.
-- exit 130: interrupted. The step ended its feature session; treat it as a cut-off command (step 3).
 - When project_run.py or project_step.py exits 1 or 2 and its refusal names a person's command (the placeholders
   `--repo PATH [--split SPLIT]`), and only then, dispatch one sub-agent with a fresh context:
   - Give it the printed refusal, the production repo path and the split name; it reads only status.json.
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
-  - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
-    a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`, `quick_record.py full`,
-    `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
-    `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
+  - Which commands are a person's steps, and how each is run, stands in the skill's musts.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause. When the output names a step you take yourself (`project_step.py` `tip`, `resume`, `retry` or `run`, as a failed item, a branch-moved park or a red tip do) or names none ("N features are running", "tip not green"), take that step yourself: no sub-agent, and nothing handed to the person.

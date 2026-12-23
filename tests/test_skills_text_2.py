@@ -164,7 +164,7 @@ class LeadTextMatchesTheCode(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "no status file"):
             project_run.load_status({"status": os.path.join(tempfile.gettempdir(), "no-such-folder", "status.json")},
                                     guard=False)
-        text = read("project-lead", "recover.md")
+        text = read("project-lead", "references", "resume.md")
         self.assertIn('the refusal ("no status file") names `project_run.py accept`', text)
         self.assertNotIn("the stop names `project_run.py accept`", text)
         self.assertIn("It is a refusal, not a recorded stop.", text)

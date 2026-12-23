@@ -89,7 +89,7 @@ class StopsThatWait(unittest.TestCase):
             self.assertIn(stop, shown)
 
     def test_each_named_stop_is_one_the_lead_skill_and_the_code_hold(self):
-        lead = read("plugins/engineering-loop/skills/project-lead/run-exits.md")
+        lead = read("plugins/engineering-loop/skills/project-lead/references/stops.md")
         for stop in ("budget, a stop request, a red branch after a repair", "Stop after"):
             self.assertIn(stop, lead)
         run = read("plugins/engineering-loop/scripts/project_run.py")

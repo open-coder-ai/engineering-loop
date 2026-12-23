@@ -9,8 +9,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SKILL = os.path.join(PLUGIN, "skills", "project-lead", "SKILL.md")
-EXITS, RECOVER, FINISH = (os.path.join(os.path.dirname(SKILL), name)
-                          for name in ("run-exits.md", "recover.md", "finish.md"))
+START, RESUME, FINISH, STOPS = (os.path.join(os.path.dirname(SKILL), "references", name)
+                                for name in ("start.md", "resume.md", "finish.md", "stops.md"))
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
 import dry_run_agent  # noqa: E402
 import person_step  # noqa: E402
@@ -30,8 +30,8 @@ def flat(path):
 
 
 def whole():
-    """Return the skill with its step files, each folded, in the order SKILL.md, recovery, finish, exits."""
-    return " ".join(flat(path) for path in (SKILL, RECOVER, FINISH, EXITS))
+    """Return the skill and its references, each folded, in the order of a run, the stops last."""
+    return " ".join(flat(path) for path in (START, SKILL, RESUME, FINISH, STOPS))
 
 
 class ProjectLead(unittest.TestCase):
