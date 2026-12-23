@@ -1,5 +1,5 @@
 {
- "_": "The scenes of how-it-works.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs how-it-works). One idea, big text, few words, no narration. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen; the terminal is the real output of the real gate, captured in a sandbox.",
+ "_": "The scenes of how-it-works.mp4 and .svg; tools/make_videos.mjs records them (node tools/make_videos.mjs how-it-works). One idea, big text, few words, no narration. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen; the terminal is the real output of the real gate, captured in a sandbox.",
  "name": "how-it-works",
  "scenes": [
   {"kind": "title", "eyebrow": "Engineering Loop", "text": "One idea. One plan. One pull request.", "gold": "One pull request.",

@@ -1,5 +1,5 @@
 {
- "_": "Every word of the README cover (hero.png, and hero-narrow.png for phones). mould.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py pins its words.",
+ "_": "Every word of the README cover (hero.svg, and hero-narrow.svg for phones). mould.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py pins its words.",
  "layout": "cover",
  "width": 880,
  "name": "Open Coder Engineering Loop",

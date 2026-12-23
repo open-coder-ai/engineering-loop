@@ -1,4 +1,4 @@
-// Records docs/videos/<name>.mp4, .gif and .png from docs/videos/src/<name>.json and writes the source hashes to
+// Records docs/videos/<name>.mp4, and writes the card that pages show for it, <name>.svg, from docs/videos/src/<name>.json and writes the source hashes to
 // docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here: a line
 // with `gate` runs the gate hook on that command; a line with `capture` ("doctor", "status" or "run") takes that output of onboard.py from
 // tools/capture_onboard.py; both texts are kept in docs/videos/captured.json, which the source hash covers.
@@ -12,7 +12,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
-import { buildHtml } from './make_video_templates.mjs';
+import { buildHtml, cardHtml } from './make_video_templates.mjs';
+import { CHECK } from '../docs/assets/mould.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -80,10 +81,18 @@ async function record(name, scenes, dir) {
   for (const [i, s] of scenes.entries()) {
     await page.evaluate((k) => window.show(k), i);
     await page.waitForTimeout(s.seconds * 1000);
-    if (i === 0) await page.screenshot({ path: path.join(VIDEOS, `${name}.png`) });
   }
   const video = page.video();
   await context.close();
+  // The card that stands for the video on a page: checked in a page of its own, then written without the check's widths.
+  const card = await browser.newPage();
+  await card.setContent(cardHtml(scenes, C));
+  await card.evaluate(CHECK);
+  writeFileSync(path.join(VIDEOS, `${name}.svg`), await card.evaluate(() => {
+    const svg = document.querySelector('svg').cloneNode(true);
+    svg.querySelectorAll('[data-w]').forEach((e) => e.removeAttribute('data-w'));
+    return `${new XMLSerializer().serializeToString(svg)}\n`;
+  }));
   await browser.close();
   return video.path();
 }
@@ -105,10 +114,6 @@ async function make(name) {
     const webm = await record(name, scenes, dir);
     const out = (ext) => path.join(VIDEOS, `${name}.${ext}`);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', CROP, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
-    const palette = path.join(dir, 'p.png');
-    const filters = `${CROP},fps=8,scale=960:406:flags=lanczos`;
-    ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
-    ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const base = sha(src, ...KIT);
   return { source: keys.length ? createHash('sha256').update([base, ...keys.map((k) => kept[k])].join('\0')).digest('hex') : base };

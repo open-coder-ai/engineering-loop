@@ -215,7 +215,7 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertIn("\n" + picture("bigger-work", "bigger-work-wide"), section(self.TEXT, "Bigger work"))
         self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
                          ["docs/assets/hero.svg", "docs/assets/small-task-wide.svg", "docs/assets/bigger-work-wide.svg",
-                          "docs/videos/how-it-works.gif"])
+                          "docs/videos/how-it-works.svg"])
         self.assertIn("/engineering-loop:run make slugify join words with hyphens",
                       commands(section(self.TEXT, "Quick start")))
 
@@ -250,7 +250,7 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
                          "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
         for name in ("hero.svg", "hero-narrow.svg", "small-task-wide.svg", "small-task.svg", "bigger-work-wide.svg",
-                     "bigger-work.svg", "skills-and-agents.png"):
+                     "bigger-work.svg", "skills-and-agents.svg"):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
 
 

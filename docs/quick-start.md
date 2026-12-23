@@ -3,7 +3,7 @@
 You need `git` with your name and email set, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
 pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
 
-<p><a href="videos/install.mp4"><img src="videos/install.gif" width="100%" alt="Install and set up"></a></p>
+<p><a href="videos/install.mp4"><img src="videos/install.svg" width="100%" alt="Install and set up"></a></p>
 
 ▶ Full video: click to open it.
 
@@ -42,7 +42,7 @@ To try the loop first without touching any repo of yours, run `/engineering-loop
 
 The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
 
-<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.gif" width="100%" alt="Start a project"></a></p>
+<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.svg" width="100%" alt="Start a project"></a></p>
 
 ▶ Full video: click to open it.
 

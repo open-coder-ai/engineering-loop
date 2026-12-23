@@ -98,6 +98,24 @@ const KINDS = { title, step, terminal, checklist };
 // A numbered scene says its step; any other carries the title card's small line.
 const line = (s, first) => (s.n ? `Step ${s.n} of 6` : first.eyebrow);
 
+// The card a page shows in place of a video: the title card's words, how long the video is and a play sign. It is one
+// SVG with real text, held to the same check as the README's pictures; the page that shows it links it to the mp4.
+export function cardHtml(scenes, C) {
+  const W = 880, H = 236, first = scenes[0], seconds = Math.floor(scenes.reduce((sum, s) => sum + s.seconds, 0));
+  if (!first.text.endsWith(first.gold)) throw new Error(`gold is not the end of the title: ${first.text}`);
+  const text = (x, y, size, fill, said, w, extra = '', family = SANS) =>
+    `<text x="${x}" y="${y}" font-family="${family}" font-size="${size}" fill="${fill}" data-w="${w}"${extra}>${said}</text>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style></head><body>`
+    + `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${ground(C, W, H)}`
+    + `<g transform="translate(32 24) scale(.79)">${mark(C, 0, 0)}</g>`
+    + text(72, 45, 15, C.accent, esc(first.eyebrow), 400, ' class="label"', MONO)
+    + text(32, 102, 32, C.ink, `${esc(first.text.slice(0, -first.gold.length))}<tspan fill="${C.accent}">${esc(first.gold)}</tspan>`,
+      W - 64, ' font-weight="700" letter-spacing="-.7" xml:space="preserve"')
+    + `<circle cx="51" cy="142" r="19" fill="${C.ink}"/><path d="M45 132 L62 142 L45 152 Z" fill="${C.sky.top}"/>`
+    + text(82, 148, 18, C.ink, `Watch, ${seconds} seconds`, 300, ' font-weight="700"')
+    + '</svg></body></html>';
+}
+
 export function buildHtml(scenes, C) {
   const html = scenes.map((s, i) => `<section class="scene${i ? '' : ' on still'}" id="s${i}"><div class="block">${KINDS[s.kind](
     { ...s, eyebrow: line(s, scenes[0]) }, C)}</div></section>`).join('');

@@ -1,8 +1,8 @@
 {
- "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
+ "_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
  "layout": "catalog",
  "width": 880,
- "height": 994,
+ "height": 1148,
  "eyebrow": "Skills and agents",
  "headline": [
   {
@@ -25,9 +25,9 @@
  },
  "key": {
   "x": 702,
-  "y": 704,
+  "y": 832,
   "w": 164,
-  "h": 146
+  "h": 170
  },
  "legend": {
   "agents": "agent model group",
@@ -40,25 +40,25 @@
    "checks": 8
   },
   "x": 14,
-  "y": 868,
+  "y": 1020,
   "w": 852,
-  "h": 34
+  "h": 36
  },
  "sections": [
   {
    "label": "start here",
    "x": 14,
-   "y": 124
+   "y": 128
   },
   {
    "label": "the five stages",
    "x": 14,
-   "y": 375
+   "y": 453
   },
   {
    "label": "around the loop",
    "x": 14,
-   "y": 690
+   "y": 818
   }
  ],
  "skills": [
@@ -66,14 +66,14 @@
    "n": 1,
    "name": "setup",
    "lines": [
-    "One-time setup of a",
-    "repo for the",
+    "One-time setup of",
+    "a repo for the",
     "engineering loop"
    ],
    "x": 14,
-   "y": 138,
+   "y": 142,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "shared"
   },
   {
@@ -81,12 +81,13 @@
    "name": "idea-to-pr",
    "lines": [
     "Project intake for",
-    "the engineering loop"
+    "the engineering",
+    "loop"
    ],
    "x": 186,
-   "y": 138,
+   "y": 142,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "agent"
   },
   {
@@ -94,26 +95,28 @@
    "name": "run",
    "lines": [
     "Run the whole",
-    "engineering loop end",
-    "to end"
+    "engineering loop",
+    "end to end"
    ],
    "x": 358,
-   "y": 138,
+   "y": 142,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "agent"
   },
   {
    "n": 4,
    "name": "quick",
    "lines": [
-    "Take one small task",
-    "with low risk"
+    "Take one small",
+    "task with low risk",
+    "from a request to",
+    "a pull request"
    ],
    "x": 530,
-   "y": 138,
+   "y": 142,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "agent"
   },
   {
@@ -125,9 +128,9 @@
     "session"
    ],
    "x": 702,
-   "y": 138,
+   "y": 142,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "agent"
   },
   {
@@ -135,13 +138,14 @@
    "name": "spec",
    "lines": [
     "Turn an idea or",
-    "issue into a short,",
-    "testable spec.md"
+    "issue into a",
+    "short, testable",
+    "spec.md"
    ],
    "x": 14,
-   "y": 389,
+   "y": 467,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "spec"
   },
   {
@@ -153,9 +157,9 @@
     "explorer agent"
    ],
    "x": 186,
-   "y": 389,
+   "y": 467,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "plan"
   },
   {
@@ -164,12 +168,13 @@
    "lines": [
     "Build the tasks in",
     "plan.md on the",
-    "feature branch"
+    "feature branch,",
+    "tests first"
    ],
    "x": 358,
-   "y": 389,
+   "y": 467,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "build"
   },
   {
@@ -178,12 +183,13 @@
    "lines": [
     "A fresh verifier",
     "agent proves every",
-    "requirement"
+    "requirement in",
+    "spec.md"
    ],
    "x": 530,
-   "y": 389,
+   "y": 467,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "verify"
   },
   {
@@ -192,26 +198,28 @@
    "lines": [
     "Push the verified",
     "branch, open the",
-    "pull request with gh"
+    "pull request with",
+    "gh, watch CI"
    ],
    "x": 702,
-   "y": 389,
+   "y": 467,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "ship"
   },
   {
    "n": 11,
    "name": "dry-run",
    "lines": [
-    "Try the engineering",
-    "loop end to end on a",
+    "Try the",
+    "engineering loop",
+    "end to end on a",
     "built-in use case"
    ],
    "x": 14,
-   "y": 704,
+   "y": 832,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "shared"
   },
   {
@@ -220,12 +228,13 @@
    "lines": [
     "Review how the",
     "engineering loop",
-    "itself is performing"
+    "itself is",
+    "performing"
    ],
    "x": 186,
-   "y": 704,
+   "y": 832,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "shared"
   },
   {
@@ -233,26 +242,28 @@
    "name": "import-spec",
    "lines": [
     "Draft the intake",
-    "folder of a project"
+    "folder of a",
+    "project"
    ],
    "x": 358,
-   "y": 704,
+   "y": 832,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "shared"
   },
   {
    "n": 14,
    "name": "rules",
    "lines": [
-    "The shared rules of",
-    "the engineering-loop",
+    "The shared rules",
+    "of the",
+    "engineering-loop",
     "plugin"
    ],
    "x": 530,
-   "y": 704,
+   "y": 832,
    "w": 164,
-   "h": 101,
+   "h": 131,
    "fill": "shared"
   }
  ],
@@ -266,33 +277,35 @@
     "challenger"
    ],
    "x": 196,
-   "y": 245,
+   "y": 279,
    "w": 154,
-   "h": 42
+   "h": 46
   },
   {
    "name": "design-reviewer-agent",
    "skill": "idea-to-pr",
    "group": "review",
    "lines": [
-    "design-reviewer"
+    "design-",
+    "reviewer"
    ],
    "x": 196,
-   "y": 293,
+   "y": 331,
    "w": 154,
-   "h": 26
+   "h": 46
   },
   {
    "name": "runs-on-reviewer-agent",
    "skill": "idea-to-pr",
    "group": "review",
    "lines": [
-    "runs-on-reviewer"
+    "runs-on-",
+    "reviewer"
    ],
    "x": 196,
-   "y": 325,
+   "y": 383,
    "w": 154,
-   "h": 26
+   "h": 46
   },
   {
    "name": "critic-agent",
@@ -302,9 +315,9 @@
     "critic"
    ],
    "x": 24,
-   "y": 496,
+   "y": 604,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "spec-critic-agent",
@@ -314,9 +327,9 @@
     "spec-critic"
    ],
    "x": 24,
-   "y": 528,
+   "y": 640,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "writer-agent",
@@ -326,9 +339,9 @@
     "writer"
    ],
    "x": 24,
-   "y": 560,
+   "y": 676,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "explorer-agent",
@@ -338,21 +351,22 @@
     "explorer"
    ],
    "x": 196,
-   "y": 496,
+   "y": 604,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "plan-challenger-agent",
    "skill": "plan",
    "group": "review",
    "lines": [
-    "plan-challenger"
+    "plan-",
+    "challenger"
    ],
    "x": 196,
-   "y": 528,
+   "y": 640,
    "w": 154,
-   "h": 26
+   "h": 46
   },
   {
    "name": "plan-reviewer-agent",
@@ -362,9 +376,9 @@
     "plan-reviewer"
    ],
    "x": 196,
-   "y": 560,
+   "y": 692,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "planner-agent",
@@ -374,9 +388,9 @@
     "planner"
    ],
    "x": 196,
-   "y": 592,
+   "y": 728,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "builder-agent",
@@ -386,9 +400,9 @@
     "builder"
    ],
    "x": 368,
-   "y": 496,
+   "y": 604,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "implementer-agent",
@@ -398,9 +412,9 @@
     "implementer"
    ],
    "x": 368,
-   "y": 528,
+   "y": 640,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "reviewer-agent",
@@ -410,9 +424,9 @@
     "reviewer"
    ],
    "x": 368,
-   "y": 560,
+   "y": 676,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "security-reviewer-agent",
@@ -423,9 +437,9 @@
     "reviewer"
    ],
    "x": 368,
-   "y": 592,
+   "y": 712,
    "w": 154,
-   "h": 42
+   "h": 46
   },
   {
    "name": "test-author-agent",
@@ -435,9 +449,9 @@
     "test-author"
    ],
    "x": 368,
-   "y": 640,
+   "y": 764,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "verifier-agent",
@@ -447,9 +461,9 @@
     "verifier"
    ],
    "x": 540,
-   "y": 496,
+   "y": 604,
    "w": 154,
-   "h": 26
+   "h": 30
   },
   {
    "name": "close-security-reviewer-agent",
@@ -460,9 +474,9 @@
     "reviewer"
    ],
    "x": 712,
-   "y": 496,
+   "y": 604,
    "w": 154,
-   "h": 42
+   "h": 46
   }
  ]
 }

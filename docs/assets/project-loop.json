@@ -1,5 +1,5 @@
 {
-  "_": "Every word of the README project figure (project-loop.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs project-loop); tests/test_figure.py checks that the agents, scripts and files named here and in engineering-loop.json are, together, exactly the ones the plugin ships.",
+  "_": "Every word of the README project figure (project-loop.svg). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs project-loop); tests/test_figure.py checks that the agents, scripts and files named here and in engineering-loop.json are, together, exactly the ones the plugin ships.",
   "layout": "project",
   "part": {
     "eyebrow": "The whole flow, part 1 of 3",

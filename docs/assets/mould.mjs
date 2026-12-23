@@ -12,9 +12,21 @@ const STARS = [[4, 12], [9, 28], [13, 5], [19, 21], [26, 9], [31, 30], [38, 3], 
 
 // GitHub's column shows a picture at most 838 px wide. There, or at its own width when that is less, a label is at
 // least 13 px and every other word at least 15 px; no box is filled beyond 94 %.
-const CHECK = `(() => {
+// No star stands behind or beside a letter: each within CLEARANCE of a text's box is left out, then looked for again.
+export const STARFREE = `(() => {
+  const CLEARANCE = 6;
+  const near = (star) => [...document.querySelectorAll('text')].some((t) => {
+    const b = t.getBBox(), x = +star.getAttribute('cx'), y = +star.getAttribute('cy');
+    return x > b.x - CLEARANCE && x < b.x + b.width + CLEARANCE && y > b.y - CLEARANCE && y < b.y + b.height + CLEARANCE;
+  });
+  document.querySelectorAll('.stars circle').forEach((star) => { if (near(star)) star.remove(); });
+  if ([...document.querySelectorAll('.stars circle')].some(near)) throw new Error('a star beside a letter');
+})()`;
+
+export const CHECK = `(() => {
   const { width: W, height: H } = document.querySelector('svg').viewBox.baseVal, bad = [], rim = H - 42;
   const shown = Math.min(838, W) / W;
+  ${STARFREE};
   document.querySelectorAll('rect[filter]').forEach((r) => {
     const b = r.getBBox();
     if (b.y + b.height > rim - 8) bad.push('a card reaches the sunrise: ' + Math.round(b.y + b.height) + '>' + (rim - 8));
@@ -48,7 +60,7 @@ ${radial('earth', H - 42, W * 0.51, 38, S.earth.map((c, i) => stop([0, 0.1, 0.27
 <filter id="glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
 <filter id="shade" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${C.mould.shade}" flood-opacity=".45"/></filter></defs>`
     + rect(0, 0, W, H, 0, 'url(#night)')
-    + `<g opacity=".55">${STARS.map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${(y * H / 100).toFixed(1)}" r="1" fill="${i % 2 ? S.star : C.ink}"/>`).join('')}</g>`
+    + `<g class="stars" opacity=".55">${STARS.map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${(y * H / 100).toFixed(1)}" r="1" fill="${i % 2 ? S.star : C.ink}"/>`).join('')}</g>`
     + rect(0, 0, W, H, 0, 'url(#sun)')
     + `<ellipse cx="${half}" cy="${H - 42 + ry - 2}" rx="${W * 0.85}" ry="${ry}" fill="${S.rim}" filter="url(#glow)" opacity=".9"/>`
     + `<ellipse cx="${half}" cy="${H - 42 + ry}" rx="${W * 0.85}" ry="${ry}" fill="url(#earth)" stroke="${C.ink}" stroke-width="1.6"/>`;
@@ -109,9 +121,9 @@ const sheets = (C, boxes) => boxes.map(([x, y, w, h]) => rect(x, y, w, h, 13, C.
 const LINE = 21; // from one line of reading text to the next
 const NAME = 22; // from one line of a step's name to the next
 
-// One step's card: what stands in it, and how tall that makes it.
-const card = (step, inner, size) => {
-  const names = wrap(step.name, inner, size, true), rows = fit(step.lines, inner, 16);
+// One step's card: what stands in it, and how tall that makes it. Its lines are broken by sense, in the JSON.
+const card = (step, rows, inner, size) => {
+  const names = wrap(step.name, inner, size, true);
   return { names, rows, tall: 46 + names.length * NAME + 8 + rows.length * LINE + 14 };
 };
 const inside = (C, x, y, inset, inner, size, n, step, c) => badge(C, x + inset, y + 24, n, step)
@@ -121,8 +133,8 @@ const inside = (C, x, y, inset, inner, size, n, step, c) => badge(C, x + inset, 
 // The steps of one path, side by side.
 export const cards = (C, F, T) => {
   const W = F.width, n = T.steps.length, gap = 8, left = 24, w = (W - 2 * left - gap * (n - 1)) / n;
-  const inset = n > 3 ? 10 : 14, inner = w - 2 * inset, size = n > 3 ? 17 : 18;
-  const made = T.steps.map((step) => card(step, inner, size));
+  const inset = n > 3 ? 10 : 12, inner = w - 2 * inset, size = 17;
+  const made = T.steps.map((step) => card(step, step.wide || step.lines, inner, size));
   const tall = Math.max(...made.map((c) => c.tall)), top = 116;
   const at = made.map((c, i) => [left + i * (w + gap), top, w, tall]);
   const footer = T.footer ? wrap(T.footer, W - 2 * left, 16) : [];
@@ -138,7 +150,7 @@ export const cards = (C, F, T) => {
 // The same steps one under the other, for a phone: each card is as tall as its words.
 export const cardsNarrow = (C, F, T) => {
   const W = F.width, left = 16, w = W - 2 * left, inner = w - 28;
-  const made = T.steps.map((step) => card(step, inner, 18));
+  const made = T.steps.map((step) => card(step, step.lines, inner, 17));
   let next = 76 + T.headline.length * 36;
   const at = made.map((c) => {
     const box = [left, next, w, c.tall];
@@ -151,7 +163,7 @@ export const cardsNarrow = (C, F, T) => {
     + text(left + 40, 38, 15, C.accent, esc(T.eyebrow), w - 40, label, MONO)
     + T.headline.map((line, i) => text(left, 88 + i * 36, 30, C.ink, spans(C, line), w, `${bold} letter-spacing="-.7"`)).join('')
     + sheets(C, at)
-    + T.steps.map((step, i) => inside(C, left, at[i][1], 14, inner, 18, i + 1, step, made[i])).join('')
+    + T.steps.map((step, i) => inside(C, left, at[i][1], 14, inner, 17, i + 1, step, made[i])).join('')
     + footer.map((line, i) => text(left, next + 14 + i * LINE, 16, C.soft, esc(line), w)).join(''));
 };
 

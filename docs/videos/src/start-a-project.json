@@ -1,5 +1,5 @@
 {
- "_": "The scenes of start-a-project.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs start-a-project). One idea, big text, few words, no narration. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen. The file names are those of a real split: loop_features.py split add and add wrote split.md and each feature.md, and the five documents are the names of the project-*.md templates that idea-to-pr fills in.",
+ "_": "The scenes of start-a-project.mp4 and .svg; tools/make_videos.mjs records them (node tools/make_videos.mjs start-a-project). One idea, big text, few words, no narration. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen. The file names are those of a real split: loop_features.py split add and add wrote split.md and each feature.md, and the five documents are the names of the project-*.md templates that idea-to-pr fills in.",
  "name": "start-a-project",
  "scenes": [
   {"kind": "title", "eyebrow": "Engineering Loop", "text": "Start a project", "gold": "a project","sub": "One idea in. One approved plan out.", "seconds": 3},
