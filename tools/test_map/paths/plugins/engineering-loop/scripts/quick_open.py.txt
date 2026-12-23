@@ -1,5 +1,6 @@
 test_figure
 test_quick_brief_build
 test_quick_lead
+test_run_small_default
 test_safe_git
 test_skill_commands
