@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
+  "description": "Give an agent one small task, approve a short brief, merge one pull request. Bigger work: from idea to one governed pull request.",
   "version": "0.3.147",
   "author": {
     "name": "Jothi Mani Rajendran"

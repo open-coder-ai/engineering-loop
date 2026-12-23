@@ -191,7 +191,18 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
 
     TEXT = read("README.md")
 
-    def test_the_readme_is_at_most_ninety_lines_and_starts_with_the_small_task(self):
+    def text_lines(self, text):
+        """Count the lines that are text: not blank, not code, not an image, not a comment."""
+        count, fenced = 0, False
+        for line in text.splitlines():
+            fenced = fenced != line.startswith("```")
+            if line.startswith("```") or fenced or not line.strip() or line.startswith("    "):
+                continue
+            count += not line.strip().startswith(("<p><img", "<picture", "<img", "![", "<!--"))
+        return count
+
+    def test_the_readme_is_short_and_starts_with_the_small_task(self):
+        self.assertLess(self.text_lines(self.TEXT), 40)
         self.assertLessEqual(len(self.TEXT.splitlines()), 90)
         self.assertTrue(self.TEXT.splitlines()[2].startswith(
             '<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.png">'

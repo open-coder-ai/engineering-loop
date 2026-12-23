@@ -4,36 +4,39 @@
 
 **Give a coding agent one small task. Approve a short brief. Merge one pull request.**
 
-Engineering Loop is a plugin for Claude Code, the one agent it has been run in; packages for ten others are not yet tried. Agents write the brief, the tests and the code, fresh agents review and verify them, and scripts check the steps. Pre-release.
+Engineering Loop is a plugin for Claude Code. There are packages for ten other agents, but nobody has tried them yet. Agents write the brief, the tests and the code, fresh agents review and verify them, and scripts check the steps. Pre-release.
 
 ## Quick start
+
+Type these in Claude Code, in your project's folder:
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
     /engineering-loop:run make slugify join words with hyphens
 
-You need Claude Code on Linux or Windows via WSL (macOS is untested; native Windows is not supported yet), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and asks its questions in one message.
+You need Claude Code on Linux or Windows via WSL (macOS is untested; native Windows is not supported yet), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and sends you one message with its questions.
 
 ## What happens
 
 1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
-2. **You approve it** at an Allow prompt. Nothing is built before that.
+2. **You approve it** at an Allow prompt. Nothing is built before that. If it is wrong, deny it and say what to change.
 3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
 4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 
 ## What it asks of you
 
-- At the start: which models to use (setup), and a short name for the task.
+- Once per project: one setup message (models, budget, test command, git hooks); "yes" takes every default.
+- For each task: you confirm a short name it proposes.
 - One approval: the brief. A question only when the answer changes what is built.
 - The merge.
 
-In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`.
+In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`, and without a person at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
 
 ## What counts as small
 
-One task: up to 3 requirements and 5 files, one module. No change to a public interface, stored data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path (also `--full`); you decide. It never switches on its own.
+One task: up to 3 requirements and 5 files, one module. No change to a public interface, stored data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the longer full path (to start there, add `--full`); you decide. It never switches on its own.
 
 ## What it costs
 

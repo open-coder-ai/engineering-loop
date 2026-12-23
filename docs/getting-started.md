@@ -1,13 +1,13 @@
 # Getting started
 
-Three routes, from safest to most work. Install first: [Installation](installation.md). Linux is supported; macOS is
+Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is
 untested; Windows is not supported yet, because its test suite and strict mode are not
 green there.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |
+| One small task | `/engineering-loop:run <request or #issue>` | A `loop/` branch and a pull request |
 | Dry run | `/engineering-loop:dry-run` | No |
-| One feature | `/engineering-loop:run <idea or #issue>` | A `loop/` branch and a pull request |
 | A whole project | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
 
 ## Quick start
@@ -17,11 +17,17 @@ The whole story is in the [quick start](quick-start.md): what you are asked and 
 ```
 /plugin marketplace add open-coder-ai/engineering-loop
 /plugin install engineering-loop@engineering-loop
+/engineering-loop:run make slugify join words with hyphens
+```
+
+For bigger work, a whole project:
+
+```
 /engineering-loop:idea-to-pr add CSV export to the reports page
 ```
 
-The first start checks the machine, asks one message of questions and makes the project's and the specs repos in one
-command, all or nothing. Before it, you can see what the machine needs (each line a pass or the one fix):
+The first start sets itself up: it checks the machine, asks one message of questions and makes what the loop needs, all
+or nothing. Before it, you can see what the machine needs (each line a pass or the one fix):
 
 ```
 python3 <plugin-folder>/scripts/onboard.py doctor
@@ -39,65 +45,58 @@ You can add one for the verify record yourself: [Run the verify record as a requ
 
 ## Two ways to start
 
-A direct run stays as it is: it needs no intake. The table says what each way has.
+A direct run needs no intake. A small task takes the small path by itself; `--full` takes the full path. The table
+says what each way has.
 
-| | Direct run: `/engineering-loop:run <idea or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` |
+| | Direct run: `/engineering-loop:run <request or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` |
 | --- | --- | --- |
-| Spec with its independent critic agent | Yes | Yes, for each item |
+| Spec with its independent critic agent | Yes (on the small path, the brief) | Yes, for each item |
 | The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the run step accepts an item |
 | Verify against the exact commit | Yes | Yes, for each item |
 | A person merges | Yes, the pull request | Yes, the one final pull request |
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
 | Guard scan run by the run step at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
-| Close security review of the whole diff, after the last push | Yes, once (it stops nothing by itself; see below) | No: an item opens no pull request |
+| Close security review of the whole diff, after the last push | Small path: when the change calls for it. Full path: once, and it stops nothing by itself (see below) | No: an item opens no pull request |
 
 Neither way merges for you.
 
-For one small task, `/engineering-loop:quick` is shorter. How often it asks you depends on your agent's permission mode
-(Claude Code usually starts in auto mode): see [the reference](reference.md#fewer-permission-prompts-on-a-quick-run).
+`/engineering-loop:quick` and `run --quick` mean the same as the small path. How often it asks you depends on your
+agent's permission mode: see [the reference](reference.md#fewer-permission-prompts-on-a-quick-run).
 
-## 1. Try a dry run
+## 1. One small task
 
-```
-/engineering-loop:dry-run
-```
-
-It is a real run of the real loop on a small built-in use case, in a sandbox on your machine. The only remote is a
-bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
-`dry_run.py report` prints `dry run: pass` or `dry run: fail`. After a pass the skill runs `dry_run.py clean` to remove the
-sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
-three-item project instead, `--case feature-overlap` a split of two features that change the same file, and
-`--case project-guarded` the three-feature split with the guard scan in enforce mode;
-`--layout 2` builds any case on the layout-2 folder (features in splits), and is not yet the default.
-
-What it shows: an agent can follow the skills end to end in your tool, and the scripts and the gate work there.
-What it does not show: anything about GitHub (pull requests, CI, branch protection) or about a real project's size.
-
-## 2. Run one feature
-
-In any folder, with nothing set up first:
+In your project's folder, with nothing set up first:
 
 ```
-/engineering-loop:run add CSV export to the reports page
+/engineering-loop:run make slugify join words with hyphens
 /engineering-loop:run #42
 ```
 
-The first start sets itself up (the `setup` skill, run for you; `/engineering-loop:setup` still runs it by hand).
-It first checks the platform (on native Windows it stops with one line naming WSL), then asks one message: the model
-of each of the four groups (mandatory), the budget (default 80 agent runs), Chock guardrails, the git hooks
-(recommended) and, when the folder is not a git repository, `git init`. It then makes, all or nothing, a specs repo
-as the sibling folder `<project>-specs` with its first commit, the complete settings file and the hooks. If any step
-fails it removes what it made and says what to do. It installs nothing else for you.
+1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
+2. **You approve it** at an Allow prompt. Nothing is built before that.
+3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
+4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
+5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 
-The orchestrator agent, your main session, goes spec, plan, build, verify, ship. Independent sub-agents critique
-the spec and plan, write tests before code, review each task and verify every requirement against the exact
-commit. The run ends at an open, verified pull request. Only you merge it; the loop never merges into your
-default branch.
+Small means one task: up to 3 requirements and 5 files, one module, no change to a public interface, stored
+data, configuration or CI, and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
+you decide. It never switches on its own.
 
-Two things in that run are new to know. The verifier's table is sealed into `verify.md`'s stamp line
+The first start sets itself up (the `setup` skill, run for you). For a small task it asks one message with four questions (the models, the budget, your test command, the git hooks), and "yes" takes
+every default. It installs nothing
+else for you. Only you merge; the loop never merges into your default branch.
+
+### The full path
+
+`--full` (or asking for the full path in your first message) runs spec, plan, build, verify and ship, each with its own
+agents. Independent sub-agents critique the spec and plan, write tests before code, review each task and verify every
+requirement against the exact commit. Its first setup asks more: the model of each of the four groups, the budget,
+Chock guardrails, the git hooks and, when the folder is not a git repository, `git init`.
+
+Two things are good to know. The verifier's table is sealed into `verify.md`'s stamp line
 (`verify_record.py seal`) and any later edit to a row is refused, so a record written before the seal existed is
-refused until a fresh verifier agent has verified again and the record is sealed. And after the last push a close
+refused until a fresh verifier agent has verified again and the record is sealed. And on the full path, after the last push a close
 security reviewer agent reads the whole diff in its own session and its findings go in the pull request body.
 `close_review.py check` names each blocking finding still open; nothing in the gate or in `check pr` stops the hand
 over on one, so read them before you merge. A person accepts a finding with `close_review.py accept-finding`, which
@@ -138,6 +137,23 @@ Folder mode runs the stages on a plain production folder and a plain specs folde
 | Final delivery | A pull request a person merges | **Not available** as a pull request. Each delivery swaps the staging copy for the new tree (`project_folder.delivery_snapshot`). `ship` writes a handoff folder under the specs folder (`ship_folder.write`) for a person to read and apply by hand. |
 | Budget, time, stop file, approvals, plugin pin | The driver's checks before each item | **Same as git mode** for sessions the driver starts (`project_step_claim.claimed`; `project_run_folder.deliver` checks the plugin). |
 | Approvals | The approval's file hashes, checked before each item | **Kept.** The hash check stays (`check_backlog.py verify-approval`), but anyone who can write the specs folder can rewrite an approval and its files together. |
+
+## 2. Try a dry run
+
+```
+/engineering-loop:dry-run
+```
+
+It is a real run of the real loop on a small built-in use case, in a sandbox on your machine. The only remote is a
+bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
+`dry_run.py report` prints `dry run: pass` or `dry run: fail`. After a pass the skill runs `dry_run.py clean` to remove the
+sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
+three-item project instead, `--case feature-overlap` a split of two features that change the same file, and
+`--case project-guarded` the three-feature split with the guard scan in enforce mode;
+`--layout 2` builds any case on the layout-2 folder (features in splits), and is not yet the default.
+
+What it shows: an agent can follow the skills end to end in your tool, and the scripts and the gate work there.
+What it does not show: anything about GitHub (pull requests, CI, branch protection) or about a real project's size.
 
 ## 3. Run a whole project
 
