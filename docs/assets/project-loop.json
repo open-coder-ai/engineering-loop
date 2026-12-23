@@ -1,7 +1,13 @@
 {
   "_": "Every word of the README project figure (project-loop.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs project-loop); tests/test_figure.py checks that the agents, scripts and files named here and in engineering-loop.json are, together, exactly the ones the plugin ships.",
   "layout": "project",
-  "title": "The whole flow, from idea to one pull request: intake with you, an approved plan, a lead agent in your session, one checked run step and one fresh session for each item, each delivered by fast-forward, and one pull request that a person merges.",
+  "part": {
+    "eyebrow": "The whole flow, part 1 of 3",
+    "headline": [{"t": "From an idea to "}, {"t": "your approval.", "accent": true}],
+    "cards": ["you", "intake", "design", "rules", "challenger", "folder"],
+    "keys": ["you", "script", "flow", "intake", "agent", "specs"],
+    "footer": "Next, part 2: approval verified, then the preflight and the lead agent."
+  },
   "intake_band": {"tag": "with you", "skill": "/engineering-loop:idea-to-pr", "from": "intake", "to": "rules"},
   "band": {"tag": "each item", "skill": "project_step.py run --item", "from": "step", "to": "delivery"},
   "cards": [
@@ -30,19 +36,19 @@
      "line": "It orchestrates and you watch it work. It runs start, which cuts the project branch from the default branch, decides which item runs next (layout 1: one at a time; in a split, ready features may run beside each other), starts its run step as a background command and reads its exit: 0 delivered, 1 a stop, 2 refused. After a delivery it runs tip (the suite on the branch tip; one repair item on a red). After a crash or in a new session it runs resume and carries on from status.json. It writes no item's work, and the gate refuses its own move of the project branch.",
      "checks": [{"label": "project step: start, run --item (a split: --feature), tip, resume, finish", "script": "project_step.py"},
                 {"label": "gate: refuses an agent's move of project/[x] it reads", "script": "loop_gate.py", "gate": true}]},
-    {"id": "stops", "col": 2, "row": 7, "fill": "ship", "name": "Stops and waits for you",
+    {"id": "stops", "col": 2, "row": 7, "fill": "human","name": "Stops and waits for you",
      "line": "Among others: the project budget is reached. Several items in a row are failed or parked. The branch is still red after one repair item. You asked for a stop. A status file changed between steps or outside them (the gate refuses an agent's write to the loop's state files that it reads; you run accept). The step exits 1 and names the stop; the lead starts no new item and tells you."},
     {"id": "step", "col": 1, "row": 8, "fill": "plan", "name": "Run step, before the item: checks, then launches",
      "line": "One call, one item. It checks a stop request, the approval, the budget, the Stop-after streak, that what the item depends on is merged, and that the project branch tip has been checked green since it moved. Then it starts the item as its own fresh session with its limits: a deadline and a stall stop, a turn and cost cap if the preflight sets them, the allow list, the permission mode and the fixed item prompt. An item that ends twice without a result is failed.",
      "checks": [{"label": "the per-item checks, launch and delivery that run calls", "script": "project_run.py"}]},
     {"id": "item", "col": 1, "row": 9, "fill": "build", "name": "One item, one run of the loop: spec, plan, build, verify",
-     "line": "/engineering-loop:run --feature (layout 1: --item): the stages spec, plan, build and verify, in order, as the next figure shows, on loop/[nnn]-[slug] cut from the tip of project/[x]. Ship's pull request, merge and CI watch do not run. An item that names screens gets only its screens' design, and review and verify compare with it. It asks you nothing, pushes its branch and writes result.json: merged, failed or parked.",
+     "line": "/engineering-loop:run --feature (layout 1: --item): the stages spec, plan, build and verify, in order, as the figure under Inside one item shows, on loop/[nnn]-[slug] cut from the tip of project/[x]. Ship's pull request, merge and CI watch do not run. An item that names screens gets only its screens' design, and review and verify compare with it. It asks you nothing, pushes its branch and writes result.json: merged, failed or parked.",
      "checks": [{"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}]},
     {"id": "gate", "col": 1, "row": 10, "fill": "verify", "name": "Run step, after the item: merge check on a fresh checkout",
      "line": "The step judges the item from git and result.json, never from the session's word. It records the item's tests lock, checks the commit against git, the committed verify.md, the approval and the project's locked tests, runs the approved test commands on a clean checkout, scans every commit of the item (preflight: report, enforce or off; in enforce a blocker, or a scan that did not run, parks the item), then asks the gate.",
      "checks": [{"label": "guard scan (the step runs it at merge)", "script": "guard_scan.py"},
                 {"label": "gate: merge check against project/[x]", "script": "loop_gate.py", "gate": true}]},
-    {"id": "parked", "col": 2, "row": 9, "rows": 2, "fill": "verify", "name": "Parked or failed",
+    {"id": "parked", "col": 2, "row": 9, "rows": 2, "fill": "human","name": "Parked or failed",
      "line": "Parked: it needs a person, the project branch moved, or it changes an earlier item's locked test. Your second step: the lead puts a tests-lock park to you, and you allow unpark at the permission prompt. Failed: a check refuses its tip, or it ended twice without a result. Items after it are blocked; the others go on."},
     {"id": "delivery", "col": 1, "row": 11, "fill": "production", "name": "Fast-forward delivery, by the run step alone",
      "line": "Under the project lock, one delivery at a time, project/[x] moves to the item's verified commit in one push, and the item's tests join the project's lock. No pull request, no merge commit; the default branch does not move.",
@@ -81,9 +87,9 @@
     "flow": "the flow of a project",
     "item": "what one run step does for one item; layout 1 runs one item at a time, a split's ready features may run beside each other",
     "intake": "the project skill, in your own session, with you",
+    "you": "gold is you: a person decides or acts",
     "agent": "an agent in its own fresh session: it gets files, never the conversation",
     "production": "production repo: code and tests, and the project branch",
     "specs": "specs repo: the project folder and every record"
-  },
-  "footer": "The gate refuses a push to the default branch: it is reached by the one pull request that a person merges."
+  }
 }

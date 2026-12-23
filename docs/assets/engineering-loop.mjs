@@ -4,13 +4,15 @@
 // hero, small-task and bigger-work are the README's cover and steps ("cover", "cards" and their "-narrow" forms for
 // phones), drawn by mould.mjs, each one SVG that loads no font and nothing else from outside;
 // skills-and-agents.json ("layout": "catalog") is the picture of every skill and agent, written by tools/gen_skills_picture.py.
-// Usage: node docs/assets/engineering-loop.mjs [name]   (default engineering-loop; needs `playwright`;
+// Usage: node docs/assets/engineering-loop.mjs [name]   (default engineering-loop; needs `playwright` and ffmpeg;
 // CHROMIUM=/path uses a preinstalled Chromium)
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { cards, cardsNarrow, cover, coverNarrow, ground, mark, MONO, SANS } from './mould.mjs';
+import { cards, cardsNarrow, cover, coverNarrow, ground, mark, MONO, SANS, spans } from './mould.mjs';
 
 // require, not import: it also finds a Playwright installed globally (NODE_PATH).
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -21,32 +23,20 @@ const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 // Every colour comes from palette.json, the one palette of all the figures.
 const C = JSON.parse(readFileSync(path.join(HERE, 'palette.json'), 'utf8'));
 const figure = (name) => JSON.parse(readFileSync(path.join(HERE, `${name}.json`), 'utf8'));
-const M = figure('mould-colors');
-const SKY = { ...C.sky, gold: C.accent };
+const M = C.mould;
+const SKY = C.sky;
 // The boards' cards are the mould's white cards; a card only the person acts in is gold.
 const CARD_TINT = { human: M.you_fill, you: M.you_fill, specs: C.card_specs, production: C.card_production };
 const P = { paper: C.paper, ink: C.ink, soft: C.soft, line: C.arrow, flow: C.flow, band: C.band, fill: Object.fromEntries(Object.keys(C.fill).map((k) => [k, CARD_TINT[k] || M.card])) };
 const person = (fill) => (fill === 'human' || fill === 'you' ? ' person' : '');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-// The Horizon sky round a figure: a few stars, and a sunrise over the rim of the earth in a strip below all words.
+// The strip under all words where the mould's sunrise is.
 const DAWN = 84;
-const dawnArt = (W, y0) => {
-  const half = W / 2, rim = y0 + DAWN - 30, at = [0, 0.1, 0.27, 0.52, 1];
-  const stop = (o, c, a = 1) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`;
-  const radial = (id, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${rim}) scale(${rx} ${ry})">${inner}</radialGradient>`;
-  return `<defs>${radial('dawn-sun', W * 0.35, 46, stop(0.04, SKY.sun[0]) + stop(0.16, SKY.sun[1]) + stop(0.4, SKY.sun[2], 0.4) + stop(0.78, SKY.sun[2], 0))}`
-    + `${radial('dawn-earth', W * 0.51, 30, SKY.earth.map((c, i) => stop(at[i], c)).join(''))}<filter id="dawn-glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="4"/></filter></defs>`
-    + `<rect x="0" y="${y0}" width="${W}" height="${DAWN}" fill="url(#dawn-sun)"/>`
-    + `<ellipse cx="${half}" cy="${rim + 62}" rx="${W * 0.85}" ry="64" fill="${SKY.rim}" filter="url(#dawn-glow)" opacity=".9"/>`
-    + `<ellipse cx="${half}" cy="${rim + 64}" rx="${W * 0.85}" ry="64" fill="url(#dawn-earth)" stroke="${C.ink}" stroke-width="1.2"/>`;
-};
-const starArt = (W, H) => `<g opacity=".55">${[[1, 12], [14, 4], [37, 9], [58, 3], [73, 14], [88, 6], [98, 18], [1.5, 160], [98.6, 230], [1, 420], [99, 520], [96, 44], [66, 40]]
-  .filter(([, y]) => y < H).map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${y}" r=".9" fill="${i % 2 ? SKY.star : C.ink}"/>`).join('')}</g>`;
 
 // The mould's heading, at this picture's width: the mark, one small gold line, a headline with its last part in gold.
-const heading = () => `<div class="heading"><div class="brow"><svg width="26" height="26" viewBox="0 0 38 38">${mark(C, 0, 0)}</svg><span class="mono">${esc(F.eyebrow)}</span></div>`
-  + `<h1>${F.headline.map((s) => `<span${s.accent ? ' class="accent"' : ''}>${esc(s.t)}</span>`).join('')}</h1></div>`;
+const heading = (H = F) => `<div class="heading"><div class="brow"><svg width="26" height="26" viewBox="0 0 38 38">${mark(C, 0, 0)}</svg><span class="mono">${esc(H.eyebrow)}</span></div>`
+  + `<h1>${H.headline.map((s) => `<span${s.accent ? ' class="accent"' : ''}>${esc(s.t)}</span>`).join('')}</h1></div>`;
 
 // GitHub's column shows a picture 838 px wide: no word may be drawn smaller than 12 px there.
 const COLUMN = 838, LEAST = 12;
@@ -77,6 +67,41 @@ const FITS = `(() => {
   if (bad.length) throw new Error(bad.join('; '));
 })()`;
 
+// Every shadow goes under every card and arrow, so that no shadow falls on a neighbour (as in mould.mjs).
+const SHADES = `(() => {
+  const box = document.querySelector('.grid,.board'), at = box.getBoundingClientRect();
+  box.prepend(...[...box.querySelectorAll('.card')].map((card) => {
+    const r = card.getBoundingClientRect(), shade = document.createElement('div');
+    shade.className = 'shade';
+    shade.style.cssText = 'left:' + (r.left - at.left) + 'px;top:' + (r.top - at.top) + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+    return shade;
+  }));
+})()`;
+
+// Runs after the arrows are drawn: throws when a label lies on a card, a sign or another label, or when something
+// lies on an arrow's head.
+const CLEAR = `(() => {
+  const bad = [], from = document.querySelector('.grid,.board').getBoundingClientRect();
+  const at = (e) => { const r = e.getBoundingClientRect(); return [r.left - from.left, r.top - from.top, r.right - from.left, r.bottom - from.top].map(Math.round).join(','); };
+  const name = (e) => (e.id || e.textContent.slice(0, 30)) + ' [' + at(e) + ']';
+  const meet =(p, q) => p.left < q.right - .5 && q.left < p.right - .5 && p.top < q.bottom - .5 && q.top < p.bottom - .5;
+  const labels = [...document.querySelectorAll('.label')], things = [...document.querySelectorAll('.card,.actors,.tag,.zone')];
+  labels.forEach((label, i) => things.concat(labels.slice(i + 1)).forEach((e) => {
+    if (meet(label.getBoundingClientRect(), e.getBoundingClientRect())) bad.push('label on something: ' + name(label) + ' / ' + name(e));
+  }));
+  document.querySelectorAll('.grid > svg > path, .board > svg > path').forEach((path) => {
+    const at = path.ownerSVGElement.getBoundingClientRect(), long = path.getTotalLength();
+    const end = path.getPointAtLength(long), back = path.getPointAtLength(long - 9);
+    // the tip touches its own target's edge: the box stops a pixel short of it and takes the head's width across
+    const along = Math.abs(end.x - back.x) > Math.abs(end.y - back.y), x = end.x - (end.x - back.x) / 9, y = end.y - (end.y - back.y) / 9;
+    const wide = along ? 0 : 4, tall = along ? 4 : 0;
+    const head = { left: at.left + Math.min(x, back.x) - wide, right: at.left + Math.max(x, back.x) + wide,
+      top: at.top + Math.min(y, back.y) - tall, bottom: at.top + Math.max(y, back.y) + tall };
+    labels.concat(things).forEach((e) => { if (meet(head, e.getBoundingClientRect())) bad.push('arrow head under: ' + name(e)); });
+  });
+  if (bad.length) throw new Error(bad.join('; '));
+})()`;
+
 const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:${SKY.top};color:${P.ink};font-family:${SANS}}
@@ -102,7 +127,8 @@ h1 .accent{color:${C.accent}}
 .swatch.loop{border-style:dashed;border-color:${P.line};background:${P.band}}
 .glyph{flex:none;width:14px;text-align:center;font-size:15px;line-height:14px}
 .stroke{flex:none;width:14px;height:0;border-top:3px solid ${P.flow}}
-.card{position:relative;z-index:2;border:2px solid ${M.card};border-radius:13px;padding:10px 10px 8px;color:${M.text};box-shadow:0 7px 20px ${M.shade}73}
+.card{position:relative;z-index:2;border:2px solid ${M.card};border-radius:13px;padding:10px 10px 8px;color:${M.text}}
+.shade{position:absolute;z-index:1;border-radius:13px;box-shadow:0 7px 20px ${M.shade}73}
 .card.person,.card.box.person{border-color:${C.accent}}
 .card .name{font-size:14px;font-weight:700;line-height:18px;color:${M.title}}
 .card .line{font-size:13.5px;line-height:17px;margin-top:4px}
@@ -218,17 +244,22 @@ const KEYMARK = {
   you: `<span class="swatch" style="background:${P.fill.you}"></span>`,
 };
 const projectFlow = () => {
+  // The figure is drawn in parts: the words are one file's, and each part's "part" lists the cards it shows.
+  const W = F.words ? figure(F.words) : F, part = F.part;
+  const cards = W.cards.filter((c) => part.cards.includes(c.id)), top = Math.min(...cards.map((c) => c.row));
+  const shown = cards.map((c) => ({ ...c, row: c.row - top + 1 })), arrows = W.arrows.filter((a) => part.cards.includes(a.from) && part.cards.includes(a.to));
+  const key = (name, sign) => (part.keys.includes(name) ? `<div class="key">${sign}${esc(W.key[name])}</div>` : '');
   const block = (c) => `<div class="card${person(c.fill)}" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${c.col === 1 ? 2 : 4};background:${P.fill[c.fill]}">`
     + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
     + (c.cycle ? `<div class="cycle"><i>↻</i><span>${esc(c.cycle)}</span></div>` : '')
     + (c.agents ? `<div class="chips">${c.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>` : '')
     + (c.checks || []).map((k) => `<div class="badge ${k.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(k.label)}</div>`).join('')
     + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
-  const at = (id) => F.cards.find((c) => c.id === id);
+  const at = (id) => shown.find((c) => c.id === id);
   const bandOf = (b) => `<div class="band" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:1/3"><span class="tag">${esc(b.tag)}<span class="mono">${esc(b.skill)}</span></span></div>`;
-  const band = [F.intake_band, F.band].filter(Boolean).map(bandOf).join('');
+  const band = [W.intake_band, W.band].filter((b) => b && part.cards.includes(b.from)).map(bandOf).join('');
   const DRAW = `(() => {
-  const F = ${JSON.stringify({ arrows: F.arrows })};
+  const F = ${JSON.stringify({ arrows })};
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
   const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
   svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
@@ -244,25 +275,26 @@ const projectFlow = () => {
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
-${heading()}
+${heading(part)}
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
 <marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
 <marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.flow}" stroke-width="1.4"/></marker>
 </defs></svg>
-${band}${F.cards.map(block).join('')}
+${band}${shown.map(block).join('')}
 </div>
 <div style="margin-top:44px">
-<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
-<div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
-<div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
-<div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
-${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.intake)}</div>` : ''}
-<div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
-<div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
-<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
+${key('gate', '<span class="diamond gate"></span>')}
+${key('script', '<span class="diamond"></span>')}
+${key('flow', '<span class="stroke"></span>')}
+${key('item', '<span class="swatch loop"></span>')}
+${key('intake', '<span class="swatch loop"></span>')}
+${key('you', `<span class="swatch" style="background:${P.fill.you};border-color:${C.accent}"></span>`)}
+${key('agent', '<span class="dot"></span>')}
+${key('production', `<span class="swatch" style="background:${P.fill.production}"></span>`)}
+${key('specs', `<span class="swatch" style="background:${P.fill.specs}"></span>`)}
 </div>
-<div class="footer">${esc(F.footer)}</div>
+<div class="footer">${esc(part.footer)}</div>
 </div></body></html>`;
   return { HTML, DRAW };
 };
@@ -341,7 +373,7 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
 };
 
 // The README's cover and step pictures are drawn by mould.mjs. A figure with "words" takes its text from that file.
-const mould = (draw) => () => draw({ ...C, mould: M }, F, F.words ? figure(F.words) : F);
+const mould = (draw) => () => draw(C, F, F.words ? figure(F.words) : F);
 const MOULD = { cover: mould(cover), 'cover-narrow': mould(coverNarrow), cards: mould(cards), 'cards-narrow': mould(cardsNarrow) };
 
 // The skills-and-agents picture: one SVG from skills-and-agents.json, which tools/gen_skills_picture.py writes with
@@ -349,46 +381,44 @@ const MOULD = { cover: mould(cover), 'cover-narrow': mould(coverNarrow), cards: 
 // Every text carries the width it may use (data-w); after drawing, the page throws when a text is wider.
 const catalogPicture = () => {
   const W = F.width, H = F.height, G = F.groups;
-  const mark = (x, y, g) => `<circle cx="${x}" cy="${y}" r="8.5" fill="${C[G[g]]}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="800" fill="${C.on_accent}">${g[0].toUpperCase()}</text>`;
-  const SANS = 'Inter,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif', MONO = 'JetBrains Mono,ui-monospace,DejaVu Sans Mono,Menlo,Consolas,monospace';
+  const sign = (x, y, g) => `<circle cx="${x}" cy="${y}" r="8.5" fill="${C[G[g]]}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="700" fill="${C.on_accent}">${g[0].toUpperCase()}</text>`;
   const text = (x, y, size, weight, fill, s, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" font-weight="${weight}" fill="${fill}" data-w="${w}"${extra}>${esc(s)}</text>`;
-  const skill = (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="12" fill="${C.fill[b.fill]}" stroke="${C.edge}" stroke-width="1.5"/>`
-    + `<path d="M${b.x + 14} ${b.y + 1} H${b.x + b.w - 14}" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
-    + `<circle cx="${b.x + 20}" cy="${b.y + 24}" r="11" fill="${C.paper}" stroke="${C[G.lead]}" stroke-width="1.8"/>`
-    + `<text x="${b.x + 20}" y="${b.y + 28}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${C.ink}">${b.n}</text>`
-    + text(b.x + 38, b.y + 29, 14.5, 700, C.ink, b.name, b.w - 46)
-    + b.lines.map((l, i) => text(b.x + 12, b.y + 52 + i * 17, 13, 500, C.soft, l, b.w - 18)).join('');
+  // A skill is a white card; the lead's colour tops it.
+  const skill = (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="13" fill="${M.card}"/>`
+    + `<path d="M${b.x + 14} ${b.y + 3} H${b.x + b.w - 14}" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
+    + `<circle cx="${b.x + 20}" cy="${b.y + 24}" r="11" fill="${M.quiet_fill}"/>`
+    + `<text x="${b.x + 20}" y="${b.y + 28.5}" text-anchor="middle" font-family="${SANS}" font-size="13" font-weight="700" fill="${M.quiet}">${b.n}</text>`
+    + text(b.x + 36, b.y + 29, 14.5, 700, M.title, b.name, b.w - 42)
+    + b.lines.map((l, i) => text(b.x + 12, b.y + 52 + i * 17, 13, 400, M.text, l, b.w - 18)).join('');
   const chip = (c) => {
     const k = C[G[c.group]], mid = c.y + c.h / 2;
-    return `<path d="M${c.x - 6} ${c.y - 4} V${mid} H${c.x}" fill="none" stroke="${C.edge}" stroke-width="1.5"/>`
-      + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.h / 2 > 13 ? 13 : c.h / 2}" fill="${C.deep}" stroke="${k}" stroke-width="1.6"/>`
-      + mark(c.x + 13, mid, c.group)
-      + c.lines.map((l, i) => text(c.x + 25, mid + 4.5 + (i - (c.lines.length - 1) / 2) * 15, 13, 600, C.ink, l, c.w - 28)).join('');
+    return `<path d="M${c.x - 6} ${c.y - 4} V${mid} H${c.x}" fill="none" stroke="${C.arrow}" stroke-width="1.5"/>`
+      + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.h / 2 > 13 ? 13 : c.h / 2}" fill="${M.tag}" stroke="${k}" stroke-width="1.6"/>`
+      + sign(c.x + 13, mid, c.group)
+      + c.lines.map((l, i) => text(c.x + 25, mid + 4.5 + (i - (c.lines.length - 1) / 2) * 15, 13, 700, C.ink, l, c.w - 28)).join('');
   };
   const spine = F.skills.map((b) => {
     const mine = F.agents.filter((c) => c.skill === b.name);
-    return mine.length ? `<path d="M${mine[0].x - 6} ${b.y + b.h} V${mine[mine.length - 1].y + mine[mine.length - 1].h / 2}" fill="none" stroke="${C.edge}" stroke-width="1.5"/>` : '';
+    return mine.length ? `<path d="M${mine[0].x - 6} ${b.y + b.h} V${mine[mine.length - 1].y + mine[mine.length - 1].h / 2}" fill="none" stroke="${C.arrow}" stroke-width="1.5"/>` : '';
   }).join('');
   const K = F.key, groups = Object.keys(G).filter((g) => g !== 'lead');
-  const key = `<rect x="${K.x}" y="${K.y}" width="${K.w}" height="${K.h}" rx="12" fill="none" stroke="${C.edge}" stroke-width="1.5" stroke-dasharray="5 4"/>`
-    + `<text x="${K.x + 14}" y="${K.y + 22}" font-family="${MONO}" font-size="13" font-weight="700" letter-spacing="2" fill="${C.accent}" data-w="${K.w - 20}">KEY</text>`
-    + text(K.x + 14, K.y + 42, 13, 600, C.soft, F.legend.agents, K.w - 20)
-    + groups.map((g, i) => mark(K.x + 22, K.y + 62 + i * 20, g) + text(K.x + 36, K.y + 66 + i * 20, 13, 600, C.ink, g, K.w - 44)).join('')
+  const key = `<rect x="${K.x}" y="${K.y}" width="${K.w}" height="${K.h}" rx="13" fill="${M.card}"/>`
+    + text(K.x + 14, K.y + 22, 13, 700, M.quiet, 'KEY', K.w - 20, ' letter-spacing="2"')
+    + text(K.x + 14, K.y + 42, 13, 400, M.text, F.legend.agents, K.w - 20)
+    + groups.map((g, i) => sign(K.x + 22, K.y + 62 + i * 20, g) + text(K.x + 36, K.y + 66 + i * 20, 13, 700, M.title, g, K.w - 44)).join('')
     + `<path d="M${K.x + 14} ${K.y + 62 + groups.length * 20} h13" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
-    + text(K.x + 36, K.y + 66 + groups.length * 20, 13, 600, C.ink, F.legend.lead, K.w - 44);
+    + text(K.x + 36, K.y + 66 + groups.length * 20, 13, 700, M.title, F.legend.lead, K.w - 44);
   const Q = F.guards;
-  const guards = `<rect x="${Q.x}" y="${Q.y}" width="${Q.w}" height="${Q.h}" rx="${Q.h / 2}" fill="${C.deep}" stroke="${C.edge}" stroke-width="1.5"/>`
-    + `<text x="${Q.x + Q.w / 2}" y="${Q.y + Q.h / 2 + 4.5}" text-anchor="middle" font-family="${SANS}" font-size="14" font-weight="600" fill="${C.soft}" data-w="${Q.w - 24}">${esc(Q.text)}</text>`;
+  const guards = `<rect x="${Q.x}" y="${Q.y}" width="${Q.w}" height="${Q.h}" rx="${Q.h / 2}" fill="${M.tag}"/>`
+    + text(Q.x + Q.w / 2, Q.y + Q.h / 2 + 5, 14, 700, C.soft, Q.text, Q.w - 24, ' text-anchor="middle"');
+  const top = `<g transform="translate(14 22) scale(.6875)">${mark(C, 0, 0)}</g>`
+    + text(49, 39, 13, 400, C.accent, F.eyebrow, 400, ` style="font-family:${MONO}"`)
+    + `<text x="14" y="84" font-family="${SANS}" font-size="30" font-weight="700" letter-spacing="-.8" fill="${C.ink}" data-w="${W - 28}">${spans(C, F.headline)}</text>`;
+  const cardsAt = [...F.skills, K];
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${SKY.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SKY.top}"/><stop offset=".55" stop-color="${SKY.middle}"/><stop offset="1" stop-color="${SKY.low}"/></linearGradient></defs>
-<rect width="${W}" height="${H}" fill="url(#bg)"/>${starArt(W, H - DAWN)}${dawnArt(W, H - DAWN)}
-<circle cx="36" cy="38" r="9" fill="none" stroke="${C.accent}" stroke-width="3.2" stroke-dasharray="42 15" stroke-linecap="round" transform="rotate(-60 36 38)"/>
-<circle cx="36" cy="38" r="2.6" fill="${C.accent}"/>
-${text(56, 44, 20, 800, C.ink, F.title, 400)}
-<text x="${W - 24}" y="43" text-anchor="end" font-family="${MONO}" font-size="14" font-weight="700" fill="${C.accent}" data-w="320">${F.counts.skills} SKILLS · ${F.counts.agents} AGENTS</text>
-<path d="M24 64 H${W - 24}" stroke="${C.line}" stroke-width="1"/>
-${F.sections.map((z) => `<text x="${z.x}" y="${z.y + 6}" font-family="${MONO}" font-size="13" font-weight="700" letter-spacing="2" fill="${C.accent}" data-w="300">${esc(z.label.toUpperCase())}</text>`).join('')}
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${ground(C, W, H)}${top}
+${F.sections.map((z) => text(z.x, z.y + 6, 13, 700, C.soft, z.label.toUpperCase(), 300, ' letter-spacing="2"')).join('')}
+${cardsAt.map((b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="13" fill="${M.card}" filter="url(#shade)"/>`).join('')}
 ${spine}${F.skills.map(skill).join('')}${F.agents.map(chip).join('')}
 ${key}${guards}
 </svg></div></body></html>`;
@@ -407,11 +437,29 @@ if (['project', 'board', undefined].includes(F.layout)) {
   // A board is as tall as its words: the mould's sky and sunrise are drawn behind it once the browser has laid it out.
   const tall = await page.evaluate(() => Math.ceil(document.querySelector('.figure').getBoundingClientRect().height));
   await page.evaluate((svg) => document.querySelector('.figure').insertAdjacentHTML('afterbegin', svg),
-    `<svg class="ground" width="880" height="${tall}" viewBox="0 0 880 ${tall}">${ground({ ...C, mould: M }, 880, tall)}</svg>`);
+    `<svg class="ground" width="880" height="${tall}" viewBox="0 0 880 ${tall}">${ground(C, 880, tall)}</svg>`);
   await page.evaluate(FITS);
-}
-await page.evaluate(DRAW);
+  await page.evaluate(SHADES);
+  await page.evaluate(DRAW);
+  await page.evaluate(CLEAR);
+} else await page.evaluate(DRAW);
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });
 await browser.close();
+// A tall picture is kept in 256 colours, dithered: under a third of the bytes, with no loss to see at 838 px.
+if (!MOULD[F.layout]) {
+  const small = `${out}.256.png`;
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', out, '-vf', 'split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[p];[b][p]paletteuse=dither=sierra2_4a', small]);
+  renameSync(small, out);
+}
+// The record that this png is the drawing of its words and of this renderer, for tests/test_figure.py. The skills
+// picture has its own (tools/gen_skills_picture.py --record); a drawing put elsewhere (OUT_DIR) records nothing.
+if (F.layout !== 'catalog' && !process.env.OUT_DIR) {
+  const sources = [NAME, ...(F.words ? [F.words] : [])].map((n) => `${n}.json`).concat('engineering-loop.mjs', 'mould.mjs', 'palette.json');
+  const sha = (data) => createHash('sha256').update(data).digest('hex');
+  const record = path.join(HERE, 'hashes.json');
+  const all = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
+  all[NAME] = { source: sha(sources.map((f) => readFileSync(path.join(HERE, f), 'utf8')).join('\0')), png: sha(readFileSync(out)) };
+  writeFileSync(record, JSON.stringify(Object.fromEntries(Object.entries(all).sort()), null, 1) + '\n');
+}
 console.log(out);

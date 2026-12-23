@@ -9,7 +9,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIDEOS = os.path.join(ROOT, "docs", "videos")
-KIT = ("tools/make_videos.mjs", "tools/make_video_templates.mjs", "docs/assets/palette.json")
+KIT = ("tools/make_videos.mjs", "tools/make_video_templates.mjs", "docs/assets/mould.mjs",
+       "docs/assets/palette.json")
 GIF_LIMIT = 3 * 1024 * 1024
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import capture_onboard

@@ -4,7 +4,9 @@
  "scenes": [
   {
    "kind": "title",
+   "eyebrow": "Engineering Loop",
    "text": "Install and set up",
+   "gold": "set up",
    "sub": "Two lines, one check, one command.",
    "seconds": 3.5
   },

@@ -18,7 +18,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VIDEOS = path.join(ROOT, 'docs', 'videos');
 const C = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'assets', 'palette.json'), 'utf8'));
-const KIT = ['tools/make_videos.mjs', 'tools/make_video_templates.mjs', 'docs/assets/palette.json'];
+const KIT = ['tools/make_videos.mjs', 'tools/make_video_templates.mjs', 'docs/assets/mould.mjs', 'docs/assets/palette.json'];
 const FORBIDDEN = /\/home|\/tmp|opus|sonnet|haiku|fable|session_|claude-/i;
 // A person's name is never written here: refuse whatever this machine's git user and login name are, when set (not the product name Claude, which the cards show).
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -74,6 +74,8 @@ async function record(name, scenes, dir) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir, size: { width: W, height: H } } });
   const page = await context.newPage();
   await page.setContent(buildHtml(scenes, C));
+  const cramped = await page.evaluate(() => window.fits());
+  if (cramped.length) throw new Error(`${name}: words reach the sunrise or leave the frame: ${cramped.join('; ')}`);
   await page.waitForTimeout(LEAD * 1000);
   for (const [i, s] of scenes.entries()) {
     await page.evaluate((k) => window.show(k), i);

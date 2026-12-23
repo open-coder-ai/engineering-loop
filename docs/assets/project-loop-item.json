@@ -1,0 +1,12 @@
+{
+ "_": "Part 2 of the project figure: every word is project-loop.json's but those here.",
+ "layout": "project",
+ "words": "project-loop",
+ "part": {
+  "eyebrow": "The whole flow, part 2 of 3",
+  "headline": [{"t": "Each item in "}, {"t": "its own fresh session.", "accent": true}],
+  "cards": ["preflight", "lead", "stops", "step", "item", "gate", "parked", "delivery"],
+  "keys": ["gate", "script", "flow", "item", "you", "production"],
+  "footer": "Next, part 3: with no item left, the final record."
+ }
+}

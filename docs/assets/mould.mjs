@@ -1,5 +1,5 @@
 // The README's pictures from one mould: the covers' night sky, mark, type and white cards. engineering-loop.mjs calls
-// these with a figure's JSON, palette.json and mould-colors.json (C.mould).A wide form ("cover", "cards") and a narrow one for phones
+// these with a figure's JSON and palette.json (the cards' colours are its "mould"). A wide form ("cover", "cards") and a narrow one for phones
 // ("cover-narrow", "cards-narrow") share their words. Every text carries the width it may use (data-w), and the page
 // throws when a text is wider or leaves the picture. Nothing is loaded from outside.
 export const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
@@ -51,7 +51,7 @@ export const mark = (C, x, y) => rect(x, y, 38, 38, 10, C.sky.mark, ` stroke="${
   + `<path transform="rotate(-24 ${x + 19} ${y + 19})" d="M${x + 13} ${y + 11.2}a10 10 0 1 0 12 0" fill="none" stroke="${C.sky.mark_ink}" stroke-width="3" stroke-linecap="round"/>`
   + `<circle cx="${x + 19}" cy="${y + 19}" r="2.8" fill="${C.sky.mark_ink}"/>`;
 
-const spans = (C, line) => line.map((s) => `<tspan${s.accent ? ` fill="${C.accent}"` : ''} xml:space="preserve">${esc(s.t)}</tspan>`).join('');
+export const spans = (C, line) => line.map((s) => `<tspan${s.accent ? ` fill="${C.accent}"` : ''} xml:space="preserve">${esc(s.t)}</tspan>`).join('');
 
 const page = (C, W, H, body) => ({
   HTML: `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${C.sky.top}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">

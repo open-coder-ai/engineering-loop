@@ -2,7 +2,7 @@
  "_": "The scenes of check-and-merge.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs check-and-merge). session-verdict is a separate plugin, not this one: the scene is labelled so. Its terminal text is the real output of its own command-line tool, run on its own 'done' test fixture in a sandbox; the two lines are copied as printed and the report path and hash lines are left out. This plugin's own end check is project_step.py finish.",
  "name": "check-and-merge",
  "scenes": [
-  {"kind": "title", "text": "Check and merge", "sub": "One pull request. One check. You merge.", "seconds": 3.5},
+  {"kind": "title", "eyebrow": "Engineering Loop", "text": "Check and merge", "gold": "merge","sub": "One pull request. One check. You merge.", "seconds": 3.5},
   {"kind": "step", "head": "One pull request comes back",
    "card": {"label": "Pull request", "lines": ["What was built: a --json flag", "Assumed while away: one per line", "Checks: tests and lint pass"]},
    "seconds": 8},

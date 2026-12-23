@@ -1,0 +1,50 @@
+{
+ "bigger-work": {
+  "source": "79a5db5e397701980aca314b8891dadd831d26c0b64f8078fb38dc704cb6a31a",
+  "png": "50ffea017530ea357fa7b5bb65479ebfe5bd5c49f3f4d4fa527396542b1a7322"
+ },
+ "bigger-work-wide": {
+  "source": "d61c811be5f57e6280d53cf8aaa6af895dd2e8c0502e4024b0d7d644618fc07c",
+  "png": "68cf0e672b6d92eda55f1dd28378ca48445958ea8a722b23dc02a36c5c123a21"
+ },
+ "engineering-loop": {
+  "source": "920b0baed3f6678cbe126bbd1d7655665e66375656d1ac81334e8622bdcbdb8a",
+  "png": "c5cd9f7f41d2bf28cba6a1b6ac4db9a9c800c35c12a2feda0e922198b5ca9d3f"
+ },
+ "guardrails": {
+  "source": "7b0b7c1c8a34f95359f2c94470d80489339b66ca01ea90010a8b8a233f0b6533",
+  "png": "152f001719f67c5b13ab6190d5e348becd38cd399a7d5a241e49e6696b744eb1"
+ },
+ "hero": {
+  "source": "a5d7868b78c1cc1f60491f7a5a4382a576c626e1759a28449c0e28e695a1cc85",
+  "png": "f4fa157eccfe836df1fda1350b5b190253c0eca22fb4fecad05b1dfa0edfd051"
+ },
+ "hero-narrow": {
+  "source": "f2fbd348842460771bce21b34ca63546721a6203319049b540c519da410e1daa",
+  "png": "825812f6ed10cb93f908c10621cbec41feb0341bfbc9cff1e5480526d83b23d3"
+ },
+ "overview": {
+  "source": "45a246873197074ca672aeee3663a7c8c97c4323f385d9d9224ced90c97a1095",
+  "png": "0923a57d3b06375a6927f90896dbee0ed56bc33047efe55ff432d7253f78ffa7"
+ },
+ "project-loop": {
+  "source": "9c927f3547abb66892a560dd7456cd8c508505030f94eb77f23f1134757bfacd",
+  "png": "c79da3ad0677a12afc79ac71eac8a73f2404c7e9b3afe45e0b8d69678f1a4b03"
+ },
+ "project-loop-finish": {
+  "source": "bf64ca4b5d9f4f5e1050f73700ba28eb2282c36f518645a18650fdf0a9da68d3",
+  "png": "d3279162bb51ba596b44e5edf53671f5a74178f4cc2d47fbdea280957c7f1619"
+ },
+ "project-loop-item": {
+  "source": "10fdf7e54aece385d132c88b3971c425c0d029a1e56f588ecc46bfeb25fbd10e",
+  "png": "dd559f2d527ca5eb44dd55dfb398170ee6f9cc4e6a845c93dd3cb81e638043b1"
+ },
+ "small-task": {
+  "source": "fa37e07d7cc00c615d181c2d1e798f18e1a269af1332b74f304c879079a20be5",
+  "png": "7f3d6dafa1481f6141255263c5926628b020154cef6064337c1d1135f2413e2b"
+ },
+ "small-task-wide": {
+  "source": "4e92b5c6d54f6ca4aa82add771d879c76a1212f7b3f62fdbdeaf9422fd15a262",
+  "png": "b7ebece51636d0b7735606a2661f95178862ad55dde712f5adbaf8bb418238d0"
+ }
+}

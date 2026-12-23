@@ -2,21 +2,30 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
  "layout": "catalog",
  "width": 880,
- "height": 966,
- "title": "Skills and agents",
+ "height": 994,
+ "eyebrow": "Skills and agents",
+ "headline": [
+  {
+   "t": "14 skills. "
+  },
+  {
+   "t": "17 agents.",
+   "accent": true
+  }
+ ],
  "counts": {
   "skills": 14,
   "agents": 17
  },
  "groups": {
-  "explore": "ok",
-  "write": "accent",
+  "explore": "explore_sign",
+  "write": "agent_sign",
   "review": "unsure",
-  "lead": "ink"
+  "lead": "agent_ink"
  },
  "key": {
   "x": 702,
-  "y": 676,
+  "y": 704,
   "w": 164,
   "h": 146
  },
@@ -31,7 +40,7 @@
    "checks": 8
   },
   "x": 14,
-  "y": 840,
+  "y": 868,
   "w": 852,
   "h": 34
  },
@@ -39,17 +48,17 @@
   {
    "label": "start here",
    "x": 14,
-   "y": 96
+   "y": 124
   },
   {
    "label": "the five stages",
    "x": 14,
-   "y": 347
+   "y": 375
   },
   {
    "label": "around the loop",
    "x": 14,
-   "y": 662
+   "y": 690
   }
  ],
  "skills": [
@@ -62,7 +71,7 @@
     "engineering loop"
    ],
    "x": 14,
-   "y": 110,
+   "y": 138,
    "w": 164,
    "h": 101,
    "fill": "shared"
@@ -75,7 +84,7 @@
     "the engineering loop"
    ],
    "x": 186,
-   "y": 110,
+   "y": 138,
    "w": 164,
    "h": 101,
    "fill": "agent"
@@ -89,7 +98,7 @@
     "to end"
    ],
    "x": 358,
-   "y": 110,
+   "y": 138,
    "w": 164,
    "h": 101,
    "fill": "agent"
@@ -102,7 +111,7 @@
     "with low risk"
    ],
    "x": 530,
-   "y": 110,
+   "y": 138,
    "w": 164,
    "h": 101,
    "fill": "agent"
@@ -116,7 +125,7 @@
     "session"
    ],
    "x": 702,
-   "y": 110,
+   "y": 138,
    "w": 164,
    "h": 101,
    "fill": "agent"
@@ -130,7 +139,7 @@
     "testable spec.md"
    ],
    "x": 14,
-   "y": 361,
+   "y": 389,
    "w": 164,
    "h": 101,
    "fill": "spec"
@@ -144,7 +153,7 @@
     "explorer agent"
    ],
    "x": 186,
-   "y": 361,
+   "y": 389,
    "w": 164,
    "h": 101,
    "fill": "plan"
@@ -158,7 +167,7 @@
     "feature branch"
    ],
    "x": 358,
-   "y": 361,
+   "y": 389,
    "w": 164,
    "h": 101,
    "fill": "build"
@@ -172,7 +181,7 @@
     "requirement"
    ],
    "x": 530,
-   "y": 361,
+   "y": 389,
    "w": 164,
    "h": 101,
    "fill": "verify"
@@ -186,7 +195,7 @@
     "pull request with gh"
    ],
    "x": 702,
-   "y": 361,
+   "y": 389,
    "w": 164,
    "h": 101,
    "fill": "ship"
@@ -200,7 +209,7 @@
     "built-in use case"
    ],
    "x": 14,
-   "y": 676,
+   "y": 704,
    "w": 164,
    "h": 101,
    "fill": "shared"
@@ -214,7 +223,7 @@
     "itself is performing"
    ],
    "x": 186,
-   "y": 676,
+   "y": 704,
    "w": 164,
    "h": 101,
    "fill": "shared"
@@ -227,7 +236,7 @@
     "folder of a project"
    ],
    "x": 358,
-   "y": 676,
+   "y": 704,
    "w": 164,
    "h": 101,
    "fill": "shared"
@@ -241,7 +250,7 @@
     "plugin"
    ],
    "x": 530,
-   "y": 676,
+   "y": 704,
    "w": 164,
    "h": 101,
    "fill": "shared"
@@ -257,7 +266,7 @@
     "challenger"
    ],
    "x": 196,
-   "y": 217,
+   "y": 245,
    "w": 154,
    "h": 42
   },
@@ -269,7 +278,7 @@
     "design-reviewer"
    ],
    "x": 196,
-   "y": 265,
+   "y": 293,
    "w": 154,
    "h": 26
   },
@@ -281,7 +290,7 @@
     "runs-on-reviewer"
    ],
    "x": 196,
-   "y": 297,
+   "y": 325,
    "w": 154,
    "h": 26
   },
@@ -293,7 +302,7 @@
     "critic"
    ],
    "x": 24,
-   "y": 468,
+   "y": 496,
    "w": 154,
    "h": 26
   },
@@ -305,7 +314,7 @@
     "spec-critic"
    ],
    "x": 24,
-   "y": 500,
+   "y": 528,
    "w": 154,
    "h": 26
   },
@@ -317,7 +326,7 @@
     "writer"
    ],
    "x": 24,
-   "y": 532,
+   "y": 560,
    "w": 154,
    "h": 26
   },
@@ -329,7 +338,7 @@
     "explorer"
    ],
    "x": 196,
-   "y": 468,
+   "y": 496,
    "w": 154,
    "h": 26
   },
@@ -341,7 +350,7 @@
     "plan-challenger"
    ],
    "x": 196,
-   "y": 500,
+   "y": 528,
    "w": 154,
    "h": 26
   },
@@ -353,7 +362,7 @@
     "plan-reviewer"
    ],
    "x": 196,
-   "y": 532,
+   "y": 560,
    "w": 154,
    "h": 26
   },
@@ -365,7 +374,7 @@
     "planner"
    ],
    "x": 196,
-   "y": 564,
+   "y": 592,
    "w": 154,
    "h": 26
   },
@@ -377,7 +386,7 @@
     "builder"
    ],
    "x": 368,
-   "y": 468,
+   "y": 496,
    "w": 154,
    "h": 26
   },
@@ -389,7 +398,7 @@
     "implementer"
    ],
    "x": 368,
-   "y": 500,
+   "y": 528,
    "w": 154,
    "h": 26
   },
@@ -401,7 +410,7 @@
     "reviewer"
    ],
    "x": 368,
-   "y": 532,
+   "y": 560,
    "w": 154,
    "h": 26
   },
@@ -414,7 +423,7 @@
     "reviewer"
    ],
    "x": 368,
-   "y": 564,
+   "y": 592,
    "w": 154,
    "h": 42
   },
@@ -426,7 +435,7 @@
     "test-author"
    ],
    "x": 368,
-   "y": 612,
+   "y": 640,
    "w": 154,
    "h": 26
   },
@@ -438,7 +447,7 @@
     "verifier"
    ],
    "x": 540,
-   "y": 468,
+   "y": 496,
    "w": 154,
    "h": 26
   },
@@ -451,7 +460,7 @@
     "reviewer"
    ],
    "x": 712,
-   "y": 468,
+   "y": 496,
    "w": 154,
    "h": 42
   }

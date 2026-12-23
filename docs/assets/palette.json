@@ -20,6 +20,7 @@
   "signs": "Gold (accent) is the person. On the sky: agent_sign, ok (scripts), gate_sign (refusals), flow and arrow (arrows). On a white card: agent_ink, script_ink, gate_ink.",
   "agent_sign": "#A9C7FF",
   "gate_sign": "#F4A6B8",
+  "explore_sign": "#8FE3EC",
   "flow": "#E3EBFF",
   "arrow": "#8FA0C6",
   "agent_ink": "#2B4A80",
@@ -55,5 +56,22 @@
     "mark_line": "#8A7440",
     "mark_ink": "#E6C374",
     "node": "#0B1220"
+  },
+  "mould": {
+    "_": "The white cards and labels of every picture and video: tests/test_figure.py checks the contrast of each text on its fill.",
+    "card": "#FFFFFF",
+    "title": "#0D1626",
+    "text": "#33415C",
+    "quiet": "#475777",
+    "quiet_fill": "#EEF2FA",
+    "you_ink": "#714300",
+    "you_fill": "#FFF1D4",
+    "get_ink": "#1E654B",
+    "get_fill": "#E6F5EE",
+    "code_ink": "#2B4A80",
+    "lede": "#E3EBFF",
+    "tag": "#1D2944",
+    "tag_you": "#3A2D17",
+    "shade": "#000817"
   }
 }

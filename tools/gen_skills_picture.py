@@ -24,7 +24,9 @@ NAME = "skills-and-agents"
 WIDTH, MARGIN, GAP, COLUMNS = 880, 14, 8, 5
 SKILL_TOP, LINE_H, CHIP_H, CHIP_GAP, TWO_LINE_H = 52, 17, 26, 6, 42
 LINE_CHARS, CHIP_CHARS, MAX_LINES, KEY_H = 20, 16, 3, 146
-GROUPS = {"explore": "ok", "write": "accent", "review": "unsure", "lead": "ink"}  # palette colour of each group
+TOP = 124  # where the first section starts, under the heading
+# palette colour of each group; none is gold, which means the person
+GROUPS = {"explore": "explore_sign", "write": "agent_sign", "review": "unsure", "lead": "agent_ink"}
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
 ROWS = (("start here", ("setup", "idea-to-pr", "run", "quick", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
@@ -140,7 +142,7 @@ def build():
     if sorted(ordered) != sorted(skills):
         raise SystemExit(f"the rows name {sorted(ordered)}, the plugin has {sorted(skills)}: update ROWS")
     width = (WIDTH - 2 * MARGIN - (COLUMNS - 1) * GAP) // COLUMNS
-    boxes, chips, sections, y, key = [], [], [], 96, None
+    boxes, chips, sections, y, key = [], [], [], TOP, None
     number = 0
     for label, row in ROWS:
         sections.append({"label": label, "x": MARGIN, "y": y})
@@ -171,7 +173,8 @@ def build():
     return {"_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by "
                  "tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; "
                  "tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
-            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 8 + SUNRISE_H, "title": "Skills and agents",
+            "layout": "catalog", "width": WIDTH, "height": y + GUARDS_H + 8 + SUNRISE_H, "eyebrow": "Skills and agents",
+            "headline": [{"t": f"{len(skills)} skills. "}, {"t": f"{len(agents)} agents.", "accent": True}],
             "counts": {"skills": len(skills), "agents": len(agents)}, "groups": GROUPS,
             "key": key, "legend": {"agents": "agent model group", "lead": "lead, runs skills"},
             "guards": band, "sections": sections, "skills": boxes, "agents": chips}
@@ -186,7 +189,7 @@ def digest(path):
 def source_hash():
     """Return the sha256 of what the png is drawn from: the json, the renderer and the palette."""
     both = hashlib.sha256()
-    for name in (NAME + ".json", "engineering-loop.mjs", "palette.json"):
+    for name in (NAME + ".json", "engineering-loop.mjs", "mould.mjs", "palette.json"):
         both.update(digest(os.path.join(ASSETS, name)).encode())
     return both.hexdigest()
 

@@ -7,9 +7,19 @@ background: in project mode a lead agent in your own session runs one script ste
 
 ## The whole flow in detail
 
-The project figure: intake with you, an approved plan, one run of the loop for each item, and one pull request that a person merges.
+The project figure, in three parts: intake with you, an approved plan, one run of the loop for each item, and one pull request that a person merges.
 
-![The whole flow, from idea to one pull request: intake with you in three steps (the idea; a design with mocks when there are screens; the stack and where it runs with the rules, the feature files (layout 1: the backlog) and the preflight), your approval at the prompt, then a lead agent in your own session that runs start, decides which item runs next (in layout 1 one at a time; in a split, ready features may run beside each other), calls its run step and reads its exit, and that the gate refuses when it moves the project branch itself; the run step, project_step.py run, checks the stop request, the approval, the budget, the Stop-after streak, the dependencies and that the project branch tip has been checked green, launches one run of the loop for the item in its own fresh session with its limits, each item handed only its own screens, then makes the merge check on a fresh checkout with a guard scan and alone delivers the item by fast-forward, one delivery at a time; a parked item waits for you to lift a tests-lock park at the prompt; with no item left the lead runs finish for the final record, and one pull request that a person opens and merges](assets/project-loop.png)
+### From an idea to your approval
+
+![The whole flow, part 1 of 3, from an idea to your approval: intake with you in three steps (the idea; a design with mocks when there are screens; the stack and where it runs with the rules, the feature files (layout 1: the backlog) and the preflight), with a challenger that attacks the folder and writes nothing, at most 2 fix rounds, then your approval at the prompt, which hashes every file you reviewed](assets/project-loop.png)
+
+### One fresh session for each item
+
+![The whole flow, part 2 of 3: after the preflight, a lead agent in your own session runs start, decides which item runs next (in layout 1 one at a time; in a split, ready features may run beside each other), calls its run step and reads its exit, and the gate refuses when it moves the project branch itself; it stops and waits for you on a reached budget, several failed or parked items, a red branch, your stop or a changed status file. The run step, project_step.py run, checks the stop request, the approval, the budget, the Stop-after streak, the dependencies and that the project branch tip has been checked green, launches one run of the loop for the item in its own fresh session with its limits, each item handed only its own screens, then makes the merge check on a fresh checkout with a guard scan and alone delivers the item by fast-forward, one delivery at a time; a parked item waits for you to lift a tests-lock park at the prompt](assets/project-loop-item.png)
+
+### One pull request
+
+![The whole flow, part 3 of 3: with no item left the lead runs finish, which checks every merged commit and writes the final record; a fresh agent judges the rows left to it and you fill in what only a person can check; finish prints the command for one pull request and opens nothing, and a person opens and merges it. The gate refuses a push to the default branch](assets/project-loop-finish.png)
 
 ## Inside one item
 

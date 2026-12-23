@@ -1,0 +1,12 @@
+{
+ "_": "Part 3 of the project figure: every word is project-loop.json's but those here.",
+ "layout": "project",
+ "words": "project-loop",
+ "part": {
+  "eyebrow": "The whole flow, part 3 of 3",
+  "headline": [{"t": "One pull request. "}, {"t": "You merge it.", "accent": true}],
+  "cards": ["record", "final", "merge"],
+  "keys": ["gate", "script", "flow", "you", "production", "specs"],
+  "footer": "The gate refuses a push to the default branch: it is reached by the one pull request that a person merges."
+ }
+}

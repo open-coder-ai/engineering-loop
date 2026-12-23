@@ -1,4 +1,5 @@
 """Tests that the README figure names exactly what the plugin ships, and that both READMEs show it."""
+import hashlib
 import json
 import os
 import re
@@ -606,8 +607,15 @@ def text_pairs(palette):
     """Return (text, fill, what) for every text colour the renderer draws on every fill."""
     pairs = [(palette[text], fill, f"{text} on fill {name}") for name, fill in palette["fill"].items()
              for text in ("ink", "soft")]
-    mould = load(ASSETS, "mould-colors.json")
-    pairs += [(mould[text], mould[fill], f"{text} on {fill}") for text, fill in (
+    mould = palette["mould"]
+    pairs += [(mould[text], palette[fill], f"{text} on {fill}") for fill in ("card_specs", "card_production")
+              for text in ("title", "text", "quiet")]
+    pairs += [(palette["gate_ink"], palette["gate_fill"], "a refusal on a card")]
+    pairs += [(palette["on_accent"], palette[fill], f"icon glyph on {fill}")
+              for fill in ("agent_sign", "explore_sign")]
+    pairs += [(palette[text], palette["sky"][foot], f"{text} on the sky's {foot}")
+              for foot in ("top", "middle") for text in ("agent_sign", "gate_sign", "flow", "soft", "accent")]
+    pairs +=[(mould[text], mould[fill], f"{text} on {fill}") for text, fill in (
         ("title", "card"), ("text", "card"), ("quiet", "card"), ("quiet", "quiet_fill"), ("title", "quiet_fill"),
         ("you_ink", "you_fill"), ("get_ink", "get_fill"), ("title", "get_fill"), ("code_ink", "quiet_fill"))]
     pairs += [(palette["accent"], mould["tag_you"], "gold on a person's label"), (palette["soft"], mould["tag"], "soft on a label"),
@@ -673,3 +681,103 @@ class Palette(unittest.TestCase):
             named |= {box["fill"] for box in load(ASSETS, name + ".json")["boxes"]}
         named |= {stage["id"] for stage in load(ASSETS, "engineering-loop.json")["stages"]} | {"you", "orchestrator"}
         self.assertLessEqual(named, set(self.palette["fill"]))
+
+    def test_gold_is_the_persons_and_nothing_else_is_drawn_in_it(self):
+        golds = {self.palette[name] for name in ("accent", "highlight", "warm")}
+        others = ("agent_sign", "explore_sign", "gate_sign", "flow", "arrow", "agent_ink", "script_ink", "gate_ink",
+                  "ok", "unsure")
+        for name in others:
+            self.assertNotIn(self.palette[name], golds, name)
+        for group in load(ASSETS, "skills-and-agents.json")["groups"].values():
+            self.assertNotIn(self.palette[group], golds, group)
+        code = text_of("docs", "assets", "engineering-loop.mjs")
+        self.assertIn(".ico.human{--c:${C.accent}}", code)
+        self.assertIn(".ico.agent{--c:${C.agent_sign}}", code)
+        for name in ("overview", "guardrails"):
+            for box in load(ASSETS, name + ".json")["boxes"]:
+                if box.get("actor") == ["HUMAN"]:
+                    self.assertIn(box["fill"], ("human", "you"), box["id"])
+
+
+def drawings():
+    """Return {picture: the files it is drawn from} for every picture the renderer records in hashes.json."""
+    found = {}
+    for entry in sorted(os.listdir(ASSETS)):
+        if not entry.endswith(".json") or entry in ("hashes.json", "palette.json", "skills-and-agents.hash.json"):
+            continue
+        figure, name = load(ASSETS, entry), entry[:-len(".json")]
+        if figure.get("layout") == "catalog":
+            continue
+        words = [figure["words"] + ".json"] if figure.get("words") else []
+        found[name] = [entry, *words, "engineering-loop.mjs", "mould.mjs", "palette.json"]
+    return found
+
+
+class Drawings(unittest.TestCase):
+    """Every png in docs/assets is the drawing of the json beside it, small enough and in the mould's look."""
+
+    def test_a_png_belongs_to_its_words_and_to_the_renderer(self):
+        record = load(ASSETS, "hashes.json")
+        self.assertEqual(sorted(record), sorted(drawings()))
+        for name, sources in drawings().items():
+            redraw = f"run node docs/assets/engineering-loop.mjs {name}"
+            said = "\0".join(text_of("docs", "assets", source) for source in sources)
+            self.assertEqual(record[name]["source"], hashlib.sha256(said.encode("utf-8")).hexdigest(),
+                             f"{name} was not drawn from these words or this renderer: {redraw}")
+            with open(os.path.join(ASSETS, name + ".png"), "rb") as handle:
+                self.assertEqual(record[name]["png"], hashlib.sha256(handle.read()).hexdigest(), redraw)
+
+    def test_no_picture_is_left_without_words_and_none_is_over_2_mb(self):
+        pictures = sorted(entry[:-4] for entry in os.listdir(ASSETS) if entry.endswith(".png"))
+        self.assertEqual(pictures, sorted([*drawings(), "skills-and-agents"]))
+        for name in pictures:
+            self.assertLess(os.path.getsize(os.path.join(ASSETS, name + ".png")), 2_000_000, name)
+
+    def test_every_board_has_the_moulds_heading_with_its_last_part_in_gold(self):
+        figures = [load(ASSETS, name + ".json") for name in ("overview", "guardrails", "engineering-loop",
+                                                             "skills-and-agents")]
+        figures += [load(ASSETS, name + ".json")["part"] for name in PARTS]
+        for figure in figures:
+            self.assertTrue(figure["eyebrow"])
+            self.assertEqual([span.get("accent", False) for span in figure["headline"]][-1], True, figure["eyebrow"])
+        self.assertEqual(load(ASSETS, "overview.json")["eyebrow"], "Bigger work, in detail")
+
+    def test_the_renderer_loads_nothing_from_outside_and_refuses_small_text_and_covered_arrows(self):
+        code = text_of("docs", "assets", "engineering-loop.mjs")
+        for banned in ("https://", "<link", "@import", "Instrument", "JetBrains"):
+            self.assertNotIn(banned, code)
+        self.assertIn("const COLUMN = 838, LEAST = 12;", code)
+        for refusal in ("text under 12 px at 838: ", "headline too wide: ", "label on something: ",
+                        "arrow head under: "):
+            self.assertIn(refusal, code)
+        for run in ("await page.evaluate(SHADES)", "await page.evaluate(CLEAR)"):
+            self.assertIn(run, code)
+
+
+PARTS = ("project-loop", "project-loop-item", "project-loop-finish")
+
+
+class ProjectParts(unittest.TestCase):
+    """The project figure is drawn in three parts, and no card and no arrow's words are lost between them."""
+
+    def test_the_parts_show_every_card_once(self):
+        shown = [card for name in PARTS for card in load(ASSETS, name + ".json")["part"]["cards"]]
+        self.assertEqual(sorted(shown), sorted(card["id"] for card in load(ASSETS, "project-loop.json")["cards"]))
+
+    def test_an_arrow_between_two_parts_is_said_under_the_part_it_leaves(self):
+        parts = [load(ASSETS, name + ".json")["part"] for name in PARTS]
+        cut = []
+        for arrow in load(ASSETS, "project-loop.json")["arrows"]:
+            if not any({arrow["from"], arrow["to"]} <= set(part["cards"]) for part in parts):
+                leaves = next(part for part in parts if arrow["from"] in part["cards"])
+                self.assertIn(arrow["label"], leaves["footer"])
+                cut.append(arrow["label"])
+        self.assertEqual(cut, ["approval verified, then", "no item left"])
+
+    def test_the_architecture_page_shows_each_part_under_its_own_heading_with_an_alt_text(self):
+        text = text_of("docs", "architecture.md")
+        section = text.split("## The whole flow in detail")[1].split("\n## ")[0]
+        found = re.findall(r"^### .+\n\n!\[([^\]]+)\]\(assets/([\w-]+)\.png\)$", section, re.M)
+        self.assertEqual([name for _, name in found], list(PARTS))
+        for alt, name in found:
+            self.assertGreater(len(alt), 200, name)
