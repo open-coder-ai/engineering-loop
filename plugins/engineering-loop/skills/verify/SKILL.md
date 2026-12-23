@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Stage 4 of the engineering loop. A fresh verifier agent proves every requirement in spec.md against the exact commit that will be shipped, by running the tests and reading the code, and writes a stamped verify.md. Use on its own to verify a branch against its spec.
+description: Prove a branch meets its spec.md.
 argument-hint: "[feature]"
 ---
 

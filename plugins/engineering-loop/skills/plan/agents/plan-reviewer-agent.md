@@ -1,6 +1,6 @@
 ---
 name: plan-reviewer-agent
-description: Reads a plan against its spec and checks each task's entry (requirements, order, test files, interfaces, sizing, risk, check packs, rollback) and the files the plan lists, then writes plan-review.json. Used by the engineering-loop plan stage, in a fresh context, before the plan challenger.
+description: For loop skills only.
 tools: Read, Grep, Glob, Write
 model: inherit
 ---

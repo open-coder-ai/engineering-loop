@@ -1,6 +1,6 @@
 ---
 name: dry-run
-description: Try the engineering loop end to end on a built-in use case, in a throwaway sandbox on this machine or cloud session, without pushing to a git host or opening a pull request. Use when the user says "dry run", wants to see the loop work before using it on a real repo, or wants to check that the loop works in this agent.
+description: Try the loop on a sample in a sandbox, to see or check that it works.
 argument-hint: "[--keep] [--case name] [--permissions strict|auto]"
 ---
 

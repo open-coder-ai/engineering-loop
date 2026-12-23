@@ -1,6 +1,6 @@
 ---
 name: build
-description: Stage 3 of the engineering loop. Build the tasks in plan.md on the feature branch, tests first, with separate agents writing tests, writing code and reviewing, and every test really run. Use on its own to build or resume a planned spec.
+description: Build or resume a plan's tasks, tests first.
 argument-hint: "[feature]"
 ---
 

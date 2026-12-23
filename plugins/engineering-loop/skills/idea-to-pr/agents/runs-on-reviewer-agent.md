@@ -1,6 +1,6 @@
 ---
 name: runs-on-reviewer-agent
-description: "Reviews the optional `## Runs on` section of decisions.md before a person approves a split: a complete table of environments, or one `none:` line with a reason. Used by the engineering-loop idea-to-pr skill."
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Stage 5 of the engineering loop. Push the verified branch, open the pull request with gh, watch CI, fix CI failures and verify again, and hand it to a person to merge. Use on its own to ship a verified branch.
+description: Push a verified branch, open its pull request, get CI green.
 argument-hint: "[feature] [--pr-only]"
 ---
 

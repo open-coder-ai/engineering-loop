@@ -1,6 +1,6 @@
 ---
 name: idea-to-pr
-description: Project intake for the engineering loop. Turn an idea or existing documents into an approved split (brief, rules, decisions, preflight, human checks) with one feature file per feature, checked by an independent backlog challenger agent; or, with `finish`, prepare the final record of a split run; or, with `amend`, change an approved split a run has started, by an amendment a person approves. Use before a project run, never inside one.
+description: Split a big idea or documents into approved features; amend or finish a split.
 argument-hint: "[idea | path to documents | finish [split] | amend [split]]"
 ---
 

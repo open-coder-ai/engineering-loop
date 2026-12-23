@@ -2,7 +2,7 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
  "layout": "catalog",
  "width": 838,
- "height": 1129,
+ "height": 1148,
  "eyebrow": "Skills and agents",
  "headline": [
   {
@@ -25,7 +25,7 @@
  },
  "key": {
   "x": 669,
-  "y": 813,
+  "y": 832,
   "w": 159,
   "h": 170
  },
@@ -40,7 +40,7 @@
    "checks": 8
   },
   "x": 9,
-  "y": 1001,
+  "y": 1020,
   "w": 820,
   "h": 36
  },
@@ -53,12 +53,12 @@
   {
    "label": "the five stages",
    "x": 9,
-   "y": 434
+   "y": 453
   },
   {
    "label": "around the loop",
    "x": 9,
-   "y": 799
+   "y": 818
   }
  ],
  "skills": [
@@ -66,83 +66,82 @@
    "n": 1,
    "name": "setup",
    "lines": [
-    "One-time setup of",
-    "a repo for the",
-    "engineering loop"
+    "Set up a new or",
+    "existing repo for",
+    "the loop"
    ],
    "x": 9,
    "y": 142,
    "w": 159,
-   "h": 112,
+   "h": 131,
    "fill": "shared"
   },
   {
    "n": 2,
    "name": "idea-to-pr",
    "lines": [
-    "Project intake",
-    "for the",
-    "engineering loop"
+    "Split a big idea",
+    "or documents into",
+    "approved features"
    ],
    "x": 174,
    "y": 142,
    "w": 159,
-   "h": 112,
+   "h": 131,
    "fill": "agent"
   },
   {
    "n": 3,
    "name": "run",
    "lines": [
-    "Run the whole",
-    "engineering loop",
-    "end to end"
+    "Deliver a",
+    "feature, fix or",
+    "issue end to end,",
+    "to a pull request"
    ],
    "x": 339,
    "y": 142,
    "w": 159,
-   "h": 112,
+   "h": 131,
    "fill": "agent"
   },
   {
    "n": 4,
    "name": "quick",
    "lines": [
-    "Take one small",
-    "task with low",
-    "risk"
+    "Typed by a person",
+    "only; else use",
+    "run"
    ],
    "x": 504,
    "y": 142,
    "w": 159,
-   "h": 112,
+   "h": 131,
    "fill": "agent"
   },
   {
    "n": 5,
    "name": "project-lead",
    "lines": [
-    "Lead an approved",
-    "split from this",
-    "session"
+    "Lead or resume an",
+    "approved split's",
+    "run"
    ],
    "x": 669,
    "y": 142,
    "w": 159,
-   "h": 112,
+   "h": 131,
    "fill": "agent"
   },
   {
    "n": 6,
    "name": "spec",
    "lines": [
-    "Turn an idea or",
-    "issue into a",
-    "short, testable",
-    "spec.md"
+    "Write or repair a",
+    "testable spec.md"
    ],
    "x": 9,
-   "y": 448,
+   "y": 467,
    "w": 159,
    "h": 131,
    "fill": "spec"
@@ -152,11 +151,11 @@
    "name": "plan",
    "lines": [
     "Turn spec.md into",
-    "plan.md using an",
-    "explorer agent"
+    "a plan of sized",
+    "tasks"
    ],
    "x": 174,
-   "y": 448,
+   "y": 467,
    "w": 159,
    "h": 131,
    "fill": "plan"
@@ -165,13 +164,12 @@
    "n": 8,
    "name": "build",
    "lines": [
-    "Build the tasks",
-    "in plan.md on the",
-    "feature branch,",
+    "Build or resume a",
+    "plan's tasks,",
     "tests first"
    ],
    "x": 339,
-   "y": 448,
+   "y": 467,
    "w": 159,
    "h": 131,
    "fill": "build"
@@ -180,13 +178,11 @@
    "n": 9,
    "name": "verify",
    "lines": [
-    "A fresh verifier",
-    "agent proves",
-    "every requirement",
-    "in spec.md"
+    "Prove a branch",
+    "meets its spec.md"
    ],
    "x": 504,
-   "y": 448,
+   "y": 467,
    "w": 159,
    "h": 131,
    "fill": "verify"
@@ -195,13 +191,13 @@
    "n": 10,
    "name": "ship",
    "lines": [
-    "Push the verified",
-    "branch, open the",
-    "pull request with",
-    "gh, watch CI"
+    "Push a verified",
+    "branch, open its",
+    "pull request, get",
+    "CI green"
    ],
    "x": 669,
-   "y": 448,
+   "y": 467,
    "w": 159,
    "h": 131,
    "fill": "ship"
@@ -210,13 +206,12 @@
    "n": 11,
    "name": "dry-run",
    "lines": [
-    "Try the",
-    "engineering loop",
-    "end to end on a",
-    "built-in use case"
+    "Try the loop on a",
+    "sample in a",
+    "sandbox"
    ],
    "x": 9,
-   "y": 813,
+   "y": 832,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -225,13 +220,13 @@
    "n": 12,
    "name": "retro",
    "lines": [
-    "Review how the",
-    "engineering loop",
-    "itself is",
-    "performing"
+    "How the loop is",
+    "doing, why a run",
+    "went wrong, what",
+    "to tune"
    ],
    "x": 174,
-   "y": 813,
+   "y": 832,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -240,12 +235,12 @@
    "n": 13,
    "name": "import-spec",
    "lines": [
-    "Draft the intake",
-    "folder of a",
-    "project"
+    "Draft project",
+    "intake from a",
+    "spec"
    ],
    "x": 339,
-   "y": 813,
+   "y": 832,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -254,13 +249,10 @@
    "n": 14,
    "name": "rules",
    "lines": [
-    "The shared rules",
-    "of the",
-    "engineering-loop",
-    "plugin"
+    "Shared rules"
    ],
    "x": 504,
-   "y": 813,
+   "y": 832,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -276,7 +268,7 @@
     "challenger"
    ],
    "x": 184,
-   "y": 260,
+   "y": 279,
    "w": 149,
    "h": 46
   },
@@ -289,7 +281,7 @@
     "reviewer"
    ],
    "x": 184,
-   "y": 312,
+   "y": 331,
    "w": 149,
    "h": 46
   },
@@ -302,7 +294,7 @@
     "reviewer"
    ],
    "x": 184,
-   "y": 364,
+   "y": 383,
    "w": 149,
    "h": 46
   },
@@ -314,7 +306,7 @@
     "critic"
    ],
    "x": 19,
-   "y": 585,
+   "y": 604,
    "w": 149,
    "h": 30
   },
@@ -326,7 +318,7 @@
     "spec-critic"
    ],
    "x": 19,
-   "y": 621,
+   "y": 640,
    "w": 149,
    "h": 30
   },
@@ -338,7 +330,7 @@
     "writer"
    ],
    "x": 19,
-   "y": 657,
+   "y": 676,
    "w": 149,
    "h": 30
   },
@@ -350,7 +342,7 @@
     "explorer"
    ],
    "x": 184,
-   "y": 585,
+   "y": 604,
    "w": 149,
    "h": 30
   },
@@ -363,7 +355,7 @@
     "challenger"
    ],
    "x": 184,
-   "y": 621,
+   "y": 640,
    "w": 149,
    "h": 46
   },
@@ -375,7 +367,7 @@
     "plan-reviewer"
    ],
    "x": 184,
-   "y": 673,
+   "y": 692,
    "w": 149,
    "h": 30
   },
@@ -387,7 +379,7 @@
     "planner"
    ],
    "x": 184,
-   "y": 709,
+   "y": 728,
    "w": 149,
    "h": 30
   },
@@ -399,7 +391,7 @@
     "builder"
    ],
    "x": 349,
-   "y": 585,
+   "y": 604,
    "w": 149,
    "h": 30
   },
@@ -411,7 +403,7 @@
     "implementer"
    ],
    "x": 349,
-   "y": 621,
+   "y": 640,
    "w": 149,
    "h": 30
   },
@@ -423,7 +415,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 657,
+   "y": 676,
    "w": 149,
    "h": 30
   },
@@ -436,7 +428,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 693,
+   "y": 712,
    "w": 149,
    "h": 46
   },
@@ -448,7 +440,7 @@
     "test-author"
    ],
    "x": 349,
-   "y": 745,
+   "y": 764,
    "w": 149,
    "h": 30
   },
@@ -460,7 +452,7 @@
     "verifier"
    ],
    "x": 514,
-   "y": 585,
+   "y": 604,
    "w": 149,
    "h": 30
   },
@@ -473,7 +465,7 @@
     "reviewer"
    ],
    "x": 679,
-   "y": 585,
+   "y": 604,
    "w": 149,
    "h": 46
   }

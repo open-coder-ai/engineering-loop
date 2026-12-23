@@ -1,6 +1,6 @@
 ---
 name: security-reviewer-agent
-description: Reviews one task's diff for security faults only, in its own session, when the diff touches sign-in or permissions, secrets, outside input, cryptography or dependencies. Reports only. Used by the engineering-loop build stage.
+description: For loop skills only.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

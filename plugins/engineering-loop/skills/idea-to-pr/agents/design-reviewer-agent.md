@@ -1,6 +1,6 @@
 ---
 name: design-reviewer-agent
-description: "Reviews design.md, design.tokens.json and the features' Screens lines before a person approves a split: sections, screens, flows, placeholders, token shape, and that every screen, mock and feature agree. Used by the engineering-loop idea-to-pr skill."
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

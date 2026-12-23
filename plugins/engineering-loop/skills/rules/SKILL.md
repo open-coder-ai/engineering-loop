@@ -1,6 +1,6 @@
 ---
 name: rules
-description: The shared rules of the engineering-loop plugin (orchestrator agent, sub-agents, autonomy, checking, sizing, hard stops, files). Load this first whenever any engineering-loop skill runs.
+description: Shared rules; load first with any engineering-loop skill.
 user-invocable: false
 ---
 
