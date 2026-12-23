@@ -34,5 +34,3 @@
    the three agents (`-round3`, counted), and is never shown as reviewed when it was not. Say in the summary how many
    rounds ran. The approval hashes what is
    in the folder; it does not hold a format the agents found, so the person reads the findings with the documents.
-
-Next: step 10, read `intake-approve.md` now.

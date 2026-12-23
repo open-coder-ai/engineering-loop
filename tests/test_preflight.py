@@ -1070,9 +1070,12 @@ class Command(Case):
 
     def test_B5_intake_runs_the_repository_checks_and_drafts_the_bootstrap_before_it_writes_the_backlog(self):
         skill = ""
-        for name in ("intake-features.md", "intake-approve.md"):  # steps 7 and 10, in order
-            with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr", name), encoding="utf-8") as f:
+        references = os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr", "references")
+        for name in ("repository-features.md", "approval.md"):  # steps 7 and 10, in order
+            with open(os.path.join(references, name), encoding="utf-8") as f:
                 skill += f.read()
+        with open(os.path.join(references, "new-repository.md"), encoding="utf-8") as f:
+            bootstrap = f.read()
         repo =skill.find('scripts/preflight.py" repo [specs repo]/[project]')
         backlog = skill.find("`backlog.md`")
         self.assertGreater(repo, 0)
@@ -1080,7 +1083,7 @@ class Command(Case):
         self.assertLess(backlog, skill.find("check_backlog.py approve"))
         between = skill[skill.rfind("\n7. ", 0, repo):backlog]
         for words in ("bootstrap", "CI workflow", "one passing test", "git push origin <default>"):
-            self.assertIn(words, " ".join(between.split()))
+            self.assertIn(words, " ".join((between + bootstrap).split()))
 
     def counted(self, *words, env=None):
         """Run preflight.py with the suite call counted in a file the box cannot touch (the wrapper runs outside it);

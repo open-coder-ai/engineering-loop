@@ -223,8 +223,8 @@ class RemotesAtOnce(Project):
     def test_the_intake_skill_runs_it_first(self):
         text = skill("idea-to-pr")
         self.assertIn("preflight.py\" remotes", text)
-        self.assertLess(text.index("preflight.py\" remotes"), text.index("read `intake-features.md` now"))
-        with open(os.path.join(SKILLS, "idea-to-pr", "intake-features.md"), encoding="utf-8") as handle:
+        self.assertLess(text.index("preflight.py\" remotes"), text.index("1. **The idea.**"))
+        with open(os.path.join(SKILLS, "idea-to-pr", "references", "repository-features.md"), encoding="utf-8") as handle:
             self.assertIn("preflight.py\" repo", handle.read())
 
 

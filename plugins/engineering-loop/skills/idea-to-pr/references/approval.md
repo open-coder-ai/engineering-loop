@@ -36,5 +36,3 @@
    `[specs repo]/[project]/[split]/[feature]/approval.json`, and the settings file
    `[specs repo]/[project]/[split]/engineering-loop.md`, by file, as
    above. Never edit the folder after it.
-
-Next: step 11, read `intake-lead.md` now.

@@ -146,7 +146,7 @@ class SkeletonAgrees(unittest.TestCase):
         self.assertIn("skeleton of a repo with no working test command", text)
 
     def test_the_intake_skill_still_says_the_same(self):
-        text = read("idea-to-pr", "intake-features.md")
+        text = read("idea-to-pr", "references", "new-repository.md")
         self.assertIn("no skeleton feature (only a repo with no working test command needs one)", text)
 
 

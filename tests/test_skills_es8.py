@@ -99,12 +99,13 @@ class NoTypedCommands(unittest.TestCase):
     """F-4: the amend flow and the approval are Allow prompts; the one terminal block left is named in the quick start."""
 
     def test_no_sentence_sends_a_person_step_of_idea_to_pr_to_a_terminal(self):
-        folder = os.path.join(SKILLS, "idea-to-pr")  # SKILL.md and the step files beside it
+        folder = os.path.join(SKILLS, "idea-to-pr")  # SKILL.md and its references
         whole = []
-        for name in sorted(os.listdir(folder)):
-            if name.endswith(".md"):
-                with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                    whole.append(handle.read())
+        for part in (folder, os.path.join(folder, "references")):
+            for name in sorted(os.listdir(part)):
+                if name.endswith(".md"):
+                    with open(os.path.join(part, name), encoding="utf-8") as handle:
+                        whole.append(handle.read())
         text = re.sub(r"\s+", " ", " ".join(whole))
         self.assertEqual(terminal_for_a_person_step(text), [])
         self.assertTrue(terminal_for_a_person_step("Tell the person to run, in their own terminal: project_run.py amend"))
@@ -113,7 +114,7 @@ class NoTypedCommands(unittest.TestCase):
         self.assertNotIn("run it in their own terminal", text)
 
     def test_the_amend_flow_runs_each_command_at_the_permission_prompt(self):
-        with open(os.path.join(SKILLS, "idea-to-pr", "amend.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SKILLS, "idea-to-pr", "references", "amend.md"), encoding="utf-8") as handle:
             amend = between(re.sub(r"\s+", " ", handle.read()), "## Amend", "A feature-only change")
         for command in ("project_run.py amend", "project_run.py amend --cancel", "project_run.py resume --approval HASH",
                         "check_backlog.py approve"):
