@@ -516,8 +516,8 @@ it finds in the production repo (test commands, default branch, CI).
 security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
 folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
 refused the folder and must be given its own with `loop_paths.py set --specs <folder> --name <name>`.
-`Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
-agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
+`Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; setup's first run writes 80
+agent runs and a cap of 5000000 tokens (edit the line to change either; `none` sets no limit). When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
 `Models` there is the model each group of agents is started with. It is `unset` until you name a model for each of
 four groups at intake (no default), and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.

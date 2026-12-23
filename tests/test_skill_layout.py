@@ -29,7 +29,7 @@ PROJECT_FILES = {"preflight.md"}
 ALLOWED_VARIABLE_NAME = {}
 # skills still over the size limit, not yet split, each held at its size so that none grows unseen; a name that no
 # longer is over the limit fails the test below
-NOT_YET_SPLIT = {"build": 25875, "verify": 15463}
+NOT_YET_SPLIT = {"build": 25875}
 
 GATE = re.compile(r"\b(before|if|when)\b", re.IGNORECASE)
 HINT = re.compile(r"\bsee also\b|\bfor details\b|\bmore in\b", re.IGNORECASE)

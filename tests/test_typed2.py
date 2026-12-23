@@ -26,6 +26,11 @@ IN_SCOPE = tuple(sorted(  # setup/SKILL.md keeps the Chock block typed, on purpo
      "rules/project-mode.md", "rules/folder-mode.md", "rules/references/*.md")
     for path in glob.glob(os.path.join(SKILLS, pattern), recursive=True)))
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
+# These two sentences, and no other: each is read after a refusal where the app's prompt cannot carry the step (it was
+# refused again, or the permission mode assures no prompt), so the person's terminal is what is left.
+NO_PROMPT_LEFT = {"rules/references/gate-person.md": (
+    "If it is refused again, ask the person to run it in their own terminal.",
+    'call to one": the person switches to default, acceptEdits, auto or plan mode, or runs it in their own terminal.')}
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
 AGENT = {"CLAUDECODE": "1", person_step.SESSION_ENV: "s-1"}
@@ -36,6 +41,11 @@ def text_of(name):
     """Return a skill file's text, line breaks folded to spaces."""
     with open(os.path.join(SKILLS, *name.split("/")), encoding="utf-8") as handle:
         return re.sub(r"\s+", " ", handle.read())
+
+
+def beyond_the_exception(name):
+    """Return the terminal sentences of a skill file that the exception for a refused prompt does not name."""
+    return [sentence for sentence in terminal_sentences(text_of(name)) if sentence not in NO_PROMPT_LEFT.get(name, ())]
 
 
 def terminal_sentences(text):
@@ -71,7 +81,11 @@ class TheScan(unittest.TestCase):
 
     def test_no_in_scope_skill_file_sends_a_person_to_a_terminal(self):
         for name in IN_SCOPE:
-            self.assertEqual(terminal_sentences(text_of(name)), [], name)
+            self.assertEqual(beyond_the_exception(name), [], name)
+
+    def test_each_sentence_of_the_exception_still_stands_and_nothing_else_passes_by_it(self):
+        for name, sentences in NO_PROMPT_LEFT.items():
+            self.assertEqual(tuple(terminal_sentences(text_of(name))), sentences, name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
         names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/")
@@ -79,7 +93,7 @@ class TheScan(unittest.TestCase):
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
         for name in names:
-            found = terminal_sentences(text_of(name))
+            found = beyond_the_exception(name)
             if name == ALLOWED_TYPED:
                 self.assertTrue(found, "the one allowed block is gone: drop the exception")
             else:
