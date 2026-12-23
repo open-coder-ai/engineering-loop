@@ -4,7 +4,7 @@
 
 **Give a coding agent one small task. Approve a short brief. Merge one pull request.**
 
-Engineering Loop is a plugin for Claude Code, the one agent it has been run in; packages for ten others are not yet tried. Agents write the brief, the tests and the code, fresh agents review and verify them, and scripts check the steps. Pre-release.
+Engineering Loop is a plugin for Claude Code. There are packages for ten other agents, but nobody has tried them yet. Agents write the brief, the tests and the code, fresh agents review and verify them, and scripts check the steps. Pre-release.
 
 ## Quick start
 
@@ -32,7 +32,7 @@ You need Claude Code on Linux or Windows via WSL (macOS is untested; native Wind
 - One approval: the brief. A question only when the answer changes what is built.
 - The merge.
 
-In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`.
+In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`, and without a person at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
 
 ## What counts as small
 

@@ -21,7 +21,8 @@ every default. Specs, plans and records go to a new local git repository beside 
 project; nothing of it is published. Then:
 
 1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
-2. **You approve it** at an Allow prompt. Nothing is built before that.
+2. **You approve it** at an Allow prompt. Nothing is built before that. The approval needs a person: without one at the
+   prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
 3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
 4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.

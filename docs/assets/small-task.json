@@ -15,7 +15,7 @@
   {"t": "Code", "line": "written to make those tests pass"},
   {"t": "Review and check", "line": "fresh agents review and verify the change"},
   {"t": "One pull request", "line": "on a new branch of your project"},
-  {"t": "You merge", "line": "only a person merges it", "you": true}
+  {"t": "You merge", "line": "only a person merges", "you": true}
  ],
  "footer": "The gold steps are yours."
 }
