@@ -7,6 +7,7 @@ import gate_agents
 import gate_bootstrap
 import gate_confread
 import gate_has_project
+import gate_last_net
 import gate_lines
 import gate_readings
 import gate_seen
@@ -88,8 +89,8 @@ def judged(command, repo):
 
 
 def hook():
-    """Judge a pre-tool hook event read from stdin (hook_judged)."""
-    return hook_judged()
+    """Judge a pre-tool hook event read from stdin (hook_judged), answering in the client's time (gate_last_net)."""
+    return gate_last_net.answered(hook_judged)
 
 
 def hook_judged():
