@@ -1,10 +1,10 @@
 # Intake, step 9: check
 
 9. **Check.** First copy rules.md's Sensitive paths into the settings file with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [specs repo]/[project]/[split]` (the person never edits that line; if it
+   `python [plugin scripts path]/sync_settings.py [specs repo]/[project]/[split]` (the person never edits that line; if it
    stops because the settings file lists a path rules.md does not, add that path to rules.md and run it again). Then
-   run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [specs repo]/[project]/[split]` and fix what it
-   refuses, and `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [specs repo]/[project]/[split]` from the production repo:
+   run `python [plugin scripts path]/check_backlog.py check [specs repo]/[project]/[split]` and fix what it
+   refuses, and `python [plugin scripts path]/preflight.py draft [specs repo]/[project]/[split]` from the production repo:
    every check but the approval, the agent probe and the settings lines. Fix each `fail` that comes from a file you wrote
    (`preflight.md`, `rules.md`, the settings file) before the reviewers start, so the person never edits a line you
    wrote. A `fail` of the machine (a program, a key, the agent tool) is the person's: put it in the summary with the
@@ -14,7 +14,7 @@
    `engineering-loop:backlog-challenger-agent` with the split folder, the repo and the path of
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
+   `python [plugin scripts path]/collect_run_summary.py findings [project]/.intake/[split]/findings-backlog.md`.
    Intake findings files are saved with the Write tool and checked with that `findings` command, never with
    `collect_run_summary.py save-findings`: that is for the run's files in `[spec-folder]/.run` (`run-log.md`, Saving a reply).
    Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply

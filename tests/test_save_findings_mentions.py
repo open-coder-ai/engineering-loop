@@ -35,7 +35,7 @@ class SaveFindingsMentions(unittest.TestCase):
         with open(os.path.join(SKILLS, "idea-to-pr", "references", "check.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("never with\n   `collect_run_summary.py save-findings`", text)
-        self.assertEqual(text.count("collect_run_summary.py\" findings [project]/.intake/"), 1)
+        self.assertEqual(text.count("collect_run_summary.py findings [project]/.intake/"), 1)
 
 
 if __name__ == "__main__":

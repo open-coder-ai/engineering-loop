@@ -1,8 +1,8 @@
 # Intake, step 11: lead the project
 
-11. **Lead the project.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
+11. **Lead the project.** After `approve` passed: `python [plugin scripts path]/check_backlog.py
     verify-approval [specs repo]/[project]/[split]`, then the same `verify-approval` for each approved
-    `[specs repo]/[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [specs repo]/[project]/[split]`
+    `[specs repo]/[project]/[split]/[feature]`, then `python [plugin scripts path]/preflight.py check [specs repo]/[project]/[split]`
     from the production repo; report each `fail` and stop on one. A `fail` of check 7 (outside programs), 8 (keys) or 11
     (the agent probe) that the person decides to accept for this split is recorded, with their name and reason, by
     `python [plugin scripts path]/preflight_accept.py accept-check [specs repo]/[project]/[split] --check [N] --by [name] --reason [why]`,
