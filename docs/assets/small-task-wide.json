@@ -1,7 +1,6 @@
 {
- "_": "The picture of one small task for a wide screen (small-task-wide.png). Its words are those of small-task.json; this file only sets the size. node docs/assets/engineering-loop.mjs small-task-wide",
+ "_": "The picture of one small task for a wide screen (small-task-wide.svg). Its words are those of small-task.json; this file only sets the size. node docs/assets/engineering-loop.mjs small-task-wide",
  "layout": "cards",
  "words": "small-task",
- "width": 1280,
- "height": 430
+ "width": 838
 }

@@ -1,10 +1,12 @@
 {
- "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured by tools/make_videos.mjs (through tools/capture_onboard.py) in a throwaway folder with a stand-in gh (a demo account), kept in docs/videos/captured.json; a line's `capture` names which output it shows. Paths are shortened to ~. The doctor line `omit` leaves out the plugin-version row, which would go stale in the frame on every release.",
+ "_": "The scenes of install.mp4 and .svg; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured by tools/make_videos.mjs (through tools/capture_onboard.py) in a throwaway folder with a stand-in gh (a demo account), kept in docs/videos/captured.json; a line's `capture` names which output it shows. Paths are shortened to ~. The doctor line `omit` leaves out the plugin-version row, which would go stale in the frame on every release.",
  "name": "install",
  "scenes": [
   {
    "kind": "title",
+   "eyebrow": "Engineering Loop",
    "text": "Install and set up",
+   "gold": "set up",
    "sub": "Two lines, one check, one command.",
    "seconds": 3.5
   },

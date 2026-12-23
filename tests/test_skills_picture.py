@@ -1,5 +1,4 @@
 """Tests that the picture of every skill and agent (docs/assets/skills-and-agents.*) is the plugin's own, unclipped."""
-import hashlib
 import json
 import os
 import re
@@ -23,17 +22,9 @@ def read(*parts):
     with open(os.path.join(*parts), encoding="utf-8") as handle:
         return handle.read()
 
-
 def picture():
     """Return the parsed json of the picture."""
     return json.loads(read(ASSETS, gen.NAME + ".json"))
-
-
-def sha(path):
-    """Return the sha256 of a file."""
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
-
 
 class Picture(unittest.TestCase):
     """The json is what the plugin gives now."""
@@ -74,7 +65,6 @@ class Picture(unittest.TestCase):
         for word in ("opus", "sonnet", "haiku", "claude", "fable", "gpt", "gemini", "session_", "http"):
             self.assertNotIn(word, text)
 
-
 class Words(unittest.TestCase):
     """A skill's few words end on a whole phrase, never on a joining word or a cut."""
 
@@ -96,9 +86,8 @@ class Words(unittest.TestCase):
     def test_the_rule_cuts_before_a_comma_then_before_a_joining_word_and_never_mid_phrase(self):
         text = "Do a very long thing with the first part, then a second part that is far too long to ever fit here"
         self.assertEqual(" ".join(gen.few_words(text)), "Do a very long thing with the first part")
-        self.assertEqual(" ".join(gen.few_words("Do one thing for people who like many other things very much")),
-                         "Do one thing")
-
+        long = "Do one thing for people who like many other things very much and keep on liking them all year round"
+        self.assertEqual(" ".join(gen.few_words(long)), "Do one thing")
 
 class Guards(unittest.TestCase):
     """The row of guard counts says what the guardrail files say, so it cannot go stale."""
@@ -123,23 +112,19 @@ class Guards(unittest.TestCase):
         lowest = max(box["y"] + box["h"] for box in figure["skills"] + figure["agents"])
         self.assertGreater(figure["guards"]["y"], lowest)
 
+class Svg(unittest.TestCase):
+    """The svg is drawn from that json."""
 
-class Png(unittest.TestCase):
-    """The png is drawn from that json."""
-
-    def test_the_png_is_the_recorded_drawing_of_the_current_json_renderer_and_palette(self):
+    def test_the_svg_is_the_recorded_drawing_of_the_current_json_renderer_and_palette(self):
         recorded = json.loads(read(ASSETS, gen.NAME + ".hash.json"))
         self.assertEqual(recorded["source"], gen.source_hash(), f"the json, renderer or palette changed: {REGENERATE}")
-        png = sha(os.path.join(ASSETS, gen.NAME + ".png"))
-        self.assertEqual(recorded["png"], png, f"the png is not the recorded one: {REGENERATE}")
+        drawn = gen.text_digest(os.path.join(ASSETS, gen.NAME + ".svg"))
+        self.assertEqual(recorded["picture"], drawn, f"the svg is not the recorded one: {REGENERATE}")
 
-    def test_the_png_is_the_pictures_size_at_twice_the_density(self):
-        with open(os.path.join(ASSETS, gen.NAME + ".png"), "rb") as handle:
-            head = handle.read(24)
-        width, height = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    def test_the_svg_is_the_pictures_size(self):
+        head = read(ASSETS, gen.NAME + ".svg").split(">", 1)[0]
         figure = picture()
-        self.assertEqual((width, height), (2 * figure["width"], 2 * figure["height"]))
-
+        self.assertIn(f'width="{figure["width"]}" height="{figure["height"]}"', head)
 
 class Clipping(unittest.TestCase):
     """Every box and every word is inside the image and inside its own box."""
@@ -163,42 +148,40 @@ class Clipping(unittest.TestCase):
         figure = picture()
         for box in figure["skills"]:
             self.assertLessEqual(len(box["lines"]), gen.MAX_LINES)
-            self.assertLessEqual(len(box["name"]) * 14.5 * 0.62, box["w"] - 46, box["name"])
+            self.assertLessEqual(len(box["name"]) * 16 * 0.62, box["w"] - 38, box["name"])
             for at, line in enumerate(box["lines"]):
-                self.assertLessEqual(len(line) * 13 * CHAR, box["w"] - 20, line)
+                self.assertLessEqual(len(line) * 15 * CHAR, box["w"] - 14, line)
                 self.assertLess(gen.SKILL_TOP + at * gen.LINE_H + 4, box["h"], line)
         for chip in figure["agents"]:
             for line in chip["lines"]:
-                self.assertLessEqual(len(line) * 13 * CHAR, chip["w"] - 30, line)
-            self.assertLessEqual(len(chip["lines"]) * 14 + 8, chip["h"], chip["name"])
+                self.assertLessEqual(len(line) * 14 * CHAR, chip["w"] - 30, line)
+            self.assertLessEqual(len(chip["lines"]) * 17 + 8, chip["h"], chip["name"])
 
     def test_the_renderer_measures_every_text_and_refuses_one_wider_than_its_box(self):
         code = read(ASSETS, "engineering-loop.mjs")
-        self.assertIn("getComputedTextLength() > +t.dataset.w", code)
-        self.assertIn("text wider than its box", code)
-
+        self.assertIn("return { HTML, DRAW: CHECK.replace(", code)
+        self.assertIn("wide > 0.94 * t.dataset.w", read(ASSETS, "mould.mjs"))
 
 class Readme(unittest.TestCase):
     """The overview shows the picture once, with an alt text, and the root README links to it."""
 
     def test_the_overview_shows_it_under_its_heading_with_an_alt_text_that_counts_what_it_shows(self):
         text = read(ROOT, "docs", "overview.md")
-        found = re.findall(r'<img src="assets/skills-and-agents.png"[^>]*alt="([^"]+)"', text)
+        found = re.findall(r'<img src="assets/skills-and-agents.svg"[^>]*alt="([^"]+)"', text)
         self.assertEqual(len(found), 1)
         counts = picture()["counts"]
         self.assertIn(f'{counts["skills"]} skills', found[0])
         self.assertIn(f'{counts["agents"]} agents', found[0])
-        self.assertLess(text.index("## Skills and agents"), text.index("skills-and-agents.png"))
-        self.assertLess(text.index("skills-and-agents.png"), text.index("## Supported agents"))
+        self.assertLess(text.index("## Skills and agents"), text.index("skills-and-agents.svg"))
+        self.assertLess(text.index("skills-and-agents.svg"), text.index("## Supported agents"))
 
     def test_the_readme_links_to_it_below_the_video_and_does_not_show_it(self):
         text = read(ROOT, "README.md")
         link = "(docs/overview.md#skills-and-agents)"
         self.assertEqual(text.count(link), 1)
-        self.assertNotIn("skills-and-agents.png", text)
+        self.assertNotIn("skills-and-agents.svg", text)
         self.assertLess(text.index("<!-- video: how-it-works -->"), text.index(link))
         self.assertLess(text.index(link), text.index("## What you get"))
-
 
 if __name__ == "__main__":
     unittest.main()
