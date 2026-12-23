@@ -115,10 +115,11 @@ class Rule(unittest.TestCase):
         self.assertIn("Folder mode has no ship step and keeps none", self.rule)
 
     def test_the_rules_skill_no_longer_says_working_files_are_never_committed(self):
-        rules = read("rules", "SKILL.md")
-        self.assertNotIn("which are never committed", rules)
-        self.assertNotIn("Never committed: git-ignore it", rules)
-        self.assertIn("except the kept log", rules)
+        rules = read("rules", "references", "specs-repo.md")
+        for text in (rules, read("rules", "SKILL.md"), read("rules", "references", "loop-rules.md")):
+            self.assertNotIn("which are never committed", text)
+            self.assertNotIn("Never committed: git-ignore it", text)
+        self.assertIn("except the kept log", read("rules", "references", "loop-rules.md"))
         self.assertIn("and the kept log (`run-log-ship.md`)", rules)
 
 

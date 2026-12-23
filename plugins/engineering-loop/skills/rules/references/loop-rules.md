@@ -43,7 +43,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
 `loop_gate.py` checks them. Run `python "[plugin scripts path]/loop_gate.py" check commit` before every
 commit, `check pr` before opening the pull request and `check merge` before merging. A commit message has no
 co-author or session line: where your agent adds one by itself, leave it out. The gate runs in three layers,
-each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read what it names there, never every layer's text).
+each with a limit (`gate-layers.md`: when a refusal's own text does not name its fix, search it for the refusal's first words and read the entry it names, never the whole file).
 On a branch that is not `loop/[feature]`, `check pr` and `check merge` answer "not on a loop branch: nothing was
 checked" (exit 2): that is not a pass. From any checkout, `check pr --branch loop/[feature]` and
 `check merge --branch loop/[feature]` fetch origin and judge that branch as origin holds it (never a pass for a branch

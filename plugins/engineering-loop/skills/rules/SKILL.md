@@ -19,7 +19,7 @@ The core of every stage; the small path (quick work) does not load it. Read no r
   tool or hook blocks an action, do not work around it (see `guardrails.md`).
 
 ## The loop's own rules (enforced by the plugin)
-Five, on `loop/` branches and in every item session the driver starts:
+Five, on `loop/` branches and in every item session the driver starts (on any branch):
 1. **Tests are locked once fixed.** A locked file changes only through a recorded correction with a reason and an approver.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs repo.
 3. **No code without a spec.** `spec.md` and `plan.md` exist in the specs repo before the production repo changes.

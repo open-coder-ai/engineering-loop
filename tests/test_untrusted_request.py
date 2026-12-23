@@ -49,8 +49,8 @@ class Gate(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 if "**Rule of Two.**" in handle.read():
                     homes.append(os.path.relpath(path, SKILLS))
-        self.assertEqual(homes, [os.path.join("rules", "SKILL.md")])
-        rules = read("skills", "rules", "SKILL.md")
+        self.assertEqual(homes, [os.path.join("rules", "references", "untrusted-content.md")])
+        rules = read("skills", "rules", "references", "untrusted-content.md")
         self.assertEqual(rules.count("**Rule of Two.**"), 1)
         for part in ("at most two of", "untrusted input", "sensitive access", "change state or communicate"):
             self.assertIn(part, rules)

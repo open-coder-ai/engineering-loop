@@ -86,7 +86,7 @@ class OnDemand(unittest.TestCase):
 
     def test_the_layout_one_migration_steps_are_in_migration_md_with_one_pointer_in_the_core(self):
         core = flat("rules", "SKILL.md")
-        self.assertIn("`migration.md`, read only then", core)
+        self.assertIn("`migration.md`, read only then", flat("rules", "references", "specs-repo.md"))
         self.assertNotIn("Showing the migration plan", core)
         self.assertIn("Showing the migration plan", flat("rules", "migration.md"))
         self.assertIn("Naming a layout-1 project's items", flat("rules", "migration.md"))
@@ -95,7 +95,7 @@ class OnDemand(unittest.TestCase):
         for stage in ("build", "ship"):
             text = flat(stage, "SKILL.md")
             self.assertIn("never read it whole", text, stage)
-        self.assertIn("never the whole file", flat("rules", "SKILL.md"))
+        self.assertIn("never the whole file", flat("rules", "references", "loop-rules.md"))
 
 
 if __name__ == "__main__":

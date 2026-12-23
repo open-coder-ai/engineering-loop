@@ -523,8 +523,12 @@ class SpecsRepoAndBudget(unittest.TestCase):
         """Return a skill's text with its whitespace collapsed."""
         return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
 
+    def reference(self, name):
+        """Return a rules reference's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, "rules", "references", name)).split())
+
     def test_the_specs_repo_is_staged_by_file_never_as_a_project_or_everything(self):
-        rules = self.text("rules")
+        rules = self.reference("specs-repo.md")
         self.assertIn("add -- [spec-folder]/spec.md [spec-folder]/plan.md", rules)
         self.assertIn("Never `add [project]` or `add -A`, and never stage `.run/`", rules)
         self.assertNotIn("add [project]`,", rules)
@@ -533,14 +537,14 @@ class SpecsRepoAndBudget(unittest.TestCase):
         for stage in os.listdir(SKILLS):
             text = self.text(stage)
             self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
-        self.assertIn("except the kept log, are deleted", self.text("rules"))
-        self.assertIn("Git-ignore it in the specs", self.text("rules"))
-        self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
+        self.assertIn("except the kept log, are deleted", self.reference("loop-rules.md"))
+        self.assertIn("Git-ignore it in the specs", self.reference("specs-repo.md"))
+        self.assertIn("Resuming a run on another machine is not supported", self.reference("specs-repo.md"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
         self.assertIn("delete `.run/` with `python", self.text("ship"))
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
-        rules = self.text("rules")
+        rules = self.reference("agent-runs.md")
         self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget, a call with no `model`, or an unreadable run log refuses it: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
@@ -552,7 +556,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("(a RUN-LOG line, `stage=verify", " ".join(verify.split()))
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
-        rules = " ".join(self.text("rules").split())
+        rules = self.text("rules") + " " + self.reference("loop-rules.md")
         self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
         self.assertEqual(rules.count("A changed locked test needs a person at merge only where "
                                      "`verify_record.py ci --merge` runs"), 1)
@@ -703,8 +707,8 @@ class StepOneFixes(unittest.TestCase):
 
     def test_build_and_verify_record_the_model_of_every_agent_and_the_small_path_too(self):
         build = self.text("build")
-        rules = self.text("rules")
-        by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
+        rules = self.reference("agent-runs.md")
+        by_hand =" ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
         self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
         self.assertIn("the small path and quick work included", rules)
         self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
@@ -816,7 +820,7 @@ class SpecGap(unittest.TestCase):
         self.assertIn("do not re-spec: end the item `parked`", text)
 
     def test_the_bound_and_the_log_kind_and_the_item_rule_are_stated_once_where_they_live(self):
-        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "SKILL.md"))
+        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "references", "agent-runs.md"))
         self.assertIn("`spec-gap` for a SPEC GAP", self.flat("rules", "run-log.md"))
         text = self.flat("rules", "project-mode.md")
         self.assertIn("Never re-spec unattended", text)
