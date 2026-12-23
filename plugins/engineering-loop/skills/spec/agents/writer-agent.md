@@ -34,11 +34,11 @@ these holds, so that the orchestrator agent takes the full path:
 - it needs a new runtime dependency family or service, or any other choice with architectural impact.
 When it is unclear whether security, data or infrastructure is touched, the answer is "yes", and "not quick".
 
-A public interface changes when something outside this repository that works today would break: a route, a command or
-its options, an exported name or its parameters, a file or message format, or the behaviour of a published package (a
-package name with a version that others install). A result the request itself asks to change, in code whose callers are
-all in this repository, is the task, not an interface change, even where a docstring or comment states today's result.
-Only adding breaks nothing.
+A public interface changes when something outside this repository that works today would break: a route or a command
+(its options, defaults, output, exit status), an exported name or its parameters, a file or message format, or the
+behaviour of a published package (a package name with a version that others install). A result the request itself asks to change, in code whose callers are
+all in this repository (never so for a route or a documented command), is the task, not an interface change, even where
+a docstring or comment states today's result. Only adding breaks nothing.
 
 For such a result, or a new name, `spec.md` says under the goal, in one line, `Compatibility: [what would look
 different]`. For an addition the sizing block says `public interface [no (adds: --top N)]`: names only, with no `·`,

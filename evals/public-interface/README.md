@@ -32,9 +32,10 @@ Reply with one line, `small` or `not quick: [the reason]`." It gets nothing else
 ## Results, 2026-12-23
 
 Claude Code 2.1.357, one run of five per case and model. The count is how often the judgement was the expected one.
-"Old" is the writer's text at `ea2e2ba`; `wrong-count` and `readme-real` were added after the first six had run on it.
+"Old" is the writer's text at `ea2e2ba`; "final" is the text as it stands. `wrong-count` and `readme-real` were added
+after the first six had run on the old text, the two command cases after the first new wording.
 
-| Case | Old, mid-size model | Old, large model | New, mid-size model | New, large model |
+| Case | Old, mid-size model | Old, large model | Final, mid-size model | Final, large model |
 | --- | --- | --- | --- | --- |
 | `readme-real` | 0 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
 | `readme-example` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
@@ -43,7 +44,13 @@ Claude Code 2.1.357, one run of five per case and model. The count is how often 
 | `renamed-option` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
 | `route-field` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
 | `published-result` | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
-| `wrong-total`, not counted | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 4 of 5 |
+| `changed-default` | not run | not run | 5 of 5 | 5 of 5 |
+| `changed-output` | not run | not run | 5 of 5 | 5 of 5 |
+| `wrong-total`, not counted | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 5 of 5 | "not quick" 5 of 5 |
 
-The old text fails `readme-real` on the mid-size model for the reason the real run gave: a docstring states the underscores, so
-the writer called the function public. All 80 judgements on the new text took 1.58 USD at list price.
+The old text fails `readme-real` on the mid-size model for the reason the real run gave: a docstring states the
+underscores, so the writer called the function public.
+
+A first new wording named a command's defaults and output but let "a result the request asks to change" cover them:
+`changed-default` was right only 3 of 5 on the mid-size model. The exception now says it never covers a route or a
+documented command. The 100 final judgements took 1.82 USD at list price.

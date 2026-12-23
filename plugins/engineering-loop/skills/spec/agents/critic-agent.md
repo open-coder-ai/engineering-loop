@@ -30,10 +30,10 @@ make them approve something wrong. You report; you fix nothing.
 4. **Small and low risk.** One task, one module, at most 5 files, no public interface, data, migration, config or CI
    change, no new or changed endpoint, no new dependency family, and `Checks:` names no security, data or infra area.
    When any is untrue, the brief is not quick: say so as a finding. A public interface changes when something outside
-   this repository that works today would break: a route, a command or its options, an exported name or its parameters,
-   a file or message format, or the behaviour of a published package (a package name with a version that others
-   install). A result the request itself asks to change, in code whose callers are all in this repository, is the task,
-   not an interface change, even where a docstring or comment states today's result. Only adding breaks nothing. Check
+   this repository that works today would break: a route or a command (its options, defaults, output, exit status), an
+   exported name or its parameters, a file or message format, or the behaviour of a published package (a package name
+   with a version that others install). A result the request itself asks to change, in code whose callers are all in this repository (never so for
+   a route or a documented command), is the task, not an interface change, even where a docstring or comment states today's result. Only adding breaks nothing. Check
    `spec.md`'s `Compatibility:` line against the code. A blocking finding: something outside that would break, or a
    changed result or new name that line does not say.
 5. **Too much.** A requirement the spec's goal does not need; a design written into the spec; a task step with no
