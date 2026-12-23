@@ -223,10 +223,16 @@ def relative(path):
 
 
 def instruction_files():
-    """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
-    files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")) + glob.glob(os.path.join(SKILLS, "setup", "references", "*.md")))
-    return sorted(set(files))
+    """Return every Markdown file under skills/: any of them may tell an agent what to run or start."""
+    return sorted(glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
+
+
+def stage_text(stage):
+    """Return the text of a skill's SKILL.md and every file under its folder but the agent files."""
+    paths = sorted(glob.glob(os.path.join(SKILLS, stage, "**", "*.md"), recursive=True),
+                   key=lambda path: (os.path.basename(path) != "SKILL.md", path))
+    agents = os.path.join(SKILLS, stage, "agents") + os.sep
+    return "\n".join(read(path) for path in paths if not path.startswith(agents))
 
 
 def shipped_scripts():
@@ -430,7 +436,7 @@ class ScriptInvocations(unittest.TestCase):
     def test_the_dry_run_skill_gives_the_judge_the_loop_git_forms(self):
         with open(os.path.join(SKILLS, "dry-run", "references", "project-case.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("loop_git.py\" status [folder]", text)
+        self.assertIn("loop_git.py status [folder]", text)
         self.assertIn("diff-stat [folder] [base] [head]", text)
 
     def test_every_runnable_script_answers_help(self):
@@ -453,11 +459,11 @@ class ScriptInvocations(unittest.TestCase):
     def test_every_skill_that_tells_the_orchestrator_to_record_a_run_log_kind_names_run_log_md(self):
         records = re.compile(r"collect_run_summary\.py\"? record|--wrong-report|`fix-round`|\brecord\w*\b[^.]{0,60}\brefusal")
         for path in sorted(glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))):
-            if os.path.basename(os.path.dirname(path)) == "rules":
+            stage = os.path.basename(os.path.dirname(path))
+            if stage == "rules":
                 continue
-            text = read(path)
-            if records.search(text):
-                self.assertIn("run-log.md", text, relative(path))
+            if records.search(stage_text(stage)):
+                self.assertIn("run-log.md", read(path), relative(path))
 
 
 class FindingsFiles(unittest.TestCase):
@@ -531,7 +537,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def test_working_files_are_never_committed_and_are_deleted_at_the_end(self):
         for stage in os.listdir(SKILLS):
-            text = self.text(stage)
+            text = " ".join(stage_text(stage).split())
             self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
         self.assertIn("except the kept log, are deleted", self.text("rules"))
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
@@ -580,7 +586,8 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
 
     def setUp(self):
         """Read the skills, the agent files and the manifest."""
-        self.skills = {relative(path): read(path) for path in glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))}
+        self.skills = {relative(path): read(path) for path in instruction_files()
+                       if os.path.basename(os.path.dirname(path)) != "agents"}
         self.instructions = {relative(path): read(path) for path in instruction_files()}
         manifest = json.loads(read(os.path.join(PLUGIN, ".claude-plugin", "plugin.json")))
         self.listed = {os.path.basename(path)[: -len(".md")] for path in manifest["agents"]}
@@ -621,7 +628,8 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
         self.assertEqual({name: path for name, path in named.items() if name not in packs}, {})
         lists = 0
         for path, text in sorted(self.instructions.items()):
-            for listed in re.findall(r"\b[a-z]+(?:, [a-z]+){3,}\b", " ".join(text.replace("*", "").split())):
+            flat = re.sub(r", (a pack in checks/, )?or none\b", "", " ".join(text.replace("*", "").split()))  # not areas
+            for listed in re.findall(r"\b[a-z]+(?:, [a-z]+){3,}\b", flat):
                 areas = listed.split(", ")
                 if len(packs & set(areas)) >= 3:
                     lists += 1
@@ -765,8 +773,7 @@ class ApproverText(unittest.TestCase):
     """What the skills and READMEs say about who approves a lock correction."""
 
     def test_nothing_tells_anyone_to_approve_as_the_test_author(self):
-        paths = glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + [
-            os.path.join(PLUGIN, "README.md"), os.path.join(ROOT, "README.md")]
+        paths = instruction_files() + [os.path.join(PLUGIN, "README.md"), os.path.join(ROOT, "README.md")]
         for path in paths:
             text = " ".join(read(path).split())
             for sentence in re.split(r"(?<=[.;])\s", text):

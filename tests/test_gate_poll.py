@@ -6,6 +6,7 @@ main and on a loop branch. A merge, an approval and a write to the default branc
 widened for it. Other writes to a pull request (a comment, a close, a REST PATCH) are not the gate's to refuse today;
 the skill forbids them, and the last test says which.
 """
+import glob
 import os
 import re
 import unittest
@@ -13,7 +14,7 @@ import unittest
 from helpers import SCRIPTS
 from test_loop_gate_blind_spots import Blind
 
-SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md")
+SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead")
 VALUES = {"N": "5", "owner/repo": "o/r", "project branch": "project/demo", "owner": "o", "repo": "r"}
 READS = ("gh pr view 5 --repo o/r --json state,mergedAt", "gh pr view 5 -R o/r --json state,mergedAt",
          "gh pr view 5 --json state,mergedAt", "gh pr view 5 --repo o/r --json state --jq .state",
@@ -30,10 +31,18 @@ REFUSED = ("gh pr merge 5", "gh pr merge 5 --squash --repo o/r", "gh pr merge 5 
            "while ! gh pr view 5 --json state --jq .state | grep -q MERGED; do sleep 240; done; gh pr merge 5")
 
 
+def lead_text():
+    """Return every file of the lead skill, white space folded to one space."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(SKILL, "**", "*.md"), recursive=True)):
+        with open(path, encoding="utf-8") as handle:
+            found.append(handle.read())
+    return " ".join(" ".join(found).split())
+
+
 def skill_commands():
     """Return the lead skill's step 5 commands that read a pull request, with each [placeholder] filled in."""
-    with open(SKILL, encoding="utf-8") as handle:
-        text = " ".join(handle.read().split())
+    text = lead_text()
     spans = re.findall(r"`([^`]*\bgh (?:pr|api) [^`]*)`", text)
     return [re.sub(r"\[([^\]]+)\]", lambda found: VALUES[found.group(1)], span) for span in spans]
 
@@ -79,8 +88,7 @@ class Poll(Blind):
                         "gh api -X PATCH repos/o/r/pulls/5 -f state=closed",
                         "gh api -X POST repos/o/r/issues/5/comments -f body=x", "gh api -X DELETE repos/o/r/pulls/5"):
             self.assertIn("Engineering loop: refused", self.hook(command) or "", command)
-        with open(SKILL, encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
+        text = lead_text()
         self.assertIn("never merge it, approve it, comment on it, close it, edit it or call a `gh api` write "
                       "(-X POST, PUT, PATCH or DELETE, or any -f or -F field)", text)
 

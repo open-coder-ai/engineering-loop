@@ -1,5 +1,6 @@
 """The 'Never' blocks of the skills and AGENTS.md match never_rules.json, and each tier a line claims is backed."""
 import ast
+import glob
 import json
 import os
 import sys
@@ -73,9 +74,8 @@ class BlocksMatchTheData(unittest.TestCase):
     def test_no_file_holds_a_block_the_data_does_not_name(self):
         named = {gen_never.target(name) for name in gen_never.files(self.rules)}
         skills = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-        for folder in sorted(os.listdir(skills)):
-            path = os.path.join(skills, folder, "SKILL.md")
-            if os.path.isfile(path) and path not in named:
+        for path in sorted(glob.glob(os.path.join(skills, "**", "*.md"), recursive=True)):
+            if path not in named:
                 self.assertNotIn(gen_never.START, read(path), path)
 
 

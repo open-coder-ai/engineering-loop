@@ -47,7 +47,7 @@ class AcceptCheckIsAPrompt(unittest.TestCase):
 
     def test_no_skill_names_a_persons_step_with_a_live_dollar_word(self):
         bad = []
-        for path in sorted(glob.glob(os.path.join(SKILLS, "*", "*.md")) + glob.glob(os.path.join(SKILLS, "*", "*", "*.md"))):
+        for path in sorted(glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True)):
             with open(path, encoding="utf-8") as handle:
                 text = re.sub(r"\s+", " ", handle.read())
             for words in spans(text):

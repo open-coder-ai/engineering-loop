@@ -4,6 +4,7 @@ The stand-in lead plays the project-lead session: it runs project_step.py start,
 after a cut-off run, and finish, as the skill says. Only the item sessions and the gate's merge check are stand-ins,
 given to the step by a test wrapper (project_step.py takes no override); the preflight is the sandbox's own, which the
 step picks itself for a sandbox dry_run.py start recorded."""
+import glob
 import json
 import os
 import re
@@ -797,10 +798,14 @@ class LeadArgv(unittest.TestCase):
             self.assertRegex(rule, r'\.py"? (start|tip|run|resume|retry|finish|verify-approval|check|preflight|list) \*\)$')
 
     def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
-        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),
-                  encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
-        named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        found = []
+        lead = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "**", "*.md")
+        for path in sorted(glob.glob(lead, recursive=True)):
+            with open(path, encoding="utf-8") as handle:
+                found.append(handle.read())
+        text = " ".join(" ".join(found).split())
+        named = set(re.findall(r'(?:\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts|\[plugin scripts path\])/(\w+)\.py"? ([\w-]+)',
+                               text))
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["claude"]

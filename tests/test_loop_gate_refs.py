@@ -1,4 +1,5 @@
 """Tests for loop_gate.py's refusals of loop ref rewrites, gh approvals and aliases, and commands it runs or cannot read."""
+import glob
 import os
 import unittest
 
@@ -84,8 +85,10 @@ class Refs(base.Blind):
         said = {"ship": ("git fetch", "git merge --abort", "git ls-remote origin loop/"),
                 "verify": ("git fetch", "git merge-base HEAD")}
         for skill, words in said.items():
-            with open(os.path.join(skills, skill, "SKILL.md"), encoding="utf-8") as handle:
-                text = handle.read()
+            text = ""
+            for path in sorted(glob.glob(os.path.join(skills, skill, "**", "*.md"), recursive=True)):
+                with open(path, encoding="utf-8") as handle:
+                    text += handle.read()
             for word in words:
                 self.assertIn(word, text, (skill, word))
         on_loop_branch = (

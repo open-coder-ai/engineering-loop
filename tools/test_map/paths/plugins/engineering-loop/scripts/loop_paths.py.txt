@@ -123,6 +123,7 @@ test_safe_git_honest
 test_session_environment
 test_skill_commands
 test_skill_eval
+test_skill_layout
 test_special_git_files
 test_specs_hooks
 test_specs_round7
