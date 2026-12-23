@@ -162,7 +162,7 @@ class AfterTheMerge(unittest.TestCase):
     def setUp(self):
         """Read the lead skill and the intake skill once."""
         self.text = flat(SKILL)
-        self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"))
+        self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "intake-approve.md"))
 
     def test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean(self):
         self.assertIn("After the final pull request merged into the production repo's main (step 5 saw `MERGED`, "

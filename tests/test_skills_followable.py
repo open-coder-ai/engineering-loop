@@ -98,7 +98,9 @@ class NoCycle(unittest.TestCase):
     """Intake's finish and the lead's step 4 do not send the reader back and forth."""
 
     def test_the_finish_report_brief_is_in_the_lead_only_and_intake_points_at_it(self):
-        lead, intake = flat("project-lead"), flat("idea-to-pr")
+        lead = flat("project-lead")
+        with open(os.path.join(SKILLS, "idea-to-pr", "finish.md"), encoding="utf-8") as handle:
+            intake = " ".join(handle.read().split())
         self.assertIn("as steps 1 to 3 of the idea-to-pr skill's `finish` section say (its step 4 is the sub-agent below)",
                       lead)
         self.assertIn("print the commands of the finish report (4.1) for them to run", lead)

@@ -47,7 +47,7 @@ class AgentText(unittest.TestCase):
         self.assertIn("plan-review.prev.json", _read("plan", "SKILL.md"))
 
     def test_idea_to_pr_reads_the_reserved_feature_file_first(self):
-        self.assertIn("read the `feature.md` it created", _read("idea-to-pr", "SKILL.md"))
+        self.assertIn("read the `feature.md` it created", _read("idea-to-pr", "intake-features.md"))
 
 
 if __name__ == "__main__":
