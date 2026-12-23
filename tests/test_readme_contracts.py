@@ -112,7 +112,8 @@ class PlatformSupport(unittest.TestCase):
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
             self.assertNotRegex(text, r"Linux (and|or) macOS", name)
             self.assertRegex(text, r"Native Windows is supported for small tasks only \(the small path\); projects and "
-                                   r"`--full` are not[^.]*test suite and strict mode are not green", name)
+                                   r"`--full` are not[^.]*test suite is not reliably green[^.]*"
+                                   r"strict mode needs Linux", name)
 
     def test_the_one_screen_readme_points_windows_users_at_wsl(self):
         text = re.sub(r"\s+", " ", read(os.path.join(ROOT, "README.md")))

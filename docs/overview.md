@@ -24,10 +24,10 @@ check every item before it joins one project branch. You review and merge one pu
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
 loop. No release will be made until the first real project has run on the agent-led loop.
 
-Its test suite runs on Linux. Its live runs with Claude Code (17, listed in [docs/runs.json](runs.json)) were witnessed on Windows, on WSL Ubuntu and on Linux, but the
-Windows test suite and strict mode are not green. Native Windows is supported for small tasks only (the small path);
-projects and `--full` are not (see [Compatibility](compatibility.md)). macOS is untested, and ten other agents are
-packaged but not tested.
+Its test suite runs on Linux. Its live runs with Claude Code (17, listed in [docs/runs.json](runs.json)) were witnessed
+on Windows, on WSL Ubuntu and on Linux, but the whole test suite is not reliably green on native Windows and strict
+mode needs Linux. Native Windows is supported for small tasks only (the small path); projects and `--full` are not (see
+[Compatibility](compatibility.md)). macOS is untested, and ten other agents are packaged but not tested.
 
 It is for developers who already use a coding agent and want it to take a feature or a small project to a pull request
 they review and merge themselves. Its limits are listed in [SECURITY.md](../SECURITY.md) and
@@ -168,8 +168,8 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects
-and `--full` are not, because the whole test suite and strict mode are not green there (see
+Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
+`--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux (see
 [Compatibility](compatibility.md)).
 
 ## Two ways to start

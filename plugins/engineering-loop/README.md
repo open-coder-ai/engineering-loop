@@ -353,9 +353,9 @@ tool call, with a 60 second timeout:
   worktree, whose `.git` is a file, is read only through git.)
 
 ### Windows
-Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects
-and `--full` are not, because the whole test suite and strict mode are not green there. The notes below on them stay,
-for now unsupported.
+Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
+`--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux. The notes below
+on them stay, for now unsupported.
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
 removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs.
