@@ -18,8 +18,8 @@ from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
 from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
-    FILE_TOOLS, accepts_config, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
-    websocket_monitor,
+    FILE_TOOLS, accepts_config, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, keep_steps, path_values,
+    person_step_answer, websocket_monitor,
 )
 from loop_gate_judge import Judge
 from loop_md import stdin_text
@@ -43,7 +43,9 @@ def judge(command, cwd):
     either reading is: the joiner does not know every place the shell ends a comment. On Windows every reading is
     made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
     """
-    found = Judge().run(command, cwd)
+    first = Judge()
+    found = first.run(command, cwd)
+    keep_steps(command, cwd, first)
     if any(mark in command for mark in ("$(", "`", "<(", ">(")) and (judges(cwd) or watching_command(command, cwd)):
         unread, written, inners = gate_unread.judged(command, cwd)  # a value is judged as if written literally
         found = gate_unread.refusals(unread) + found
