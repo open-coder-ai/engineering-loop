@@ -57,6 +57,13 @@ class Fallback(AccountConfig):
         loop_paths_gh.PASSED.clear()
         interpreter.FOUND.clear()
 
+    def only_git(self):
+        """Return a PATH folder that holds git and no gh: /usr/bin holds a real gh on some machines."""
+        folder = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.symlink(shutil.which("git", path="/usr/bin" + os.pathsep + "/bin"), os.path.join(folder, "git"))
+        return folder
+
     def lead(self):
         """Return the git words the loop puts before a command in the specs repo."""
         return loop_paths.specs_git(self.specs)[0]
@@ -87,7 +94,8 @@ class Fallback(AccountConfig):
         self.addCleanup(shutil.rmtree, project, True)
         os.mkdir(os.path.join(project, ".git"))
         self.stand_in(os.path.join(project), "gh")
-        with mock.patch.dict(os.environ, {"PATH": project + os.pathsep + "/usr/bin", "CLAUDE_PROJECT_DIR": project}):
+        path = project + os.pathsep + self.only_git()
+        with mock.patch.dict(os.environ, {"PATH": path, "CLAUDE_PROJECT_DIR": project}):
             self.forget()
             self.assertFalse([word for word in self.lead() if word.startswith(KEY)])
 
@@ -99,16 +107,15 @@ class Fallback(AccountConfig):
         self.stand_in(work, "gh.cmd")
         os.chdir(work)
         self.addCleanup(os.chdir, here)
+        git = self.only_git()
         for path in (".", "", work, "bin" + os.pathsep + "."):
-            with mock.patch.dict(os.environ, {"PATH": path + os.pathsep + "/usr/bin"}):
+            with mock.patch.dict(os.environ, {"PATH": path + os.pathsep + git}):
                 self.forget()
                 self.assertFalse([word for word in self.lead() if word.startswith(KEY)], path)
 
     def test_no_gh_is_as_before(self):
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin" + os.pathsep + "/bin"}):
+        with mock.patch.dict(os.environ, {"PATH": self.only_git()}):
             self.forget()
-            if shutil.which("gh"):
-                self.skipTest("this machine has a gh in /usr/bin")
             self.assertFalse([word for word in self.lead() if word.startswith(KEY)])
 
     def test_a_gh_that_is_not_signed_in_gives_nothing(self):
@@ -207,14 +214,14 @@ class RealGh(AccountConfig):
             self.skipTest("no gh in an absolute folder of PATH outside this project")
         folder = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
-        write(folder, "hosts.yml", f"github.com:\n    user: {self.USER}\n    oauth_token: {self.PASSWORD}\n"
-                                   f"    git_protocol: https\n    users:\n        {self.USER}:\n"
-                                   f"            oauth_token: {self.PASSWORD}\n")
+        # no token in the file, as where the system's key store holds the login; the made-up one is in the environment
+        write(folder, "hosts.yml", f"github.com:\n    user: {self.USER}\n    git_protocol: https\n")
         write(folder, "config.yml", 'version: "1"\n')  # current layout: gh then asks GitHub nothing to move it
-        patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": folder, "GIT_TERMINAL_PROMPT": "0"})
+        patched = mock.patch.dict(os.environ, {"GH_CONFIG_DIR": folder, "GH_TOKEN": self.PASSWORD,
+                                               "GIT_TERMINAL_PROMPT": "0"})
         patched.start()
         self.addCleanup(patched.stop)
-        for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GIT_ASKPASS", "SSH_ASKPASS"):
+        for name in ("GITHUB_TOKEN", "GH_HOST", "GIT_ASKPASS", "SSH_ASKPASS"):
             os.environ.pop(name, None)  # patched: put back at the end
         self.account_config("[user]\n\tname = a\n")
         loop_paths.ACCOUNT.clear()
@@ -235,7 +242,7 @@ class RealGh(AccountConfig):
         self.assertTrue([word for word in lead if word.startswith(KEY)], lead)
         code, out = self.filled("github.com")
         self.assertEqual(code, 0, out)
-        self.assertIn(f"username={self.USER}\n", out)
+        self.assertIn("username=x-access-token\n", out)
         self.assertIn(f"password={self.PASSWORD}\n", out)
         code, out = self.filled("example.com")  # no helper answers and no prompt is allowed: git gives up at once
         self.assertNotEqual(code, 0, out)
