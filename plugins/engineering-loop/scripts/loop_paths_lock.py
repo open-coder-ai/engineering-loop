@@ -10,6 +10,7 @@ LOCK = ".reserve.lock"
 LOCK_STALE = 120  # seconds with no refresh after which a reservation lock is taken to have no holder
 LOCK_BEAT = 20  # seconds between the holder's refreshes of its lock's time
 LOCK_TRIES = 1200  # tries, 0.05 s apart, to take a reservation lock
+RELEASE_TRIES = 100  # tries, 0.02 s apart, to remove a lock a waiter has open (Windows)
 
 
 class Held(str):
@@ -121,7 +122,18 @@ def unlock(lock):
     if getattr(lock, "stop", None) is not None:
         lock.stop.set()
     if holds(lock) if isinstance(lock, Held) else True:
+        remove_lock(lock)
+
+
+def remove_lock(path):
+    """Remove a lock file that may be gone already. Windows refuses while a waiter has it open to read its holder, so a
+    refusal is tried again, for 2 seconds in all; the last one is raised."""
+    for _ in range(RELEASE_TRIES):
         try:
-            os.remove(lock)
+            os.remove(path)
+            return
         except FileNotFoundError:
-            pass
+            return
+        except PermissionError:
+            time.sleep(0.02)
+    os.remove(path)
