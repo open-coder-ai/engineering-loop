@@ -9,12 +9,13 @@ from test_skill_commands import SKILLS, read
 STEPS = (("build", "5a. **Guard scan.**", "--repo . --base [base]", "(step 7)"),
          ("verify", "5b. **Guard scan.**", "--repo [checkout folder] --base [where the branch left the default branch]",
           "fail in step 6"))
+FILES = {"build": "check-task.md"}  # the file that holds a skill's step, where it is not SKILL.md
 ROW = r"starts `{}`"
 
 
 def step(name, marker):
     """Return the skill's guard scan step as one line of text."""
-    text = read(os.path.join(SKILLS, name, "SKILL.md"))
+    text = read(os.path.join(SKILLS, name, FILES.get(name, "SKILL.md")))
     start = text.index(marker)
     return " ".join(re.split(r"\n\d+[a-z]?\. \*\*", text[start:], maxsplit=1)[0].split())
 

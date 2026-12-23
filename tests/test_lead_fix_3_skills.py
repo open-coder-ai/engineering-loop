@@ -85,8 +85,8 @@ class BranchReviewSave(unittest.TestCase):
         self.assertTrue(part.startswith("findings: pass"), part)
 
     def test_the_build_skill_saves_the_part_before_the_verdicts_for_the_branch_review(self):
-        branch = between(text_of("build/SKILL.md"), "Each returns its findings as its reply, which you save to "
-                         "`[spec-folder]/.run/handoff/branch/findings-review.md`", "Then test each")
+        branch = between(text_of("build/after-last-task.md"), "Each returns its findings as its reply, which you save to "
+                         "`[spec-folder]/.run/handoff/branch/findings-review.md`", "are the triage file")
         self.assertRegex(branch, r"(?i)lines before the `## Verdicts` line.{0,200}count line")
         self.assertNotRegex(branch, r"through `save-findings --file` \(script `collect_run_summary.py`\), as above;")
 

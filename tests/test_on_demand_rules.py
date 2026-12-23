@@ -67,7 +67,7 @@ class OnDemand(unittest.TestCase):
             self.assertNotIn(kept, core)
         for kept in ("**Agent calls.**", "**Record kinds.**", "**Saving a reply.**", "**Before `write`.**"):
             self.assertIn(kept, core)
-        self.assertIn("`run-log-build.md`", flat("build", "SKILL.md").split("beside it.")[0])
+        self.assertIn("`run-log-build.md`", flat("build", "SKILL.md").split("from its folder.")[0])
         self.assertIn("`run-log-ship.md`", flat("ship", "SKILL.md").split("beside it;")[0])
         for stage in ("spec", "plan", "verify"):
             self.assertNotIn("run-log-build.md", read(stage, "SKILL.md"))

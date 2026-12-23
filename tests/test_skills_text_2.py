@@ -228,12 +228,12 @@ class BuildNamesTheLayout(unittest.TestCase):
         code, out, err = run_script("run_in_worktree.py", "echo", "hi", env={ITEM: "1", "CLAUDE_PROJECT_DIR": ""})
         self.assertNotEqual(code, 0)
         self.assertIn("no work checkout for this session (layout 1", out + err)
-        text = read("build", "SKILL.md")
+        text = read("build", "before-first-task.md")
         self.assertIn("It works only in layout 2: in layout 1, or with no feature on the session, it stops with "
                       '"no work checkout for this session"', text)
 
     def test_the_session_that_is_not_an_item_session_is_still_named_as_refused(self):
-        self.assertIn("any session that is not an item session", read("build", "SKILL.md"))
+        self.assertIn("any session that is not an item session", read("build", "before-first-task.md"))
 
 
 class ItemSessionsAreJudgedOnEveryBranch(base.Blind):
