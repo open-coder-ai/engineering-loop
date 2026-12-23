@@ -1,20 +1,21 @@
 """Gate: read a call's own assignments, function calls and substitutions as bash runs them, or leave the line alone.
 
-Two readings are made beside the gate's own. written_out() is the call with each settled $NAME written in and each
-function body in the place of its calls; it is given only for a line in a small grammar, where nothing can change a
+Two readings are made beside the gate's own. written_out() is the call with each settled, derived $NAME written in and
+each function body in the place of its calls; it is given only for a line in a small grammar, where nothing can change a
 value unseen. holed() is the call with each substitution as one word: its text where that is plain from the line,
 else a word nothing settles, so that the words beside it are read as words of the same command.
 """
 import re
 
 import gate_heredoc
+import gate_lines
 import gate_unread
 from gate_commands import COMMAND_ENV, LOCALE_ENV, RECORDED_ENV
 from gate_shell_split import closing
 
-NAME = r"[A-Za-z_]\w*"
+NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 ASSIGNMENT = re.compile(rf"({NAME})(\+?)=")
-SETTLED = re.compile(r"[\w./:@%+,=-]*\Z")  # a value no quoting, splitting, glob, tilde or brace changes
+SETTLED = re.compile(r"[A-Za-z0-9_./:@%+,=-]*\Z")  # a value no quoting, splitting, glob, tilde or brace changes
 PROGRAM = re.compile(r"[A-Za-z0-9_./:+-]+\Z|\[\Z|:\Z")
 FUNCTION = re.compile(rf"(?:function[ \t]+)?({NAME})[ \t]*\([ \t]*\)[ \t\n]*\{{(?=[ \t\n])")
 REDIRECTION = re.compile(r"\d*(?:<<<|<<-?|>>|>\||<>|>&|<&|>|<)|&>>?")
@@ -174,6 +175,12 @@ class Line:
         raise Unread
 
 
+def program_of(words):
+    """Return the unquoted text of a command's first word, "" when it starts with a redirection."""
+    first = words[0] if words else ("redirect",)
+    return "".join(part for kind, part in first[1] if kind == "text") if first[0] == "word" else ""
+
+
 class Run:
     """The commands written out in the order bash runs them."""
 
@@ -181,6 +188,7 @@ class Run:
         """Keep the line and start with nothing settled."""
         self.line, self.values, self.out, self.calls, self.size = line, {}, [], 0, 0
         self.called, self.assigned, self.open = set(), set(), set()  # open: names used where nothing settles them
+        self.derived = set()  # names whose value the gate cannot read itself: built from a variable or an argument
 
     def filled(self, parts, params):
         """Return (the word as written out, its value or None when the line does not settle it)."""
@@ -196,7 +204,8 @@ class Run:
                     known = self.values.get(name)
                     if known is None:
                         self.open.add(name)
-                shown += written if known is None else known
+                unread = name.isdigit() or name in self.derived
+                shown += known if known is not None and unread else written
                 value = None if known is None or value is None else value + known
                 continue
             if kind == "sub" and params is not None and re.search(r"\$\{?[1-9@*#]", part):
@@ -217,6 +226,8 @@ class Run:
         if SPECIAL.match(name):
             raise Unread
         self.assigned.add(name)
+        if plus or any(kind == "use" for kind, _ in parts):
+            self.derived.add(name)
         shown, value = self.filled(parts, params)
         if plus:
             value = None if value is None or name not in self.values else self.values[name] + value
@@ -313,9 +324,10 @@ class Run:
         if self.calls > CALLS:
             raise Unread
         body = self.line.functions[name]
-        if any(words and words[0][0] == "word" and "".join(p for k, p in words[0][1] if k == "text")
-               in self.line.functions for _, words, _ in body):
+        if any(program_of(words) in self.line.functions for _, words, _ in body):
             raise Unread
+        if piped and any(program_of(words) in ("cd", "pushd", "popd") for _, words, _ in body):
+            raise Unread  # it moves only the pipe's own shell
         kept = dict(self.values)
         if sep == "&&":
             self.emit("&&", ":")
@@ -338,7 +350,8 @@ class Run:
 
 
 def written_out(command):
-    """Return the command with its settled values and function calls written in, else None.
+    """Return the command with each function call written out, and each value the gate cannot read itself (one built
+    from another variable or from a function's argument) written in where it is used; else None.
 
     Every use of a name the line assigns is settled, or nothing is given: the gate takes each literal assignment it
     meets as the value, a conditional one too.
@@ -346,7 +359,7 @@ def written_out(command):
     if len(command) > LIMIT or "=" not in command and "()" not in command.replace(" ", ""):
         return None
     try:
-        line = Line(command.replace("\\\n", ""))
+        line = Line(gate_lines.joined(command))
         if any(re.search(rf"(?<![\w./-]){name}(?![\w./-])", inner) for inner in line.inners for name in line.functions):
             return None
         run = Run(line)
