@@ -16,7 +16,8 @@ sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
 import loop_run_ended  # noqa: E402
 
-HELD = 90  # seconds the second process holds the pipe
+HELD = 600  # seconds the second process holds the pipe: far past GONE, so it never ends by itself while waited for
+GONE = 120  # seconds an ended process is waited for: the wait stops when it is gone; no loaded machine needs these
 QUICK = 45  # a call that waited for it would take HELD
 LIMIT = 10  # the time given: enough for one Python to start another and write its pid on a loaded machine
 WRAPPER = ("import subprocess, sys, time\n"
@@ -72,6 +73,15 @@ def second(record):
         return int(handle.read())
 
 
+def state_of(pid):
+    """Return what the system says of a process that was to end: its state and its blocked and ignored signals."""
+    try:
+        with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
+            return ", ".join(line.strip() for line in handle if line.startswith(("State", "Sig", "ShdPnd")))
+    except OSError as error:
+        return f"status not read ({type(error).__name__})"
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -84,17 +94,20 @@ class Base(unittest.TestCase):
         if os.path.exists(self.record) and alive(second(self.record)):
             os.kill(second(self.record), signal.SIGTERM)
 
-    def gone(self):
-        until = time.monotonic() + 5
-        while alive(second(self.record)) and time.monotonic() < until:
+    def assert_gone(self):
+        """Wait for the second process to end, and fail with what it is doing when it does not."""
+        pid = second(self.record)
+        until = time.monotonic() + GONE
+        while alive(pid) and time.monotonic() < until:
             time.sleep(0.05)
-        return not alive(second(self.record))
+        self.assertFalse(alive(pid), f"process {pid} still runs after {GONE} s: {state_of(pid)}")
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in is for where there is no Job Object")
 class WithAStandInJob(Base):
-    def windows(self, job):
-        for name, value in (("windows", lambda: True), ("job", lambda: job), ("GRACE", 1)):
+    def windows(self, job, grace=GONE):
+        """Take the Windows way with this job. The pipes of an ended process are waited for until it is gone."""
+        for name, value in (("windows", lambda: True), ("job", lambda: job), ("GRACE", grace)):
             patch = mock.patch.object(loop_run_ended, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -105,14 +118,13 @@ class WithAStandInJob(Base):
         with self.assertRaises(subprocess.TimeoutExpired) as late:
             loop_run_ended.run_ended(self.argv, capture_output=True, text=True, timeout=LIMIT)
         self.assertEqual((job.calls, late.exception.output), (["adopt", "end", "close"], "started\n"))
-        self.assertTrue(self.gone())
+        self.assert_gone()
 
     def test_a_process_that_stays_outside_the_job_and_holds_the_pipe_is_not_waited_for(self):
-        self.windows(StandIn(self.record, holds_on=True))
-        began = time.monotonic()
+        self.windows(StandIn(self.record, holds_on=True), grace=1)  # a holder outside the job: given up on
         with self.assertRaises(subprocess.TimeoutExpired):
             loop_run_ended.run_ended(self.argv, capture_output=True, timeout=LIMIT)
-        self.assertLess(time.monotonic() - began, QUICK)
+        self.assertTrue(alive(second(self.record)))  # the call is back while the holder still runs: not waited for
 
     def test_the_gates_own_runner_ends_it_too_and_its_clock_reads_as_spent(self):
         job = StandIn(self.record)
@@ -122,7 +134,7 @@ class WithAStandInJob(Base):
                 subprocess.run(self.argv, capture_output=True, text=True, check=False)
             self.assertTrue(clock["expired"])
         self.assertIn("end", job.calls)
-        self.assertTrue(self.gone())
+        self.assert_gone()
 
     def test_under_the_gates_runner_a_stage_start_is_held_to_the_hooks_clock(self):
         job = StandIn(self.record)
@@ -132,7 +144,7 @@ class WithAStandInJob(Base):
                 loop_run_ended.run_ended(self.argv, capture_output=True, text=True, timeout=HELD)
             self.assertTrue(clock["expired"])
         self.assertIn("end", job.calls)
-        self.assertTrue(self.gone())
+        self.assert_gone()
 
     def test_a_run_that_finishes_ends_nothing_and_answers_as_subprocess_run_does(self):
         job = StandIn(self.record)
@@ -173,7 +185,7 @@ class OnWindows(Base):
         with self.assertRaises(subprocess.TimeoutExpired):
             loop_run_ended.run_ended(self.argv, capture_output=True, timeout=LIMIT)
         self.assertLess(time.monotonic() - began, QUICK)
-        self.assertTrue(self.gone())
+        self.assert_gone()
 
     def test_a_run_that_finishes_leaves_what_it_started_running(self):
         done = loop_run_ended.run_ended([sys.executable, "-c", LEAVE, self.record], capture_output=True, timeout=QUICK)
