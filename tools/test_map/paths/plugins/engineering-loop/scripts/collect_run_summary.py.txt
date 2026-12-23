@@ -28,6 +28,7 @@ test_gate_plugin_script_run
 test_gate_run3
 test_gate_spec_lock
 test_gate_trial_refusals
+test_gate_values
 test_guard_scan
 test_keep_run_log
 test_lead_fix_3_skills

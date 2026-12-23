@@ -609,6 +609,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
 ### Commands the gate does not read
 
+- Values a call makes itself (`gate_values.py`). Derived assignments, function arguments and plain substitutions are
+  read; loops, `if`, `case`, `read`, `eval` and the like keep the old reading.
 - Unread constructs (`gate_unread.py`, `gate_reads.py`, `gate_reads_uses.py`, `gate_reads_forms.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double

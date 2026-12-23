@@ -29,6 +29,7 @@ test_gate_folders
 test_gate_layout2
 test_gate_own_specs
 test_gate_spec_lock
+test_gate_values
 test_interpreter
 test_loop_gate
 test_loop_gate_blind_spots

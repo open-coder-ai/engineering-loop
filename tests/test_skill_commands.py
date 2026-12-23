@@ -564,7 +564,8 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("(a RUN-LOG line, `stage=verify", " ".join(verify.split()))
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
-        rules = self.text("rules") + " " + self.reference("loop-rules.md")
+        rules = self.text("rules")  # the skill and the references it names, loop-rules.md among them, each once
+        self.assertIn(self.reference("loop-rules.md")[:80], rules)
         self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
         self.assertEqual(rules.count("A changed locked test needs a person at merge only where "
                                      "`verify_record.py ci --merge` runs"), 1)
