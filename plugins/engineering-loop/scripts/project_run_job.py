@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+from interpreter import agent_image  # noqa: F401  (project_run reads it from here)
 from loop_paths_wincalls import alive_windows  # noqa: F401  (project_run reads it from here)
 from project_run_session import JOB_EXTENDED_LIMITS, job_limits
 

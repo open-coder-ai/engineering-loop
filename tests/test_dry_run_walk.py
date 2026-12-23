@@ -5,11 +5,18 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from helpers import BASH, SCRIPTS, bashed, mark_reported, run_script, write
+from helpers import SCRIPTS, bashed, mark_reported, run_script, write
 from test_dry_run import PLAN, SPEC, TEST, VERIFY
+
+sys.path.insert(0, SCRIPTS)
+import onboard_doctor  # noqa: E402
+
+# on Windows a bare "bash" reaches System32's WSL launcher before PATH is searched: name Git Bash by its path
+AGENT_BASH = (onboard_doctor.git_bash() if os.name == "nt" else None) or "bash"
 
 PY = "python3"
 CODE = "TOP = 1\n"
@@ -58,7 +65,7 @@ class Session(unittest.TestCase):
     def shell(self, step, command, cwd=None):
         """A Bash call: the hook, then the command itself."""
         self.allowed(step, command)
-        done = subprocess.run([BASH, "-c", command], cwd=cwd or self.production, capture_output=True, text=True,
+        done = subprocess.run([AGENT_BASH, "-c", command], cwd=cwd or self.production, capture_output=True, text=True,
                               check=False, env={**os.environ, **self.env})
         self.note(step, done.returncode == 0, done.stdout + done.stderr)
         return done.stdout

@@ -13,6 +13,7 @@ from helpers import SCRIPTS, file_url, run_script
 from test_onboard import MODELS, Onboard
 
 sys.path.insert(0, SCRIPTS)
+import interpreter
 import onboard
 import onboard_doctor
 import onboard_make
@@ -210,7 +211,8 @@ class ProjectRepo(Doctor):
                                  "--project-remote", "github", *MODELS])
         self.assertEqual(code, 1)
         self.assertIn("project is committed", said.getvalue())
-        self.assertIn(f"git -C {self.project} push -u origin HEAD", said.getvalue())
+        word = interpreter.path_word(self.project)  # as the message writes it
+        self.assertIn(f"git -C {word} push -u origin HEAD", said.getvalue())
         self.assertTrue(os.path.isdir(os.path.join(self.top, "proj-specs")))
         self.assertIn("Initial commit", self.git(self.project, "log", "--format=%s"))
 

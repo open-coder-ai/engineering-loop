@@ -80,7 +80,7 @@ from project_run_usage import (
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
-from project_run_job import alive_windows, end_job, join_job, taskkill
+from project_run_job import agent_image, alive_windows, end_job, join_job, taskkill
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -1278,7 +1278,7 @@ def run_session(ctx, status, prompt, entry=None, attempt=False):
             entry["attempts"] += 1  # counted with the session: a refusal before the launch counts none
         totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
         flags = {"start_new_session": True} if os.name != "nt" else {
-            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP, "executable": agent_image(argv, ctx["production"])}
         if ctx.get("sync") or attempt:
             save(ctx, status)  # the count is on disk before the launch: a run killed from here on is still counted
         session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not

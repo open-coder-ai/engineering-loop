@@ -2,6 +2,7 @@
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -107,6 +108,26 @@ def started(argv):
         return None
     at = argv.index("-C") + 1 if "-C" in argv else 0
     return tool(word, *([argv[at]] if 0 < at < len(argv) else []), images=True)
+
+
+NPM_CLAUDE = ("node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")  # beside npm's claude.cmd
+
+
+def agent_image(argv, *named, windows=None):
+    """Return what subprocess is to start for an agent command (its `executable`), else None (the first word as
+    written). On Windows, where the bare name `claude` is found as claude.cmd, that is the claude.exe of the npm
+    package beside it: a bare name reaches only an .exe, and no cmd.exe is started. A launcher or program that is the
+    project's (project_roots) is not taken."""
+    if not (os.name == "nt" if windows is None else windows) or not argv or argv[0] != "claude":
+        return None
+    found = shutil.which("claude")
+    if not found or not found.lower().endswith(".cmd"):
+        return None
+    image = os.path.join(os.path.dirname(found), *NPM_CLAUDE)
+    roots = project_roots(*named)
+    if not os.path.isfile(image) or any(inside(root, path) for root in roots for path in (found, image)):
+        return None
+    return image
 
 
 def clean_path():

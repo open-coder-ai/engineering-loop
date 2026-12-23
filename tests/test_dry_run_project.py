@@ -128,7 +128,7 @@ class ProjectDryRun(Sandbox):
             [sys.executable, os.path.join(SCRIPTS, "project_run.py"), command, "--repo", self.production,
              "--agent-command", f"{PY} {self.agent} __PROMPT__ __MODE__", "--preflight", sandbox_preflight,
              "--gate-check", f"{PY} -c pass", *MODEL_FLAGS],
-            capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=300)
+            capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=900)  # minutes on a hosted Windows runner
         return done.returncode, done.stdout + done.stderr
 
     def judge(self):

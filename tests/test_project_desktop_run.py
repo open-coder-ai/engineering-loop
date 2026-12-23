@@ -41,8 +41,8 @@ class DesktopRun(test_project_run.ProjectHarness):
         driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env, **AGENT_SHELL},
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **options)
         self.addCleanup(lambda: driver.poll() is None and driver.kill())
-        for _ in range(300):
-            if os.path.exists(self.marker):
+        for _ in range(3000):  # a hosted Windows runner needs minutes for W001
+            if os.path.exists(self.marker) or driver.poll() is not None:
                 break
             time.sleep(0.1)
         self.assertTrue(os.path.exists(self.marker), "the stand-in never reached the slow item")

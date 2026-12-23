@@ -12,7 +12,7 @@ import test_onboard
 import test_onboard_es3
 
 sys.path.insert(0, SCRIPTS)
-import interpreter  # noqa: E402
+import interpreter
 import onboard
 import onboard_make
 import onboard_remote
@@ -70,7 +70,7 @@ class SpecsPushFails(Base):
         code, said = self.main("--git-init", "--remote", "github", fail_push=[os.path.join(self.top, "proj-specs")])
         self.assertEqual(code, 1, said)
         self.assertNotIn("octo/proj ", said)
-        self.assertNotIn(f"git -C {self.project} push", said)
+        self.assertNotIn(f"git -C {interpreter.path_word(self.project)} push", said)
 
     def test_a_setup_where_every_push_works_still_goes_through(self):
         specs, project = self.fake_gh()

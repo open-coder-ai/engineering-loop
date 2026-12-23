@@ -1,5 +1,7 @@
 test_agent_hooks
+test_branch_grammar_single_source
 test_check6_cause
+test_check6_write
 test_confirmation2_commands
 test_docs2
 test_dry_run_standalone
@@ -16,8 +18,10 @@ test_git_routing
 test_interpreter
 test_loop_gate
 test_onboard
+test_onboard_all_or_nothing
 test_onboard_es3
 test_onboard_fix
+test_onboard_fix_2
 test_preflight
 test_preflight_runner
 test_project_trust_more
