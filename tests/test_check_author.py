@@ -42,8 +42,8 @@ class CheckAuthor(unittest.TestCase):
     def test_admin_and_write_are_trusted_and_the_call_is_the_rest_permission_endpoint(self):
         for level in ("admin", "write"):
             with self.subTest(level=level):
-                code, out, _ = self.run_check("acme/app", "dana-ops", FAKE_GH_OUT=level)
-                self.assertEqual(code, 0)
+                code, out, err = self.run_check("acme/app", "dana-ops", FAKE_GH_OUT=level)
+                self.assertEqual(code, 0, err)
                 self.assertIn(f"trusted: dana-ops has {level}", out)
         self.assertEqual(self.calls()[-1], "api repos/acme/app/collaborators/dana-ops/permission --jq .permission")
 
@@ -51,39 +51,41 @@ class CheckAuthor(unittest.TestCase):
         for answer in ("read", "none", "triage", "maintain", "", "Write", "write admin", "writer"):
             with self.subTest(answer=answer):
                 code, _, err = self.run_check("acme/app", "dana", FAKE_GH_OUT=answer)
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 1, err)
                 self.assertIn("not trusted", err)
 
     def test_an_error_or_a_404_is_not_trusted(self):
         code, _, err = self.run_check("acme/app", "dana", FAKE_GH_ERR="gh: Not Found (HTTP 404)", FAKE_GH_EXIT="1")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 1, err)
         self.assertIn("Not Found", err)
 
     def test_a_missing_gh_is_not_trusted(self):
         code, _, err = run_script("check_author.py", "acme/app", "dana", env={"PATH": self.folder + "-none"})
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 1, err)
         self.assertIn("could not run gh", err)
 
     def test_invalid_logins_are_refused_before_gh_runs(self):
         for login in ("dana[bot]", "dana;rm", "dana/../x", "a b", "$(id)", "x" * 40, "", "dana\nx", "dä"):
             with self.subTest(login=login):
                 code, _, err = self.run_check("acme/app", login, FAKE_GH_OUT="admin")
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 1, err)
                 self.assertIn("not a valid user login", err)
         self.assertEqual(self.calls(), [])
 
     def test_a_login_that_looks_like_an_option_is_not_trusted(self):
-        self.assertNotEqual(self.run_check("acme/app", "-dana", FAKE_GH_OUT="admin")[0], 0)
+        code, _, err = self.run_check("acme/app", "-dana", FAKE_GH_OUT="admin")
+        self.assertNotEqual(code, 0, err)
         self.assertEqual(self.calls(), [])
 
     def test_a_39_character_login_is_accepted(self):
-        self.assertEqual(self.run_check("acme/app", "a" * 39, FAKE_GH_OUT="write")[0], 0)
+        code, _, err = self.run_check("acme/app", "a" * 39, FAKE_GH_OUT="write")
+        self.assertEqual(code, 0, err)
 
     def test_invalid_repos_are_refused_before_gh_runs(self):
         for repo in ("acme", "acme/app/extra", "../app", "acme/..", "acme/ap p", "a;b/c", "/app", "acme/"):
             with self.subTest(repo=repo):
                 code, _, err = self.run_check(repo, "dana", FAKE_GH_OUT="admin")
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 1, err)
                 self.assertIn("not an owner/repo name", err)
         self.assertEqual(self.calls(), [])
 
