@@ -23,6 +23,7 @@ from test_dry_run import Sandbox
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
+import person_step  # noqa: E402
 import gate_unread  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
@@ -804,8 +805,11 @@ class LeadArgv(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 found.append(handle.read())
         text = " ".join(" ".join(found).split())
-        named = set(re.findall(r'(?:\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts|\[plugin scripts path\])/(\w+)\.py"? ([\w-]+)',
-                               text))
+        named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        # a file read later writes the folder as a placeholder, as does a command for a person: the latter is left out
+        named |= {(script, words.split()[0]) for script, words in
+                  re.findall(r"\[plugin scripts path\]/(\w+)\.py ([a-z][^`]*)", text)
+                  if person_step.step_of(["python", f"{script}.py", *words.split()]) is None}
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["claude"]
