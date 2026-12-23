@@ -39,7 +39,7 @@ const ground = (C, W, H) => {
 ${radial('sun', H - 42, W * 0.35, ry * 0.78, stop(0.04, S.sun[0]) + stop(0.16, S.sun[1]) + stop(0.4, S.sun[2], 0.4) + stop(0.78, S.sun[2], 0))}
 ${radial('earth', H - 42, W * 0.51, 38, S.earth.map((c, i) => stop([0, 0.1, 0.27, 0.52, 1][i], c)).join(''))}
 <filter id="glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
-<filter id="shade" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${C.mould.shade}" flood-opacity=".45"/></filter></defs>`
+<filter id="shade" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${C.mould.shade}" flood-opacity=".45"/></filter></defs>`
     + rect(0, 0, W, H, 0, 'url(#night)')
     + `<g opacity=".55">${STARS.map(([x, y], i) => `<circle cx="${(x * W / 100).toFixed(1)}" cy="${(y * H / 100).toFixed(1)}" r="1" fill="${i % 2 ? S.star : C.ink}"/>`).join('')}</g>`
     + rect(0, 0, W, H, 0, 'url(#sun)')
@@ -66,32 +66,58 @@ const badge = (C, x, y, n, step) => {
     + rect(x + 38, y - 14, w, 28, 14, fill) + text(x + 38 + w / 2, y + 5.5, 15.5, ink, step.you ? 'You' : 'Agents', w - 8, middle);
 };
 
-const stepCard = (C, x, y, w, h, n, step) => rect(x, y, w, h, 17, C.mould.card, ' filter="url(#shade)"')
-  + badge(C, x + 16, y + 36, n, step)
-  + text(x + 16, y + 93, 22.5, C.mould.title, esc(step.name), w - 24, `${bold} letter-spacing="-.6"`)
-  + step.lines.map((line, i) => text(x + 16, y + 127 + i * 27, 19, C.mould.text, esc(line), w - 24)).join('');
+// The cards of a picture: every shadow first, then every white card, so that no shadow falls on a neighbour.
+const sheets = (C, boxes) => boxes.map(([x, y, w, h]) => rect(x, y, w, h, 17, C.mould.card, ' filter="url(#shade)"')).join('')
+  + boxes.map(([x, y, w, h]) => rect(x, y, w, h, 17, C.mould.card)).join('');
 
-// The steps of one path, side by side.
+// Words run over lines of at most `most` characters; the page still measures each line.
+const wrap = (words, most) => words.split(' ').reduce((rows, word) => {
+  const last = rows[rows.length - 1];
+  if (last && `${last} ${word}`.length <= most) rows[rows.length - 1] = `${last} ${word}`;
+  else rows.push(word);
+  return rows;
+}, []);
+
+// The steps of one path, side by side, with the cover's left and right edge.
 export const cards = (C, F, T) => {
-  const W = F.width, H = F.height, n = T.steps.length, gap = 16, left = 40, w = (W - 2 * left - gap * (n - 1)) / n;
+  const W = F.width, H = F.height, n = T.steps.length, gap = 14, left = 64, w = (W - 2 * left - gap * (n - 1)) / n;
+  const at = T.steps.map((step, i) => [left + i * (w + gap), 164, w, 184]);
   return page(C, W, H, mark(C, left, 34)
     + text(left + 50, 59, 18, C.accent, esc(T.eyebrow), 500, '', MONO)
     + text(left, 130, 44, C.ink, spans(C, T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line))), W - 2 * left, `${bold} letter-spacing="-1.2"`)
-    + T.steps.map((step, i) => stepCard(C, left + i * (w + gap), 164, w, 184, i + 1, step)).join('')
+    + sheets(C, at)
+    + T.steps.map((step, i) => {
+      const [x, y] = at[i];
+      return badge(C, x + 14, y + 36, i + 1, step)
+        + text(x + 14, y + 93, 22.5, C.mould.title, esc(step.name), w - 20, `${bold} letter-spacing="-.6"`)
+        + step.lines.map((line, j) => text(x + 14, y + 127 + j * 27, 18.5, C.mould.text, esc(line), w - 20)).join('');
+    }).join('')
     + (T.footer ? text(left, 384, 19, C.soft, esc(T.footer), W - 2 * left) : ''));
 };
 
-// The same steps one under the other, for a phone.
+// The same steps one under the other, for a phone: each card is as tall as its words.
 export const cardsNarrow = (C, F, T) => {
-  const W = F.width, left = 24, w = W - 2 * left, top = 92 + T.headline.length * 38, row = 186;
-  const footer = T.footer_narrow || [];
-  const end = top + T.steps.length * row;
-  const H = end + footer.length * 22 + 100;
+  const W = F.width, left = 24, w = W - 2 * left;
+  const rows = T.steps.map((step) => wrap(step.lines.join(' '), 44));
+  let next = 92 + T.headline.length * 38;
+  const at = rows.map((lines) => {
+    const box = [left, next, w, 93 + lines.length * 23];
+    next += box[3] + 12;
+    return box;
+  });
+  const footer = T.footer ? wrap(T.footer, 46) : [];
+  const H = next + footer.length * 22 + 100;
   return page(C, W, H, mark(C, left, 22)
     + text(left + 50, 47, 16, C.accent, esc(T.eyebrow), w - 50, '', MONO)
     + T.headline.map((line, i) => text(left, 104 + i * 38, 32, C.ink, spans(C, line), w, `${bold} letter-spacing="-.8"`)).join('')
-    + T.steps.map((step, i) => stepCard(C, left, top + i * row, w, row - 14, i + 1, step)).join('')
-    + footer.map((line, i) => text(left, end + 10 + i * 22, 15.5, C.soft, esc(line), w)).join(''));
+    + sheets(C, at)
+    + T.steps.map((step, i) => {
+      const [x, y] = at[i];
+      return badge(C, x + 16, y + 29, i + 1, step)
+        + text(x + 16, y + 72, 22, C.mould.title, esc(step.name), w - 28, `${bold} letter-spacing="-.5"`)
+        + rows[i].map((line, j) => text(x + 16, y + 98 + j * 23, 17.5, C.mould.text, esc(line), w - 28)).join('');
+    }).join('')
+    + footer.map((line, i) => text(left, next + 14 + i * 22, 15.5, C.soft, esc(line), w)).join(''));
 };
 
 const labels = (C, list, x, y, columns) => list.map((l, i) => {

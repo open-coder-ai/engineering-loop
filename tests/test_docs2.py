@@ -129,7 +129,7 @@ class WayIntoTheDefaultBranch(unittest.TestCase):
             text = read(path).lower()
             found += [path for phrase in (counted, way_in) if phrase in text]
         self.assertEqual(found, [])
-        for path in ("docs/assets/bigger-work.json", "docs/assets/overview.json"):
+        for path in ("README.md", "docs/assets/overview.json"):
             self.assertIn("steps are four", read(path).lower(), path)
 
     def test_the_reference_names_every_person_step_the_hook_sends_to_the_prompt_and_no_other(self):

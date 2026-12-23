@@ -19,13 +19,11 @@ You need Claude Code on Linux or Windows via WSL (native Windows: small tasks on
 
 ## What happens
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.png"><img src="docs/assets/small-task-wide.png" width="100%" alt="What happens. One small task. Five steps, two are yours. 1, Agents: A short brief. What changes, how it is tested, which files. 2, You: You approve it. Nothing is built before that. 3, Agents: Tests, then code. New tests must fail first. Then the code. 4, Agents: Review and check. By agents that did not write the code. 5, You: You merge. One pull request. The merge is yours."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.png"><img src="docs/assets/small-task-wide.png" width="100%" alt="What happens. One small task. Three steps. 1, You: You approve a short brief. What changes, how it is tested, which files. Nothing is built before that. 2, Agents: Agents build it. Tests first, then the code. Then agents that did not write it review and check it. 3, You: You merge. One pull request. The merge is yours."></picture>
 
-1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
-2. **You approve it** at an Allow prompt. Nothing is built before that. If it is wrong, deny it and say what to change.
-3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
-4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
-5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
+1. **You approve a short brief.** What will change, how it will be tested, which files. A second agent reads it critically. You approve it at an Allow prompt; nothing is built before that. If it is wrong, deny it and say what to change.
+2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the change. A verifier that did not build it checks each requirement.
+3. **You merge.** The pull request is on a `loop/<name>` branch, and the loop watches CI.
 
 ## What it asks of you
 
@@ -56,7 +54,7 @@ For an idea that needs several items, `idea-to-pr` asks its questions at the sta
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/bigger-work.png"><img src="docs/assets/bigger-work-wide.png" width="100%" alt="Bigger work. One idea. One plan. One pull request. 1, You: You answer. One setup message, then the intake's questions. 2, You: You approve the plan. Before it builds. The plan names every item. 3, Agents: Agents build it. Each item in a fresh session. A script checks it. 4, You: You merge. You open one pull request and merge it. Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's first push, open and merge the pull request."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/bigger-work.png"><img src="docs/assets/bigger-work-wide.png" width="100%" alt="Bigger work. One idea. One plan. One pull request. 1, You: You answer. Setup, then questions about your idea. 2, Agents: Agents plan it. Every item, in order. One agent seeks gaps. 3, You: You approve. The whole plan, before the building starts. 4, Agents: Agents build it. Each item in a fresh session. Scripts check. 5, You: You merge. One pull request for the whole idea. You also open it. It also waits for you when the run stops, and before a new project's first push. Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's first push, open and merge the pull request."></picture>
 
 <!-- video: how-it-works -->
 <p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.gif" width="100%" alt="How it works, in 40 seconds"></a></p>

@@ -485,19 +485,19 @@ def alt_of(name):
 
 
 SMALL_STEPS = [
-    ("A short brief", "What changes, how it is tested, which files.", False),
-    ("You approve it", "Nothing is built before that.", True),
-    ("Tests, then code", "New tests must fail first. Then the code.", False),
-    ("Review and check", "By agents that did not write the code.", False),
+    ("You approve a short brief", "What changes, how it is tested, which files. Nothing is built before that.", True),
+    ("Agents build it", "Tests first, then the code. Then agents that did not write it review and check it.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
 BIGGER_STEPS = [
-    ("You answer", "One setup message, then the intake's questions.", True),
-    ("You approve the plan", "Before it builds. The plan names every item.", True),
-    ("Agents build it", "Each item in a fresh session. A script checks it.", False),
-    ("You merge", "You open one pull request and merge it.", True),
+    ("You answer", "Setup, then questions about your idea.", True),
+    ("Agents plan it", "Every item, in order. One agent seeks gaps.", False),
+    ("You approve", "The whole plan, before the building starts.", True),
+    ("Agents build it", "Each item in a fresh session. Scripts check.", False),
+    ("You merge", "One pull request for the whole idea.", True),
 ]
-FOUR_STEPS = ("Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's "
+ALSO_WAITS = "It also waits for you when the run stops, and before a new project's first push."
+FOUR_STEPS =("Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's "
               "first push, open and merge the pull request.")
 
 
@@ -560,17 +560,22 @@ class StepFigures(unittest.TestCase):
             self.assertIn(f'{at}, {"You" if you else "Agents"}: {title}. {line}', alt)
         return figure, alt
 
-    def test_one_small_task_is_the_five_steps_of_the_list_under_it(self):
-        self.check("small-task", SMALL_STEPS, "What happens", "One small task. Five steps, two are yours.")
+    def test_one_small_task_is_the_three_steps_of_the_list_under_it_with_every_fact(self):
+        self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
         listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
-        self.assertEqual(re.findall(r"^(\d)\. \*\*", listed, re.M), ["1", "2", "3", "4", "5"])
-        self.assertEqual(sum(you for _, _, you in SMALL_STEPS), 2)
+        self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
+                         [("1", "You approve a short brief"), ("2", "Agents build it"), ("3", "You merge")])
+        for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
+                     "deny it and say what to change", "The new tests must fail first. Then they are locked",
+                     "A reviewer reads the change", "A verifier that did not build it checks each requirement",
+                     "`loop/<name>` branch", "the loop watches CI"):
+            self.assertIn(fact, listed)
 
-    def test_bigger_work_is_four_steps_and_names_the_persons_four(self):
+    def test_bigger_work_is_five_steps_and_its_alt_names_the_persons_four(self):
         figure, alt = self.check("bigger-work", BIGGER_STEPS, "Bigger work", "One idea. One plan. One pull request.")
-        self.assertEqual(figure["footer"], FOUR_STEPS)
-        self.assertEqual(" ".join(figure["footer_narrow"]), FOUR_STEPS)
-        self.assertIn(FOUR_STEPS, alt)
+        self.assertEqual(figure["footer"], ALSO_WAITS)
+        for said in ("You also open it.", ALSO_WAITS, FOUR_STEPS):
+            self.assertIn(said, alt)
 
     def test_the_mould_loads_nothing_from_outside(self):
         code = text_of("docs", "assets", "mould.mjs")

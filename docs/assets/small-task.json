@@ -1,18 +1,15 @@
 {
- "_": "Every word of the picture of one small task (small-task.png for phones, small-task-wide.png). mould.mjs draws it (node docs/assets/engineering-loop.mjs small-task) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. Its five steps are those of the README's list.",
+ "_": "Every word of the picture of one small task (small-task.png for phones, small-task-wide.png). mould.mjs draws it (node docs/assets/engineering-loop.mjs small-task) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. Its three steps are those of the README's list.",
  "layout": "cards-narrow",
  "width": 440,
  "eyebrow": "What happens",
  "headline": [
   [{"t": "One small task."}],
-  [{"t": "Five steps,", "accent": true}],
-  [{"t": "two are yours.", "accent": true}]
+  [{"t": "Three steps.", "accent": true}]
  ],
  "steps": [
-  {"name": "A short brief", "lines": ["What changes, how it", "is tested, which files."]},
-  {"name": "You approve it", "lines": ["Nothing is built", "before that."], "you": true},
-  {"name": "Tests, then code", "lines": ["New tests must fail", "first. Then the code."]},
-  {"name": "Review and check", "lines": ["By agents that did", "not write the code."]},
+  {"name": "You approve a short brief", "lines": ["What changes, how it is tested, which files.", "Nothing is built before that."], "you": true},
+  {"name": "Agents build it", "lines": ["Tests first, then the code. Then agents that", "did not write it review and check it."]},
   {"name": "You merge", "lines": ["One pull request.", "The merge is yours."], "you": true}
  ]
 }
