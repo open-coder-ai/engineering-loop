@@ -1,0 +1,21 @@
+{
+ "_": "Every word of the picture of one small task (small-task.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs small-task) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. It is narrow, so its words stay readable on a phone.",
+ "layout": "steps",
+ "width": 440,
+ "name": "Open Coder Engineering Loop",
+ "headline": [
+  [{"t": "One small task."}],
+  [{"t": "One "}, {"t": "pull request", "accent": true}, {"t": "."}]
+ ],
+ "steps": [
+  {"t": "Your request", "line": "one command, one sentence", "you": true},
+  {"t": "A short brief", "line": "what changes, how it is tested, which files"},
+  {"t": "You approve it", "line": "nothing is built before you allow it", "you": true},
+  {"t": "Tests first", "line": "they must fail, then they are locked"},
+  {"t": "Code", "line": "written to make those tests pass"},
+  {"t": "Review and check", "line": "fresh agents review and verify the change"},
+  {"t": "One pull request", "line": "on a new branch of your project"},
+  {"t": "You merge", "line": "only a person merges it", "you": true}
+ ],
+ "footer": "The gold steps are yours."
+}
