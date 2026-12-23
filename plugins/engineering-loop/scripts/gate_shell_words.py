@@ -1,11 +1,11 @@
 """Shell words: split a command line into words and read program names, subcommands and options."""
 import os
-import posixpath
 import re
 import shlex
 import gate_readings
 import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
+from gate_readings import drive_path
 
 
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
@@ -198,17 +198,6 @@ def option_pairs(options):
             if value is not None:
                 pairs.append((flag, value))
     return pairs
-
-
-def drive_path(value):
-    """Return a Git Bash drive path /c/x as C:/x on Windows; any other value, and any value elsewhere, unchanged.
-
-    A path from / with a . or .. part is folded as text first: /tmp/../d/x names the drive path /d/x."""
-    path = value
-    if os.name == "nt" and value.startswith("/") and {".", ".."} & set(value.split("/")):
-        path = posixpath.normpath(value) + ("/" if value.endswith("/") else "")
-    found = re.match(r"/([A-Za-z])(?:/(.*))?$", path, re.DOTALL) if os.name == "nt" else None
-    return f"{found.group(1).upper()}:/{found.group(2) or ''}" if found else value
 
 
 def git_folder(cwd, tokens):
