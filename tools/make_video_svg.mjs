@@ -31,13 +31,15 @@ const even = (said, w, size) => {
   return wrap(said, narrowest, size, 0.58);
 };
 
-// Terminal and prompt text: cut at a space where one is near, else in the middle of a long word; later rows indented.
+// Terminal and prompt text: cut after a space or a joint of a path or name (/ @ :), else mid-word; later rows indented.
 const cut = (said, w) => said.split('\n').flatMap((row) => {
   const most = Math.floor(0.93 * w / (17 * 0.603)), out = [];  // 0.603: a monospace letter, in font sizes
   let rest = row;
   while (rest.length > most) {
-    const space = rest.lastIndexOf(' ', most), at = space > most / 2 ? space : most;
-    out.push(rest.slice(0, at));
+    const joints = ['/', '@', ':'].map((c) => rest.lastIndexOf(c, most - 1) + 1);
+    const joint = Math.max(rest.lastIndexOf(' ', most), ...joints);
+    const at = joint > most / 3 ? joint : most;
+    out.push(rest.slice(0, at).trimEnd());
     rest = `  ${rest.slice(at).trimStart()}`;
   }
   return [...out, rest];
@@ -61,31 +63,36 @@ const flow = (C, F, s) => {
   const M = C.mould, n = s.flow.length, gap = 32, w = F.W - 2 * F.left;
   const one = F.narrow ? w : Math.floor((w - (n - 1) * gap) / n), tall = F.narrow ? 48 : 84;
   const node = (f, x, y) => {
-    const you = f.fill === 'you', rows = wrap(f.text, one - 16, 19, 0.6), top = y + tall / 2 + 7 - (rows.length - 1) * 12;
+    const you = f.fill === 'you', rows = wrap(f.text, one - 16, 19, 0.6);
+    const top = y + tall / 2 + 7 - (rows.length - 1) * 12, middle = `${bold} text-anchor="middle"`;
     return rect(x, y, one, tall, 13, you ? M.you_fill : M.card,
       ` filter="url(#shade)"${you ? ` stroke="${C.accent}" stroke-width="2"` : ''}`)
-      + lines(rows, x + Math.floor(one / 2), top, 24, 19, you ? M.you_ink : M.title, one - 8, `${bold} text-anchor="middle"`);
+      + lines(rows, x + Math.floor(one / 2), top, 24, 19, you ? M.you_ink : M.title, one - 8, middle);
   };
-  const arrow = (x, y) => `<path d="${F.narrow ? `M${x} ${y - 9}v17m-6 -6l6 6l6 -6` : `M${x - 9} ${y}h17m-6 -6l6 6l-6 6`}"`
-    + ` fill="none" stroke="${C.flow}" stroke-width="2"/>`;
-  return { h: F.narrow ? n * tall + (n - 1) * gap : tall, draw: (y) => s.flow.map((f, i) => (F.narrow
-    ? (i ? arrow(F.W / 2, y + i * (tall + gap) - gap / 2) : '') + node(f, F.left, y + i * (tall + gap))
-    : (i ? arrow(F.left + i * (one + gap) - gap / 2, y + tall / 2) : '') + node(f, F.left + i * (one + gap), y))).join('') };
+  // an arrow points right in a row and down in a stack
+  const head = (x, y) => (F.narrow ? `M${x} ${y - 9}v17m-6 -6l6 6l6 -6` : `M${x - 9} ${y}h17m-6 -6l6 6l-6 6`);
+  const arrow = (x, y) => `<path d="${head(x, y)}" fill="none" stroke="${C.flow}" stroke-width="2"/>`;
+  const placed = (f, i, y) => {
+    const down = y + i * (tall + gap), along = F.left + i * (one + gap);
+    if (F.narrow) return (i ? arrow(F.W / 2, down - gap / 2) : '') + node(f, F.left, down);
+    return (i ? arrow(along - gap / 2, y + tall / 2) : '') + node(f, along, y);
+  };
+  return { h: F.narrow ? n * tall + (n - 1) * gap : tall, draw: (y) => s.flow.map((f, i) => placed(f, i, y)).join('') };
 };
 
 const terminal = (C, F, s) => {
-  const w = F.W - 2 * F.left, inner = w - 28, x = F.left + 14;
+  const w = F.W - 2 * F.left, pad = F.narrow ? 10 : 14, inner = w - 2 * pad, x = F.left + pad;
   const rows = s.lines.flatMap((l) => [
     ...cut(`$ ${l.cmd}`, inner).map((row) => ({ row, fill: C.ink })),
     ...(l.out ? cut(l.out, inner).map((row) => ({ row, fill: C.soft })) : [])]);
   const box = 52 + rows.length * 23 + 6, title = wrap(s.title, w - 82, 14, 0.6), note = wrap(s.note, w, 17);
   const bar = 16 + title.length * 18, h = box + bar - 34 + 12 + note.length * 23;
+  const painted = (row) => (row.startsWith('$ ') ? `<tspan fill="${C.ok}">$</tspan>${esc(row.slice(1))}` : esc(row));
   return { h, draw: (y) => rect(F.left, y, w, box + bar - 34, 13, C.deep, ` stroke="${C.edge}" stroke-width="2"`)
     + [0, 1, 2].map((i) => `<circle cx="${x + 5 + i * 17}" cy="${y + 17}" r="5" fill="${C.muted}"/>`).join('')
     + lines(title, x + 56, y + 22, 18, 14, C.soft, w - 82, label)
     + `<path d="M${F.left} ${y + bar}h${w}" stroke="${C.edge}" stroke-width="2"/>`
-    + rows.map((r, i) => text(x, y + bar + 26 + i * 23, 17, r.fill,
-      r.row.startsWith('$ ') ? `<tspan fill="${C.ok}">$</tspan>${esc(r.row.slice(1))}` : esc(r.row), inner, mono)).join('')
+    + rows.map((r, i) => text(x, y + bar + 26 + i * 23, 17, r.fill, painted(r.row), inner, mono)).join('')
     + lines(note, F.left, y + box + bar - 34 + 28, 23, 17, C.mould.lede, w) };
 };
 
@@ -125,10 +132,12 @@ const title = (C, F, s) => {
     const own = row.split(' '), plain = Math.max(0, Math.min(own.length, first - seen));
     seen += own.length;
     const gold = own.slice(plain).join(' ');
-    return esc(own.slice(0, plain).join(' ')) + (gold ? `<tspan fill="${C.accent}">${plain ? ' ' : ''}${esc(gold)}</tspan>` : '');
+    const tail = gold ? `<tspan fill="${C.accent}">${plain ? ' ' : ''}${esc(gold)}</tspan>` : '';
+    return esc(own.slice(0, plain).join(' ')) + tail;
   });
+  const look = `${bold} xml:space="preserve"`;
   return { h: rows.length * step + 8 + sub.length * 26, draw: (y) =>
-    painted.map((row, i) => text(F.left, y + size + i * step, size, C.ink, row, w, `${bold} xml:space="preserve"`)).join('')
+    painted.map((row, i) => text(F.left, y + size + i * step, size, C.ink, row, w, look)).join('')
     + lines(sub, F.left, y + rows.length * step + 28, 26, 19, C.mould.lede, w) };
 };
 
@@ -151,6 +160,7 @@ const still = (C, F, scenes) => {
 const styles = (scenes) => {
   const total = scenes.reduce((sum, s) => sum + s.seconds, 0) + LINGER + FADE;
   const p = (t) => `${+(100 * t / total).toFixed(3)}%`;
+  const clock = `${+total.toFixed(2)}s linear infinite`;
   let start = 0;
   const each = scenes.map((s, i) => {
     const end = start + s.seconds + (i === scenes.length - 1 ? LINGER : 0);
@@ -158,10 +168,10 @@ const styles = (scenes) => {
       ? `0%,${p(end - FADE)}{opacity:1}${p(end)},${p(total - FADE)}{opacity:0}100%{opacity:1}`
       : `0%,${p(start)}{opacity:0}${p(start + FADE)},${p(end - FADE)}{opacity:1}${p(end)},100%{opacity:0}`;
     start = end;
-    return `.s${i}{animation:k${i} ${+total.toFixed(2)}s linear infinite}@keyframes k${i}{${frames}}`;
+    return `.s${i}{animation:k${i} ${clock}}@keyframes k${i}{${frames}}`;
   }).join('');
-  return `<style>.sc{opacity:0}.s0{opacity:1}.still{display:none}${each}.bar{animation:bar ${+total.toFixed(2)}s linear infinite}`
-    + '@keyframes bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}'
+  return `<style>.sc{opacity:0}.s0{opacity:1}.still{display:none}${each}`
+    + `.bar{animation:bar ${clock}}@keyframes bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}`
     + '@media (prefers-reduced-motion:reduce){.sc,.bar{display:none}.still{display:inline}}</style>';
 };
 
@@ -177,8 +187,11 @@ export function movingSvg(scenes, C, narrow) {
   const list = still(C, F, scenes);
   // words stay 70 above the lower edge, clear of the sunrise
   const H = Math.max(list.bottom, ...made.map((m) => (m.head ? m.head.below : 80) + m.body.h)) + 70;
-  const groups = made.map((m, i) => `<g class="sc s${i}" data-seconds="${scenes[i].seconds}">${brow(C, F, m.eyebrow)}`
-    + `${m.head ? m.head.drawn + m.body.draw(m.head.below) : m.body.draw(Math.round((H - 14 - m.body.h) / 2))}</g>`).join('');
+  // a scene with no headline is the title card: it stands in the middle
+  const middle = (body) => Math.round((H - 14 - body.h) / 2);
+  const drawn = (m) => (m.head ? m.head.drawn + m.body.draw(m.head.below) : m.body.draw(middle(m.body)));
+  const groups = made.map((m, i) =>
+    `<g class="sc s${i}" data-seconds="${scenes[i].seconds}">${brow(C, F, m.eyebrow)}${drawn(m)}</g>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${F.W}" height="${H}" viewBox="0 0 ${F.W} ${H}" `
     + `font-family="${SANS}">${ground(C, F.W, H)}${groups}<g class="still">${list.drawn}</g>`
     + `${rect(0, H - 3, F.W, 3, 0, C.flow, ' class="bar"')}</svg>`;

@@ -3,7 +3,7 @@
 You need `git` with your name and email set, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
 pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
 
-<p><a href="videos/install.mp4"><img src="videos/install.svg" width="100%" alt="Install and set up"></a></p>
+<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. One command makes both repos. Ready. Start with one idea."></picture>
 
 **1. Install, in Claude Code (two lines):**
 
@@ -40,7 +40,7 @@ To try the loop first without touching any repo of yours, run `/engineering-loop
 
 The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
 
-<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.svg" width="100%" alt="Start a project"></a></p>
+<picture><source media="(max-width: 600px)" srcset="videos/start-a-project-narrow.svg"><img src="videos/start-a-project.svg" width="100%" alt="Start a project. You type one idea. You answer its questions. It writes the plan as a folder. One Allow approves it."></picture>
 
 **2. Start, in the folder of your project (or an empty one):**
 

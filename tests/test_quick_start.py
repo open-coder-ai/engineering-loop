@@ -247,8 +247,8 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
 
     def test_the_video_slot_is_one_marked_comment_and_the_pictures_are_small(self):
         self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
-        self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
-                         "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
+        slot = self.TEXT.split("<!-- video: how-it-works -->\n", 1)[1].splitlines()[0]
+        self.assertIn('<img src="docs/videos/how-it-works.svg"', slot, "the video exists: show it in the slot")
         for name in ("hero.svg", "hero-narrow.svg", "small-task-wide.svg", "small-task.svg", "bigger-work-wide.svg",
                      "bigger-work.svg", "skills-and-agents.svg"):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
