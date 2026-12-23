@@ -8,6 +8,7 @@ import functools
 import subprocess
 import sys
 
+RUN = subprocess.run  # as imported: the gate swaps subprocess.run for its own while its hook runs
 SUSPENDED = 0x4  # CREATE_SUSPENDED: the program starts no child before it is in the job
 GRACE = 2  # seconds the pipes are waited for after the end; a process that still holds them is left, not waited for
 FAILED = (OSError, AttributeError, TypeError, ValueError)
@@ -123,5 +124,8 @@ def bounded(runner):
 
 
 def run_ended(*popenargs, **kwargs):
-    """subprocess.run with a timeout that holds on Windows too."""
-    return ended(subprocess.run, *popenargs, **kwargs)
+    """subprocess.run with a timeout that holds on Windows too. Under the gate's runner the call is left to it: it holds
+    the hook's clock and ends the tree itself."""
+    if subprocess.run is not RUN:
+        return subprocess.run(*popenargs, **kwargs)
+    return ended(RUN, *popenargs, **kwargs)

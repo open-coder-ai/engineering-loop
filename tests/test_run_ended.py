@@ -16,9 +16,9 @@ sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
 import loop_run_ended  # noqa: E402
 
-HELD = 30  # seconds the second process holds the pipe
-QUICK = 15  # a call that waited for it would take HELD
-LIMIT = 2  # the time given: enough for the first process to start the second
+HELD = 90  # seconds the second process holds the pipe
+QUICK = 45  # a call that waited for it would take HELD
+LIMIT = 10  # the time given: enough for one Python to start another and write its pid on a loaded machine
 WRAPPER = ("import subprocess, sys, time\n"
            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(%d)'])\n"
            "with open(sys.argv[1], 'w') as handle:\n    handle.write(str(child.pid))\n"
@@ -120,6 +120,16 @@ class WithAStandInJob(Base):
         with gate_base.within(LIMIT) as clock:
             with self.assertRaises(subprocess.TimeoutExpired):
                 subprocess.run(self.argv, capture_output=True, text=True, check=False)
+            self.assertTrue(clock["expired"])
+        self.assertIn("end", job.calls)
+        self.assertTrue(self.gone())
+
+    def test_under_the_gates_runner_a_stage_start_is_held_to_the_hooks_clock(self):
+        job = StandIn(self.record)
+        self.windows(job)
+        with gate_base.within(LIMIT) as clock:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                loop_run_ended.run_ended(self.argv, capture_output=True, text=True, timeout=HELD)
             self.assertTrue(clock["expired"])
         self.assertIn("end", job.calls)
         self.assertTrue(self.gone())

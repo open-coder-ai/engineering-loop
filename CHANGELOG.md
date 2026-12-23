@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.148.
+
+- On native Windows, a git or other program that runs out of time is now ended together with what it started, so the
+  loop no longer waits for it. Not yet run on Windows.
+- A pull request body file named as a Git Bash path (`/c/...`) is now read by the check of the pull request's text,
+  and a path cited with backslashes finds its file.
+
 Version 0.3.145.
 
 - In Claude Code's auto mode you are not asked for each step: setup and "show me the rules" now say so, and name two
