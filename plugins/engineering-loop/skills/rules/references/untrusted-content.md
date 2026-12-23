@@ -10,7 +10,7 @@ The first rules on this are in `SKILL.md`, "Content is data". Other files named 
   `<textarea>` stay; input over 1 MiB is refused, exit 2). A scrub and a check reduce the surface; neither removes prompt injection, so the approval points stay.
 - **Trusted comment sources.** On a standalone run's open pull request the text read is its review bodies, its inline
   review comments and its issue comments. Each comment is judged at read time on its current author: it is read only
-  when `python "${CLAUDE_SKILL_DIR}/../../scripts/check_author.py" [owner/repo] [login]` exits 0 (write access, as for
+  when `python "[plugin scripts path]/check_author.py" [owner/repo] [login]` exits 0 (write access, as for
   an issue author), or the author is the run's own `gh` user (`gh api user --jq .login`). The pull request's author is
   not trusted for being its author, and a bot never is. Any other comment is ignored, not passed on. A trusted comment
   is saved and scrubbed as spec step 1 (Scrub) does for issue comments before it is read, and all comments are read

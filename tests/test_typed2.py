@@ -74,7 +74,8 @@ class TheScan(unittest.TestCase):
             self.assertEqual(terminal_sentences(text_of(name)), [], name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
-        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md", "rules/references/*.md")
+        patterns = ("*/SKILL.md", "rules/*.md", "rules/references/*.md")
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in patterns
                        for path in glob.glob(os.path.join(SKILLS, pattern)))
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
@@ -142,8 +143,8 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
 
     def test_the_snapshot_command_the_skill_prints_is_the_step_the_hook_reads(self):
         text = text_of("rules/folder-mode.md")
-        shown = re.search(r"Run `(python \"\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/folder_backend\.py\"[^`]*)`", text)
-        line = shown.group(1).replace("${CLAUDE_SKILL_DIR}", "/p/skills/rules").replace("[state folder]", "/s").replace(
+        shown = re.search(r"Run `(python \"\[plugin scripts path\]/folder_backend\.py\"[^`]*)`", text)
+        line = shown.group(1).replace("[plugin scripts path]", "/p/scripts").replace("[state folder]", "/s").replace(
             "[project folder]", "/r")
         step = person_step.step_of(shlex.split(line))
         self.assertEqual(step[0], "folder_backend.py")
