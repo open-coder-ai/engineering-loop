@@ -1,6 +1,7 @@
 test_check6_write
 test_docs2
 test_figure
+test_gh_fallback
 test_git_routing
 test_onboard
 test_onboard_all_or_nothing

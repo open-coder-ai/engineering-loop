@@ -1,5 +1,6 @@
 test_docs2
 test_figure
+test_gh_fallback
 test_git_routing
 test_onboard_fix
 test_skill_commands

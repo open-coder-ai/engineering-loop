@@ -1,6 +1,7 @@
 test_docs2
 test_dry_run_walk
 test_figure
+test_gh_fallback
 test_git_routing
 test_onboard_es3
 test_onboard_fix

@@ -3,6 +3,7 @@ import gate_commands
 import gate_gitargs
 import gate_launchers
 import gate_options
+import gate_programtext
 import gate_push
 import gate_script_words
 import gate_sed
@@ -65,9 +66,14 @@ class JudgeCoreSimple:
         inner += [finding for line in lines if depth < SCRIPT_DEPTH
                   for finding in self.run(line, folder, depth + 1, hops)]
         listed = program == "for" and gate_sed.READ_LOOP.fullmatch(source)  # its files are only read
-        silent = words is None or listed or not self.feeds and gate_trust.reads_only(program, words, git_word) \
+        awk = gate_programtext.kind(program) == "awk" and words is not None
+        silent = words is None or listed or not self.feeds and (
+            gate_trust.reads_only(program, words, git_word) or awk and gate_programtext.awk_reads(words, source)) \
             and not (program == "sed" and gate_sed.unread_operand(words, source))
         reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
+        if awk and not silent and any(gate_trust.PLUGIN_ROOT in word and gate_programtext.awk_sends(word)
+                                      for word in words):  # a program that writes, with the plugin's path in it
+            reach += gate_trust.plugin_refusal([gate_trust.PLUGIN_ROOT], folder, program)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     @staticmethod

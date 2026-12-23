@@ -50,6 +50,7 @@ test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
 test_gate_unread_round1
+test_gh_fallback
 test_gh_helper
 test_git_kept
 test_git_routing
