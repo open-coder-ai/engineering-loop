@@ -1,6 +1,6 @@
 # Step 4: judge and finish
 
-1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and read its exit and its record as steps 1
+1. Run `python "[plugin scripts path]/project_step.py" finish` and read its exit and its record as steps 1
    to 3 of the idea-to-pr skill's `finish` section say (its step 4 is the sub-agent below). For a split `finish` also closes the split at that head: no feature
    runs after it until the person reopens it (`project_step.py reopen`, run at the permission prompt). `finish` refuses (exit 1, the open row named in `stopped`) and closes nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
    After it exits 0 or 1, dispatch one sub-agent with a fresh context:
@@ -17,7 +17,7 @@
    production repo on the project branch and `project-mode.md`. It judges each row the record leaves to the final
    session's verifier agent from the code and the tests (pass, fail or cannot tell, each with a reason) and writes
    them in the record. Commit the judged record in the specs repo, by file, then run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" check [project folder]` (layout 1; a split: its folder)
+   `python "[plugin scripts path]/project_verify.py" check [project folder]` (layout 1; a split: its folder)
    and fix what it refuses.
 4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of the finish report (4.1) for them to run. For a split, the person's steps only, never yours
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]

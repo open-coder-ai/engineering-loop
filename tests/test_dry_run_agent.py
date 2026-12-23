@@ -803,7 +803,7 @@ class LeadArgv(unittest.TestCase):
                      "references/stops.md"):
             with open(os.path.join(folder, name), encoding="utf-8") as handle:
                 text += " " + " ".join(handle.read().split())
-        named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        named = set(re.findall(r'(?:\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts|\[plugin scripts path\])/(\w+)\.py" ([\w-]+)', text))
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["claude"]

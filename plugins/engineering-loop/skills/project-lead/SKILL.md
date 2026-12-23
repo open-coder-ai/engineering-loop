@@ -45,8 +45,8 @@ Input: $ARGUMENTS
 
 After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
 
-Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it. Commands in the files under
-`references/` start at this skill's folder, as the commands here do.
+Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
 
 Layout 2 (a project folder with a `.layout` file) is what this skill leads: a split `[project]/[split]` holding one
 folder per feature, each run by its name. A layout-1 folder (`[project]/project/`, items `W00N`) is led the same way:
