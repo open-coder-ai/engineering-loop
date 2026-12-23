@@ -64,11 +64,13 @@ background command instead (with --split [split] as the lead skill says).
 
 ## `finish`
 Read `references/finish.md` first. It starts no session, opens nothing and merges nothing.
+Its command: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish`.
 
 ## Amend
 Read `references/amend.md` first. It starts no session and merges nothing. Inside it: before its step 4 adds a
 feature, read `references/repository-features.md`; before its step 5, read `references/check.md`; before its step 6,
 read `references/approval.md`.
+Its step 3 command: `python [plugin scripts path]/project_run.py amend --split [split] --repo [production repo]`.
 
 ## Intake
 Before anything else, run `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" remotes` from the production repo. A project run
@@ -120,5 +122,17 @@ the templates'. Ask in batches, one recommendation with every question; an answe
    number, rule or decision.
 6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its features; with a design, one
    per screen, tied to the features that build it.
-7. **Repository, then features**, 8. **Preflight**, 9. **Check**, 10. **Approval, at two levels** and 11. **Lead the
-   project**: each in the file its row above names.
+
+Steps 7 to 11: Read the step's file (table above) first. These are its commands.
+
+7. **Repository, then features.** `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [specs repo]/[project]/[split]`, then for
+   each feature `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`.
+8. **Preflight.** No command: the rest of `preflight.md`.
+9. **Check.** `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [specs repo]/[project]/[split]`, then
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [specs repo]/[project]/[split]` and
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [specs repo]/[project]/[split]`, then the reviewers
+   `engineering-loop:backlog-challenger-agent`, `engineering-loop:design-reviewer-agent` and
+   `engineering-loop:runs-on-reviewer-agent`, each as the step's file says.
+10. **Approval, at two levels.** `python [plugin scripts path]/check_backlog.py approve [specs repo]/[project]/[split] --features [a,b] --by [name]`.
+11. **Lead the project.** `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [specs repo]/[project]/[split]`, then
+    `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [specs repo]/[project]/[split]`, then `engineering-loop:project-lead`.
