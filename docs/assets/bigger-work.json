@@ -1,0 +1,23 @@
+{
+ "_": "Every word of the picture of bigger work (bigger-work.png for phones, bigger-work-wide.png). mould.mjs draws it (node docs/assets/engineering-loop.mjs bigger-work) with the colours of palette.json; overview.json and project-loop.json hold the detail.",
+ "layout": "cards-narrow",
+ "width": 440,
+ "eyebrow": "Bigger work",
+ "headline": [
+  [{"t": "One idea. One plan."}],
+  [{"t": "One pull request.", "accent": true}]
+ ],
+ "steps": [
+  {"name": "You answer", "lines": ["One setup message, then", "the intake's questions."], "you": true},
+  {"name": "You approve the plan", "lines": ["Before it builds. The plan", "names every item."], "you": true},
+  {"name": "Agents build it", "lines": ["Each item in a fresh", "session. A script checks it."]},
+  {"name": "You merge", "lines": ["You open one pull request", "and merge it."], "you": true}
+ ],
+ "footer": "Your steps are four: approve the plan, lift a park (let a stopped item go on), Allow a new project's first push, open and merge the pull request.",
+ "footer_narrow": [
+  "Your steps are four: approve the plan,",
+  "lift a park (let a stopped item go on),",
+  "Allow a new project's first push,",
+  "open and merge the pull request."
+ ]
+}

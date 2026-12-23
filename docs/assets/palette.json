@@ -16,6 +16,22 @@
   "unsure": "#C9C5FF",
   "on_accent": "#0B1220",
   "edge": "#2C3A57",
+  "mould": {
+    "card": "#FFFFFF",
+    "title": "#0D1626",
+    "text": "#33415C",
+    "quiet": "#475777",
+    "quiet_fill": "#EEF2FA",
+    "you_ink": "#714300",
+    "you_fill": "#FFF1D4",
+    "get_ink": "#1E654B",
+    "get_fill": "#E6F5EE",
+    "code_ink": "#2B4A80",
+    "lede": "#E3EBFF",
+    "tag": "#1D2944",
+    "tag_you": "#3A2D17",
+    "shade": "#000817"
+  },
   "band": "#101C40",
   "fill": {
     "you": "#1D2944",
