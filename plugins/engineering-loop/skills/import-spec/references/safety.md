@@ -1,6 +1,4 @@
-# import-spec: the safety rules the scripts hold (1 to 10)
-
-Rules 11 to 14 stand in `SKILL.md`; the numbers are the ones other steps cite.
+# import-spec: what the scripts refuse, and why `source` or `publish` stopped
 
 In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
 
@@ -32,3 +30,8 @@ In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
    `kind: project`) and one `[feature]/feature.md` per feature (layout 2).
 10. **Layout 2 names.** `publish` refuses a split name or feature name that fails the layout's grammar or is reserved,
     a feature name already used elsewhere in the project, and a single split.
+
+13. **Cleaned text.** In code: `publish` refuses a staged file with a control character (bidi, zero-width, soft hyphen, variation, tag and byte order mark characters too), a
+    comment line that is not, whole, a line of the file's own template (a feature file: its one item comment, whose title is plain text of 200 characters at most, no `<` or `>`), a template token left in, or a table row whose cell count differs from its header, and it runs
+    `check_backlog.py check` on the staged files and refuses any finding it makes (the safety checks only; it passes a draft with
+    `[to fill in]` marks, and the format, the 6-Must limit among it, is the backlog challenger's to read at intake).
