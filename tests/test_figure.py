@@ -174,6 +174,7 @@ LIBRARIES = (
     "project_guard_blocks.py",
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
     "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_values.py",
+    "gate_values_line.py", "gate_values_run.py",
     "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",

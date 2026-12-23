@@ -38,7 +38,7 @@ from person_step_script import (  # noqa: F401
     script_call,
     script_word,
 )
-from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
+from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, refusal, signal_phrase, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config",),
@@ -240,15 +240,3 @@ def use_grant(script, words, folder=None, now=None, environ=None):
     except OSError as error:
         return f"the grant could not be marked used ({error})"
     return expired(record.get("granted_at"), now)  # the waits above give a grant no longer life
-
-
-def signal_phrase(signal):
-    """Return how a refusal says what showed an agent's shell: a marker is set, or a phrase (process_ancestry)."""
-    return signal if " " in signal.strip() else f"{signal} is set"
-
-
-def refusal(word, signal, why):
-    """Return the refusal a step prints in an agent's shell without a usable grant."""
-    return (f"{word} is for a person's own terminal, or the app's permission prompt; this shell is an agent's "
-            f"({signal_phrase(signal)}) and {why}. Run the step with the agent's Bash tool and choose Allow at the "
-            "prompt, or run it yourself in your own terminal")

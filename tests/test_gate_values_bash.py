@@ -98,7 +98,7 @@ class AgainstBash(unittest.TestCase):
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(STAND_IN)
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
 
     def ran(self, text):
         """Return how often bash ran each stand-in with each list of words."""

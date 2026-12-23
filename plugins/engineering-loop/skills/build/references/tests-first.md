@@ -33,10 +33,10 @@
      locked path whose hash differs from the last committed lock unless the lock's change list records a reason and an
      approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
      corrected files (`python "[plugin scripts path]/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
-     then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+     then `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`.
      Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
-     removed only with `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
+     removed only with `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
      --approved-by [approver]`, and recorded. A
      changed lock makes any verification record stale; when a changed locked test needs a person at merge is in the
      rules, rule 1.

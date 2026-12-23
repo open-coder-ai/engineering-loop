@@ -4,6 +4,6 @@
    and recorded the red runs, record them and lock the record:
    `python "[plugin scripts path]/check_tests_locked.py" record --manifest
    [spec-folder]/.run/handoff/T[nn]/handover.json`, then
-   `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+   `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
    [spec-folder]/.run/handoff/T[nn]/handover.json`.
 4. **Code.** Start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
