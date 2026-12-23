@@ -1,6 +1,8 @@
 """The loop gate's errors and the hook's clock."""
 import contextlib
 import io
+import os
+import re
 import time
 
 
@@ -16,7 +18,33 @@ class DryRun(str):
     """A refusal that comes from a dry run's containment, so the hook can say the dry run refused it."""
 
 
-CLOCK = {"deadline": None, "expired": False}
+CLOCK = {"deadline": None, "expired": False, "late": None}  # late: the question that ran into its own limit
+
+
+def asked(command):
+    """Name a question by its program and verb only (gh: the group and verb), never an argument that could hold a
+    secret."""
+    if isinstance(command, str) or not command:
+        return "a shell command"
+    program = re.sub(r"(?i)\.(exe|cmd|bat)$", "", os.path.basename(str(command[0]).replace("\\", "/")))
+    words, rest = [], iter(str(word) for word in command[1:])
+    for word in rest if program in ("git", "gh") else ():
+        if word in ("-C", "-c"):
+            next(rest, None)
+        elif not word.startswith("-"):
+            if not re.fullmatch(r"[a-z][a-z-]*", word):
+                break
+            words.append(word)
+            if len(words) == (2 if program == "gh" else 1):
+                break
+    return " ".join([program, *words])
+
+
+def ran_late(command, limit):
+    """Keep the first question that ran into its own limit while the hook still had time, for the refusal's words."""
+    deadline = CLOCK["deadline"]
+    if CLOCK["late"] is None and limit and deadline is not None and time.monotonic() < deadline:
+        CLOCK["late"] = f"{asked(command)}, {round(limit, 1):g} s"
 
 
 SPENT = {}  # what the hook's seconds went on, by phase name: [seconds, calls]; "git" counts the processes it started

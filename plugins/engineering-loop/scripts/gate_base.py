@@ -10,7 +10,7 @@ import loop_paths
 import loop_run_ended
 from gate_base_clock import (  # noqa: F401
     CannotCheck, OutOfTime, DryRun, CLOCK, SPENT, check_clock, CHECK_EVERY, WORK, tick, TickingText, phase, spent_in,
-    spent_line,
+    spent_line, ran_late,
 )
 from gate_base_consts import (  # noqa: F401
     LOOP_FILE, UNREAD_REF, BUILT, ENV_SET, COMMAND_ENV, UNPARSED, STDIN_PUSH, STDIN_CONFIG, STDIN_GIT, POSITIONAL,
@@ -76,7 +76,7 @@ SECRET_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_
 
 def run_in_time(*args, **kwargs):
     """Run a process as subprocess.run does, but never past the hook's deadline; a spent clock stops the call."""
-    deadline = CLOCK["deadline"]
+    deadline, limit = CLOCK["deadline"], kwargs.get("timeout")
     if deadline is not None:
         left = deadline - time.monotonic()
         if left <= 0:
@@ -93,6 +93,7 @@ def run_in_time(*args, **kwargs):
             with phase("private git folder and lock"), loop_paths.within_deadline(kwargs.get("timeout") or 3600):
                 argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
         except subprocess.TimeoutExpired:
+            ran_late(command, limit)
             CLOCK["expired"] = True
             raise
         end = loop_paths.ender(made)
@@ -103,6 +104,7 @@ def run_in_time(*args, **kwargs):
     except BaseException as error:
         end(False)
         if isinstance(error, subprocess.TimeoutExpired):
+            ran_late(command, limit)
             CLOCK["expired"] = True
         raise
     end(True)
@@ -119,7 +121,7 @@ class within:
     def __enter__(self):
         """Start the clock and put the bounded runner in place of subprocess.run."""
         self.before = subprocess.run
-        CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False)
+        CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False, late=None)
         SPENT.clear()
         loop_paths.DEADLINE.append(CLOCK["deadline"])  # the lock waits and snapshots of the questions count too
         loop_paths.ON_EXPIRY.append(self.mark)
@@ -138,7 +140,7 @@ class within:
         subprocess.run = self.before
         loop_paths.ON_EXPIRY.remove(self.mark)
         loop_paths.DEADLINE.pop()
-        CLOCK.update(deadline=None, expired=False)
+        CLOCK.update(deadline=None, expired=False, late=None)
 
 
 def loop_branch(repo):
