@@ -2,6 +2,5 @@
  "_": "The picture of bigger work for a wide screen (bigger-work-wide.png). Its words are those of bigger-work.json; this file only sets the size. node docs/assets/engineering-loop.mjs bigger-work-wide",
  "layout": "cards",
  "words": "bigger-work",
- "width": 1280,
- "height": 468
+ "width": 880
 }

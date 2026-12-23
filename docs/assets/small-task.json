@@ -1,7 +1,7 @@
 {
  "_": "Every word of the picture of one small task (small-task.png for phones, small-task-wide.png). mould.mjs draws it (node docs/assets/engineering-loop.mjs small-task) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. Its three steps are those of the README's list.",
  "layout": "cards-narrow",
- "width": 440,
+ "width": 390,
  "eyebrow": "What happens",
  "headline": [
   [{"t": "One small task."}],

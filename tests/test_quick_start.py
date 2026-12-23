@@ -207,14 +207,14 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertLess(self.text_lines(self.TEXT), 40)
         self.assertLessEqual(len(self.TEXT.splitlines()), 90)
         def picture(narrow, wide):
-            return f'<picture><source media="(max-width: 600px)" srcset="docs/assets/{narrow}.png"><img src="docs/assets/{wide}.png"'
+            return f'<picture><source media="(max-width: 600px)" srcset="docs/assets/{narrow}.svg"><img src="docs/assets/{wide}.svg"'
 
         self.assertTrue(self.TEXT.splitlines()[0].startswith(picture("hero-narrow", "hero")))
         self.assertEqual(self.TEXT.splitlines()[2], "# Open Coder Engineering Loop")
         self.assertTrue(section(self.TEXT, "What happens").lstrip().startswith(picture("small-task", "small-task-wide")))
         self.assertIn("\n" + picture("bigger-work", "bigger-work-wide"), section(self.TEXT, "Bigger work"))
         self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
-                         ["docs/assets/hero.png", "docs/assets/small-task-wide.png", "docs/assets/bigger-work-wide.png",
+                         ["docs/assets/hero.svg", "docs/assets/small-task-wide.svg", "docs/assets/bigger-work-wide.svg",
                           "docs/videos/how-it-works.gif"])
         self.assertIn("/engineering-loop:run make slugify join words with hyphens",
                       commands(section(self.TEXT, "Quick start")))
@@ -249,8 +249,8 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
                          "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
-        for name in ("hero.png", "hero-narrow.png", "small-task-wide.png", "small-task.png", "bigger-work-wide.png",
-                     "bigger-work.png", "skills-and-agents.png"):
+        for name in ("hero.svg", "hero-narrow.svg", "small-task-wide.svg", "small-task.svg", "bigger-work-wide.svg",
+                     "bigger-work.svg", "skills-and-agents.png"):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
 
 

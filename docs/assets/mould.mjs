@@ -1,24 +1,30 @@
 // The README's pictures from one mould: the covers' night sky, mark, type and white cards. engineering-loop.mjs calls
-// these with a figure's JSON and palette.json (the cards' colours are its "mould"). A wide form ("cover", "cards") and a narrow one for phones
-// ("cover-narrow", "cards-narrow") share their words. Every text carries the width it may use (data-w), and the page
-// throws when a text is wider or leaves the picture. Nothing is loaded from outside.
+// these with a figure's JSON and palette.json (the cards' colours are its "mould") and writes the <svg> as it is: real
+// text, one unit a pixel in GitHub's column. A wide form ("cover", "cards") and a narrow one for phones
+// ("cover-narrow", "cards-narrow") share their words. Every text carries the width of its box (data-w), and the page
+// throws when a text leaves less than 6 % of it spare, is shown too small or leaves the picture. Nothing is loaded
+// from outside.
 export const SANS = 'Arial,Helvetica Neue,Helvetica,sans-serif';
 export const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,DejaVu Sans Mono,monospace';
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const STARS = [[4, 12], [9, 28], [13, 5], [19, 21], [26, 9], [31, 30], [38, 3], [44, 17], [53, 7], [58, 25], [64, 10], [71, 32], [76, 4],
   [82, 20], [89, 7], [95, 27], [2, 49], [48, 41], [56, 54], [61, 45], [97, 50], [52, 70], [1, 73], [98, 70]];
 
+// GitHub's column shows a picture at most 838 px wide. There, or at its own width when that is less, a label is at
+// least 13 px and every other word at least 15 px; no box is filled beyond 94 %.
 const CHECK = `(() => {
   const { width: W, height: H } = document.querySelector('svg').viewBox.baseVal, bad = [], rim = H - 42;
+  const shown = Math.min(838, W) / W;
   document.querySelectorAll('rect[filter]').forEach((r) => {
     const b = r.getBBox();
     if (b.y + b.height > rim - 8) bad.push('a card reaches the sunrise: ' + Math.round(b.y + b.height) + '>' + (rim - 8));
   });
   document.querySelectorAll('text').forEach((t) => {
-    const b = t.getBBox(), wide = t.getComputedTextLength();
-    if (b.y + b.height > rim - 30) bad.push('text reaches the sunrise: ' + t.textContent);
+    const b = t.getBBox(), wide = t.getComputedTextLength(), least = t.classList.contains('label') ? 13 : 15;
+    if (+t.getAttribute('font-size') * shown < least) bad.push('text under ' + least + ' px: ' + t.textContent);
+    if (b.y + b.height > rim - 24) bad.push('text reaches the sunrise: ' + t.textContent);
     if (!t.dataset.w) bad.push('no width given: ' + t.textContent);
-    else if (wide > +t.dataset.w + 0.5) bad.push('text wider than its box: ' + t.textContent + ' ' + Math.round(wide) + '>' + t.dataset.w);
+    else if (wide > 0.94 * t.dataset.w) bad.push('text wider than its box: ' + t.textContent + ' ' + Math.round(wide) + '>' + Math.round(0.94 * t.dataset.w));
     if (b.x < 0 || b.x + b.width > W) bad.push('text outside the picture: ' + t.textContent);
   });
   if (bad.length) throw new Error(bad.join('; '));
@@ -28,6 +34,7 @@ const text = (x, y, size, fill, s, w, extra = '', family = SANS) =>
   `<text x="${x}" y="${y}" font-family="${family}" font-size="${size}" fill="${fill}" data-w="${w}"${extra}>${s}</text>`;
 const bold = ' font-weight="700"';
 const middle = ' font-weight="700" text-anchor="middle"';
+const label = ' class="label"';
 const rect = (x, y, w, h, rx, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${extra}/>`;
 
 // The sky, the stars and the sunrise over the rim of the earth, which stays below every word.
@@ -59,114 +66,158 @@ const page = (C, W, H, body) => ({
   DRAW: CHECK, width: W,
 });
 
-// A card's number and who does the step: gold is the person.
-const badge = (C, x, y, n, step) => {
-  const M = C.mould, ink = step.you ? M.you_ink : M.quiet, fill = step.you ? M.you_fill : M.quiet_fill, w = step.you ? 58 : 82;
-  return `<circle cx="${x + 15}" cy="${y}" r="15" fill="${fill}"/>` + text(x + 15, y + 6, 17, ink, n, 24, middle)
-    + rect(x + 38, y - 14, w, 28, 14, fill) + text(x + 38 + w / 2, y + 5.5, 15.5, ink, step.you ? 'You' : 'Agents', w - 8, middle);
-};
+// About how wide a line of Arial is: enough to choose where to break it; the page then measures it.
+const wide = (s, size, heavy) => [...s].reduce((sum, c) => sum + (/[ijl.,:;'|!]/.test(c) ? 0.26
+  : /[ftr ()-]/.test(c) ? 0.32 : /[mwMW]/.test(c) ? 0.85 : /[A-Z]/.test(c) ? 0.69 : 0.56), 0) * size * (heavy ? 1.08 : 1);
 
-// The cards of a picture: every shadow first, then every white card, so that no shadow falls on a neighbour.
-const sheets = (C, boxes) => boxes.map(([x, y, w, h]) => rect(x, y, w, h, 17, C.mould.card, ' filter="url(#shade)"')).join('')
-  + boxes.map(([x, y, w, h]) => rect(x, y, w, h, 17, C.mould.card)).join('');
-
-// Words run over lines of at most `most` characters; the page still measures each line.
-const wrap = (words, most) => words.split(' ').reduce((rows, word) => {
+// Words run over as many lines as a box of width `w` needs.
+const wrap = (words, w, size, heavy = false) => words.split(' ').reduce((rows, word) => {
   const last = rows[rows.length - 1];
-  if (last && `${last} ${word}`.length <= most) rows[rows.length - 1] = `${last} ${word}`;
+  if (last && wide(`${last} ${word}`, size, heavy) <= 0.93 * w) rows[rows.length - 1] = `${last} ${word}`;
   else rows.push(word);
   return rows;
 }, []);
 
-const INSET = 18; // a card's words keep this much from both its sides
+// As few lines as wrap() needs, of about one length: no word is left alone on the last.
+const even = (words, w, size) => {
+  const least = wrap(words, w, size);
+  let best = least;
+  for (let at = w - 4; at > w / 2; at -= 4) {
+    const rows = wrap(words, at, size);
+    if (rows.length > least.length) break;
+    best = rows;
+  }
+  return best;
+};
 
-// The steps of one path, side by side, with the cover's left and right edge.
+// The given lines when each fits, else their words run anew.
+const fit = (lines, w, size) => (lines.every((line) => wide(line, size) <= 0.93 * w) ? lines : even(lines.join(' '), w, size));
+
+const markAt = (C, x, y) => `<g transform="translate(${x} ${y}) scale(${30 / 38})">${mark(C, 0, 0)}</g>`;
+
+// A card's number and who does the step: gold is the person.
+const badge = (C, x, y, n, step) => {
+  const M = C.mould, ink = step.you ? M.you_ink : M.quiet, fill = step.you ? M.you_fill : M.quiet_fill, w = step.you ? 48 : 68;
+  return `<circle cx="${x + 12}" cy="${y}" r="12" fill="${fill}"/>` + text(x + 12, y + 5, 14, ink, n, 20, middle + label)
+    + rect(x + 29, y - 12, w, 24, 12, fill) + text(x + 29 + w / 2, y + 5, 14, ink, step.you ? 'You' : 'Agents', w, middle + label);
+};
+
+// The cards of a picture: every shadow first, then every white card, so that no shadow falls on a neighbour.
+const sheets = (C, boxes) => boxes.map(([x, y, w, h]) => rect(x, y, w, h, 13, C.mould.card, ' filter="url(#shade)"')).join('')
+  + boxes.map(([x, y, w, h]) => rect(x, y, w, h, 13, C.mould.card)).join('');
+
+const LINE = 21; // from one line of reading text to the next
+const NAME = 22; // from one line of a step's name to the next
+
+// One step's card: what stands in it, and how tall that makes it.
+const card = (step, inner, size) => {
+  const names = wrap(step.name, inner, size, true), rows = fit(step.lines, inner, 16);
+  return { names, rows, tall: 46 + names.length * NAME + 8 + rows.length * LINE + 14 };
+};
+const inside = (C, x, y, inset, inner, size, n, step, c) => badge(C, x + inset, y + 24, n, step)
+  + c.names.map((line, i) => text(x + inset, y + 62 + i * NAME, size, C.mould.title, esc(line), inner, bold)).join('')
+  + c.rows.map((line, i) => text(x + inset, y + 62 + (c.names.length - 1) * NAME + 26 + i * LINE, 16, C.mould.text, esc(line), inner)).join('');
+
+// The steps of one path, side by side.
 export const cards = (C, F, T) => {
-  const W = F.width, H = F.height, n = T.steps.length, gap = 12, left = 64, w = (W - 2 * left - gap * (n - 1)) / n;
-  const at = T.steps.map((step, i) => [left + i * (w + gap), 164, w, 184]);
-  return page(C, W, H, mark(C, left, 34)
-    + text(left + 50, 59, 18, C.accent, esc(T.eyebrow), 500, '', MONO)
-    + text(left, 130, 44, C.ink, spans(C, T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line))), W - 2 * left, `${bold} letter-spacing="-1.2"`)
+  const W = F.width, n = T.steps.length, gap = 8, left = 24, w = (W - 2 * left - gap * (n - 1)) / n;
+  const inset = n > 3 ? 10 : 14, inner = w - 2 * inset, size = n > 3 ? 17 : 18;
+  const made = T.steps.map((step) => card(step, inner, size));
+  const tall = Math.max(...made.map((c) => c.tall)), top = 116;
+  const at = made.map((c, i) => [left + i * (w + gap), top, w, tall]);
+  const footer = T.footer ? wrap(T.footer, W - 2 * left, 16) : [];
+  const H = top + tall + (footer.length ? 14 + footer.length * LINE : 0) + 66;
+  return page(C, W, H, markAt(C, left, 22)
+    + text(left + 40, 42, 15, C.accent, esc(T.eyebrow), 500, label, MONO)
+    + text(left, 92, 31, C.ink, spans(C, T.headline.flatMap((line, i) => (i ? [{ t: ' ' }, ...line] : line))), W - 2 * left, `${bold} letter-spacing="-.7"`)
     + sheets(C, at)
-    + T.steps.map((step, i) => {
-      const [x, y] = at[i];
-      return badge(C, x + INSET, y + 36, i + 1, step)
-        + text(x + INSET, y + 93, 22.5, C.mould.title, esc(step.name), w - 2 * INSET, `${bold} letter-spacing="-.6"`)
-        + step.lines.map((line, j) => text(x + INSET, y + 127 + j * 27, 18, C.mould.text, esc(line), w - 2 * INSET)).join('');
-    }).join('')
-    + (T.footer ? text(left, 384, 19, C.soft, esc(T.footer), W - 2 * left) : ''));
+    + T.steps.map((step, i) => inside(C, at[i][0], top, inset, inner, size, i + 1, step, made[i])).join('')
+    + footer.map((line, i) => text(left, top + tall + 30 + i * LINE, 16, C.soft, esc(line), W - 2 * left)).join(''));
 };
 
 // The same steps one under the other, for a phone: each card is as tall as its words.
 export const cardsNarrow = (C, F, T) => {
-  const W = F.width, left = 24, w = W - 2 * left;
-  const rows = T.steps.map((step) => wrap(step.lines.join(' '), 44));
-  let next = 92 + T.headline.length * 38;
-  const at = rows.map((lines) => {
-    const box = [left, next, w, 93 + lines.length * 23];
-    next += box[3] + 12;
+  const W = F.width, left = 16, w = W - 2 * left, inner = w - 28;
+  const made = T.steps.map((step) => card(step, inner, 18));
+  let next = 76 + T.headline.length * 36;
+  const at = made.map((c) => {
+    const box = [left, next, w, c.tall];
+    next += c.tall + 10;
     return box;
   });
-  const footer = T.footer ? wrap(T.footer, 46) : [];
-  const H = next + footer.length * 22 + 100;
-  return page(C, W, H, mark(C, left, 22)
-    + text(left + 50, 47, 16, C.accent, esc(T.eyebrow), w - 50, '', MONO)
-    + T.headline.map((line, i) => text(left, 104 + i * 38, 32, C.ink, spans(C, line), w, `${bold} letter-spacing="-.8"`)).join('')
+  const footer = T.footer ? wrap(T.footer, w, 16) : [];
+  const H = next + footer.length * LINE + 80;
+  return page(C, W, H, markAt(C, left, 18)
+    + text(left + 40, 38, 15, C.accent, esc(T.eyebrow), w - 40, label, MONO)
+    + T.headline.map((line, i) => text(left, 88 + i * 36, 30, C.ink, spans(C, line), w, `${bold} letter-spacing="-.7"`)).join('')
     + sheets(C, at)
-    + T.steps.map((step, i) => {
-      const [x, y] = at[i];
-      return badge(C, x + INSET, y + 29, i + 1, step)
-        + text(x + INSET, y + 72, 22, C.mould.title, esc(step.name), w - 2 * INSET, `${bold} letter-spacing="-.5"`)
-        + rows[i].map((line, j) => text(x + INSET, y + 98 + j * 23, 17.5, C.mould.text, esc(line), w - 2 * INSET)).join('');
-    }).join('')
-    + footer.map((line, i) => text(left, next + 14 + i * 22, 15.5, C.soft, esc(line), w)).join(''));
+    + T.steps.map((step, i) => inside(C, left, at[i][1], 14, inner, 18, i + 1, step, made[i])).join('')
+    + footer.map((line, i) => text(left, next + 14 + i * LINE, 16, C.soft, esc(line), w)).join(''));
 };
 
-const labels = (C, list, x, y, columns) => list.map((l, i) => {
-  const w = 134, at = x + (i % columns) * (w + 12), down = y + Math.floor(i / columns) * 44;
-  return rect(at, down, w, 34, 17, l.you ? C.mould.tag_you : C.mould.tag)
-    + text(at + w / 2, down + 23, 17.5, l.you ? C.accent : C.soft, esc(l.t), w - 12, middle);
-}).join('');
+// The cover's four words, in pills as wide as they need, over at most `w`.
+const pills = (C, list, x, y, w) => {
+  let at = x, down = y;
+  return list.map((l) => {
+    const own = Math.ceil(wide(l.t, 14, true)) + 24;
+    if (at + own > x + w) { at = x; down += 36; }
+    const drawn = rect(at, down, own, 28, 14, l.you ? C.mould.tag_you : C.mould.tag)
+      + text(at + own / 2, down + 19, 14, l.you ? C.accent : C.soft, esc(l.t), own, middle + label);
+    at += own + 8;
+    return drawn;
+  }).join('');
+};
 
 // The example card: what the person approves, what they get, and the command that starts it.
-const example = (C, E, x, y, w, lines) => {
-  const M = C.mould, inner = w - 52;
-  let at = y + 104, out = rect(x + 26, y + 24, 150, 28, 14, M.you_fill)
-    + text(x + 101, y + 43, 16, M.you_ink, esc(E.tag), 138, middle)
-    + text(x + 26, y + 86, 26, M.title, esc(E.title), inner, `${bold} letter-spacing="-.5"`);
+const example = (C, E, x, y, w) => {
+  const M = C.mould, inner = w - 36, words = inner - 24, tag = Math.ceil(wide(E.tag, 14, true)) + 28;
+  const title = wrap(E.title, inner, 19, true);
+  let at = y + 58 + title.length * 24;
+  let out = rect(x + 18, y + 14, tag, 24, 12, M.you_fill) + text(x + 18 + tag / 2, y + 31, 14, M.you_ink, esc(E.tag), tag, middle + label)
+    + title.map((line, i) => text(x + 18, y + 64 + i * 24, 19, M.title, esc(line), inner, bold)).join('');
   for (const [block, ink, fill] of [[E.approve, M.quiet, M.quiet_fill], [E.get, M.get_ink, M.get_fill]]) {
-    const shown = lines(block);
-    const tall = 56 + shown.length * 22;
-    out += rect(x + 26, at, inner, tall, 14, fill)
-      + text(x + 44, at + 27, 15.5, ink, esc(block.label), inner - 36, `${bold} letter-spacing="1"`)
-      + shown.map((line, i) => text(x + 44, at + 54 + i * 22, 18, M.title, esc(line), inner - 30)).join('');
-    at += tall + 12;
+    const shown = fit(block.lines, words, 16), tall = 36 + shown.length * LINE;
+    out += rect(x + 18, at, inner, tall, 12, fill)
+      + text(x + 30, at + 21, 14, ink, esc(block.label), words, `${bold} letter-spacing=".8"${label}`)
+      + shown.map((line, i) => text(x + 30, at + 43 + i * LINE, 16, M.title, esc(line), words)).join('');
+    at += tall + 10;
   }
-  const height = at - y + 52;
-  return rect(x, y, w, height, 19, M.card, ' filter="url(#shade)"') + out
-    + text(x + 26, at + 25, 17, M.quiet, esc(E.start), 84)
-    + rect(x + 116, at + 6, 224, 28, 6, M.quiet_fill)
-    + text(x + 228, at + 25, 16, M.code_ink, esc(E.command), 214, ' text-anchor="middle"', MONO);
+  const tall = at - y + 38;
+  return {
+    tall,
+    drawn: rect(x, y, w, tall, 15, M.card, ' filter="url(#shade)"') + out
+      + text(x + 18, at + 21, 16, M.quiet, esc(E.start), 80)
+      + rect(x + 100, at + 3, 224, 26, 6, M.quiet_fill)
+      + text(x + 212, at + 21, 16, M.code_ink, esc(E.command), 222, ' text-anchor="middle"', MONO),
+  };
 };
 
+const description = (lines, w) => wrap(lines.join(' '), w, 17).length > lines.length ? wrap(lines.join(' '), w, 17) : lines;
+
 export const cover = (C, F, T) => {
-  const W = F.width, H = F.height;
-  return page(C, W, H, mark(C, 64, 44)
-    + text(114, 71, 23, C.ink, esc(T.name), 600, `${bold} letter-spacing="-.5"`)
-    + text(64, 122, 18, C.accent, esc(T.eyebrow), 600, '', MONO)
-    + T.headline.map((line, i) => text(64, 180 + i * 58, 54, C.ink, spans(C, line), 660, `${bold} letter-spacing="-1.6"`)).join('')
-    + T.description.map((line, i) => text(64, 276 + i * 27, 21.5, C.mould.lede, esc(line), 660)).join('')
-    + labels(C, T.labels, 64, 324, 4)
-    + example(C, T.card, 764, 40, 452, (block) => [block.lines.join(' ')]));
+  const W = F.width, left = 24, side = 340, column = W - side - 3 * left;
+  const shown = example(C, T.card, W - left - side, 22, side);
+  const lines = description(T.description, column);
+  const H = Math.max(shown.tall + 22 + 62, 222 + lines.length * 24 + 32 + 74);
+  return page(C, W, H, markAt(C, left, 30)
+    + text(left + 40, 51, 17, C.ink, esc(T.name), column - 40, bold)
+    + text(left, 94, 15, C.accent, esc(T.eyebrow), column, label, MONO)
+    + T.headline.map((line, i) => text(left, 142 + i * 44, 40, C.ink, spans(C, line), column, `${bold} letter-spacing="-1.2"`)).join('')
+    + lines.map((line, i) => text(left, 222 + i * 24, 17, C.mould.lede, esc(line), column)).join('')
+    + pills(C, T.labels, left, 222 + lines.length * 24 + 4, column)
+    + shown.drawn);
 };
 
 export const coverNarrow = (C, F, T) => {
-  const W = F.width, H = F.height;
-  return page(C, W, H, mark(C, 24, 24)
-    + text(74, 50, 20, C.ink, esc(T.name), W - 98, `${bold} letter-spacing="-.5"`)
-    + text(24, 98, 15, C.accent, esc(T.eyebrow), W - 48, '', MONO)
-    + T.headline.map((line, i) => text(24, 146 + i * 46, 42, C.ink, spans(C, line), W - 48, `${bold} letter-spacing="-1.2"`)).join('')
-    + T.description.map((line, i) => text(24, 234 + i * 24, 17, C.mould.lede, esc(line), W - 48)).join('')
-    + labels(C, T.labels, 24, 278, 2)
-    + example(C, T.card, 24, 382, W - 48, (block) => block.lines));
+  const W = F.width, left = 16, column = W - 2 * left, lines = description(T.description, column);
+  const under = 202 + lines.length * 24;
+  const shown = example(C, T.card, left, under + 80, column);
+  const H = under + 80 + shown.tall + 70;
+  return page(C, W, H, markAt(C, left, 18)
+    + text(left + 40, 39, 17, C.ink, esc(T.name), column - 40, bold)
+    + text(left, 80, 15, C.accent, esc(T.eyebrow), column, label, MONO)
+    + T.headline.map((line, i) => text(left, 126 + i * 42, 36, C.ink, spans(C, line), column, `${bold} letter-spacing="-1"`)).join('')
+    + lines.map((line, i) => text(left, 206 + i * 24, 17, C.mould.lede, esc(line), column)).join('')
+    + pills(C, T.labels, left, under + 4, 300)
+    + shown.drawn);
 };

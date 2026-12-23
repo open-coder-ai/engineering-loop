@@ -4,6 +4,7 @@ import json
 import os
 import re
 import unittest
+from xml.etree import ElementTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -482,7 +483,7 @@ def text_of(*parts):
 
 def alt_of(name):
     """Return the alt text of the README picture with this png."""
-    return re.search(rf'<img src="docs/assets/{name}\.png" width="100%" alt="([^"]+)"', text_of("README.md")).group(1)
+    return re.search(rf'<img src="docs/assets/{name}\.svg" width="100%" alt="([^"]+)"', text_of("README.md")).group(1)
 
 
 SMALL_STEPS = [
@@ -533,7 +534,7 @@ class CoverFigure(unittest.TestCase):
 
     def test_the_root_readme_shows_it_first_with_an_alt_text_that_says_every_word(self):
         figure, card = self.figure, self.figure["card"]
-        for name in ("hero.png", "hero-narrow.png"):
+        for name in ("hero.svg", "hero-narrow.svg"):
             self.assertTrue(os.path.exists(os.path.join(ASSETS, name)), name)
         alt = alt_of("hero").lower()
         shown = [figure["name"], figure["eyebrow"], *words(figure["headline"]), *figure["description"],
@@ -556,7 +557,7 @@ class StepFigures(unittest.TestCase):
         self.assertEqual((figure["eyebrow"], " ".join(words(figure["headline"]))), (eyebrow, headline))
         self.assertEqual(wide["words"], name)
         self.assertFalse({"steps", "headline", "eyebrow", "footer"} & set(wide), "the wide form has no words of its own")
-        for image in (name + ".png", name + "-wide.png"):
+        for image in (name + ".svg", name + "-wide.svg"):
             self.assertTrue(os.path.exists(os.path.join(ASSETS, image)), image)
         alt = alt_of(name + "-wide")
         self.assertIn(f"{eyebrow}. {headline}", alt)
@@ -713,10 +714,51 @@ def drawings():
     return found
 
 
-class Drawings(unittest.TestCase):
-    """Every png in docs/assets is the drawing of the json beside it, small enough and in the mould's look."""
+def picture_of(name):
+    """Return the file name of a figure's picture: the mould's are SVG, the boards still PNG."""
+    layout = load(ASSETS, name + ".json").get("layout", "")
+    return name + (".svg" if layout.startswith(("cover", "cards")) else ".png")
 
-    def test_a_png_belongs_to_its_words_and_to_the_renderer(self):
+
+class SharpPictures(unittest.TestCase):
+    """The mould's pictures are SVG with real text, shown in GitHub's column without being shrunk into a blur."""
+
+    NAMES = ("hero", "hero-narrow", "small-task", "small-task-wide", "bigger-work", "bigger-work-wide")
+
+    def test_each_is_real_text_and_loads_nothing(self):
+        for name in self.NAMES:
+            self.assertEqual(picture_of(name), name + ".svg")
+            self.assertFalse(os.path.exists(os.path.join(ASSETS, name + ".png")), f"{name}.png is left behind")
+            code = text_of("docs", "assets", name + ".svg")
+            ElementTree.fromstring(code)
+            self.assertIn("<text ", code, name)
+            for banned in ("foreignObject", "<image", "@import", "@font-face", "href=", "data-w", "https://"):
+                self.assertNotIn(banned, code, name)
+            self.assertNotIn("http://", code.replace("http://www.w3.org/2000/svg", ""), name)
+
+    def test_at_838_px_and_at_390_no_label_is_under_13_px_and_no_other_word_under_15(self):
+        for name in self.NAMES:
+            drawing = ElementTree.fromstring(text_of("docs", "assets", name + ".svg"))
+            width = float(drawing.get("width"))
+            self.assertEqual(width, load(ASSETS, name + ".json")["width"], name)
+            self.assertIn(width, (880, 390), name)
+            shown = min(838, width) / width
+            words = [element for element in drawing.iter() if element.tag.endswith("}text")]
+            self.assertTrue(words, name)
+            for element in words:
+                least = 13 if element.get("class") == "label" else 15
+                self.assertGreaterEqual(float(element.get("font-size")) * shown, least, (name, "".join(element.itertext())))
+
+    def test_the_renderer_refuses_small_text_and_a_box_with_less_than_6_percent_spare(self):
+        mould = text_of("docs", "assets", "mould.mjs")
+        self.assertIn("t.classList.contains('label') ? 13 : 15", mould)
+        self.assertIn("wide > 0.94 * t.dataset.w", mould)
+
+
+class Drawings(unittest.TestCase):
+    """Every picture in docs/assets is the drawing of the json beside it, small enough and in the mould's look."""
+
+    def test_a_picture_belongs_to_its_words_and_to_the_renderer(self):
         record = load(ASSETS, "hashes.json")
         self.assertEqual(sorted(record), sorted(drawings()))
         for name, sources in drawings().items():
@@ -724,14 +766,19 @@ class Drawings(unittest.TestCase):
             said = "\0".join(text_of("docs", "assets", source) for source in sources)
             self.assertEqual(record[name]["source"], hashlib.sha256(said.encode("utf-8")).hexdigest(),
                              f"{name} was not drawn from these words or this renderer: {redraw}")
-            with open(os.path.join(ASSETS, name + ".png"), "rb") as handle:
-                self.assertEqual(record[name]["png"], hashlib.sha256(handle.read()).hexdigest(), redraw)
+            picture = picture_of(name)
+            if picture.endswith(".svg"):  # text: a checkout may write its line ends another way
+                drawn = text_of("docs", "assets", picture).encode("utf-8")
+            else:
+                with open(os.path.join(ASSETS, picture), "rb") as handle:
+                    drawn = handle.read()
+            self.assertEqual(record[name]["picture"], hashlib.sha256(drawn).hexdigest(), redraw)
 
     def test_no_picture_is_left_without_words_and_none_is_over_2_mb(self):
-        pictures = sorted(entry[:-4] for entry in os.listdir(ASSETS) if entry.endswith(".png"))
-        self.assertEqual(pictures, sorted([*drawings(), "skills-and-agents"]))
+        pictures = sorted(entry for entry in os.listdir(ASSETS) if entry.endswith((".png", ".svg")))
+        self.assertEqual(pictures, sorted([*map(picture_of, drawings()), "skills-and-agents.png"]))
         for name in pictures:
-            self.assertLess(os.path.getsize(os.path.join(ASSETS, name + ".png")), 2_000_000, name)
+            self.assertLess(os.path.getsize(os.path.join(ASSETS, name)), 2_000_000, name)
 
     def test_every_board_has_the_moulds_heading_with_its_last_part_in_gold(self):
         figures = [load(ASSETS, name + ".json") for name in ("overview", "guardrails", "engineering-loop",

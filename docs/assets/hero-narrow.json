@@ -2,6 +2,5 @@
  "_": "The cover for a phone (hero-narrow.png). Its words are those of hero.json; this file only sets the size. node docs/assets/engineering-loop.mjs hero-narrow",
  "layout": "cover-narrow",
  "words": "hero",
- "width": 440,
- "height": 850
+ "width": 390
 }

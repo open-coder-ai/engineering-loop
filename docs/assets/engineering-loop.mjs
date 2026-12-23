@@ -443,23 +443,32 @@ if (['project', 'board', undefined].includes(F.layout)) {
   await page.evaluate(DRAW);
   await page.evaluate(CLEAR);
 } else await page.evaluate(DRAW);
-const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
-await page.locator('.figure').screenshot({ path: out });
+// The mould's pictures are one <svg> with real text, written as it stands (without the widths the check read); the
+// boards are photographed.
+const vector = Boolean(MOULD[F.layout]);
+const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.${vector ? 'svg' : 'png'}`);
+if (vector) {
+  writeFileSync(out, await page.evaluate(() => {
+    const svg = document.querySelector('svg').cloneNode(true);
+    svg.querySelectorAll('[data-w]').forEach((e) => e.removeAttribute('data-w'));
+    return `${new XMLSerializer().serializeToString(svg)}\n`;
+  }));
+} else await page.locator('.figure').screenshot({ path: out });
 await browser.close();
 // A tall picture is kept in 256 colours, dithered: under a third of the bytes, with no loss to see at 838 px.
-if (!MOULD[F.layout]) {
+if (!vector) {
   const small = `${out}.256.png`;
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', out, '-vf', 'split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[p];[b][p]paletteuse=dither=sierra2_4a', small]);
   renameSync(small, out);
 }
-// The record that this png is the drawing of its words and of this renderer, for tests/test_figure.py. The skills
+// The record that this picture is the drawing of its words and of this renderer, for tests/test_figure.py. The skills
 // picture has its own (tools/gen_skills_picture.py --record); a drawing put elsewhere (OUT_DIR) records nothing.
 if (F.layout !== 'catalog' && !process.env.OUT_DIR) {
   const sources = [NAME, ...(F.words ? [F.words] : [])].map((n) => `${n}.json`).concat('engineering-loop.mjs', 'mould.mjs', 'palette.json');
   const sha = (data) => createHash('sha256').update(data).digest('hex');
   const record = path.join(HERE, 'hashes.json');
   const all = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
-  all[NAME] = { source: sha(sources.map((f) => readFileSync(path.join(HERE, f), 'utf8')).join('\0')), png: sha(readFileSync(out)) };
+  all[NAME] = { source: sha(sources.map((f) => readFileSync(path.join(HERE, f), 'utf8')).join('\0')), picture: sha(readFileSync(out)) };
   writeFileSync(record, JSON.stringify(Object.fromEntries(Object.entries(all).sort()), null, 1) + '\n');
 }
 console.log(out);
