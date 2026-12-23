@@ -40,6 +40,7 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 
 A `references/` file that a step names is opened with your file-reading tool when you reach that step, before anything
 else the step says. Saying you will read it is not reading it.
+`[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`; write it out in full in every command.
 
 Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run-log.md` and `run-log-ship.md` beside it; `gate-layers.md` only when a gate call refuses and its own text does not name the fix (search the file for the refusal's first words; never read it whole), and
 `project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. Nothing is added to the production repo here.
@@ -72,8 +73,13 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
 3. **Pull request.** Only after the step 2 push has succeeded, run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Before you look for or open the pull request, read `references/pull-request.md`.
-4. **Watch CI** for the head you pushed, in the background, never in one foreground call. Before you start the watch,
-   read `references/watch-ci.md`. When CI never ran
+4. **Watch CI** for the head you pushed, in the background, never in one foreground call: a foreground command is ended
+   near 10 minutes (print mode) or at the shell tool's own ceiling, and CI can run longer. In Claude Code start the
+   Monitor tool, with a 30-minute timeout, on
+   `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
+   (`[N]` the pull request number; it prints once, when no check is pending); elsewhere run that command as a
+   background command and read its output every few minutes, or with no background command make one short
+   `gh pr checks [N]` call every few minutes (exit 0: all passed, 1: one failed, 8: still pending). When CI never ran
    (no workflow, a billing block, no check reported), the CI line and your report say `CI: not run`, never passing or
    green, and the summary's CI line is `not run`. If 30 minutes pass with checks still pending, stop and report to the
    person with what is pending. Only if a check failed: before you act on it, read `references/ci-failure.md`.
@@ -91,10 +97,20 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
      before anything else.
    - **Review comments.** Only if the pull request has comments: before you read them, read
      `references/review-comments.md`.
-5. **Close security review**, after the last push (a standalone run; an item stops at step 2). Before you start
-   `engineering-loop:close-security-reviewer-agent`, in its own session, always, whatever `select_checks.py` printed,
-   read `references/close-review.md`. Never hand over a pull request with a blocking close finding that is neither fixed
-   nor reported to the person.
+5. **Close security review**, after the last push (a standalone run; an item stops at step 2). Start
+   `engineering-loop:close-security-reviewer-agent`, its RUN-LOG line with
+   `findings=[spec-folder]/.run/handoff/close/findings-close-security.md` and `head=[the commit it reviews]`, in its own session, always, whatever `select_checks.py` printed,
+   with only the merge base with the default branch and the command that prints the whole change
+   (`git diff [merge base]..HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
+   and Review sections of the security pack and of the dependencies pack when a dependency changed
+   (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff ... --section Code --section Review --only security,dependencies`) and the path of
+   `findings-format.md`. It returns its findings as its reply and you save it as build step 6 does (`save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`; `-round2`, `-round3`
+   for a later round, named on that round's RUN-LOG line), and on a later round also its earlier file; no other agent's
+   findings. test each blocking finding as build step 6
+   does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
+   the head: `close_review.py check` names each row. So you never hand over a pull request with one that is neither
+   fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then
+   verify, push, watch CI for the new head (step 4) and review the new whole diff, and run a close review for the new head), or stop and report it.
 6. **Hand over.** Record `merge policy: pr-only (only a person merges into the default branch)` in progress.md's
    Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after the last push, and
    fix what it refuses: the pull request you hand over must carry a record for its current commit, and the CI line

@@ -40,7 +40,7 @@ class ShipText(unittest.TestCase):
         self.assertIn("step 8 commits a copy of its log", self.ship.split("2. **Push**")[0])
 
     def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
-        call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
+        call = self.step7.index("keep_run_log.py\" [spec-folder]")
         commit = self.step7.index("commit the specs repo with the kept log")
         delete = self.step7.index("delete `.run/` with `python")
         push = self.step7.index("and push")
