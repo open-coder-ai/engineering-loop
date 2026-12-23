@@ -20,7 +20,9 @@ from helpers import person_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-IN_SCOPE = ("dry-run/SKILL.md", "run/SKILL.md", "project-lead/SKILL.md", "rules/SKILL.md", "rules/project-split.md",
+IN_SCOPE = ("dry-run/SKILL.md", "dry-run/references/project-case.md",
+            "dry-run/references/layout-2.md", "dry-run/references/repeat.md", "dry-run/references/cases.md",
+            "run/SKILL.md", "project-lead/SKILL.md", "rules/SKILL.md", "rules/project-split.md",
             "rules/project-mode.md", "rules/folder-mode.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
@@ -104,7 +106,7 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
     """What the skills now tell the agent to run itself, and the snapshot command they print."""
 
     def test_dry_run_runs_the_driver_itself_after_the_person_says_go(self):
-        text = text_of("dry-run/SKILL.md")
+        text = text_of("dry-run/references/project-case.md")
         self.assertNotIn("do not run it yourself", text)
         self.assertNotIn("Then tell them to run `dry_run.py report`", text)
         self.assertIn("then, when the person says to go ahead, run the command yourself as a background command", text)
