@@ -31,7 +31,7 @@ mode needs Linux. Native Windows is supported for small tasks only (the small pa
 
 It is for developers who already use a coding agent and want it to take a feature or a small project to a pull request
 they review and merge themselves. Its limits are listed in [SECURITY.md](../SECURITY.md) and
-[`gate-layers.md`](../plugins/engineering-loop/skills/rules/gate-layers.md).
+[`gate-layers.md`](gate-layers.md).
 
 The figure shows bigger work in detail: the project path. A small task does not take it.
 

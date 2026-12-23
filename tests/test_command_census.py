@@ -35,7 +35,7 @@ SHAPES = {
 PROGRAMS = {"python", "python3", "py", "git", "gh", "cd", "cp", "rm", "mv", "cat", "ls", "echo", "mkdir", "bash", "sh",
             "node", "npm", "npx", "pip", "pipx", "chock", "pytest", "make", "curl", "sed", "grep", "find", "chmod"}
 # The files that list what the gate refuses: their spans name a command so that a session never runs it.
-REFUSED_LIST = "rules/gate-"
+REFUSED_LIST = ("rules/gate-layers.md", "rules/references/gate-")
 # A value for each placeholder a skill writes (any other gets "value"); {specs}, {scratch} are folders in the sandbox.
 VALUES = {
     "spec-folder": "{specs}/proj/001-export", "specs repo": "{specs}", "project": "{specs}/proj",

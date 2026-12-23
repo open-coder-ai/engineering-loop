@@ -6,7 +6,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 RETRO = os.path.join(PLUGIN, "skills", "retro", "SKILL.md")
-GATE_LAYERS = os.path.join(PLUGIN, "skills", "rules", "gate-layers.md")
+GATE_LAYERS = os.path.join(ROOT, "docs", "gate-layers.md")
 README = os.path.join(PLUGIN, "README.md")
 SENTENCE = ("The verifier's runs through `run_in_checkout.py` run in the verify box on Linux with Landlock (network "
             "outside the machine, writes outside the checkout and temp folder, reads of the home folder except listed "
@@ -130,7 +130,7 @@ class RetroSkill(unittest.TestCase):
 
 
 class GateLayers(unittest.TestCase):
-    """skills/rules/gate-layers.md."""
+    """docs/gate-layers.md."""
 
     def setUp(self):
         self.text = read(GATE_LAYERS)

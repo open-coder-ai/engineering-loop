@@ -99,7 +99,7 @@ class ShellDeleteOfRun(test_loop_gate.LoopGate):
         with open(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "ship", "references", "end-of-run.md"),
                   encoding="utf-8") as handle:
             ship = handle.read()
-        with open(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md"),
+        with open(os.path.join(ROOT, "docs", "gate-layers.md"),
                   encoding="utf-8") as handle:
             layers = handle.read()
         self.assertIn("refuses a shell delete of `.run/` only from the production repo", ship)

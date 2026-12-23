@@ -50,7 +50,7 @@ scripts: {language: python, dependencies: standard_library_only, docstring: one_
 version: {phase: tools/release_phase.json (open), any_change_under plugins/engineering-loop/ requires a higher "version" than the merge base in .claude-plugin/plugin.json, then: python3 tools/build_packaging.py, a_bump_is_not_a_tag_or_release: true}
 generated: {never_hand_edit: [.cursor-plugin/, .factory-plugin/, plugins/engineering-loop/{.codex-plugin,.cursor-plugin,.devin-plugin,.factory-plugin,kimi.plugin.json}, scripts/headless.json], source: [.claude-plugin/plugin.json, tools/vendors.json]}
 fix: {has_a_test_that_fails_before: true, control_that_fires_on_correct_work: bug, weaken_the_check_to_fix: never}
-claims: {tested_means: an_automated_check_or_a_recorded_run, best_effort_checks: labelled, gate_limits: gate-layers.md, update_in_same_pr: true}
+claims: {tested_means: an_automated_check_or_a_recorded_run, best_effort_checks: labelled, gate_limits: docs/gate-layers.md, update_in_same_pr: true}
 text: {one_copy_of_each_rule: true, skills_and_agents_reference_not_restate: true}
 ```
 
@@ -67,4 +67,4 @@ review: {pr_opens_as_draft: true, a_person_reads_the_whole_diff: true, slower_fo
 ## Where to look
 
 `CONTRIBUTING.md` for the human version of these rules, `SECURITY.md` for what the gate does not cover,
-`plugins/engineering-loop/skills/rules/gate-layers.md` for the gate's known limits.
+`docs/gate-layers.md` for the gate's known limits.
