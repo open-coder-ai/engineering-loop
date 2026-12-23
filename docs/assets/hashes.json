@@ -1,10 +1,10 @@
 {
  "bigger-work": {
-  "source": "77769709bfb66c34717b523ece87bac3f581c8cd974009d8e7a3d6162a1973e6",
+  "source": "f617214a12ee8dec956b16fc793064fbb5eec14e566bd0e9cd36afe6fc21b957",
   "picture": "8ee97766785505b0709a51477a4f65683e452f7031a81027cc0111dc4d5a96b8"
  },
  "bigger-work-wide": {
-  "source": "d2e6d413c21fe82ad380337eb40b3da5f28ee90fb45b9c72460663a8a5e2189c",
+  "source": "4493ee84c44f668fa3a71d377c972743f397bb4d51b638d9f0588d6cb10943af",
   "picture": "d4c26461d1cb72ab4f2ccd90d2b2c01946bf836d3ef4afcb0d149e7d8e69fb10"
  },
  "engineering-loop": {
@@ -16,11 +16,11 @@
   "picture": "ea8c3bed977bbda28978399c8f8ddc3e4e1bae07eb2a911350c606a5e05377fb"
  },
  "hero": {
-  "source": "cc6c3b0b7a7e082386b388a7a6ac6befec873552ba0948abdceac799989bc291",
+  "source": "5a806b637755652db1718183c1ebad02de990f70525baa394b678d2d85587f14",
   "picture": "bacc7f6ec80c442b03cd0c1d1a76feac954ad7cc2dc3a418eae0ab50bbfd2387"
  },
  "hero-narrow": {
-  "source": "372d358d270968f941491a4ecdfd0b58644e688afb06d35a2b7c90545c776526",
+  "source": "dd6b08a5883a4608df1c362434502ec3ed3c08c3333c19e3f4577961ec4419ee",
   "picture": "57bc24493df5827a65e7bbac4b274e8740e56a61e2aba7dbb80b862567e6344c"
  },
  "overview": {
@@ -40,11 +40,11 @@
   "picture": "827221842f37bde9a15f91ce7ed9cf494e56b72e6be93381a63200abeaeb3b71"
  },
  "small-task": {
-  "source": "799854036da7a380b9ac42b66f7179ffcc2463f1d32b4cde55741d361659ea53",
+  "source": "19a3d770937cf51c827e846a29596a5eb94633757f0edaa63be055f2eff08f35",
   "picture": "c01478fb6eaa8c4a61843d2b04c989953d59ad9bf6761b32bce5e98dc47a9c49"
  },
  "small-task-wide": {
-  "source": "5568e8646bb64c3fb557e552165aaee25e1f59ce4571f354f85d1253bb8f14f2",
+  "source": "a2147e666e576beda136b2f5ce2c0cb85e1c9f565d48dcae0a2af05dc6ba710e",
   "picture": "1bb6131441b14780046664b6920f4c6c69a486a40a28a007b57d009d29f601a9"
  }
 }
