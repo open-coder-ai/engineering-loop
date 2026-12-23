@@ -1,5 +1,7 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
 import atexit
+import errno
+import hashlib
 import json
 import os
 import pathlib
@@ -42,6 +44,38 @@ def child_text_is_utf8():
 
 
 TEST_HOME = hermetic_environment()
+
+
+def disk_report(root):
+    """Return the free space under root and the five folders, one level below its own, whose files are longest."""
+    sizes = {}
+    for folder, _, names in os.walk(root):
+        key = os.sep.join(os.path.relpath(folder, root).split(os.sep)[:2])
+        for name in names:
+            try:
+                sizes[key] = sizes.get(key, 0) + os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    largest = sorted(sizes, key=sizes.get, reverse=True)[:5]
+    return "\n".join([f"disk full: {shutil.disk_usage(root).free} bytes free; file lengths under {root}:"]
+                     + [f"  {sizes[key]}  {key}" for key in largest])
+
+
+def report_a_full_disk():
+    """On a hosted runner, print the disk report when a test errors for lack of space. The folder above this process's
+    temporary one is read: under the shard runner it holds every process's."""
+    root, added = os.path.dirname(tempfile.gettempdir()), unittest.TextTestResult.addError
+
+    def add_error(result, test, err):
+        if getattr(err[1], "errno", None) == errno.ENOSPC:
+            print(disk_report(root), file=sys.stderr, flush=True)
+        added(result, test, err)
+
+    unittest.TextTestResult.addError = add_error
+
+
+if os.environ.get("RUNNER_TEMP"):
+    report_a_full_disk()
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
 # The shells a test runs. A bare "bash" on Windows is found in System32 first (WSL's stub, which prints its own
 # message), and "/bin/sh" is no path there: both name the shell on PATH, which is Git's.
@@ -269,7 +303,33 @@ EXE_LAUNCHER = r'''class Launcher {
     return child.ExitCode;
   }
 }'''
-BUILT = []  # the one compiled launcher, once per process
+BUILT = []  # the compiled launcher this process uses
+
+
+def compiled_launcher():
+    """Return the launcher's .exe. On a hosted runner it is compiled once per job and kept in RUNNER_TEMP, which the
+    job's end removes: the test processes share it, so they do not all start a compiler at once. Elsewhere it is once
+    per process."""
+    code = EXE_LAUNCHER.replace("__PYTHON__", sys.executable)
+    shared = os.environ.get("RUNNER_TEMP")
+    final = shared and os.path.join(shared, f"el-launcher-{hashlib.sha256(code.encode()).hexdigest()[:16]}.exe")
+    if final and os.path.isfile(final):
+        return final
+    built = tempfile.mkdtemp(prefix="el-launcher-", dir=shared or None)
+    atexit.register(shutil.rmtree, built, True)
+    source, exe = os.path.join(built, "launcher.cs"), os.path.join(built, "launcher.exe")
+    with open(source, "w", encoding="utf-8") as handle:
+        handle.write(code)
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -Path '{source}' -OutputType "
+                    f"ConsoleApplication -OutputAssembly '{exe}'"], check=True, timeout=120)
+    if not final:
+        return exe
+    try:
+        os.rename(exe, final)  # whole or not at all; on Windows it never replaces one another process put there
+    except OSError:
+        if not os.path.isfile(final):
+            raise
+    return final
 
 
 def exe_stand_in(folder, name):
@@ -278,14 +338,7 @@ def exe_stand_in(folder, name):
     if os.name != "nt":
         return
     if not BUILT:
-        built = tempfile.mkdtemp(prefix="el-launcher-")
-        atexit.register(shutil.rmtree, built, True)
-        source, exe = os.path.join(built, "launcher.cs"), os.path.join(built, "launcher.exe")
-        with open(source, "w", encoding="utf-8") as handle:
-            handle.write(EXE_LAUNCHER.replace("__PYTHON__", sys.executable))
-        subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -Path '{source}' -OutputType "
-                        f"ConsoleApplication -OutputAssembly '{exe}'"], check=True, timeout=120)
-        BUILT.append(exe)
+        BUILT.append(compiled_launcher())
     shutil.copy(BUILT[0], os.path.join(folder, name + ".exe"))
 
 
