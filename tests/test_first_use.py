@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, bashed, fake_gh, run_script, write
 import test_quick_path as pieces
 from quick_walk import CHECKS_TEST, FEATURE, SKILLS, Walk, read
 
@@ -445,7 +445,7 @@ class Prompts(Walk):
                          ["python3", "push", "gh"], asks)
         self.assertIn("check_backlog.py approve", asks[0])
         for agents in ("verify_record.py check x --form", "loop_git.py diff x a b"):
-            self.assertTrue(covered("python3 " + os.path.join(SCRIPTS, agents.split()[0]) + " "
+            self.assertTrue(covered("python3 " + bashed(os.path.join(SCRIPTS, agents.split()[0])) + " "
                                     + agents.split(" ", 1)[1]), agents)
 
 

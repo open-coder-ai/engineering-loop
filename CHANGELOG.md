@@ -18,6 +18,7 @@ Version 0.3.148.
 - A mock with a comment that is never closed is refused without the long wait older Pythons took over it.
 - Importing a spec on Windows holds each folder while a file is made in it, so none can be swapped for a link.
 - The quick skill says to write the plugin's path with forward slashes.
+- On native Windows a `RUN-LOG` line with a word quoted whole is read, so that agent call is recorded.
 - The repository's test approver (not part of the plugin) refuses to start on Windows.
 - The changes for Windows have not all run on Windows.
 

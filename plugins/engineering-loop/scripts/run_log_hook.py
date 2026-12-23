@@ -30,13 +30,14 @@ def read_call(text):
 
 WORD = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""")
 QUOTED = re.compile(r"""=(["'])(.*)\1$""")
+WHOLE = re.compile(r"""^(["'])([a-z_]+=[^"']*)\1$""")  # a whole word in quotes: 'spec=...'
 
 
 def line_words(text, windows):
     """Return the words of a RUN-LOG line. On Windows a backslash is part of a path, never an escape: the words keep
-    them, and a value's one pair of surrounding quotes is dropped (as the shell would)."""
+    them, and one pair of quotes around the value, or around the whole word, is dropped (as the shell would)."""
     if windows:
-        return [QUOTED.sub(r"=\2", word) for word in WORD.findall(text)]
+        return [QUOTED.sub(r"=\2", WHOLE.sub(r"\2", word)) for word in WORD.findall(text)]
     try:
         return shlex.split(text)
     except ValueError:

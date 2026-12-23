@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, allow_remote, bashed, fake_gh, run_script, write
 import test_quick_path as pieces
 from helpers import stand_in
 
@@ -118,7 +118,7 @@ class Walk(RepoCase):
 
     def q(self, *words, code=0):
         """Run one stage command; assert its exit code; return the output."""
-        line = shlex.join([*self.python, os.path.join(self.scripts, "quick_step.py"), *words])
+        line = shlex.join([*self.python, bashed(os.path.join(self.scripts, "quick_step.py")), *words])
         found, out = self.shell(line)
         self.assertEqual(found, code, f"{words}: {out}")
         return out
@@ -208,7 +208,7 @@ class Walk(RepoCase):
 
     def gate_script(self):
         """Return how a printed gate command starts."""
-        return shlex.join([*self.python, os.path.join(self.scripts, "loop_gate.py")])
+        return shlex.join([*self.python, bashed(os.path.join(self.scripts, "loop_gate.py"))])
 
     def rewrite(self, spec, name, text):
         """Write a file of the spec folder, as an agent does."""
