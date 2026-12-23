@@ -1069,9 +1069,11 @@ class Command(Case):
         self.assertEqual(code, 0, out)
 
     def test_B5_intake_runs_the_repository_checks_and_drafts_the_bootstrap_before_it_writes_the_backlog(self):
-        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr", "SKILL.md"), encoding="utf-8") as f:
-            skill = f.read()
-        repo = skill.find('scripts/preflight.py" repo [specs repo]/[project]')
+        skill = ""
+        for name in ("intake-features.md", "intake-approve.md"):  # steps 7 and 10, in order
+            with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr", name), encoding="utf-8") as f:
+                skill += f.read()
+        repo =skill.find('scripts/preflight.py" repo [specs repo]/[project]')
         backlog = skill.find("`backlog.md`")
         self.assertGreater(repo, 0)
         self.assertLess(repo, backlog)

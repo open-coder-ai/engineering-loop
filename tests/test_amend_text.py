@@ -26,7 +26,7 @@ from helpers import person_only  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SKILLS = os.path.join(PLUGIN, "skills")
-IDEA = os.path.join(SKILLS, "idea-to-pr", "SKILL.md")
+IDEA = os.path.join(SKILLS, "idea-to-pr", "amend.md")
 CHALLENGER = os.path.join(SKILLS, "idea-to-pr", "agents", "backlog-challenger-agent.md")
 MODE = os.path.join(SKILLS, "rules", "project-mode.md")
 SPLIT = os.path.join(SKILLS, "rules", "project-split.md")  # the amendment section moved here: item sessions never read it

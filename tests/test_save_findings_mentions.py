@@ -32,7 +32,7 @@ class SaveFindingsMentions(unittest.TestCase):
         self.assertTrue(NAMED.search("`save-findings --file` (script `collect_run_summary.py`; full: run-log.md)"))
 
     def test_intake_findings_files_are_checked_with_findings_not_saved_with_save_findings(self):
-        with open(os.path.join(SKILLS, "idea-to-pr", "SKILL.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SKILLS, "idea-to-pr", "intake-check.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("never with\n   `collect_run_summary.py save-findings`", text)
         self.assertEqual(text.count("collect_run_summary.py\" findings [project]/.intake/"), 1)

@@ -224,8 +224,8 @@ def relative(path):
 
 def instruction_files():
     """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
-    files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
+    files = (glob.glob(os.path.join(SKILLS, "*", "*.md"))  # SKILL.md, the rules sections and the step files
+             + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md")))
     return sorted(set(files))
 
 
@@ -580,7 +580,7 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
 
     def setUp(self):
         """Read the skills, the agent files and the manifest."""
-        self.skills = {relative(path): read(path) for path in glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))}
+        self.skills = {relative(path): read(path) for path in glob.glob(os.path.join(SKILLS, "*", "*.md"))}
         self.instructions = {relative(path): read(path) for path in instruction_files()}
         manifest = json.loads(read(os.path.join(PLUGIN, ".claude-plugin", "plugin.json")))
         self.listed = {os.path.basename(path)[: -len(".md")] for path in manifest["agents"]}

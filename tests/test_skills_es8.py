@@ -99,7 +99,13 @@ class NoTypedCommands(unittest.TestCase):
     """F-4: the amend flow and the approval are Allow prompts; the one terminal block left is named in the quick start."""
 
     def test_no_sentence_sends_a_person_step_of_idea_to_pr_to_a_terminal(self):
-        text = skill("idea-to-pr")
+        folder = os.path.join(SKILLS, "idea-to-pr")  # SKILL.md and the step files beside it
+        whole = []
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".md"):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    whole.append(handle.read())
+        text = re.sub(r"\s+", " ", " ".join(whole))
         self.assertEqual(terminal_for_a_person_step(text), [])
         self.assertTrue(terminal_for_a_person_step("Tell the person to run, in their own terminal: project_run.py amend"))
         self.assertTrue(terminal_for_a_person_step("They approve in their own terminal, as Intake step 10 says: "
@@ -107,7 +113,8 @@ class NoTypedCommands(unittest.TestCase):
         self.assertNotIn("run it in their own terminal", text)
 
     def test_the_amend_flow_runs_each_command_at_the_permission_prompt(self):
-        amend = between(skill("idea-to-pr"), "## Amend", "A feature-only change")
+        with open(os.path.join(SKILLS, "idea-to-pr", "amend.md"), encoding="utf-8") as handle:
+            amend = between(re.sub(r"\s+", " ", handle.read()), "## Amend", "A feature-only change")
         for command in ("project_run.py amend", "project_run.py amend --cancel", "project_run.py resume --approval HASH",
                         "check_backlog.py approve"):
             self.assertIn(command, amend)
