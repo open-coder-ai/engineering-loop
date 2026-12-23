@@ -23,6 +23,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # RULES-FINDER: the written rules of a repository, read by project_rules.py; no hook or skill runs it yet
+    "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI

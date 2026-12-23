@@ -1,0 +1,129 @@
+{
+  "files": {
+    "root": ["readme.md", "contributing.md", "agents.md", "claude.md"],
+    "github": ["contributing.md"],
+    "most": 8
+  },
+  "literals": {
+    "git commit -s": "gitsignoff",
+    "git commit --signoff": "gitsignoff",
+    "signed-off-by": "signed-off-by",
+    "signed-off-by:": "signed-off-by",
+    "git push --force": "gitforce",
+    "git push -f": "gitforce",
+    "--force": "gitforce"
+  },
+  "slots": {
+    "NOT": "(?:please )?(?:(?:you|we|agents|contributors) )?(?:never|(?:do|must|should|may) (?:not|never)|don't|mustn't|cannot|can't) ",
+    "BRANCH": "(?P<branch>(?:the )?(?:default|main|master) branch|§\\d{1,3}(?: branch)?|main|master)",
+    "PATHS": "(?P<paths>§\\d{1,3}(?:(?:, | and | or |, and |, or )§\\d{1,3}){0,5})",
+    "EDIT": "(?:(?:manually|directly) )?(?:(?:hand-?edit|edit|modify|change|touch)(?: or (?:hand-?edit|edit|modify|change|touch))?|make (?:any )?(?:manual )?(?:changes|edits) to(?: anything (?:in|under))?)",
+    "HOW": "(?: (?:by hand|directly|manually|yourself))?",
+    "PR": "(?:a )?(?:pull requests?|prs?)",
+    "PUSH": "(?:push|commit|merge)(?: or (?:push|commit|merge))?",
+    "OPEN": "(?:,? (?:always )?(?:open|use|create|raise|send) __PR__(?: instead)?)?",
+    "END": "(?: \\((?:a )?(?:person|human|maintainer|owner) (?:merges|reviews)\\))?(?:: refused (?:by the gate|in ci(?: on pull requests to (?:main|master))?))?",
+    "GENERATED": "(?: \\((?:it is |they are )?(?:auto-?)?generated(?: by §\\d{1,3})?\\)|[,:] (?:it is|it's|they are) (?:auto-?)?generated(?: by §\\d{1,3})?)?",
+    "DEPS": "(?:runtime |third-party |external )?(?:dependencies|dependency|deps|packages)",
+    "THING": "(?:this|the) (?:project|repository|repo|package|library|plugin|tool|codebase)",
+    "STDLIB": "(?:python(?:'s)? )?(?:standard library|stdlib)",
+    "DCO": "(?: \\((?:gitsignoff|dco|the dco(?: check)?|developer certificate of origin(?:, gitsignoff)?)\\)| with gitsignoff| \\(dco, gitsignoff\\))?",
+    "SOB": "(?:a )?signed-off-by(?: line| trailer)?",
+    "COMMITS": "(?:(?:all|every|each) )?(?:of )?(?:your |the )?commits?",
+    "TO": "(?: (?:to|on) __BRANCH__)?",
+    "HISTORY": "rewrite (?:(?:published|public|shared|git|the) ){0,2}history"
+  },
+  "kinds": {
+    "push": [
+      "__NOT__(?:directly )?__PUSH__(?: changes| your changes| code)?(?: directly| straight)?(?: to| into| in| on| onto)(?: directly)? __BRANCH__(?: directly)?__OPEN____END__",
+      "no direct (?:pushes|commits) (?:to|on) __BRANCH__(?: are allowed| is allowed| allowed)?__OPEN____END__",
+      "(?:direct (?:pushes|commits)|pushing(?: directly)?) (?:to|on) __BRANCH__ (?:is|are) (?:not allowed|not permitted|forbidden|blocked|prohibited|disallowed)__END__",
+      "(?:all )?(?:changes|code changes) (?:to|into) __BRANCH__ (?:must |should )?(?:go|land|come|arrive|are made|be made) (?:only )?(?:through|via|by) __PR__(?: only)?__END__",
+      "(?:all )?(?:changes|code changes) (?:must |should )?(?:reach|land on|land in|get into|go into) __BRANCH__ (?:only )?(?:through|via|by) __PR__(?: only)?__END__",
+      "(?:every change|all changes) (?:lands|land) on __BRANCH__ (?:only )?(?:through|via|by) __PR__(?:, no direct pushes)?__END__",
+      "__BRANCH__ only accepts (?:changes|commits) (?:that arrive )?(?:through|via) __PR____END__",
+      "work on a (?:feature )?branch, never (?:directly )?on __BRANCH__(?:, and open (?:the|a) pull request against (?:main|master|§\\d{1,3}))?__END__"
+    ],
+    "force": [
+      "__NOT__(?:force[- ]push|gitforce|use gitforce|run gitforce|push with gitforce)(?: or __HISTORY__)?__TO____END__",
+      "__NOT__force[- ]push to any branch__END__",
+      "__NOT____HISTORY__(?: or force[- ]push)?__END__",
+      "__NOT__(?:rebase|amend)(?: or (?:rebase|amend))? commits that (?:have|has) already been pushed__END__",
+      "no force[- ]?push(?:es|ing)?__TO__(?: are allowed| is allowed| allowed)?__END__",
+      "force[- ]?push(?:es|ing)?__TO__ (?:is|are) (?:not allowed|not permitted|forbidden|prohibited|never allowed|disallowed)(?: in __THING__)?__END__"
+    ],
+    "signoff": [
+      "__COMMITS__ (?:must|needs? to|has to|have to|should|is|are) (?:be )?signed[- ]off__DCO____END__",
+      "(?:please )?(?:(?:you|we|agents|contributors) )?(?:always |must )?sign[- ]off (?:on )?__COMMITS____DCO____END__",
+      "__COMMITS__ (?:needs|need|requires|require|must have|must carry|must include) (?:a |an )?(?:dco )?(?:sign[- ]?off(?: line| trailer)?|signed-off-by(?: line| trailer)?)__DCO____END__",
+      "(?:please )?(?:always )?(?:use gitsignoff|commit with gitsignoff)(?: \\(sign[- ]?off line\\))?__END__",
+      "__NOT__(?:push|make|create|submit) (?:a )?commits? (?:with no|without) __SOB____DCO____END__",
+      "__NOT__(?:push|make|create|submit) commits? that (?:lack|are missing) __SOB____END__",
+      "__NOT__commit without (?:signing off|a sign[- ]?off|__SOB__)__DCO____END__",
+      "commits without __SOB__ are (?:not accepted|rejected|refused)__END__",
+      "we require (?:a )?(?:dco )?sign[- ]?off on __COMMITS____DCO____END__",
+      "we require the (?:developer certificate of origin|dco), so sign[- ]off __COMMITS____END__",
+      "(?:you must )?certify the dco by adding signed-off-by to __COMMITS____END__"
+    ],
+    "deps": [
+      "(?:please )?(?:add )?(?:no|zero) new __DEPS__(?: are allowed| are accepted| allowed)?__END__",
+      "no (?:third-party|external) (?:dependencies|packages) (?:are )?allowed(?: in __THING__)?__END__",
+      "__NOT__(?:add|introduce|take on) (?:a |any )?(?:new )?__DEPS__(?: to (?:this|the) (?:project|repository|repo|package|library))?__END__",
+      "__NOT__add (?:new )?packages to the (?:project's )?dependency list__END__",
+      "we (?:do not|don't) accept (?:changes|pull requests|prs|patches) that add (?:new )?__DEPS__(?:, so [^;]{0,80})?__END__",
+      "(?:use )?(?:the )?__STDLIB__ only__END__",
+      "(?:(?:we|__THING__) )?(?:use|uses|must use) (?:only the __STDLIB__|the __STDLIB__ only)__END__",
+      "__THING__ is (?:stdlib|standard[- ]library)[- ]only(?:, keep it that way)?__END__",
+      "all code (?:must )?(?:rely|relies) (?:solely |only )?on the __STDLIB____END__",
+      "keep __THING__ (?:dependency-free|free of __DEPS__)__END__"
+    ],
+    "path": [
+      "__NOT____EDIT__ (?:the )?(?:(?:generated )?(?:files?|folder|directory|contents?) (?:(?:in|under|of) )?)?__PATHS__(?: (?:file|folder|directory))?__HOW____GENERATED____END__",
+      "__PATHS__ (?:must|should|may) (?:not|never) be (?:hand-?edited|edited|modified|changed)__HOW____GENERATED____END__",
+      "(?:the )?files (?:in|under) __PATHS__ (?:must|should|may) (?:not|never) be (?:hand-?edited|edited|modified|changed)__HOW____END__",
+      "__PATHS__ (?:is|are) (?:auto-?)?generated(?: by §\\d{1,3})?(?:[;,:.]| and|, so) __NOT____EDIT__(?: it| them| this file)?__HOW____END__",
+      "leave __PATHS__ alone and never (?:edit|change|modify) (?:it|them)__HOW____END__",
+      "__PATHS__ (?:is|are) off[- ]limits[;,:] __NOT__(?:edit|change|modify|touch) (?:it|them)__HOW____END__"
+    ]
+  },
+  "permits": {
+    "push": [
+      "\\b(?:may|can|fine|ok|okay|allowed|feel free|welcome|just)\\b.{0,60}\\b(?:push|commit)\\w{0,3} (?:straight |directly )?(?:in)?to (?:the )?(?:main|master|default)\\b",
+      "\\b(?:push|commit)\\w{0,3} (?:straight|directly) (?:in)?to (?:the )?(?:main|master|default)\\b",
+      "^(?:push|commit) (?:your (?:changes|work) )?to (?:main|master)\\b"
+    ],
+    "force": [
+      "\\b(?:may|can|fine|ok|okay|allowed|feel free|use|prefer|just)\\b.{0,60}(?:force[- ]?push|--force|rewrit\\w{0,3} history)",
+      "(?:force[- ]?push\\w{0,3}|--force-with-lease|rewriting history).{0,60}\\b(?:fine|ok|okay|allowed|expected|welcome)\\b"
+    ],
+    "deps": [
+      "\\b(?:dependencies|packages)\\b.{0,30}\\b(?:welcome|fine|ok|okay|allowed|encouraged)\\b",
+      "\\b(?:may|can|feel free to)\\b.{0,20}\\badd\\b.{0,30}(?:dependenc|package)"
+    ],
+    "path": [
+      "\\b(?:may|can|fine|ok|okay|allowed|feel free)\\b.{0,40}\\b(?:edit|change|modify|update)",
+      "^(?:please )?(?:hand-)?(?:edit|modify|update|change) ",
+      "\\b(?:edit|edited|maintained|updated) (?:by hand|manually|directly)\\b"
+    ]
+  },
+  "waives": {
+    "signoff": [
+      "(?:sign[- ]?offs?|signing off|signed-off-by|dco).{0,30}(?:not required|not needed|not necessary|optional|unnecessary|isn't required|isn't needed)",
+      "(?:no need to sign[- ]off|no (?:dco )?sign[- ]?off (?:is )?(?:required|needed))",
+      "(?:do not|don't) (?:need|have) to sign"
+    ]
+  },
+  "drop": {
+    "condition": "\\b(?:unless|except\\w*|if|when|whenever|before|until|till|while|during|after|once|without(?! (?:signing off|a sign-?off|a signed-off-by|signed-off-by))|only|but|other than|otherwise|apart from|in case|for releases?|hotfix\\w*|emergenc\\w+|temporarily|for now|sometimes|usually|generally|normally|typically|prefer\\w*|ideally|try to|might|could|used to|no longer|anymore|example|e\\.g|for instance)\\b",
+    "neutral_phrase": "(?:standard library|stdlib)[- ]only|only on the (?:standard library|stdlib)|only the (?:python(?:'s)? )?(?:standard library|stdlib)|only accepts|only (?:through|via|by) (?:a )?(?:pull requests?|prs?)|(?:through|via|by) (?:a )?(?:pull requests?|prs?) only",
+    "elsewhere": "://|\\b(?:upstream|forks?|submodules?|vendored|other repo\\w*|that repo\\w*|their repo\\w*)\\b|\\bin (?:the )?§\\d{1,3} (?:repo\\w*|project)|(?<![\\w§])[a-z][\\w-]{1,38}/[a-z][\\w.-]{1,60}",
+    "quote": "[\"“”«»]|(?:^|\\s)'|\\?$",
+    "heading": "\\b(?:maintainers?|releases?|releasing|publishing|examples?|templates?|upstream|forks?|if|when|changelog|troubleshooting|anti-?patterns?|features?|guarantees|how it works|faq|hotfix\\w*|emergenc\\w+|bad|wrong|legacy|deprecated|never does|don't say)\\b|^(?:version )?history$|\\bwhat \\S+(?: \\S+){0,3} does\\b",
+    "qualifier_next": "(?:unless|except|exception|only|but|however|although|though|the (?:one |only )?exception|this (?:rule )?(?:does not|doesn't) apply|(?:if|when) (?:you must|it is|that|necessary|needed)|maintainers)\\b",
+    "negating_lead": "(?:never|do not|don't|you (?:must|may) (?:never|not)|agents (?:must )?never):",
+    "neutral_lead": "(?:\\d{1,2}\\. )?(?:git|rules|hard rules|conventions|guidelines|contributing|please|also|in short|the rules(?: are)?|ground rules):",
+    "negated": "\\b(?:not|never|no|cannot)\\b|n't\\b",
+    "must": "\\b(?:must|never|do not|don't)\\b(?! (?:need|have) to\\b)",
+    "describes": "\\bnever (?:\\w+[^s\\W]s|\\w+ed)\\b|\\bit (?:never|does not|doesn't)\\b"
+  }
+}
