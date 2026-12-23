@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, stand_in, write
 from test_dry_run import Sandbox
 from test_dry_run_layout2 import AGENT, TWO, Stepper, load
 
@@ -250,8 +250,7 @@ class Drive(Sandbox):
         self.begin("project-three-items")
         bin_ = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_, True)
-        claude = write(bin_, "claude", "#!/bin/sh\necho '{\"session_id\": \"x\"}'\nexit 1\n")
-        os.chmod(claude, 0o700)
+        stand_in(bin_, "claude", "#!{python}\nimport sys\nprint('{\"session_id\": \"x\"}')\nsys.exit(1)\n")
         env = {**self.person, **AGENT_SIGNAL, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
         code, out, err = run_script("dry_run.py", "drive", *MODELS, env=env)
         self.assertNotIn("no specs repo", out + err)

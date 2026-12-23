@@ -103,7 +103,8 @@ class EveryCase(Sandbox):
             [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.production,
              "--agent-command", f"{PY} {agent} __PROMPT__ __MODE__", "--preflight", preflight,
              "--gate-check", f"{PY} -c pass", *MODEL_FLAGS], capture_output=True, text=True, check=False,
-            env={**self.env, **AGENT_SIGNAL}, cwd=self.production, timeout=300)  # self.env: the sandbox's own loop home
+            env={**self.env, **AGENT_SIGNAL, "PATH": os.environ["PATH"]},  # Windows has no default path to find git
+            cwd=self.production, timeout=300)  # self.env: the sandbox's own loop home
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         project.ProjectDryRun.judge(self)
         self.end()
