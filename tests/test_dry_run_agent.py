@@ -808,7 +808,7 @@ class LeadArgv(unittest.TestCase):
         named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
         # a file read later writes the folder as a placeholder, as does a command for a person: the latter is left out
         named |= {(script, words.split()[0]) for script, words in
-                  re.findall(r"\[plugin scripts path\]/(\w+)\.py ([a-z][^`]*)", text)
+                  re.findall(r"\[plugin scripts path\]/(\w+)\.py\"? ([a-z][^`]*)", text)
                   if person_step.step_of(["python", f"{script}.py", *words.split()]) is None}
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
