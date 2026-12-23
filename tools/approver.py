@@ -144,6 +144,10 @@ def main(argv=None):
     parser.add_argument("--workdir", help="the folder the session starts in, inside the test root (default: this "
                         "process's own folder, which Claude Code sets to the session's)")
     args = parser.parse_args(argv)
+    if sys.platform == "win32":  # fail closed: its path and credential rules read POSIX paths
+        sys.stderr.write("approver: refusing to start: it reads POSIX paths, so on native Windows it would allow "
+                         "what it must refuse\n")
+        return 2
     try:
         cfg = Config(args.test_root, args.repo, args.log, args.workdir)
     except StartError as error:

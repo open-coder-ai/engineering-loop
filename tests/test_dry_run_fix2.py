@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write
+from helpers import SCRIPTS, exe_stand_in, run_script, stand_in, write
 from test_dry_run import Sandbox
 from test_dry_run_layout2 import AGENT, TWO, Stepper, load
 
@@ -259,8 +259,9 @@ class Drive(Sandbox):
         self.begin("project-three-items")
         bin_ = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_, True)
-        # a Python stand-in with its .cmd launcher: Windows finds no "#!/bin/sh" file on PATH
+        # a Python stand-in: Windows finds no "#!/bin/sh" file on PATH, and starts only an .exe by a bare name
         stand_in(bin_, "claude", "#!{python}\nimport sys\nprint('{\"session_id\": \"x\"}')\nsys.exit(1)\n")
+        exe_stand_in(bin_, "claude")
         env = {**self.person, **AGENT_SIGNAL, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
         code, out, err = run_script("dry_run.py", "drive", *MODELS, env=env)
         self.assertNotIn("no specs repo", out + err)

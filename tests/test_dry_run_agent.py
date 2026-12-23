@@ -155,7 +155,8 @@ deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, an
 while time.monotonic() < deadline and not recorded():
     time.sleep(0.05)
 os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
-time.sleep(60)
+if os.name != "nt":  # Windows: the step is gone at once and ends nothing, so this session ends itself
+    time.sleep(60)
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
 STEP = """import sys

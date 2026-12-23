@@ -38,28 +38,6 @@ class StartError(ValueError):
     """The approver was given no usable test root or repository list."""
 
 
-def slashed(path):
-    """Return a path with forward slashes, as the credential and .git checks read it (unchanged off Windows)."""
-    return path.replace(os.sep, "/")
-
-
-def homes():
-    """Return the folders ~ may stand for: Python's, and on Windows also HOME where set, which Git Bash reads."""
-    found = [os.path.expanduser("~")]
-    if os.name == "nt" and os.environ.get("HOME"):
-        found.append(os.environ["HOME"])
-    return list(dict.fromkeys(os.path.realpath(home) for home in found))
-
-
-def path_readings(path):
-    """Return the paths a word stands for: its braces expanded, and each ~ under Git Bash's HOME on Windows too.
-    None when there are too many."""
-    variants = expand_braces(path)
-    if variants is None or os.name != "nt" or not os.environ.get("HOME"):
-        return variants
-    return variants + [os.environ["HOME"] + word[1:] for word in variants if word == "~" or word.startswith("~/")]
-
-
 def clean_slug(owner, name):
     """Return owner/name in lower case, without a .git ending."""
     name = name[:-4] if name.endswith(".git") else name
@@ -73,14 +51,14 @@ class Config:
         if not test_root or not os.path.isdir(test_root):
             raise StartError("--test-root is required and must be an existing folder")
         root = os.path.realpath(test_root)
-        if os.path.dirname(root) == root or any(
-                root == home or home.startswith(root.rstrip(os.sep) + os.sep) for home in homes()):
+        home = os.path.realpath(os.path.expanduser("~"))
+        if root == home or home.startswith(root.rstrip(os.sep) + os.sep) or os.path.dirname(root) == root:
             raise StartError("--test-root must be a folder made for the test: not the filesystem root, a home "
                              "folder, or a folder that holds one")
         if root in SYSTEM_FOLDERS or any(root == f or root.startswith(f + os.sep) for f in INSIDE_SYSTEM):
             raise StartError("--test-root must be a folder made for the test, not a system folder")
-        if credential_problem(slashed(root) + "/") or any(
-                root == c or root.startswith(c + os.sep) for home in homes() for c in credential_places(home)):
+        if credential_problem(root + "/") or any(
+                root == c or root.startswith(c + os.sep) for c in credential_places(home)):
             raise StartError("--test-root must not be, or be inside, a credentials folder")
         slugs = [repo.strip() for part in (repos or []) for repo in part.split(",") if repo.strip()]
         if not slugs:
@@ -108,8 +86,6 @@ class Config:
 
     def resolve(self, path):
         """Return a path's real location (~ expanded; a relative path is taken from the working folder)."""
-        if os.name == "nt":  # Git Bash writes drive C: as /c/
-            path = re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", path)
         path = os.path.expanduser(path)
         if not os.path.isabs(path) and self.base is None:  # the folder is unknown (a cd that cannot be followed)
             return os.path.normpath(os.path.join(UNKNOWN_FOLDER, path))
@@ -123,7 +99,7 @@ class Config:
             return None
         if re.match(r"^~[^/]", path):
             return f"{path!r} names another or a remembered folder, so where it is cannot be read"
-        variants = path_readings(path)
+        variants = expand_braces(path)
         if variants is None:
             return f"{path!r} expands to too many paths to judge"
         for variant in variants:
@@ -134,8 +110,7 @@ class Config:
                 return f"{path!r} is outside the test root"
             parts = resolved[len(self.root):].split(os.sep)
             if git and (".git" in parts or ".gitconfig" in parts or parts[-2:] == [".config", "gh"]
-                        or ".config/gh/" in slashed(resolved)
-                        or (parts[-1] == "config" and looks_like_git_dir(resolved))):
+                        or ".config/gh/" in resolved or (parts[-1] == "config" and looks_like_git_dir(resolved))):
                 return f"{path!r} is inside .git/ or is a git dir's config file, which a write must not change"
         return None
 
@@ -150,13 +125,13 @@ class Config:
 
     def search_problem(self, path):
         """Return why reading or searching this path would reach credentials (a folder that holds them too)."""
-        for variant in path_readings(path) or [path]:
+        for variant in expand_braces(path) or [path]:
             resolved = self.resolve(variant)
-            why = credential_problem(slashed(resolved) + "/")
+            why = credential_problem(resolved + "/")
             if why:
                 return why
             if any(place == resolved or place.startswith(resolved.rstrip(os.sep) + os.sep)
-                   for home in homes() for place in credential_places(home)):
+                   for place in credential_places(os.path.realpath(os.path.expanduser("~")))):
                 return "it covers a folder that holds credentials"
         return None
 
@@ -187,7 +162,7 @@ def looks_like_git_dir(config_path):
 
 def credential_places(home):
     """Return the credential files and folders under a home folder."""
-    return [os.path.normpath(os.path.join(home, place)) for place in HOME_CREDENTIALS]
+    return [os.path.join(home, place) for place in HOME_CREDENTIALS]
 
 
 def expand_braces(word, limit=MAX_BRACES):
@@ -218,9 +193,9 @@ def credential_problem(text):
     seen = [text]
     for token in re.split(r"\s+", text):
         token = token.strip("'\"")
-        if "/" in token or token.startswith("~") or (os.sep == "\\" and re.match(r"[A-Za-z]:|\\\\", token)):
+        if "/" in token or token.startswith("~"):
             for variant in expand_braces(token) or [token]:
-                seen.append(" " + slashed(os.path.normpath(os.path.expanduser(variant))))
+                seen.append(" " + os.path.normpath(os.path.expanduser(variant)))
     if any(CREDENTIALS.search(item) or CREDENTIALS.search(item.lower()) for item in seen):
         return "it reads a credential (an ssh, git, gh, cloud or token file or folder)"
     return None

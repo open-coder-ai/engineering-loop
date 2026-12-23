@@ -255,6 +255,40 @@ def stand_in(folder, name, text):
     return path
 
 
+# C#: run the Python file beside this .exe (its own name, no extension) with the command line as it came
+EXE_LAUNCHER = r'''class Launcher {
+  static int Main() {
+    var line = System.Environment.CommandLine;
+    var end = line.StartsWith("\"") ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+    var self = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+    var script = "\"" + self.Substring(0, self.Length - 4) + "\"";
+    var info = new System.Diagnostics.ProcessStartInfo(@"__PYTHON__", script + (end > 0 ? line.Substring(end) : ""));
+    info.UseShellExecute = false;
+    var child = System.Diagnostics.Process.Start(info);
+    child.WaitForExit();
+    return child.ExitCode;
+  }
+}'''
+BUILT = []  # the one compiled launcher, once per process
+
+
+def exe_stand_in(folder, name):
+    """On Windows, put a name.exe beside the stand-in stand_in wrote, so the bare name reaches it (Windows starts only
+    an .exe by a bare name). Elsewhere the stand-in itself already does."""
+    if os.name != "nt":
+        return
+    if not BUILT:
+        built = tempfile.mkdtemp(prefix="el-launcher-")
+        atexit.register(shutil.rmtree, built, True)
+        source, exe = os.path.join(built, "launcher.cs"), os.path.join(built, "launcher.exe")
+        with open(source, "w", encoding="utf-8") as handle:
+            handle.write(EXE_LAUNCHER.replace("__PYTHON__", sys.executable))
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -Path '{source}' -OutputType "
+                        f"ConsoleApplication -OutputAssembly '{exe}'"], check=True, timeout=120)
+        BUILT.append(exe)
+    shutil.copy(BUILT[0], os.path.join(folder, name + ".exe"))
+
+
 def answering_gh(folder, rules):
     """Put a stand-in gh in folder that answers by the first rule whose prefix starts its arguments (joined by spaces):
     a rule is (prefix, text), text printed with exit 0, or None for exit 1; any other call exits 1. A Python script, so

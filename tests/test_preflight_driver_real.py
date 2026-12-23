@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, person_only, script_command, stand_in, write
+from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, exe_stand_in, person_only, stand_in, write
 from test_preflight import GH, WORKFLOW, Case, preflight_text
 from test_preflight_layout2 import Layout2
 from test_project_step import BACKLOG, WRAPPER
@@ -17,7 +17,6 @@ sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
 import preflight_runner  # noqa: E402
 import project_run  # noqa: E402
-from loop_md import command_value  # noqa: E402
 
 # a `claude` that answers the probe as a session whose hook refused the probe command
 CLAUDE = '''#!{python}
@@ -30,23 +29,6 @@ PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": "", "GIT_AUTHO
           "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@x.y"}
 
 
-def named(case):
-    """Return the preflight's own options that name the stand-ins by path, on Windows only: a bare name reaches only an
-    .exe there, so a stand-in gh or claude first on PATH is never what runs."""
-    if os.name != "nt":
-        return []
-    claude = os.path.join(case.tools, "claude")
-    return ["--gh", script_command(case.gh), "--agent-command", f"{script_command(claude)} __PROMPT__ __MODE__"]
-
-
-def overrides_for(case):
-    """Write the driver's overrides: the stand-in gh, and on Windows the preflight's argv that names the stand-ins."""
-    over = {"gh": case.gh}
-    if named(case):
-        over["preflight"] = command_value([*project_run.PREFLIGHT, *named(case)])
-    return write(case.tools, "ov.json", json.dumps(over))
-
-
 class RealPreflight(Case):
     """The passing layout-1 fixture, with stand-in gh and claude first on PATH and nothing else replaced."""
 
@@ -54,6 +36,8 @@ class RealPreflight(Case):
         """Add the stand-in claude and the backlog, and approve again."""
         super().setUp()
         stand_in(self.tools, "claude", CLAUDE)
+        for name in ("gh", "claude"):  # preflight starts both by their bare names
+            exe_stand_in(self.tools, name)
         write(self.folder, "backlog.md", BACKLOG)
         self.approve()
         self.env = {**os.environ, "PATH": self.tools + os.pathsep + os.environ["PATH"], **PERSON}
@@ -61,8 +45,7 @@ class RealPreflight(Case):
     def hand(self, env):
         """Run preflight.py by hand, as a person does, in the production repo; return (exit code, output)."""
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "preflight.py"), "check", self.folder,
-                               "--specs", self.specs, *named(self)], cwd=self.repo, env=env, capture_output=True,
-                              text=True)
+                               "--specs", self.specs], cwd=self.repo, env=env, capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
 
     def test_start_passes_the_real_preflight_a_hand_run_passes(self):
@@ -72,7 +55,7 @@ class RealPreflight(Case):
         self.approve()
         code, out = self.hand(self.env)
         self.assertEqual(code, 0, out)
-        overrides = overrides_for(self)
+        overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
         # project_step.py's __main__ puts these in os.environ for its children before anything runs; a wrapper that
         # imports it as a module skips that, so set them here exactly as it does
         start_up = ("import os, sys\nsys.path.insert(0, %r)\nimport project_trust\n"
@@ -112,7 +95,7 @@ class RealPreflight(Case):
         self.set_preflight(**{"Unit tests": '`python3 -c "import sys; sys.exit(3)"`'})
         write(self.folder, "backlog.md", BACKLOG)
         self.approve()
-        overrides = overrides_for(self)
+        overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
         wrapper = write(self.tools, "w.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
         done = subprocess.run([sys.executable, wrapper, "start", "--repo", self.repo, "--specs", self.specs,
                                *MODEL_FLAGS], cwd=self.repo, env=self.env, capture_output=True, text=True)
@@ -178,7 +161,7 @@ class RealPreflightLayout2(Layout2):
         production, remote, home = (tempfile.TemporaryDirectory() for _ in range(3))
         for one in (production, remote, home):
             self.addCleanup(one.cleanup)
-        self.origin = os.path.join(production.name, "o", "demo.git")
+        self.origin = os.path.join(production.name, "o", "demo.git").replace(os.sep, "/")  # read as o/demo
         self.git("init", "-q", "--bare", "-b", "main", self.origin)
         self.git("remote", "add", "origin", self.origin)
         self.git("push", "-q", "-u", "origin", "main")
@@ -196,6 +179,8 @@ class RealPreflightLayout2(Layout2):
         self.tools = tools.name
         self.gh = stand_in(self.tools, "gh", GH)
         stand_in(self.tools, "claude", CLAUDE)
+        for name in ("gh", "claude"):
+            exe_stand_in(self.tools, name)
         subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "git-hooks", "install", "--repo",
                         self.repo], check=True, capture_output=True)
         self.env = {**os.environ, "PATH": self.tools + os.pathsep + os.environ["PATH"], **PERSON}
@@ -213,13 +198,12 @@ class RealPreflightLayout2(Layout2):
     def hand(self):
         """Run preflight.py by hand, as a person does, in the production repo; return (exit code, output)."""
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "preflight.py"), "check", self.split,
-                               "--specs", self.specs, *named(self)], cwd=self.repo, env=self.env,
-                              capture_output=True, text=True)
+                               "--specs", self.specs], cwd=self.repo, env=self.env, capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
 
     def start(self):
         """Run `start` for the split with the real preflight: only gh is the stand-in; return the process."""
-        overrides = overrides_for(self)
+        overrides = write(self.tools, "ov.json", json.dumps({"gh": self.gh}))
         start_up = ("import os, sys\nsys.path.insert(0, %r)\nimport project_trust\n"
                     "os.environ.update(project_trust.NO_CACHE)\n" % SCRIPTS)
         wrapper = write(self.tools, "w.py", start_up + WRAPPER.format(scripts=SCRIPTS, overrides=overrides))

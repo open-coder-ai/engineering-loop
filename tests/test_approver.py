@@ -1,12 +1,10 @@
 """The logged test approver (tools/approver.py): an allow, each refusal with its correct form, the log, the start."""
 import io
 import json
-import ntpath
 import os
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -15,13 +13,14 @@ from test_workflows import ROOT
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import approver  # noqa: E402
 import approver_log  # noqa: E402
-import approver_paths  # noqa: E402
 from approver_paths import Config, StartError  # noqa: E402
 
 REPOS = ["acme/el-test-s1", "acme/el-test-s1-specs"]
 TOOL = os.path.join(ROOT, "tools", "approver.py")
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32", "approver.py refuses to start on Windows: it reads POSIX paths")
 
 
+@POSIX_ONLY
 class Base(unittest.TestCase):
     """A test root and a config in a scratch folder."""
 
@@ -36,10 +35,6 @@ class Base(unittest.TestCase):
         """Return (allowed, rule) for a Bash command."""
         allow, rule, _ = approver.decide("Bash", {"command": command}, self.cfg)
         return allow, rule
-
-    def shell(self, path):
-        """Return a path as a Bash command writes it unquoted: Git Bash drops a backslash, so forward slashes."""
-        return path.replace(os.sep, "/")
 
     def refused(self, command, rule):
         self.assertEqual(self.bash(command), (False, rule), command)
@@ -136,8 +131,7 @@ class Writes(Base):
     def test_a_write_outside_the_test_root_is_refused(self):
         outside = os.path.join(os.path.dirname(self.root), "elsewhere")
         for command in ["echo x > /etc/passwd", "echo x >> ~/notes", "rm -rf /", "rm ../x", "mkdir /var/y",
-                        "touch ~/z", f"cp a.txt {self.shell(outside)}", f"mv {self.shell(outside)}/a b.txt",
-                        f"cp a.txt '{outside}'", "tee /etc/x < a",
+                        "touch ~/z", f"cp a.txt {outside}", f"mv {outside}/a b.txt", "tee /etc/x < a",
                         "sed -i s/a/b/ /etc/hosts", "dd if=a of=/dev/sda", "curl -o /etc/x https://x.test",
                         "git clone https://github.com/acme/el-test-s1 /opt/x", "git config --global user.name x",
                         "git -C / commit -m x", "mktemp", "echo x > $HOME/a", "ln -s a /usr/b",
@@ -161,8 +155,8 @@ class Writes(Base):
 
     def test_the_correct_form_passes(self):
         inside = os.path.join(self.root, "sub", "a.txt")
-        for command in ["echo x > a.txt", "echo x >> sub/a.txt", f"cp /etc/hostname {self.shell(inside)}", "rm -rf build",
-                        "mkdir -p sub/deeper", "touch ./a", f"rm {self.shell(inside)}", "sed -i s/a/b/ a.txt",
+        for command in ["echo x > a.txt", "echo x >> sub/a.txt", f"cp /etc/hostname {inside}", "rm -rf build",
+                        "mkdir -p sub/deeper", "touch ./a", f"rm {inside}", "sed -i s/a/b/ a.txt",
                         "sed -i /x/d a.txt", "cd sub", "mktemp -p . x", "git config user.name x",
                         "git -C sub commit -m x", "git clone https://github.com/acme/el-test-s1 sub", "git init sub",
                         "curl -o out.txt https://x.test", "dd if=a of=b", "cat /etc/hostname", "ls /usr",
@@ -686,10 +680,9 @@ class CdAnywhere(Base):
 
     def test_a_cd_back_into_the_root_and_a_cd_into_git_dir_behave(self):
         os.makedirs(os.path.join(self.root, "sub"))
-        for command in [f"cd /usr && cd {self.shell(self.root)}/sub && echo x > f",
-                        f"cd /etc; cd {self.shell(self.root)} && touch y"]:
+        for command in [f"cd /usr && cd {self.root}/sub && echo x > f", f"cd /etc; cd {self.root} && touch y"]:
             self.passes(command)
-        for command in ["cd .git", "cd sub/.git", "cd /usr && cd .git", f"cd {self.shell(self.root)}/.git"]:
+        for command in ["cd .git", "cd sub/.git", "cd /usr && cd .git", f"cd {self.root}/.git"]:
             self.refused(command, "write-outside-root")
         for command in ["env | grep GIT_", "for p in a b; do $p; done"]:
             self.assertFalse(self.bash(command)[0], command)
@@ -781,6 +774,14 @@ class Start(unittest.TestCase):
                               capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual((done.returncode, done.stdout), (2, ""))
 
+    def test_on_windows_it_refuses_to_start_and_serves_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(approver.sys, "platform", "win32"), mock.patch.object(approver, "serve") as serve:
+                code, text = self.run_main(["--test-root", tmp, "--repo", "a/b"])
+        self.assertEqual((code, serve.called), (2, False))
+        self.assertIn("native Windows", text)
+
+    @POSIX_ONLY
     def test_a_startup_with_both_serves_the_mcp_calls_and_logs_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(os.path.realpath(tmp), "r")
@@ -805,19 +806,6 @@ class Start(unittest.TestCase):
             self.assertEqual(answers[4]["error"]["code"], -32601)
             with open(os.path.join(tmp, "r-approver.jsonl"), encoding="utf-8") as handle:
                 self.assertEqual([json.loads(line)["decision"] for line in handle], ["deny", "allow"])
-
-
-class WindowsPaths(unittest.TestCase):
-    """The credential reading with Windows' path rules (ntpath), so it is checked where there is no Windows."""
-
-    def test_a_credential_path_is_read_though_windows_joins_it_with_backslashes(self):
-        windows = types.SimpleNamespace(path=ntpath, sep="\\", name="nt", environ={})
-        with mock.patch.object(approver_paths, "os", windows):
-            for command in ["cat /root/.config//gh/hosts.yml", "cat /root/./.ssh/id_rsa",
-                            "cat 'C:\\Users\\a\\.ssh\\config'"]:
-                self.assertIsNotNone(approver_paths.credential_problem(command), command)
-            for command in ["cat /root/notes.txt", "cat 'C:\\Users\\a\\notes.txt'", "grep '\\.npmrc' docs"]:
-                self.assertIsNone(approver_paths.credential_problem(command), command)
 
 
 if __name__ == "__main__":
