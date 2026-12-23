@@ -3,6 +3,8 @@ import re
 from gate_base import tick
 from gate_shell_words import words, comment_at
 from gate_heredoc import heredocs
+from gate_once import once
+import gate_readings
 
 
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
@@ -73,6 +75,12 @@ def negated_subshell(text):
 
 
 def simple_commands(command):
+    """Return cut_commands(command), cut once in one hook call."""
+    pieces = once(("pieces", command, gate_readings.READING["git_bash"]), lambda: tuple(cut_commands(command)))
+    return [(depth, text, list(targets)) for depth, text, targets in pieces]
+
+
+def cut_commands(command):
     """Return (depth change, text, redirection targets) pieces: the command cut at unquoted ; && || | & newlines, ().
 
     Redirections (>file, 2>&1, &>file, |&) are left out of the text: they are not the command's arguments. The files

@@ -6,6 +6,7 @@ import gate_config
 import gate_trust
 
 from gate_layout2_base import inside, program_of
+from gate_once import once, place_reading
 
 
 ACCOUNT_REFUSAL = ("account git config: {word} is the person's own git config (~/.gitconfig, ~/.config/git, "
@@ -20,6 +21,12 @@ def account_places():
     """Return the resolved files and folders that are the account's own git config: ~/.gitconfig, ~/.config/git,
     $XDG_CONFIG_HOME/git and $GIT_CONFIG_GLOBAL, for the home the environment names and the home of the account in
     the password database (a session may set HOME, never the second)."""
+    key = ("account", place_reading(), os.environ.get("GIT_CONFIG_GLOBAL"), os.environ.get("XDG_CONFIG_HOME"))
+    return list(once(key, resolved_account_places))
+
+
+def resolved_account_places():
+    """Return account_places' answer, looked up afresh."""
     homes_ = {os.path.expanduser("~"), os.environ.get("HOME") or ""}
     try:
         import pwd

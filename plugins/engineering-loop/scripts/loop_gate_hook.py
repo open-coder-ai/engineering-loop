@@ -8,6 +8,7 @@ import gate_bootstrap
 import gate_confread
 import gate_has_project
 import gate_lines
+import gate_once
 import gate_readings
 import gate_seen
 import gate_trust
@@ -97,11 +98,11 @@ def hook():
 def hook_judged():
     """Judge a pre-tool hook event read from stdin, with git's answers kept for this one call only: the caches are
     set and cleared here, so none outlives the call, however it ends."""
-    gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
+    gate_trust.CACHE, loop_paths.GIT_CACHE, gate_once.CACHE = {}, {}, {}
     try:
         return hook_agent_judged() if gate_agents.named(gate_agents.STATE["agent"]) else hook_event_judged()
     finally:
-        gate_trust.CACHE = loop_paths.GIT_CACHE = None
+        gate_trust.CACHE = loop_paths.GIT_CACHE = gate_once.CACHE = None
 
 
 def hook_agent_judged():
@@ -226,6 +227,7 @@ def late_end(payload, command, repo):
     It writes, partly through other processes that no runner of the gate sees, so it keeps no answer of git: the
     cache is off while it works and empty afterwards, for a further call judged in the same process."""
     kept, loop_paths.GIT_CACHE = loop_paths.GIT_CACHE, None
+    held, gate_once.CACHE = gate_once.CACHE, None
     try:
         import quick_late
         quick_late.at_stage(payload, command, repo)
@@ -233,6 +235,7 @@ def late_end(payload, command, repo):
         pass
     finally:
         loop_paths.GIT_CACHE = None if kept is None else {}
+        gate_once.CACHE = None if held is None else {}
 
 
 def refuse(reason, repo, payload, ids):
