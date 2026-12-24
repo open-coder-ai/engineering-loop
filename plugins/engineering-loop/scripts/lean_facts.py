@@ -60,7 +60,8 @@ def old_tests(copies, base, changed, now_tree, endless):
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
-             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after)}
+             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
+             "missing": origin.missing(copies.ctx.repo, base_tree)}
     return facts, broken
 
 
@@ -172,7 +173,7 @@ def tested(copies, ctx, changed, listed):
         found, broken = old_tests(copies, ctx.base, changed, now_tree, endless)
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
-                         "settings": [], "files": []}, []
+                         "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
