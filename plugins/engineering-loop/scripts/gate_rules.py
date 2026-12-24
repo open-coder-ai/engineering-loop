@@ -9,6 +9,7 @@ import gate_has_project
 import loop_paths
 from gate_base import BRANCH, CannotCheck, git, item_number, loop_branch, names, spec_folder, specs_paths
 from gate_gitrepo import known
+from gate_net import say
 from gate_rules_approval import (  # noqa: F401
     FIXED, commit_message, rule_commit_attribution, rule_item_approval, rule_project_approved, approval_of,
     rule_item_approval2, rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of,
@@ -123,11 +124,15 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     return findings
 
 
-def deny(reason):
-    """Print the refusal in the form the agent reads from a pre-tool hook: Claude Code's unless another is named."""
-    gate_agents.STATE["denied"] = True
+def refusal_text(reason):
+    """Return the refusal in the form the agent reads from a pre-tool hook: Claude Code's unless another is named."""
     if gate_agents.named(gate_agents.STATE["agent"]):
-        print(gate_agents.refusal(gate_agents.STATE["agent"], reason))
-        return
+        return gate_agents.refusal(gate_agents.STATE["agent"], reason)
     decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision})
+
+
+def deny(reason):
+    """Print the refusal of a pre-tool hook."""
+    gate_agents.STATE["denied"] = True
+    say(refusal_text(reason))

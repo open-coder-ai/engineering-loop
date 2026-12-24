@@ -47,8 +47,8 @@ def specs_projects(path):
     except loop_paths.NotSet:
         named = []
     found = []
-    for top in {os.path.realpath(os.path.expanduser(str(value)))
-                for value in (os.environ.get(loop_paths.ENV_SPECS), *named) if value}:
+    for top in sorted({os.path.realpath(os.path.expanduser(str(value)))
+                       for value in (os.environ.get(loop_paths.ENV_SPECS), *named) if value}):
         relative = gate_trust.relative(path, top)
         if not relative.startswith("..") and os.sep in relative:
             found.append(os.path.join(top, relative.split(os.sep)[0]))

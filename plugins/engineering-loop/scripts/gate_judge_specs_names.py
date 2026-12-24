@@ -5,6 +5,7 @@ import re
 from gate_base import (
     STATE_FILES,
 )
+from gate_base_clock import check_clock
 
 
 SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
@@ -42,6 +43,7 @@ def held_state_files(top):
     three folders down at most."""
     found = []
     for place, folders, names in os.walk(top):
+        check_clock()
         if place[len(top):].count(os.sep) >= 3:
             folders[:] = []
         found += [os.path.normcase(os.path.realpath(os.path.join(place, name))) for name in names

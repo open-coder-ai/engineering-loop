@@ -1,11 +1,11 @@
 """The loop's files a cp, mv, ln, install, rsync or rm word reaches (as a file, a folder above it, or a glob), and the
 loop's own file names in a production repo."""
-import glob
 import os
 import re
 
 import loop_paths
 from gate_braces import braces, sequence  # noqa: F401  (callers and tests read them here)
+from gate_listing import MAGIC, folder_before, listed
 
 STATE_NAMES = ("status.json", "status.md", "approval.json", "tests-lock.json")
 SETTINGS_NAMES = ("engineering-loop.md", ".production-key")
@@ -82,7 +82,12 @@ def words_of(args):
 def named(word, folder):
     """Return the paths a word names from the folder: the word itself, and what a glob in it matches on disk now."""
     path = os.path.join(folder, os.path.expanduser(word))
-    return [path] + (sorted(glob.glob(path))[:GLOB_LIMIT] if GLOB.search(word) else [])
+    if not GLOB.search(word):
+        return [path]
+    found = listed(path, GLOB_LIMIT)
+    if found is None:  # too many or too slow to list: the folder in front of its first star, which holds them all
+        return [path, folder_before(MAGIC.split(path)[0])]
+    return [path] + sorted(found)
 
 
 def glob_start(word, folder, pattern=GLOB):

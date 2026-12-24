@@ -13,7 +13,8 @@ Why: the gate judges the command's text before it runs, so what it cannot read i
   writes", "xargs runs a shell or eval": run the commands directly, not through `sh -c`, `eval` or `xargs`.
 - **"runs a script later"** (`at`, `batch`): run it now, as a command of its own.
 - **"... command or process substitutions and the gate reads at most"**, "the hook's time is used up": split the
-  command into smaller ones.
+  command into smaller ones. The same for **"could not finish in 50 s"**; there also name the files instead of a
+  pattern that matches a great many.
 - **A wrapper word the gate cannot read**, or a push through a word it cannot read: drop the wrapper and run the plain
   command.
 - **A PowerShell call refused** ("reads only Bash commands"): run it with the Bash tool.

@@ -103,6 +103,7 @@ LIBRARIES = (
     "check_tests_locked_content.py", "collect_run_summary_red.py", "red_record_reach.py",  # libraries, no CLI
     # H5 loop_gate split 2
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it, no CLI
+    "loop_gate_unjudged.py", "gate_listing.py", "gate_net.py", "gate_once.py",  # libraries of the gate, no CLI
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",

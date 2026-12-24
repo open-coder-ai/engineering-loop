@@ -68,7 +68,7 @@ from gate_rules import (  # noqa: F401
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
     rule_verified, rule_pushed, default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge,
     rule_base_change, rule_specs_recorded, rule_lock_kept, rule_project_lock, project_branch, rule_final_pr2,
-    rule_final_pr, check, deny,
+    rule_final_pr, check, deny, refusal_text,
 )
 from gate_hooks import (  # noqa: F401
     HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, break_stale_lock, holder_gone, not_a_file,

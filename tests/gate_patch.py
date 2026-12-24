@@ -19,7 +19,7 @@ GATE_MODULES = ("gate_base", "gate_base_clock", "gate_base_consts", "gate_base_f
                 "gate_gitconfig_dynamic", "gate_gitconfig_flags", "gate_gitconfig_runtime", "gate_gitconfig_text",
                 "gate_confread_keys", "gate_confread_lock", "gate_confread_read",
                 "gate_gitrefs_push", "loop_gate_names", "loop_gate_judge", "loop_gate_hookio", "loop_gate_push",
-                "loop_gate_hook", "loop_gate")
+                "loop_gate_hook", "loop_gate_unjudged", "loop_gate")
 
 
 def binding_modules(name):

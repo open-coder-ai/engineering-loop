@@ -1,11 +1,11 @@
 """Shell environment: wrappers, assignments, env settings and the folder a command runs in."""
-import glob
 import os
 import re
 import shlex
 import gate_layout2
 import gate_wrappers
 from gate_base import GIT_VALUE_FLAGS, WRAPPED
+from gate_listing import listed
 from gate_shell_words import ASSIGN, program_name, words, expand, subcommand, drive_path
 
 
@@ -143,8 +143,8 @@ def moved_to(cwd, target):
         return cwd
     where = os.path.join(cwd, path)
     if gate_layout2.GLOB.search(path):
-        matches = glob.glob(where)
-        return matches[0] if len(matches) == 1 else cwd
+        matches = listed(where, gate_layout2.GLOB_LIMIT)
+        return matches[0] if matches and len(matches) == 1 else cwd
     return where
 
 

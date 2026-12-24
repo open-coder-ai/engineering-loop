@@ -5,12 +5,13 @@ works in its own checkout and its own feature folder; these rules keep it there.
 one-use grants (person_step.GRANT_DIR): no command or file tool reads or writes it. Best effort, as the gate is
 (gate-layers.md): a path built at run time, or a file read by the Read tool, is not seen.
 """
-import glob
 import os
 import re
 
 import gate_folders
 import loop_paths
+from gate_base_clock import check_clock
+from gate_listing import folder_before, listed
 from gate_option_words import target_directory
 import person_step
 
@@ -46,15 +47,6 @@ GLOB = re.compile(r"[*?\[]")
 GLOB_LIMIT = 20000  # matches of one glob read; past it a glob is judged by where it starts, not by what it found
 
 
-def folder_before(text, separators=(os.sep, os.altsep)):
-    """Return the folder a glob's literal text starts in: what lies before its last separator (os.sep or, where a path
-    may spell it so, os.altsep: on Windows `C:\\work\\mine/big/d0` is `C:\\work\\mine/big`), or the root."""
-    cut = max(text.rfind(separator) for separator in separators if separator)
-    if re.fullmatch(r"[A-Za-z]:", text[:cut]):
-        return text[:cut + 1]  # `C:\*` starts at the drive's root; `C:` alone is that drive's current folder
-    return text[:cut] if cut > 0 else os.sep
-
-
 def names_of(word, folder, over=None):
     """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now.
 
@@ -64,16 +56,14 @@ def names_of(word, folder, over=None):
     path = os.path.join(folder, os.path.expanduser(word))
     found = [resolved(path)]
     if GLOB.search(word):
-        matches = []
-        for match in glob.iglob(path):
-            if len(matches) >= GLOB_LIMIT:
-                start = folder_before(GLOB.split(path)[0])
-                if over is not None:
-                    over.append(os.path.realpath(start))
-                matches = []  # never judged from some of them: the file system's order would decide
-                break
-            matches.append(match)
-        found += [os.path.realpath(match) for match in sorted(matches)]
+        matches = listed(path, GLOB_LIMIT)
+        if matches is None:  # never judged from some of them: the file system's order would decide
+            if over is not None:
+                over.append(os.path.realpath(folder_before(GLOB.split(path)[0])))
+            matches = []
+        for match in sorted(matches):
+            check_clock()
+            found.append(os.path.realpath(match))
     return found
 
 
@@ -91,6 +81,7 @@ def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False,
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
+        check_clock()
         if word in covered:
             continue
         if word in data:

@@ -10,6 +10,7 @@ import gate_layout2
 import gate_trust
 import person_step
 from gate_gitrepo import hooks_folders, known
+from gate_net import say
 from loop_gate_judge import Judge
 
 
@@ -133,7 +134,7 @@ def person_step_answer(payload, command, repo):
 def ask(reason):
     """Print the hook's answer that sends a call to the person's permission prompt, with the reason it shows."""
     decision = {"permissionDecision": "ask", "permissionDecisionReason": reason}
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+    say(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
 
 
 def bootstrap_answer(facts):

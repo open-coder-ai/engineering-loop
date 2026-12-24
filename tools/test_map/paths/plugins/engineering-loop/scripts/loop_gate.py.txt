@@ -25,6 +25,7 @@ test_folder_context
 test_folder_mode_e2e
 test_gate_a4
 test_gate_amend
+test_gate_answers_in_time
 test_gate_bootstrap
 test_gate_braces
 test_gate_c_g3b_commit_index

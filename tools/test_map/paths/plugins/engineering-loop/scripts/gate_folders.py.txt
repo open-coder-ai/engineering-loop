@@ -1,5 +1,6 @@
 test_figure
 test_gate_a4_words
+test_gate_answers_in_time
 test_gate_braces
 test_gate_c_g3b_nits
 test_gate_folders
