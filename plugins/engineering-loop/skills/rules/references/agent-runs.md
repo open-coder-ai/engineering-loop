@@ -37,7 +37,7 @@ Other files named here are in the rules skill's folder, one level up, unless the
 
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts.
-- **Small task**: five files or fewer, one module, and "no" to public interface (as `scripts/quick_path.json` defines
+- **Small task**: five files or fewer, one module, and "no" to public interface (as `scripts/lean.json` defines
   it), data or migration, and config or CI.
   One builder agent writes tests then code; one reviewer agent.
 - **Full task**: anything else, and every task the plan marks "Risk: high". Separate test author agent and

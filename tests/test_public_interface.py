@@ -16,8 +16,8 @@ def text(*parts):
 
 
 def definition():
-    """Return the definition as quick_path.json holds it."""
-    with open(os.path.join(PLUGIN, "scripts", "quick_path.json"), encoding="utf-8") as handle:
+    """Return the definition as lean.json holds it."""
+    with open(os.path.join(PLUGIN, "scripts", "lean.json"), encoding="utf-8") as handle:
         return json.load(handle)["public_interface"]
 
 
@@ -28,10 +28,10 @@ class OneDefinition(unittest.TestCase):
                 self.assertIn(definition(), text(PLUGIN, "skills", name))
 
     def test_the_rules_and_the_planner_point_to_it(self):
-        self.assertIn("`scripts/quick_path.json` defines it", text(PLUGIN, "skills", "rules", "references", "agent-runs.md"))
+        self.assertIn("`scripts/lean.json` defines it", text(PLUGIN, "skills", "rules", "references", "agent-runs.md"))
         planner = text(PLUGIN, "skills", "plan", "agents", "planner-agent.md")
-        self.assertIn("as `public_interface` in `quick_path.json` defines it", planner)
-        self.assertIn("`scripts/quick_path.json`", text(PLUGIN, "skills", "plan", "SKILL.md"))
+        self.assertIn("as `public_interface` in `lean.json` defines it", planner)
+        self.assertIn("`scripts/lean.json`", text(PLUGIN, "skills", "plan", "SKILL.md"))
 
     def test_the_brief_has_one_compatibility_line_from_writer_to_approval(self):
         for name in (AGENTS[0], AGENTS[1], "quick/SKILL.md"):

@@ -370,8 +370,8 @@ class Shell(unittest.TestCase):
         with mock.patch.object(onboard_doctor, "shell", return_value=[onboard_doctor.line("shell", "pass", "x")]):
             self.assertIn("shell", [one["name"] for one in onboard_doctor.machine(None)])
 
-    def test_the_refusal_and_the_quick_path_name_the_bash_tool_and_git_bash(self):
-        with open(os.path.join(SCRIPTS, "..", "skills", "quick", "SKILL.md"), encoding="utf-8") as handle:
+    def test_the_refusal_and_the_run_skill_name_the_bash_tool_and_git_bash(self):
+        with open(os.path.join(SCRIPTS, "..", "skills", "run", "SKILL.md"), encoding="utf-8") as handle:
             text = handle.read()
         for said in (loop_gate_hookio.POWERSHELL_REFUSAL, text):
             self.assertIn("Bash tool", said)
