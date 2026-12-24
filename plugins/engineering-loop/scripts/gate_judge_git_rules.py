@@ -1,5 +1,5 @@
 """The git rules of the loop gate's judge: the git command."""
-import gate_rules_lean
+import gate_rules_lean_paths
 import gate_address
 import gate_commands
 import gate_config
@@ -198,5 +198,6 @@ class JudgeGitRules:
         if event and word == "commit":  # the subject is read from wherever this commit takes its message
             subject = commit_subject(args, self.source, target)
             return found + self.verdict("commit", target, subject or "", message_known=subject is not None,
-                                        staged=index_only(args, self.source), only=gate_rules_lean.only_paths(args))
+                                        staged=index_only(args, self.source),
+                                        only=gate_rules_lean_paths.only_paths(args))
         return found + (self.verdict("commit", target, text) if event else [])
