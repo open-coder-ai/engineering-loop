@@ -102,6 +102,17 @@ class Nesting(unittest.TestCase):
             with self.subTest(opened=opened):
                 self.assertIn("MARK1", seen_by_gate(f"echo {opened}; MARK1", tempfile.gettempdir()))
 
+    def test_a_substitution_that_starts_with_a_subshell_is_no_sum(self):
+        for line in ('echo "$((true) && MARK1)"', "echo $((true) && MARK1)", "echo $( (true) && MARK1)"):
+            with self.subTest(line=line):
+                self.assertIn("MARK1", seen_by_gate(line, tempfile.gettempdir()))
+
+    def test_a_text_read_again_takes_no_command_for_a_heredoc_body(self):
+        for line in ('z=$(true # a "\ncat <<E\nsay "\nE\n)x\nMARK1', 'echo "$(cat <<E\nsay "\nE\nMARK1)"',
+                     'true $(true # a )\ncat <<\'E\'\n# b\nE\nMARK1)x'):
+            with self.subTest(line=line):
+                self.assertIn("MARK1", seen_by_gate(line, tempfile.gettempdir()))
+
 
 if __name__ == "__main__":
     unittest.main()
