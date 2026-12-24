@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, RepoCase, can_symlink, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, can_symlink, run_script, sparse_file, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md
@@ -91,8 +91,7 @@ class Odd(unittest.TestCase):
 
     def test_a_sparse_file_over_the_cap_is_refused_fast_and_small(self):
         path = os.path.join(self.dir, "sparse.md")
-        with open(path, "wb") as handle:
-            handle.truncate(1 << 30)
+        sparse_file(path, 1 << 30)
         self.refused(path, "it is over 2 MB")
 
     @unittest.skipUnless(can_symlink() and os.path.exists("/dev/zero"), "needs symlinks and /dev/zero")

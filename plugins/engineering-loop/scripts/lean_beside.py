@@ -5,6 +5,7 @@ import shlex
 
 import lean_kept
 import lean_open
+import lean_runs
 import loop_paths
 from gate_base import git
 from lean_show import CUT as SAID
@@ -70,6 +71,8 @@ def beside(repo, name):
         return ""
     spec = loop_paths.feature_dir(loop_paths.locate(repo), other)
     if not spec or not lean_record.is_lean(spec) or "over" in (lean_record.get(spec, "pr") or {}):
+        return ""
+    if lean_runs.dropped(spec):
         return ""
     if not not_committed(repo, spec):
         return ""

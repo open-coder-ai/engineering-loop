@@ -13,8 +13,8 @@ UNDER = "slugify joins the words with an underscore, not a hyphen"
 EMPTY = "Refuse an empty text with ValueError."
 FORM = "Request:\n{request}\n{points}\nFiles: slug.py, tests/test_slug.py\nTouches: none\nAssumed: none\n"
 TEST = ("import unittest\n\nfrom slug import slugify\n\n\nclass Words(unittest.TestCase):\n"
-        "    def test_words(self):\n        self.assertEqual(slugify('a b'), 'a{mark}b')\n"
-        "\n    def test_empty(self):\n        self.assertRaises(ValueError, slugify, '')\n")
+        "    def test_words(self):\n        self.assertEqual(slugify('a b'), 'a{mark}b')\n")
+EMPTY_TEST = "\n    def test_empty(self):\n        self.assertRaises(ValueError, slugify, '')\n"
 JOINED = CODE.replace("'-'", "'_'")
 STRICT = ("def slugify(text):\n    if not text:\n        raise ValueError('empty')\n"
           "    return '{mark}'.join(text.lower().split())\n")
@@ -41,8 +41,9 @@ class Wishing(Walking):
     def built(self, out, code, mark="_", tests="test_words"):
         """Do the builder's work for the points as they now stand; return the step after it."""
         write(self.repo, "slug.py", code)
-        write(self.repo, "tests/test_slug.py", TEST.format(mark=mark))
         names = [name.strip() for name in tests.split(",")]
+        extra = EMPTY_TEST if "test_empty" in names else ""  # a test nobody asked for would be red, and is caught
+        write(self.repo, "tests/test_slug.py", TEST.format(mark=mark) + extra)
         shown = "".join(f"P{n}: tests/test_slug.py::{name}\n" for n, name in enumerate(names, 1))
         self.put(named(out, "shown.md"), shown)
         return self.step(next_line(out))

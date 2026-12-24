@@ -6,6 +6,7 @@ import os
 import interpreter
 import lean_kept
 import lean_open
+import lean_points
 import lean_setup
 from loop_md import read_text, write_atomic
 
@@ -153,3 +154,13 @@ def setup(repo, name, words):
     said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
+
+
+def unasked(path, background):
+    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
+    were."""
+    before = read_text(path).split("\n") if os.path.isfile(path) else []
+    asks = [one for one in lean_points.wishful(background) if one not in before]
+    if asks:
+        write_atomic(path, "\n".join([*before, *asks]))
+    return asks
