@@ -1,6 +1,7 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
 import re
 import lean_limits
+import lean_points_text
 from loop_md import read_text, write_atomic
 
 TOUCHES = ("public", "data", "security", "package")
@@ -66,14 +67,9 @@ def content(text):
 
 
 def blocks(request):
-    """Yield each paragraph and list item of a request; code blocks, headings and rules are left out."""
-    held, fenced = [], False
-    for line in [*request.replace(MARKER, " ").splitlines(), ""]:
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-            line = ""
-        elif fenced:
-            continue
+    """Yield each paragraph and list item of a request; closed code blocks, headings and rules are left out."""
+    held = []
+    for line in [*lean_points_text.prose(request.replace(MARKER, " ")), ""]:
         bare = line.strip()
         item = ITEM.match(line)
         skip = not bare or bare.startswith("#") or re.fullmatch(r"-{3,}|\*{3,}|Issue #\d+", bare)
@@ -102,7 +98,15 @@ def demands(request):
             intro = part.endswith(":") and len(asks) <= 3 and index == len(parts) - 1
             if asks - FILLED and not intro and not limit_alone(part):
                 found.append(part)
-    return found
+    return [*headed(request, found), *found]
+
+
+def headed(request, found):
+    """Return the headings that ask for something no sentence says again."""
+    lines = request.replace(MARKER, " ")
+    return [said for _, said in lean_points_text.headings(lines)  # one word such as `Export` asks nothing
+            if (WISHFUL.search(said) or len(content(said) - FILLED) > 1)
+            and not any(content(said) <= content(one) for one in found)]
 
 
 def held(demand, points):

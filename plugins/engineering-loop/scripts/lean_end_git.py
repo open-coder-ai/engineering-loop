@@ -123,13 +123,22 @@ def unchanged(ctx):
     return git(ctx, "rev-list", "--count", f"{ctx.base}..HEAD").strip() == "0"
 
 
+def files_of(ctx, commit):
+    """Return the files a commit changes, in order."""
+    out = git(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", commit)
+    return sorted(filter(None, out.split("\0")))
+
+
 def made_by(ctx, ordered):
-    """Return the commit an ordered line made: the one right on that head, with its title; else ""."""
+    """Return the commit an ordered line made: the one right on that head with its title, or with exactly its files,
+    whatever its message says; else ""."""
     if not ordered.get("title") or head(ctx) == ordered.get("head"):
         return ""
     out = git(ctx, "log", "-z", "--format=%H%x01%P%x01%B", f"{ordered['head']}..HEAD")
     for made, parents, message in (row.split("\1", 2) for row in out.split("\0") if row):
-        if parents.split()[:1] == [ordered["head"]] and ordered["title"] in message:
+        if parents.split()[:1] != [ordered["head"]]:
+            continue
+        if ordered["title"] in message or files_of(ctx, made) == ordered.get("files"):
             return made
     return ""
 

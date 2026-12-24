@@ -8,6 +8,7 @@ from helpers import SCRIPTS, write
 from lean_walk import REQUEST, LeanWalk, commands, named, next_line
 
 sys.path.insert(0, SCRIPTS)
+import lean_end_title  # noqa: E402
 import lean_limits  # noqa: E402
 import lean_points  # noqa: E402
 
@@ -240,6 +241,8 @@ class Words(unittest.TestCase):
         points = [{"id": "P1", "text": "slugify joins the words with a hyphen"}]
         self.assertEqual(lean_points.missing(request, points), [])
         self.assertEqual(len(lean_points.missing(request + " Refuse an empty text.", points)), 1)
+        said = "Please open no pull request. You may push now. Add a slug."  # a limit alone is never a title
+        self.assertEqual(list(lean_end_title.sentences(said, [])), ["Add a slug."])
 
     def test_the_line_is_read_and_a_file_without_it_still_is(self):
         read = lean_points.parse_points(POINTS.format(request=REQUEST, limits="no push"))

@@ -16,7 +16,7 @@ import lean_limits
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request
-from lean_ship_said import keep_own, push, put, settled, unmade
+from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
 from loop_md import read_text, write_atomic
 
 ROUNDS, REGISTER_SECONDS = 3, 60
@@ -82,14 +82,23 @@ def commit(ctx, names):
 
 
 def publish(ctx, pull, written):
-    """Write the body file and return the line that opens or updates the pull request with exactly that file."""
+    """Write the body file and return the line that opens or updates the pull request with exactly that file.
+
+    A pull request that is there keeps every word outside the program's own block."""
     path = os.path.join(ctx.run, "pr-body.md")
     closed = (lean_end.held(ctx, "pr") or {}).get("closed")
     note = fill("closed_before", n=closed["number"]) if closed else ""
-    if not os.path.isfile(path) or written not in (text := read_text(path)) or note not in text:
+    theirs = (pull or {}).get("body") or ""
+    if theirs:
+        write_atomic(path, with_theirs(theirs, written))
+    elif not os.path.isfile(path) or written not in (text := read_text(path)) or note not in text:
         write_atomic(path, lean_end.body(ctx) + (f"{note}\n" if note else ""))
     title = lean_end.title(ctx)
     held = gate_pr_text.findings(["--title", title, "--body-file", path], ctx.repo, "")
+    if held and theirs:  # their words are never dropped to make ours pass
+        write_atomic(path, written)
+        after = f"nothing until the person has updated the text; after that: {again(ctx)}"
+        return fill("step_body_kept", why=held[0], path=word(path)), after
     if held:
         return held[0], again(ctx)
     opening = f"gh pr edit {pull['number']}" if pull else "gh pr create"
@@ -135,7 +144,11 @@ def checks(ctx, pull):
         if len(failed) >= ROUNDS:
             return done(ctx, "failed")
         failed = [*failed, at]
-        put(ctx, failed=failed)
+        put(ctx, failed=failed, waited=0)
+    elif (waited := held.get("waited", 0) + 1) > 1:  # said twice for this commit: the repair changed nothing
+        return done(ctx, "failed")
+    else:
+        put(ctx, waited=waited)
     return fill("step_fix", round=failed.index(at) + 1, rounds=ROUNDS, n=number), again(ctx)
 
 
@@ -160,7 +173,7 @@ def ship(ctx):
         if moved := ask.behind(ctx):
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
-            return push(ctx), again(ctx)
+            return push(ctx, facts), again(ctx)
         if limit:
             return done(ctx, "not-run")
         pull = ask.open_pull(ctx)

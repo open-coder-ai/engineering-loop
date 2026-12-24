@@ -190,15 +190,13 @@ def own_paths(ctx, text):
 
 
 def title(ctx):
-    """Return the pull request's title: the request's first line, fit for a quoted shell word, with its type when the
-    settings ask for conventional subjects."""
-    request = points_file(ctx)[0]
-    lines, facts = request.splitlines(), held(ctx, "facts") or {}
-    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, lines[0] if lines else "")).split())
-    if not found or refused(found, facts):
-        found = ctx.feature
-    kind = lean_end_title.kind(ctx, request, found, facts)
-    return cut(f"{kind}: {found}" if kind else found, 65)  # 68 with the dots of a cut
+    """Return the title of the commit and of the pull request, with its type when the settings ask for one."""
+    points, wishes = held(ctx, "points", {}), held(ctx, "wishes", [])
+    wished = []
+    if wishes:
+        wished = lean_end_title.newest(own_paths(ctx, points.get("request") or ""), points.get("points") or [], wishes)
+    return lean_end_title.title(ctx, own_paths(ctx, points_file(ctx)[0]), points.get("background") or [],
+                                held(ctx, "facts") or {}, refused, wished)
 
 
 def body(ctx):
@@ -223,6 +221,9 @@ def where(ctx, facts, ci):
     import lean_end_git
     if no_pull_request(facts):
         dirty = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
+        opened = held(ctx, "pr", {})
+        if number := opened.get("number"):
+            return [fill("no_pr_open", url=opened.get("url") or f"#{number}", branch=ctx.branch, uncommitted=dirty)]
         return [fill("no_pr_bad", branch=ctx.branch, uncommitted=dirty)]
     limited = lean_limits.where(ctx, facts, title(ctx))
     if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
