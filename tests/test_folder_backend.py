@@ -603,7 +603,6 @@ class Ordinary(Base):
         sys.path.insert(0, SCRIPTS)
         import folder_backend
         rng = random.Random(7)
-        refused = 0
         for case in range(200):
             proj = os.path.join(self.tmp, f"p{case}")
             state = os.path.join(self.tmp, f"s{case}")
@@ -613,21 +612,22 @@ class Ordinary(Base):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "wb") as out:
                     out.write(bytes(rng.randrange(256) for _ in range(rng.randint(0, 40))))
-            head = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()):
-                codes = [folder_backend.main(["--state", state, "snapshot", proj])]
-            with contextlib.redirect_stdout(head):
-                codes.append(folder_backend.main(["--state", state, "head"]))
-            with contextlib.redirect_stdout(io.StringIO()):
-                codes.append(folder_backend.main(["--state", state, "verify", "--anchor", head.getvalue().strip()]))
-                codes.append(folder_backend.main(["--state", state, "checkout", "1", dest]))
-            refused += any(codes)
+            head, said = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(said):
+                with contextlib.redirect_stdout(said):
+                    codes = [folder_backend.main(["--state", state, "snapshot", proj])]
+                with contextlib.redirect_stdout(head):
+                    codes.append(folder_backend.main(["--state", state, "head"]))
+                with contextlib.redirect_stdout(said):
+                    anchor = head.getvalue().strip()
+                    codes.append(folder_backend.main(["--state", state, "verify", "--anchor", anchor]))
+                    codes.append(folder_backend.main(["--state", state, "checkout", "1", dest]))
+            self.assertEqual(codes, [0, 0, 0, 0], f"case {case}: {said.getvalue()}")
             for folder, _, names in os.walk(proj):
                 for name in names:
                     other = os.path.join(dest, os.path.relpath(os.path.join(folder, name), proj))
                     with open(os.path.join(folder, name), "rb") as one, open(other, "rb") as two:
                         self.assertEqual(one.read(), two.read())
-        self.assertEqual(refused, 0)
 
 
 class Measured(Base):

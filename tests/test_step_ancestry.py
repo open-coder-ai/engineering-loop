@@ -364,6 +364,16 @@ class Reads(unittest.TestCase):
         long = Table({pid: (pid + 1, ["bash"]) for pid in range(100, 100 + 3 * process_ancestry.MAX_HOPS)})
         self.assertEqual(process_ancestry.walk(long, 100)[0], "unreadable")
 
+    def test_a_chain_that_loops_says_so_and_stays_a_refusal(self):
+        loop = Table({10: (9, ["bash"]), 9: (10, ["bash"])})
+        self.assertIn("runs in a circle: the system gave a finished program's number to a new one; run the step again",
+                      process_ancestry.signal(10, loop))
+
+    def test_a_chain_that_is_too_long_says_so_and_stays_a_refusal(self):
+        long = Table({pid: (pid + 1, ["bash"]) for pid in range(100, 100 + 3 * process_ancestry.MAX_HOPS)})
+        self.assertIn(f"the line of parent processes is longer than {process_ancestry.MAX_HOPS}",
+                      process_ancestry.signal(100, long))
+
     def test_the_root_that_cannot_be_read_ends_the_chain(self):
         table = Table({10: (1, ["bash"])}, unreadable=(1,))
         self.assertEqual(process_ancestry.walk(table, 10), (None, None))
