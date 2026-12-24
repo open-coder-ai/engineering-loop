@@ -165,8 +165,8 @@ class Skills(unittest.TestCase):
         self.assertNotIn("else `inherit`", text)
 
     def test_intake_and_run_ask_the_person(self):
-        for skill in ("idea-to-pr", "run"):
-            self.assertIn("AskUserQuestion", self.read(skill, "SKILL.md"), skill)
+        for path in (("idea-to-pr", "SKILL.md"), ("run", "references", "full.md")):
+            self.assertIn("AskUserQuestion", self.read(*path), path[0])
 
     def test_setup_picks_no_model(self):
         self.assertNotIn("[inherit]", self.read("setup", "SKILL.md"))

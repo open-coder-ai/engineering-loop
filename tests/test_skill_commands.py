@@ -374,6 +374,11 @@ def frontmatter(path):
     return dict(line.split(":", 1) for line in parts[1].splitlines() if re.match(r"^[\w-]+:", line))
 
 
+def full_path():
+    """Return run's full-path text with its whitespace collapsed."""
+    return " ".join(read(os.path.join(SKILLS, "run", "references", "full.md")).split())
+
+
 class ScriptInvocations(unittest.TestCase):
     """Every script a skill or agent file names, and every argument it passes."""
 
@@ -478,6 +483,8 @@ class ScriptInvocations(unittest.TestCase):
             if stage == "rules":
                 continue
             if records.search(stage_text(stage)):
+                if stage == "run":  # its records are the full path's
+                    path = os.path.join(SKILLS, "run", "references", "full.md")
                 self.assertIn("run-log.md", read(path), relative(path))
 
 
@@ -562,7 +569,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("except the kept log, are deleted", self.reference("loop-rules.md"))
         self.assertIn("Git-ignore it in the specs", self.reference("specs-repo.md"))
         self.assertIn("Resuming a run on another machine is not supported", self.reference("specs-repo.md"))
-        self.assertIn("resuming on another machine is not supported", self.text("run"))
+        self.assertIn("resuming on another machine is not supported", full_path())
         end_of_run = " ".join(read(os.path.join(SKILLS, "ship", "references", "end-of-run.md")).split())
         self.assertIn("delete `.run/` with `python", end_of_run)
 
@@ -629,6 +636,7 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
 
     def test_every_skill_another_skill_points_to_exists(self):
         pointed = self.named(r"engineering-loop:([a-z-]+)\b", self.skills)
+        pointed.update(self.named(r"(?:\.\./|skills/)([a-z-]+)/SKILL\.md", self.instructions))  # by its path
         skills = {os.path.dirname(path).split("/")[-1] for path in self.skills}
         missing = {name: path for name, path in pointed.items() if not name.endswith("-agent") and name not in skills}
         self.assertEqual(missing, {})
@@ -761,11 +769,11 @@ class StepOneFixes(unittest.TestCase):
 
     def test_ship_records_its_stage_and_the_closing_report_reads_the_summary(self):
         self.assertIn("record [spec-folder] stage --stage ship", self.text("ship"))
-        self.assertIn("from `run-summary.md`, never from memory", self.text("run"))
+        self.assertIn("from `run-summary.md`, never from memory", full_path())
 
 
     def test_run_reads_no_issue_and_the_skills_state_the_f4_rules_once(self):
-        run, verify, ship = self.text("run"), self.text("verify"), self.text("ship")
+        run, verify, ship = full_path(), self.text("verify"), self.text("ship")
         self.assertNotIn("gh issue view", run)
         self.assertIn("read nothing of it here", run)
         self.assertNotIn("until the spec stage names", run)

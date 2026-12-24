@@ -11,41 +11,30 @@ from quick_walk import FEATURE, SKILLS, Walk, read
 sys.path.insert(0, SCRIPTS)
 import quick_record  # noqa: E402
 
-RUN = read(SKILLS, "run", "SKILL.md")
+RUN = " ".join(read(SKILLS, "run", "SKILL.md").split())
+FULL = " ".join(read(SKILLS, "run", "references", "full.md").split())
 QUICK = " ".join(read(SKILLS, "quick", "SKILL.md").split())
 
 
-def cases():
-    """Return the numbered cases of run's "Which path", each as one line of text, in their order."""
-    text = RUN.split("## Which path\n", 1)[1].split("You are the **orchestrator agent**", 1)[0]
-    return [" ".join(case.split()) for case in re.split(r"(?m)^\d\. ", text)[1:]]
-
-
 class WhichPath(unittest.TestCase):
-    """The text of `run` for each case; the first line that holds wins, so the small path is last."""
+    """The text of `run`: what goes to the full path, read from its file; everything else stays."""
 
-    def test_the_path_is_decided_before_any_skill_or_rules_are_loaded(self):
-        head = " ".join(RUN[:RUN.index("Load the `engineering-loop:rules` skill")].split())
-        self.assertIn("before loading any skill or rules. The first line that holds wins", head)
-        self.assertEqual(len(cases()), 4)
+    ROUTE = ("If it has --feature, --item or --full, asks for or resumes the full path: read "
+             "`${CLAUDE_SKILL_DIR}/references/full.md` and follow only it. Else read no other plugin file.")
 
-    def test_project_mode_takes_the_full_path(self):
-        self.assertEqual(cases()[0], "`--feature` or `--item` (project mode): the full path, below.")
+    def test_the_path_is_decided_first_and_only_the_full_path_reads_its_file(self):
+        self.assertIn(self.ROUTE, RUN)
+        self.assertLess(RUN.index(self.ROUTE), RUN.index("## Steps"))
+        self.assertEqual(RUN.count("references/full.md"), 1)
 
-    def test_the_full_path_is_taken_when_the_person_asks_or_nobody_can_approve(self):
-        self.assertEqual(cases()[1], "`--full`, the message asks for the full path or the full loop, or you know no "
-                         "person can answer a permission prompt (the small path needs an approval): the full path, "
-                         "below.")
-        self.assertIn("[--quick | --full]", RUN)
+    def test_no_other_skill_is_named_to_be_loaded(self):
+        self.assertEqual(re.findall(r"engineering-loop:[a-z-]+", RUN + FULL), [])
+        self.assertIn("never asked for by its name", FULL)
 
-    def test_a_run_on_the_full_path_is_resumed_on_the_full_path(self):
-        self.assertEqual(cases()[2], "The person asks to go on with a run on the full path: resume it, below.")
-
-    def test_everything_else_takes_the_small_path_and_reads_only_its_text(self):
-        case = cases()[3]
-        self.assertIn("Everything else, with `--quick` or without: the small path (the quick path)", case)
-        self.assertIn("do not load the rules skill or follow anything below", case)
-        self.assertIn("read `${CLAUDE_SKILL_DIR}/../quick/SKILL.md` and follow only it", case)
+    def test_the_full_path_still_names_every_stage_by_its_file(self):
+        for stage in ("rules", "setup", "spec", "plan", "build", "verify", "ship"):
+            self.assertIn(f"[plugin scripts path]/../skills/{stage}/SKILL.md", FULL)
+            self.assertTrue(os.path.isfile(os.path.join(SKILLS, stage, "SKILL.md")), stage)
 
 
 class TheLeadText(unittest.TestCase):
@@ -76,22 +65,6 @@ class TheLeadText(unittest.TestCase):
 
     def test_the_dry_run_asks_for_the_full_path(self):
         self.assertIn("with `--full`, `--no-questions` and", " ".join(read(SKILLS, "dry-run", "SKILL.md").split()))
-
-
-class FromRunWithoutAFlag(Walk):
-    """The walk of the small path, found from `run`'s own text for a request with no flag."""
-
-    def test_the_text_run_names_leads_from_the_request_to_the_pull_request(self):
-        named = re.search(r"read `\$\{CLAUDE_SKILL_DIR\}/(\S+)` and follow only it", cases()[-1]).group(1)
-        lead = read(SKILLS, "run", *named.split("/"))
-        self.assertIn("# The quick path", lead)
-        self.assertIn("`Q open [feature]`", lead)
-        spec = self.approved()
-        self.assertTrue(os.path.isfile(os.path.join(spec, ".run", "progress.md")), FEATURE)
-        self.build(spec)
-        self.commit_reviewed()
-        out = self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
-        self.assertIn("Done.", out)
 
 
 class OpenOnAFeatureThatExists(Walk):
