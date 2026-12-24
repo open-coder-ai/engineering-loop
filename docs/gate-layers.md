@@ -244,8 +244,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
 
 - **A repository's own agent settings.** A `claude -p` session asks nobody about them, so preflight, a project run and a
   quick run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
-  until a person accepts that exact content; `disableAllHooks` in the project's or local settings is refused. Limits:
-  the yes does not cover a script a hook calls; in the person's own settings `disableAllHooks` also silences this
+  until a person accepts that exact content, the committed files those settings call included; `disableAllHooks` in the
+  project's or local settings is refused. Limits: what a called script calls in turn is not followed, and commands are
+  split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
 - **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,

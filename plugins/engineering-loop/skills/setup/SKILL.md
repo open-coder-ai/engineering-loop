@@ -34,7 +34,7 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 - **Accepts committed agent settings.** `claude -p` asks nobody about a repository's own hooks, permissions, env or
   MCP servers, so preflight and runs stop and list them until a person allows that exact content
   (`preflight_accept.py accept-settings`, printed by the stop). `disableAllHooks` is never accepted. Instruction files
-  stop nothing. A hook's script is not covered: the person reads it.
+  stop nothing. What a called script calls in turn is not covered.
 - **Sets the git identity** (step 6). Never set `user.name` or `user.email` yourself, never commit with an identity
   passed on the command line.
 

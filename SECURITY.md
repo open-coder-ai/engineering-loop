@@ -82,6 +82,15 @@ can read their credential files. See `docs/gate-layers.md`.
 Whether the loop's own files are writable by the identity preflight runs as is reported, not enforced, by the
 `state` and `separation:` lines of `preflight.py check`; they say nothing about an item session's identity. The `state probe from session launch` lines measure from a small probe child started as a session is, not from the session.
 
+**Agent settings a repository brings.** A headless session asks nobody about the hooks, permissions, environment,
+MCP servers, agents, skills or commands a repository commits. Preflight, a project run, each item session and a quick
+run stop on those that act, list them, and go on only for content a person accepted at the app's prompt. The yes
+covers the settings files, the committed files they call and the other non-Markdown files of a `.claude` folder that
+acts; a change to any of them is asked again. A call that cannot be followed (a variable, a glob, a script outside the
+repository) is said and asked about. This is best-effort: what a called script calls in turn is not followed, and
+what other agents than Claude Code load from a repository is not read. `disableAllHooks` in the project's or local
+settings is refused.
+
 **A person's step from inside the agent app.** Eighteen commands are a person's steps: `check_backlog.py approve`, `quick_record.py full` (leave the quick path: its records are removed and the run is judged as a full one),
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `preflight_accept.py accept-settings` (the agent settings a repository commits, for exactly that content), `project_step.py reopen`, `project_step.py resume --lift-stop` (a stop only a person lifts), `loop_gate.py accept-config`,
 `close_review.py accept-finding`, `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), `specs_remote.py add FOLDER URL` (gives a specs repo with no remote its `origin`, at the https or ssh address the prompt names; the gate still refuses `git remote add` there, and the step never changes or removes a remote), `folder_backend.py snapshot` (folder mode: the command line's snapshot, and the head it prints, the anchor, is shown to the person; the loop's own snapshots at a lock and at delivery take no prompt), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,

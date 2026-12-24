@@ -173,6 +173,73 @@ class Reading(RepoCase):
             self.assertIn(words, said)
         self.assertNotIn("Read(.env)", said)
 
+    def hook(self, command):
+        """Return settings whose one hook runs this command."""
+        return {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}}
+
+    def asked(self):
+        """Return what settings_stop says now, after committing what changed."""
+        return self.stop({})
+
+    def change(self, name, text="more\n"):
+        """Append text to a file of the repository and return what settings_stop says."""
+        with open(os.path.join(self.repo, name), "a", encoding="utf-8") as handle:
+            handle.write(text)
+        self.commit("change " + name)
+        with mock.patch.dict(os.environ, self.env):
+            return preflight_settings.settings_stop(self.repo)
+
+    def say_yes(self, files):
+        """Commit the files, accept what is there, and return what was shown."""
+        said = self.stop(files)
+        self.assertEqual(accept(self.repo, self.env)[0], 0, said)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertIsNone(preflight_settings.settings_stop(self.repo))
+        return said
+
+    def test_a_script_a_setting_calls_is_part_of_the_yes(self):
+        for command, script in (("bash .claude/hooks/a.sh", ".claude/hooks/a.sh"),
+                                ('"$CLAUDE_PROJECT_DIR"/tools/b.sh --fast', "tools/b.sh"),
+                                ("sh ${CLAUDE_PROJECT_DIR}/tools/c.sh", "tools/c.sh"),
+                                ("cd ci && ./d.sh", "ci/d.sh"),
+                                ("echo ok; ./e.sh", "e.sh")):
+            with self.subTest(command=command):
+                said = self.say_yes({script: f"echo {script}\n", ".claude/settings.json": self.hook(command)})
+                self.assertIn(f"calls {script}: its content counts too", said)
+                self.assertIn("What these scripts call in turn is not followed.", said)
+                self.assertIn("accept-settings", self.change(script))
+
+    def test_servers_helpers_and_variables_count_their_files_too(self):
+        said = self.say_yes({
+            "srv/run.py": "1\n", "bin/key.sh": "1\n", "conf/env.sh": "1\n",
+            ".mcp.json": {"mcpServers": {"s": {"command": "python3", "args": ["srv/run.py"]}}},
+            ".claude/settings.json": {"apiKeyHelper": "./bin/key.sh", "env": {"BASH_ENV": "conf/env.sh"}}})
+        for script in ("srv/run.py", "bin/key.sh", "conf/env.sh"):
+            self.assertIn(f"calls {script}", said)
+            self.assertIn("accept-settings", self.change(script))
+            self.assertEqual(accept(self.repo, self.env)[0], 0)
+
+    def test_other_files_beside_an_acting_setting_count(self):
+        self.say_yes({".claude/hooks/lib.py": "1\n", ".claude/settings.json": self.hook("true")})
+        self.assertIn("accept-settings", self.change(".claude/hooks/lib.py"))
+
+    def test_what_cannot_be_followed_is_said(self):
+        for command, word in (('bash "$HOOK_DIR/x.sh"', "$HOOK_DIR/x.sh"), ("sh scripts/*.sh", "scripts/*.sh"),
+                              ("python3 /opt/tools/x.py", "/opt/tools/x.py"), ("bash ../x.sh", "../x.sh"),
+                              ("$RUNNER check", "$RUNNER"), ("sh build/made.sh", "build/made.sh"),
+                              ("node tools/", "tools/")):
+            with self.subTest(command=command):
+                said = self.stop({"tools/t.js": "1\n", ".claude/settings.json": self.hook(command)})
+                self.assertIn(f"calls something this check cannot follow: {word}", said)
+
+    def test_ten_everyday_changes_after_a_yes_ask_nothing(self):
+        everyday = ["README.md", "src/app.py", "tests/test_app.py", "CLAUDE.md", "package.json", "AGENTS.md",
+                    ".gitignore", "docs/guide.md", ".claude/rules/style.md", "src/util.py"]
+        self.say_yes({**{name: "x\n" for name in everyday}, ".claude/hooks/a.sh": "true\n",
+                      ".claude/settings.json": self.hook("bash .claude/hooks/a.sh >/dev/null 2>&1")})
+        for name in everyday:
+            self.assertIsNone(self.change(name), name)
+
     def test_a_value_cannot_start_a_line_of_its_own(self):
         said = self.stop({".claude/settings.json": {"env": {"A": "x\nall accepted"}}})
         self.assertIn(r"x\nall accepted", said)

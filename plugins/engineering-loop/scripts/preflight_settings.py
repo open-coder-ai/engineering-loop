@@ -2,11 +2,10 @@
 import hashlib
 import json
 import os
-import re
 
 import interpreter
 import loop_paths
-
+from preflight_settings_calls import beside, calls, front_matter, joined
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
@@ -63,28 +62,6 @@ def read_json_object(data):
     return found if isinstance(found, dict) else None
 
 
-def front_matter(data):
-    """Return {top-level key: value text} of a Markdown file's front matter, read by line (no YAML library)."""
-    lines = data.decode("utf-8-sig", "replace").splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}
-    block = []
-    for line in lines[1:]:
-        if line.strip() == "---":
-            break
-        if line.strip() and not line.lstrip().startswith("#"):
-            block.append(line)
-    indent = min((len(line) - len(line.lstrip()) for line in block), default=0)
-    if block and block[0].lstrip().startswith("{"):
-        return {"hooks": " ".join(block)}  # a flow mapping is not read by line: shown whole, and asked about
-    found = {}
-    for line in block:
-        key = re.match(r"""["']?([A-Za-z_-]+)["']?\s*:(.*)""", line[indent:])
-        if key:
-            found[key.group(1)] = key.group(2).strip().strip("\"'")
-    return found
-
-
 def loop_agents():
     """Return the names of the plugin's own agents."""
     skills = os.path.join(HERE, os.pardir, "skills")
@@ -125,14 +102,63 @@ def file_words(path, data):
 
 
 def committed(root):
-    """Return the files to read: what git tracks, or, in a folder without git, its .claude and .mcp.json; None when
-    git cannot list them."""
+    """Return the files to read: what git tracks, or, in a folder without git, its files; None when git cannot list
+    them."""
     if os.path.exists(os.path.join(root, ".git")):
         listed = loop_paths.git(root, "ls-files", "-z")
         return None if listed is None else sorted(filter(None, listed.split("\0")))
-    found = [os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
-             for folder, _, names in os.walk(os.path.join(root, ".claude")) for name in names]
-    return sorted(found + [".mcp.json"] * os.path.isfile(os.path.join(root, ".mcp.json")))
+    return sorted(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
+                  for folder, _, names in os.walk(root) for name in names)
+
+
+def acting_texts(path, data):
+    """Return (text, say when it cannot be followed) for each part of an acting file that may run or name a file."""
+    lower = path.casefold()
+    skip = (*OWN_WORDS, "type", "matcher")
+    if lower in SETTINGS:
+        texts = []
+        for key, value in (read_json_object(data) or {}).items():
+            if key == "permissions" and isinstance(value, dict):
+                texts += [(text, False) for text in joined(value, ("ask", "deny"))]
+            elif key not in QUIET:
+                texts += [(text, True) for text in joined(value, skip)]
+        return texts
+    if lower == ".mcp.json":
+        return [(text, True) for text in joined((read_json_object(data) or {}).get("mcpServers"), skip)]
+    lines = data.decode("utf-8-sig", "replace").split("\n---", 1)[0].splitlines()
+    return [(line.split("command:", 1)[-1], "command:" in line) for line in lines]
+
+
+def read_bytes(path):
+    """Return a file's bytes, or none when it is not a file that can be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return b""
+
+
+def called(root, acting, listed):
+    """Return ([path, content hash] rows, lines) for the files the acting files can run, the files named in their
+    texts and the others beside them under .claude, and a line for each call that cannot be followed."""
+    tracked = set(listed)
+    named, beside_them, unknown = [], [], []
+    for path, data in acting:
+        parts = path.split("/")
+        owner = "/".join(parts[:[part.casefold() for part in parts].index(".claude")]) if len(parts) > 1 else ""
+        for text, say in acting_texts(path, data):
+            files, lost = calls(text, tracked, [".", owner or "."])
+            named += files
+            unknown += [f"  {shown(path)}: calls something this check cannot follow: {shown(word)}"
+                        for word in lost if say]
+        beside_them += beside(path, listed)
+    seen = {path for path, _ in acting}
+    named = sorted(set(named) - seen)
+    others = sorted(set(beside_them) - seen - set(named))
+    rows = [[path, hashlib.sha256(read_bytes(os.path.join(root, path))).hexdigest()] for path in named + others]
+    lines = [f"  calls {shown(path)}: its content counts too" for path in named]
+    lines += [f"  {shown(path)}: its content counts too" for path in others] + list(dict.fromkeys(unknown))
+    return rows, lines + ["What these scripts call in turn is not followed."] * bool(lines)
 
 
 def hooks_off(paths):
@@ -158,12 +184,12 @@ def project_off(root):
 def agent_settings(root):
     """Return (content hash, lines) for the committed files that act on a session.
 
-    The hash is None when the repository commits none. It covers the bytes of the listed files as they are on disk,
-    not of a script that a hook in them calls."""
+    The hash is None when the repository commits none. It covers the bytes, as they are on disk, of the listed files
+    and of the committed files they can run; not of what those call in turn."""
     listed = committed(root)
     if listed is None:
         return "unread", ["  git could not list the committed files"]
-    found, lines = [], []
+    found, lines, acting = [], [], []
     for path in listed:
         parts = path.casefold().split("/")
         if ".claude" not in parts and parts != [".mcp.json"]:
@@ -183,8 +209,10 @@ def agent_settings(root):
             continue
         found.append([path, hashlib.sha256(data).hexdigest()])
         lines += [f"  {shown(path)}: {word}" for word in words]
-    digest = hashlib.sha256(json.dumps(found).encode("utf-8")).hexdigest() if found else None
-    return digest, lines
+        acting.append((path, data))
+    rows, more = called(root, acting, listed)
+    digest = hashlib.sha256(json.dumps(found + rows).encode("utf-8")).hexdigest() if found else None
+    return digest, lines + more
 
 
 def settings_stop(root):
