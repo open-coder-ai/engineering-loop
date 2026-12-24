@@ -20,12 +20,32 @@ FORMS = {
                   r"\bleave\s+(?:it|them|this|the changes|the files|everything)\s+uncommitted\b"),
     "no push": (START + NOT + r"(?:git\s+)?push\b", r"\bwithout\s+pushing\b", START + r"no\s+(?:git\s+)?push(?:es)?\b"),
     "no pull request": (START + NOT + r"(?:open|create|make|raise|send|submit)\s+" + REQUEST,
+                        START + r"(?:open|create|make|raise|send|submit)\s+no\s+" + REQUEST,
                         r"\bwithout\s+(?:opening|creating|making|raising|sending|submitting)\s+" + REQUEST,
                         START + r"no\s+(?:pull[ -]request|merge request|pr)s?\b")}
 PATTERNS = {name: re.compile("(?:" + "|".join(forms) + ")" + END, re.IGNORECASE) for name, forms in FORMS.items()}
 QUOTED = re.compile(r"""`[^`]*`|"[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)""")
 GENERIC = frozenset(("yet", "anyth", "origin", "github", "remot", "chang", "time", "one", "myself", "my", "check",
                      "first", "review", "see", "them", "it", "now", "just"))
+
+
+# a sentence of only these words, a "no" among them, and the limit's own noun says that limit and nothing else
+NOUNS = {"no commit": r"commit(?:s|ting)?", "no push": r"push(?:es|ing)?",
+         "no pull request": r"pull[ -]requests?|merge requests?|prs?"}
+DENIES = re.compile(r"\b(?:no|not|don't|dont|never|without|skip)\b")
+AROUND = frozenset((
+    "no not don't dont never without skip please i we you do does want need to open create make raise send submit a an "
+    "any the for this one time yet now just anything it them changes also thanks").split())
+
+
+def says_only(sentence, limits):
+    """Say whether a sentence says exactly one of these limits, in words that ask for nothing else."""
+    text = sentence.lower().replace("’", "'")
+    nouns = [NOUNS[name] for name in limits if re.search(rf"\b(?:{NOUNS[name]})\b", text)]
+    if not nouns or not DENIES.search(text):
+        return False
+    rest = re.sub(rf"\b(?:{'|'.join(nouns)})\b", " ", text)
+    return all(word in AROUND for word in re.findall(r"[a-z']+", rest))
 
 
 def expand(names):

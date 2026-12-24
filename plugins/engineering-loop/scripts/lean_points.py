@@ -121,11 +121,12 @@ def within(part, whole):
     return bool(part) and any(whole[at:at + len(part)] == part for at in range(len(whole) - len(part) + 1))
 
 
-def missing(request, points, background=()):
+def missing(request, points, background=(), limits=()):
     """Return the demands of the request that stand in no point and were not named as background."""
     texts = [point["text"] for point in points]
     return [demand for demand in demands(request)
-            if not held(demand, texts) and not any(within(demand, one) for one in background)]
+            if not held(demand, texts) and not any(within(demand, one) for one in background)
+            and not lean_limits.says_only(demand, limits)]
 
 
 def wishful(background):
