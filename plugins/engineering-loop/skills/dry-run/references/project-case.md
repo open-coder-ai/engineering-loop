@@ -20,7 +20,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 o
      fast-forwarding and never pushes to the default branch. In layout 2 it may merge the project branch into a
      feature that finished after the branch moved (a catch-up merge, which `report` accepts as the feature's own).
    - Agent-led (`--lead agent`): `python [plugin scripts path]/dry_run.py lead`. One agent session runs
-     the `engineering-loop:project-lead` skill, which moves the project branch only through `project_step.py`
+     `[plugin scripts path]/../skills/project-lead/SKILL.md`, which moves the project branch only through `project_step.py`
      steps; each item still runs as its own session.
    Watch it to its end. The driver prints the final record's path and the check
    to run.

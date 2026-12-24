@@ -2,6 +2,7 @@
 name: dry-run
 description: Try the loop on a sample in a sandbox, to see or check that it works.
 argument-hint: "[--keep] [--case name] [--permissions strict|auto]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: dry run
@@ -12,7 +13,7 @@ A dry run shows the loop working here (skills, sub-agents, scripts, gate), on a 
 It shows nothing about GitHub (pull requests, CI, branch protection) or a real project's size, history or dependencies.
 
 ## The musts of this stage
-You are the **orchestrator agent**. Load the `engineering-loop:rules` skill first and follow it throughout.
+You are the **orchestrator agent**. Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first and follow it throughout.
 
 A dry run is a **real run of the real loop**: you write a real spec and plan, start the real agents, run the real
 tests and checks. Only the place is different. It happens in a sandbox with a tiny built-in project, and the
@@ -37,7 +38,7 @@ sandbox's only remote is a bare repository on this disk.
 - Run the gate's hook command by hand (it would record a call never made): refused by the gate.
 <!-- never:end -->
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before
 you go on; files you had read are gone too.
 
 ## Steps
@@ -66,7 +67,7 @@ Only if one of these fits what was asked (a plain dry run goes straight to step 
 3. **Run the loop.** Follow the `engineering-loop:run` skill for that use case with `--full`, `--no-questions` and
    `--pr-only`: reserve, spec, plan, build, verify. Skip nothing and shorten nothing because this is a dry run;
    the point is to see every stage, agent, check and limit work here.
-4. **Ship without a git host.** Follow the `engineering-loop:ship` skill with these differences only:
+4. **Ship without a git host.** Read and follow `${CLAUDE_SKILL_DIR}/../ship/SKILL.md` with these differences only:
    - push the branch to the sandbox's local `origin`, nowhere else;
    - run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    - stop where `gh pr create` would be: run no `gh` command, do not ask the merge policy, do not merge;

@@ -2,6 +2,7 @@
 name: verify
 description: Prove a branch meets its spec.md.
 argument-hint: "[feature]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: verify
@@ -30,14 +31,14 @@ Not for: writing or fixing code (the plan and build stages do that).
 - Mark a requirement pass when no test proves it (pass needs evidence): refused by the gate.
 <!-- never:end -->
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
 ## Steps
 
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 `references/` is in this skill's folder, `${CLAUDE_SKILL_DIR}`.
 
-Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-packs.md`, `run-log.md` and `evidence.md`. Only if this stage is used on its own: before step 1, read the rules skill's `references/specs-repo.md`, "A stage used on its own", to find `[spec-folder]`.
+Before step 1, read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` and its `models.md`, `check-packs.md`, `run-log.md` and `evidence.md`. Only if this stage is used on its own: before step 1, read the rules skill's `references/specs-repo.md`, "A stage used on its own", to find `[spec-folder]`.
 
 **Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Otherwise read the `verify` section of `folder-mode.md` in the rules skill, and follow it with this stage.
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch (an item: its project branch, `project-mode.md`, Stages in item mode) into the branch with a merge

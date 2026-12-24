@@ -45,7 +45,9 @@
     "P2: not done: <why>",
     "P3: no test: <why>",
     "Only when needed, after the tests of a point, or after its no test: reason:",
-    "P1: <tests>; changes: <old test>; removes: <old test>"
+    "P1: <tests>; changes: <old test>; removes: <old test>",
+    "",
+    "Reply with these words and no others: Done, see shown.md."
   ],
   "fix": [
     "Try __TRY__ of __TRIES__. Find the cause first. Then fix it.",
@@ -55,6 +57,8 @@
     "The rules of __BUILD__ still hold; read it if you have not.",
     "Never change an old test to make it pass. Only when a point itself asks for other behaviour;",
     "then name that test after changes: or removes: in __SHOWN__.",
-    "Bring __SHOWN__ up to date."
+    "Bring __SHOWN__ up to date.",
+    "",
+    "Reply with these words and no others: Done, see shown.md."
   ]
 }

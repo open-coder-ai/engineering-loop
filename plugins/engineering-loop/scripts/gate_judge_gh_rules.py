@@ -125,7 +125,7 @@ class JudgeGhRules:
                 return [APPROVE_REFUSAL]
             refused = pr_refusal(kind, after[at + 1:]) if judged_here else []
             if kind in ("create", "edit") and judged_here:
-                refused += gate_judge_lean.text_findings(folder, kind, after[at + 1:], cwd, self.source or text)
+                refused += gate_judge_lean.body_findings(folder, kind, after[at + 1:], cwd, self.source or text)
             if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)

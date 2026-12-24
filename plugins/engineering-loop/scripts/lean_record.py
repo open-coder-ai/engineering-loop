@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 
@@ -20,7 +21,7 @@ from gate_base import git
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
-NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")
+NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")  # `wishes`: reopen writes it
 BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
 END = "end"  # the only step of a push and a pull request
 NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}
@@ -113,30 +114,63 @@ def put(spec_dir, name, value):
     change(spec_dir, edit)
 
 
+def named(number):
+    """Return the run folders whose recorded pull request has this number."""
+    try:
+        held = close_witness.held().get(KEY, {})
+        found = {folder: record.get("pr") for folder, record in held.items()}
+    except (ValueError, TypeError, AttributeError) as error:
+        stop(f"cannot read the lean run's record in the loop's home ({error}); a person fixes or removes it")
+    found = {folder: pr.get("number") or pr.get("url") if isinstance(pr, dict) else pr for folder, pr in found.items()}
+    return [folder for folder, pr in found.items() if re.search(rf"(?:^|/){int(number)}/?$", str(pr))]
+
+
+def reopen(spec_dir):
+    """Open the points again for a new wish: the ones that stood are kept with their time, and what they sealed goes.
+
+    A reader's blocking rows stay open and are looked at again, so that a new wish never clears one.
+    """
+    def edit(record):
+        held = record["points"]
+        record.setdefault("wishes", []).append(
+            {"points": held["points"], "request": held["request"], "at": time.time()})
+        reader = record.get("reader") or {}
+        rows = [row for row in reader.get("rows", []) if str(row.get("level")).upper() != "NOTE"]
+        for name in ("points_sha256", "choice", "facts", "reader", "tries"):
+            record.pop(name, None)
+        if rows:
+            record["reader"] = {"state": "read", "why": reader.get("why", ""), "rows": rows, "looks": 1, "tree": ""}
+        record["step"] = "points"
+    change(spec_dir, edit)
+
+
 def row_id(row):
     """Return the short id that names one reader row."""
+    if row == NOT_READ:
+        return "not-read"
     text = json.dumps([str(row.get(key, "")) for key in ("level", "file", "line", "says", "input")])
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
-def open_rows(spec_dir, tree, unread=True):
-    """Return [(id, row)] of the reader's blocking rows not accepted for this tree; with unread, a reader that could
-    not read counts as one such row."""
+def open_rows(spec_dir, tree, unread=False):
+    """Return [(id, row)] of the reader's blocking rows not accepted for this tree; with unread (nobody has read this
+    tree), that counts as one such row."""
     record = entry(spec_dir) or {}
     accepted = {one.get("row") for one in record.get("accepted", []) if one.get("tree") == tree}
     reader = record.get("reader") or {}
     blocking = [row for row in reader.get("rows", []) if str(row.get("level")).upper() != "NOTE"]
-    blocking += [NOT_READ] if unread and reader.get("state") == "not-read" else []
+    blocking += [NOT_READ] if unread else []
     return [(row_id(row), row) for row in blocking if row_id(row) not in accepted]
 
 
 def accept(args, argv):
     """A person's step: accept one open blocking row for the tree of the facts; return the exit code."""
-    tree = (get(args.spec_dir, "facts") or {}).get("tree")
+    tree, reader = (get(args.spec_dir, "facts") or {}).get("tree"), get(args.spec_dir, "reader") or {}
+    unread = reader.get("state") == "not-read" or reader.get("tree") != tree
     if not args.reason.strip():
         print("accept-row: REFUSED, nothing recorded: --reason says why a person accepts this row")
         return 1
-    if not tree or args.row not in {ident for ident, _ in open_rows(args.spec_dir, tree)}:
+    if not tree or args.row not in {ident for ident, _ in open_rows(args.spec_dir, tree, unread)}:
         print(f"accept-row: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row")
         return 1
     signal = check_backlog_scope.agent_signal()  # the grant is spent only once the row and the reason are right
