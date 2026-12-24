@@ -10,8 +10,8 @@ import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
 from check_sizing import is_test
-from gate_base import git, names
-from loop_md import is_build_output, read_text, stop, tracked_at, untracked
+from gate_base import git, names, secret_paths
+from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
 RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspace)\..*|\.mocharc.*|karma\.conf\..*)$")
@@ -31,13 +31,25 @@ def written(repo, env, *args):
     return done.stdout
 
 
+def note_untracked(run, repo):
+    """Keep, once, the names of the untracked files there when the run opens; never a secret-named one."""
+    held = os.path.join(run, AT_OPEN)
+    if not os.path.exists(held):
+        found = untracked(repo)
+        secret = set(secret_paths(found))
+        os.makedirs(run, exist_ok=True)
+        write_atomic(held, "\0".join(name for name in found if name not in secret))
+
+
 def left_alone(repo, run):
-    """Return the untracked files that are not the run's: build output and what was there when it opened."""
+    """Return the untracked files that are not the run's: build output, what was there when it opened, and a
+    secret-named file nobody added (it is the run's once `git add` took it)."""
     held = os.path.join(run, AT_OPEN) if run else ""
     before = set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
     tracked = tracked_at(repo)
-    return {name for name in untracked(repo, build_output=True)
-            if name in before or is_build_output(name, tracked=tracked)}
+    found = untracked(repo, build_output=True)
+    return set(secret_paths(found)) | {name for name in found
+                                       if name in before or is_build_output(name, tracked=tracked)}
 
 
 def tree_id(repo, run=""):
@@ -53,6 +65,17 @@ def tree_id(repo, run=""):
         for start in range(0, len(new), 100):
             written(repo, env, "add", "--", *(f":(top,literal){name}" for name in new[start:start + 100]))
         return written(repo, env, "write-tree").strip()
+
+
+def present_base(repo, recorded, default):
+    """Return the run's base now: where HEAD left origin's default branch when the recorded base lies before that,
+    else the recorded one. So only what origin's default branch already holds ever leaves the run's change."""
+    ref = f"refs/remotes/origin/{default}"
+    if not git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
+        return recorded
+    merged = (git(repo, "merge-base", "HEAD", ref, check=False) or "").strip()
+    before = merged and (git(repo, "merge-base", recorded, merged, check=False) or "").strip() == recorded
+    return merged if before else recorded
 
 
 def commit_of(repo, tree, base):

@@ -28,14 +28,15 @@ def reported(path, tree):
     for line in lines:
         try:
             found = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if "start" in found:
             started += 1
         elif "end" in found:
             ended += 1 if found["end"] != "node" else 0
         elif "noise" in found:
-            noise[forward(found["noise"], tree)] = noise.get(forward(found["noise"], tree), "") + found["err"]
+            name = forward(found["noise"], tree)
+            noise[name] = (noise.get(name, "") + found["err"])[-3000:]
         elif "load" in found:
             name = found["load"]
             loads[name if "::" in name else forward(name, tree)] = found.get("err", "")
@@ -63,7 +64,7 @@ def jest_json(path, tree):
             tests += [row(file, list(one.get("ancestorTitles", [])), one["title"],
                           STATUSES.get(one["status"], "fail"), "\n".join(one.get("failureMessages") or [])[-3000:])
                       for one in suite["assertionResults"]]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
     return tests, loads
 
@@ -85,13 +86,13 @@ def go_json(out, module):
         try:
             event = json.loads(line)
             action = event["Action"]
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
         seen = True
         package = folder(event.get("Package") or event.get("ImportPath") or "")
         name = event.get("Test")
         if action == "build-output":
-            builds[package] = builds.get(package, "") + event.get("Output", "")
+            builds[package] = (builds.get(package, "") + event.get("Output", ""))[-6000:]
         elif action == "output" and name:
             outputs[(package, name)] = (outputs.get((package, name), "") + event.get("Output", ""))[-3000:]
         elif action in ("pass", "fail", "skip") and name:

@@ -82,8 +82,9 @@ def compare(base, after, texts):
               for key, status in before.items() if status == "pass" and now.get(key) != "pass"]
     quiet = [run for run, was in zip(after.runs, base.runs) if not run["ran"] and was["ran"]]
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
-    if not any(status != "skip" for status in before.values()):
-        return "not-run", "no tests ran", broken, red_before
+    ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"]
+    if "pass" not in ran:
+        return "not-run", "no test passed before the change" if ran else "no tests ran", broken, red_before
     return "fail" if broken else "pass", "", broken, red_before
 
 

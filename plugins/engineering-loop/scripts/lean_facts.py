@@ -84,6 +84,8 @@ def take(ctx, said=None):
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
+    base = trees.present_base(ctx.repo, ctx.base, getattr(ctx, "default", "main"))
+    ctx = SimpleNamespace(**{**vars(ctx), "base": base})
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)

@@ -14,6 +14,7 @@ FILES = (r"FileNotFoundError[^\n]*?'([^'\n]+)'", r"ENOENT[^\n]*?'([^'\n]+)'", r"
 SETUP = (r"fixture '\w+' not found", r"PermissionError|EACCES", r"ConnectionRefusedError|ECONNREFUSED",
          r"command not found|executable file not found", r"can't find crate|no matching package named",
          r"no required module provides package|cannot find package", r"MemoryError|OSError: \[Errno 28\]")
+READ = 20_000  # of one failure's text: its end, so hostile output takes little time
 WORD = re.compile(r"[A-Za-z_]\w*")
 
 
@@ -35,7 +36,7 @@ def judge(err, names, added):
 
     `names`: the words of the lines the change adds outside its tests; `added`: the files it adds.
     """
-    missing = []
+    missing, err = [], err[-READ:]
     for pattern in MODULES:
         for module in re.findall(pattern, err):
             if not module_added(module, added):
