@@ -74,7 +74,7 @@ class Popen(Popen):
 def _write():
     import json
     found = {"pid": os.getpid(), "ppid": os.getppid(), "argv": sys.argv, "born": _BORN, "died": time.time(),
-             "started": _STARTED, "slept": _SLEPT, "spent": {}}
+             "started": _STARTED, "slept": _SLEPT, "spent": {}, "top": []}
     if _PROFILE:
         _profiler.disable()
         import pstats
@@ -95,6 +95,8 @@ def _write():
             row = found["spent"].setdefault(kind, [0, 0.0])
             row[0] += calls
             row[1] += own
+            found["top"].append([os.path.basename(path) + ":" + name, calls, own])
+        found["top"] = sorted(found["top"], key=lambda item: -item[2])[:60]
     with open(os.path.join(_OUT, "%%d-%%d.json" %% (os.getpid(), int(_BORN * 1000000))), "w") as handle:
         json.dump(found, handle)
 
@@ -129,18 +131,19 @@ def kind_of(argv):
     return name
 
 
+def began(row, record, ended):
+    """Say whether a record is the process this row started: its id, and born while it ran (Windows reuses ids)."""
+    return row.get("pid") == record["pid"] and row["t0"] - 0.05 <= record["born"] <= row.get("t1", ended) + 0.05
+
+
 def tree(records, top):
     """Return the records of top and of every process it started, directly or not."""
-    by_pid = collections.defaultdict(list)
-    for one in records:
-        by_pid[one["pid"]].append(one)
     found, todo = [], [top]
     while todo:
         one = todo.pop()
         found.append(one)
         for row in one["started"]:
-            todo += [child for child in by_pid.get(row.get("pid"), [])
-                     if child is not one and row["t0"] <= child["born"] <= row.get("t1", one["died"]) + 1]
+            todo += [child for child in records if child not in found and began(row, child, one["died"])]
     return found
 
 
@@ -148,7 +151,6 @@ def summary(records):
     """Return the figures of one command's process tree."""
     top = min(records, key=lambda one: one["born"])
     total = top["died"] - top["born"]
-    counted = {one["pid"] for one in records}
     kinds, asked, starts, boot = {}, collections.Counter(), 0.0, [0, 0.0]
     for one in records:
         for row in one["started"]:
@@ -158,8 +160,8 @@ def summary(records):
             entry[0] += 1
             entry[1] += lasted
             starts += row["spawn"]
-            if row["pid"] in counted:
-                child = next(each for each in records if each["pid"] == row["pid"])
+            child = next((each for each in records if began(row, each, one["died"])), None)
+            if child:
                 boot = [boot[0] + 1, boot[1] + max(0.0, child["born"] - row["t0"])]
             if kind.startswith("git "):
                 asked[(" ".join(git_words(row["argv"])), row["argv"][1:3] == ["-C", ""] or str(row["argv"][1:3]),
@@ -176,13 +178,20 @@ def summary(records):
             row = spent.setdefault(kind, [0, 0.0])
             row[0] += calls
             row[1] += seconds
+    functions = {}
+    for one in records:
+        table = functions.setdefault(kind_of([sys.executable, *one["argv"]]), {})
+        for name, calls, seconds in one["top"]:
+            row = table.setdefault(name, [0, 0.0])
+            row[0] += calls
+            row[1] += seconds
     git = [sum(v[0] for k, v in kinds.items() if k.startswith("git ")),
            sum(v[1] for k, v in kinds.items() if k.startswith("git "))]
     again = sum(count - 1 for count in asked.values())
     return {"seconds": total, "git": git, "processes": sum(v[0] for v in kinds.values()), "kinds": kinds,
             "own": own, "python_boot": boot, "spawn_seconds": starts, "spent": spent,
             "slept": [sum(one["slept"][0] for one in records), sum(one["slept"][1] for one in records)],
-            "git_asked_again_same_answer": again,
+            "git_asked_again_same_answer": again, "functions": functions,
             "most_repeated": [[count, key[0][:150]] for key, count in asked.most_common(12) if count > 1]}
 
 
@@ -200,6 +209,12 @@ def show(name, found):
             print(f"   {title}:")
         for kind, (count, seconds) in sorted(table.items(), key=lambda item: -item[1][1])[:30]:
             print(f"     {seconds:8.2f} s {count:7d}  {kind}")
+    for process, table in found["functions"].items():
+        rows = sorted(table.items(), key=lambda item: -item[1][1])[:14]
+        if rows and sum(row[1] for _, row in rows) > 0.5:
+            print(f"   {process}, functions by own time:")
+            for name, (count, seconds) in rows:
+                print(f"     {seconds:8.2f} s {count:7d}  {name}")
     for count, words in found["most_repeated"]:
         print(f"     {count:3d} x git {words}")
 
@@ -242,7 +257,7 @@ def main(argv):
                 records.append(json.load(handle))
         everything = {}
         tops = sorted((one for one in records if one["argv"][0].endswith("project_run.py")
-                       and not any(one["pid"] == row.get("pid") for each in records for row in each["started"])),
+                       and not any(began(row, one, each["died"]) for each in records for row in each["started"])),
                       key=lambda one: one["born"])
         for number, top in enumerate(tops):
             name = f"{number + 1}-{top['argv'][1]}"
