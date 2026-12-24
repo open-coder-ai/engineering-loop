@@ -70,9 +70,14 @@ class EmptyNameInFind(unittest.TestCase):
     def test_every_other_use_of_it_is_judged_as_before(self):
         for command in ("""d=''; find "$d"/ -delete""", """d=''; find "$d"/ -exec rm {} +""", """d=''; rm -rf "$d"/""",
                         """d=''; tar -cf a.tar "$d"/""", """find ~ -name x | xargs rm""", """rm $(find ~ -name x)""",
+                        """find ~ -name x | while read f; do rm "$f"; done""", """x=$(find ~ -name x); rm $x""",
                         """d=~; find "$d" -name x"""):
             with self.subTest(command=command):
                 self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+    def test_a_value_that_named_the_plugin_is_kept_when_set_to_something_unknown(self):
+        command = f'D={os.path.dirname(SCRIPTS)}; D="${{unknown}}"; rm $D/scripts/loop_gate.py'
+        self.assertIn("is in the engineering-loop plugin", loop_gate_hook.judged(command, tempfile.gettempdir()))
 
 
 class LoadedFileWayOut(unittest.TestCase):
