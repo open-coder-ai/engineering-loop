@@ -2,8 +2,10 @@
 import argparse
 import sys
 
+import lean_commands
 import lean_next
 import lean_open
+import lean_setup
 import lean_show
 import loop_paths
 import model_choice
@@ -69,9 +71,13 @@ def next_step(args):
     if stopped:
         return refusal(stopped, name)
     given = given_flags(args)
-    if lean_open.setup_needed(repo):
+    if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given))
-    spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
+    paths = loop_paths.locate(repo)
+    seen, changed = lean_commands.compare(repo, paths["settings"], name)
+    if changed:
+        return 1, changed
+    spec = loop_paths.feature_dir(paths, name)
     before = None
     if spec and lean_record.is_lean(spec):
         before = lean_open.resume(repo, spec, given)
@@ -79,7 +85,11 @@ def next_step(args):
         lean_open.open_run(repo, name, given)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
-    return lean_next.advance(ctx, before)
+    code, said = lean_next.advance(ctx, before)
+    if seen:  # remembered only once they are printed
+        lean_commands.remember(repo, lean_commands.now(paths["settings"]))
+        said = f"{seen}\n{said}"
+    return code, said
 
 
 def status(args):

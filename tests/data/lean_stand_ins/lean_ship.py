@@ -19,8 +19,12 @@ def ship(ctx):
     if os.path.exists(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "cannot-ship")):
         raise CannotShip("the host did not answer")
     after = lean_open.q("next", ctx.feature)
-    if _git(ctx.repo, "status", "--porcelain").strip():
-        return "Commit the work.", f"git add -A && git commit -q -s -m 'feat: {ctx.feature}' && {after}"
+    changed = set(lean_record.get(ctx.spec, "facts")["files"]["changed"])
+    status = _git(ctx.repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    names = sorted(entry[3:] for entry in status.split("\0") if entry and entry[3:] in changed)
+    if names:
+        words = " ".join(names)
+        return "Commit the work.", f"git add -- {words} && git commit -q -s -m 'feat: {ctx.feature}' && {after}"
     pushed = _git(ctx.repo, "rev-parse", f"refs/remotes/origin/{ctx.branch}").strip()
     if pushed != _git(ctx.repo, "rev-parse", "HEAD").strip():
         return "Push.", f"git push -q -u origin {ctx.branch} && {after}"

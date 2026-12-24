@@ -6,6 +6,8 @@ ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a c
 WHAT = {
     "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
                "and the settings it sets",
+    "accept-commands": "let the loop run the settings file's command lines as they are now, with nobody asked; read "
+                       "the old and the new lines first",
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
     "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
              "every resume and next item until you have changed the documents, approved them and re-pinned",
@@ -71,6 +73,8 @@ def target(words):
             value("--head"), value("--row"), value("--reason"))), "?")
         return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
                 f"reason: {value('--reason') or '?'}")
+    if words[0] == "accept-commands":
+        return f"the lines {value('--hash') or '?'} of the run {value('--name') or '?'}"
     if words[0] == "accept-check":
         return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
                 f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")

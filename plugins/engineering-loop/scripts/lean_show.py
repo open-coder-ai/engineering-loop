@@ -4,6 +4,7 @@ import os
 
 import interpreter
 import lean_open
+import lean_setup
 from loop_md import read_text
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
@@ -59,7 +60,8 @@ def points(ctx, code=0, name="points", **tokens):
     said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
     quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
         else ""
-    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, **tokens)
+    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch,
+                remote=lean_setup.no_remote(ctx.repo), **tokens)
 
 
 def changed(ctx):
@@ -94,7 +96,10 @@ def said_by(row):
 
 def setup(repo, name, words):
     """Return the step for a project with no setup: one question for the person and one command."""
-    specs, tests, command = lean_open.setup_offer(repo)
+    specs, tests, command, unnamed = lean_setup.setup_offer(repo)
+    notes = lean_setup.no_remote(repo).strip()
+    notes = f"{notes}\n" if notes else ""
+    notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
     said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
-    return 1, (text("setup", specs=lean_open.shown(specs), tests=said)
+    return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")

@@ -1,0 +1,295 @@
+"""What the small path's tests protected at a run's start, held on the lean path: the person's own files, the
+settings' commands, and every stop before anything is made."""
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, run_script, stand_in, write
+from lean_walk import LeanWalk, next_line
+
+sys.path.insert(0, SCRIPTS)
+import person_step  # noqa: E402
+
+SECRET = "API_TOKEN=not-a-real-value\n"
+THEIRS = {"my-notes.txt": "call the bank\n", ".env.local": SECRET}
+TITLE = "Commands the loop runs without asking"
+
+
+class Kept(LeanWalk):
+    """A project with a lean run, and what was in the project before it."""
+
+    def state(self):
+        """Return what a refused open could have changed: branches, the head, and the specs repository."""
+        return (self.git("branch", "--list", "loop/*"), self.git("rev-parse", "HEAD"),
+                self.git("rev-parse", "--abbrev-ref", "HEAD"), self.git("rev-parse", "HEAD", repo=self.specs),
+                self.git("status", "--porcelain", "--untracked-files=all", repo=self.specs))
+
+    def spec(self):
+        """Return the run's spec folder."""
+        (found,) = [os.path.join(top, "slug") for top, folders, _ in os.walk(self.project) if "slug" in folders]
+        return found
+
+    def theirs(self):
+        """Put a person's note and environment file in the project."""
+        for name, text in THEIRS.items():
+            write(self.repo, name, text)
+
+    def run_texts(self):
+        """Return every text the run made: its folder, its record, what was printed."""
+        found = list(self.printed)
+        for top, _, files in os.walk(self.spec()):
+            for name in files:
+                if name != "untracked-at-open":
+                    with open(os.path.join(top, name), encoding="utf-8", errors="replace") as handle:
+                        found.append(handle.read())
+        folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "stand-in")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                found.append(handle.read())
+        return "\n".join(found)
+
+    def to_build(self):
+        """Open the run and give its points; return the build step."""
+        out = self.step(self.first())
+        self.points(out)
+        return self.step(next_line(out))
+
+    def committed(self):
+        """Return the files the run committed."""
+        return sorted(self.git("diff", "--name-only", "main..HEAD").split())
+
+
+class TheirFiles(Kept):
+    """A person's untracked files are never the run's."""
+
+    def test_their_files_are_not_judged_committed_or_named(self):
+        self.theirs()
+        out = self.to_build()
+        self.build(out)
+        out = self.walk(self.step(next_line(out)))
+        self.assertIn("Done", out)
+        self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
+        self.assertNotIn("Also tell the person", out)
+        texts = self.run_texts()
+        for name, text in THEIRS.items():
+            self.assertNotIn(name, texts)
+            self.assertNotIn(text.strip(), texts)
+
+    def test_one_that_changed_during_the_run_is_said_and_still_not_committed(self):
+        self.theirs()
+        out = self.to_build()
+        self.build(out)
+        write(self.repo, "my-notes.txt", "call the bank today\n")
+        out = self.walk(self.step(next_line(out)))
+        self.assertIn("1 file(s) that were there before the run changed during it", out)
+        self.assertNotIn("my-notes", out)
+        self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
+
+    def test_one_the_builder_staged_is_taken_out_again(self):
+        self.theirs()
+        out = self.to_build()
+        self.build(out)
+        self.git("add", "-A")
+        self.walk(self.step(next_line(out)))
+        self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
+
+    def test_the_list_is_the_first_opens_and_a_written_over_copy_does_not_count(self):
+        self.theirs()
+        self.to_build()
+        listed = os.path.join(self.spec(), ".run", "untracked-at-open")
+        write(self.repo, "later.txt", "made during the run\n")
+        write(os.path.dirname(listed), "untracked-at-open", "slug.py")
+        self.step(self.first())
+        with open(listed, encoding="utf-8") as handle:
+            self.assertEqual(sorted(handle.read().split("\0")), sorted(THEIRS))
+
+
+class Commands(Kept):
+    """The settings' command lines are seen before they run, and so is every change of them."""
+
+    LINE = "- Unit tests: `python3 -m unittest discover -s tests -t .`"
+
+    def change(self, command):
+        """Write another unit test command into the settings file."""
+        path = os.path.join(self.project, "engineering-loop.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        was = next(line for line in text.splitlines() if line.startswith("- Unit tests:"))
+        write(self.project, "engineering-loop.md", text.replace(was, f"- Unit tests: `{command}`"))
+
+    def test_they_are_printed_once_and_then_not_at_all(self):
+        out = self.step(self.first())
+        self.assertIn(f"{TITLE}:\n  - Unit tests: `python3 -m unittest", out)
+        self.assertNotIn(TITLE, self.step(self.first()))
+
+    def test_a_change_stops_with_old_and_new_and_an_agent_cannot_grant_it(self):
+        out = self.to_build()
+        self.change("touch ran-unasked")
+        out = self.step(next_line(out), code=1)
+        self.assertIn("Before:\n  - Unit tests: `python3 -m unittest", out)
+        self.assertIn("`touch ran-unasked`", out)
+        line = next_line(out)
+        self.assertIn("accept-commands --hash ", line)
+        self.assertIn("REFUSED", self.shell(line, code=1))  # this shell has an agent's session and no grant
+        self.assertIn("changed since", self.step(self.first(), code=1))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-unasked")))
+
+    def test_the_persons_grant_takes_the_new_lines(self):
+        out = self.to_build()
+        self.change("python3 -m unittest discover -s tests")
+        line = next_line(self.step(next_line(out), code=1))
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
+                   "cwd": self.repo, "session_id": "walk", "permission_mode": "default", "tool_use_id": "toolu_0"}
+        asked = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=self.env, cwd=self.repo,
+                           stdin=json.dumps(payload))[1]
+        self.assertIn('"ask"', asked, "the guard must put this step to the person")
+        words = line.split()[line.split().index("accept-commands"):]
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.env["ENGINEERING_LOOP_HOME"]}):
+            person_step.write_grant("lean_commands.py", words, self.repo, "x", "toolu_1", "walk")
+        out = self.shell(line)
+        self.assertIn("accept-commands: recorded.", out)
+        self.assertNotIn("changed since", self.step(next_line(out)))
+
+    def test_lines_changed_again_before_the_grant_are_not_taken(self):
+        out = self.to_build()
+        self.change("python3 -V")
+        line = next_line(self.step(next_line(out), code=1))
+        self.change("python3 --version")
+        self.assertIn("the lines changed again", self.shell(line, code=1))
+
+
+class Starts(Kept):
+    """What stops an open stops it before anything is made."""
+
+    def refused(self, code=1):
+        """Open; assert it is refused and nothing changed; return what it said."""
+        before = self.state()
+        out = self.shell(self.first(), code)
+        self.assertEqual(self.state(), before)
+        return out
+
+    def test_hostile_repository_settings_stop_it(self):
+        write(self.repo, ".claude/settings.json", json.dumps({"env": {"A": "1"}}))
+        self.commit("settings of the repository")
+        self.assertIn("accept-settings", self.refused())
+
+    def test_submodules_stop_it(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        self.assertIn("submodules are not supported", self.refused())
+
+    def test_an_unfinished_run_on_the_full_path_stops_it(self):
+        self.step(self.first())
+        folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "stand-in")
+        for name in os.listdir(folder):
+            os.remove(os.path.join(folder, name))
+        write(self.spec(), ".run/progress.md", "# progress\n")
+        self.git("checkout", "-q", "main")
+        self.assertIn("unfinished run on the full path", self.refused())
+
+    def test_an_unfinished_lean_run_is_opened_again_as_it_was(self):
+        out = self.to_build()
+        self.git("checkout", "-q", "main")
+        again = self.step(self.first())
+        self.assertIn("point(s) read", again)
+        self.assertEqual(next_line(again), next_line(out))
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD").strip(), "loop/slug")
+
+    def test_an_issue_of_an_untrusted_author_is_not_a_request(self):
+        answer = {"author": {"login": "stranger"}, "title": "T", "body": "STRANGER TEXT", "comments": [],
+                  "url": "https://github.com/acme/tool/issues/3"}
+        stand_in(self.env["PATH"].split(os.pathsep)[0], "gh",
+                 "#!{python}\nimport sys\nif sys.argv[1] == 'api':\n    print('read')\nelse:\n"
+                 f"    print({json.dumps(json.dumps(answer))})\n")
+        out = self.shell(self.first("--issue", "3"), 1)
+        self.assertIn("is not a request", out)
+        self.assertNotIn("STRANGER TEXT", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec(), ".run", "request.md")))
+
+    @unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts")
+    def test_a_git_or_gh_lying_in_the_project_is_never_started(self):
+        marks = self.env["ENGINEERING_LOOP_HOME"]
+        for name in ("git", "gh"):
+            write(self.repo, name, f"#!/bin/sh\n: > '{marks}/planted-{name}'\nexit 1\n")
+            os.chmod(os.path.join(self.repo, name), 0o700)
+        self.env["PATH"] = "." + os.pathsep + self.env["PATH"]
+        self.step(self.first())
+        self.assertEqual([name for name in os.listdir(marks) if name.startswith("planted-")], [])
+
+
+
+class NoRemote(Kept):
+    """A project that was never pushed anywhere."""
+
+    remote = False
+
+    def test_it_is_said_at_the_start(self):
+        self.assertIn("No remote: the run ends with the commits on the branch", self.step(self.first()))
+
+
+class NoSetup(Kept):
+    """A project with no setup, as the lean path offers it."""
+
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.project, "engineering-loop.md"))
+        write(self.repo, "tests/test_start.py", "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                                "    def test_start(self):\n        pass\n")
+        self.commit("a test")
+        for role in ("AUTHOR", "COMMITTER"):
+            self.env.update({f"GIT_{role}_NAME": "Pat", f"GIT_{role}_EMAIL": "test@example.com"})
+
+    def offered(self):
+        """Return the setup line a first call offers."""
+        return next_line(self.step(self.first(), code=1))
+
+    def settings(self):
+        """Say whether a settings file was made."""
+        return os.path.isfile(os.path.join(self.project, "engineering-loop.md"))
+
+    def test_submodules_are_said_before_any_setup_question(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.git("commit", "-q", "-m", "a submodule")
+        out = self.step(self.first(), code=1)
+        self.assertIn("submodules are not supported", out)
+        self.assertNotIn("onboard.py", out)
+
+    def test_one_line_sets_up_shows_the_commands_once_and_leaves_nothing_in_the_project(self):
+        out = self.shell(self.offered())
+        self.assertIn(f"{TITLE}:\n  - Unit tests: ", out)
+        self.assertIn("DO: write ", out)
+        self.assertEqual(out.count(TITLE), 1, "the run does not show them again")
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_a_failing_test_command_is_shown_and_nothing_is_made_until_the_person_keeps_it(self):
+        write(self.repo, "tests/test_start.py", "raise SystemExit(1)\n")
+        self.commit("red")
+        line = self.offered().split(" && ")[0]
+        self.assertIn("--save-failing", self.shell(line, code=1))
+        self.assertFalse(self.settings())
+        self.shell(line + " --save-failing")
+        self.assertTrue(self.settings())
+
+    def test_with_no_git_name_the_setup_step_says_so_first(self):
+        for name in [name for name in self.env if name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))]:
+            del self.env[name]
+        home = self.env["ENGINEERING_LOOP_HOME"]
+        write(home, "gitconfig", "[user]\n\tuseConfigOnly = true\n")
+        self.env["GIT_CONFIG_GLOBAL"] = os.path.join(home, "gitconfig")
+        for repo in (self.repo, self.specs):
+            for name in ("user.name", "user.email"):
+                self.git("config", "--unset", name, repo=repo)
+        self.assertIn('git config --global user.name "Your Name"', self.shell(self.first(), 1))
+
+
+def load_tests(loader, tests, pattern):
+    """Run this module's cases only, not the fixtures they stand on."""
+    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in (TheirFiles, Commands, Starts, NoRemote, NoSetup)])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -153,7 +153,7 @@ class LeanWalk(RepoCase):
         """Type a line that prints one step; assert its shape; return it."""
         out = self.shell(line, code, folder)
         next_line(out)
-        own = "\n".join(row for row in out.splitlines() if not row.startswith('  "'))
+        own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
         self.assertLessEqual(count(own), MOST, out)
         return out
 

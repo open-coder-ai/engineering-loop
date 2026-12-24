@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import check_settings
 import close_witness
 import interpreter
+import lean_kept
 import loop_paths
 import loop_run_ended
-import onboard_quick
 import preflight_settings
 import verify_checkout
 from gate_base import git
@@ -156,27 +156,6 @@ def setup_stop(repo):
     return verify_checkout.submodule_refusal(repo) or preflight_settings.settings_stop(repo)
 
 
-def setup_needed(repo):
-    """Say whether the project has no setup for the loop yet."""
-    return not onboard_quick.set_up(repo)
-
-
-def setup_offer(repo):
-    """Return (specs folder, test command or '', the one setup command) for a project with no setup."""
-    import onboard
-    stopped = onboard.platform_stop()
-    if stopped:
-        stop(stopped)
-    known = bool(loop_paths.configured(repo))
-    try:
-        specs = loop_paths.locate(repo)["specs"] if known else None
-        plan = onboard.project(repo, specs)
-    except (onboard_quick.onboard_make.StepFailed, loop_paths.NotSet) as error:
-        raise Refused(f"setup cannot start: {error}") from error
-    found = onboard_quick.candidates(plan["root"])
-    return plan["specs"], found[0]["command"] if found else "", onboard_quick.setup_command(plan["root"], models=False)
-
-
 def check_settings_lines(path):
     """Refuse a settings file that lacks a line a run reads."""
     wrong = check_settings.problems(check_settings.read(path), path, check_settings.QUICK)
@@ -203,12 +182,14 @@ def keep_flags(spec, given):
 def open_run(repo, name, given):
     """Reserve the folder, cut the branch and start the record; a second call keeps what the first made."""
     import lean_record
+    there = lean_kept.before(repo)  # before anything is made
     paths = loop_paths.locate(repo)
     check_settings_lines(paths["settings"])
     spec = loop_paths.feature_dir(paths, name)
     refuse_other_run(spec, name)
     default = default_branch(paths["settings"])
     spec = reserve(repo, name)
+    lean_kept.first(spec, there)
     make_branch(repo, name, default)
     lean_record.start(spec, repo, base_of(repo, default))
     run = os.path.join(spec, ".run")
@@ -246,6 +227,7 @@ def load(repo="."):
     if not spec or not lean_record.is_lean(spec):
         stop(f"no lean run on this branch ({branch_of(repo)}); start one with: {q('next', 'new-task')}")
     default = default_branch(paths["settings"])
+    lean_kept.restore(spec, os.path.join(spec, ".run"))
     return SimpleNamespace(
         repo=repo, spec=spec, run=shown(spec, ".run"), feature=name, branch=f"loop/{name}",
         base=lean_record.start(spec, repo, base_of(repo, default)), default=default, settings=paths["settings"],

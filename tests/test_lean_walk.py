@@ -18,6 +18,11 @@ LARGE = ("Request:\n" + TWO + "\nP1: slugify joins the words with a hyphen\nP2: 
          "ValueError\nFiles: slug.py, tests/test_slug.py\nTouches: public\nAssumed: none\n")
 
 
+def without_commands(out):
+    """Return a step without the settings' command lines, which only the first call of a repository prints."""
+    return "".join(row for row in out.splitlines(True) if not row.startswith(("Commands the loop", "  - ")))
+
+
 def with_prompts(out):
     """Return a step and the prompt files it names: a real builder's order keeps its rows there."""
     for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
@@ -320,7 +325,7 @@ class Walks(LeanWalk):
         self.assertNotIn("rm -rf", request)
         self.assertNotIn("delete all", request)
         os.remove(named(out, "request.md"))  # as a run broken off before the issue was written
-        self.assertEqual(self.step(self.first(name="issue-7")), out)
+        self.assertEqual(self.step(self.first(name="issue-7")), without_commands(out))
         self.assertTrue(os.path.isfile(named(out, "request.md")))
         self.put(named(out, "points.md"), "Request:\nP1: title Hyphens\nP2: slugify joins the words with a hyphen\n"
                                           "Files: slug.py\nTouches: none\nAssumed: none\n")
