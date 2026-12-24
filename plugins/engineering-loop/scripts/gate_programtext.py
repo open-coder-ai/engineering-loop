@@ -23,6 +23,46 @@ def kind(program):
     return "sed" if program in SED else "awk" if program in AWK else "grep" if program in GREP else ""
 
 
+# what may stand before the / that opens a regular expression in awk (a keyword counts); after a name, a number or ]
+# the / divides; after anything else the gate does not guess
+BEFORE_REGEX = frozenset(("", "(", "{", "}", ",", ";", "!", "~", "&", "|", "?", ":", "=", "+", "-", "*", "%", "^",
+                          "<", ">", "\n", "print", "printf", "return", "case", "do", "else"))
+AWK_TOKEN = re.compile(r"""(?P<skip>[ \t\r]+|\\\n|\#[^\n]*)|(?P<string>"(?:\\.|[^"\\\n])*")|(?P<word>[\w.]+)
+                          |(?P<sign>\+\+|--|.|\n)""", re.VERBOSE | re.DOTALL)
+AWK_REGEX = re.compile(r"/(?:\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\\n])*\]|[^/\\\[\n])*/")
+
+
+def awk_operators_blanked(program):
+    """Return an awk program with each comment, and each ~ outside a string and a regular expression (there it is the
+    match operator), made a blank. A program this cannot follow to its end is returned as it is."""
+    out, before, at = [], "", 0
+    while at < len(program):
+        if program[at] == "/" and before in BEFORE_REGEX:
+            found = AWK_REGEX.match(program, at)
+            if not found:
+                return program
+            out.append(found[0])
+            before, at = "value", found.end()
+            continue
+        found = AWK_TOKEN.match(program, at)
+        token, kind = found[0], found.lastgroup
+        if token == '"' or token == "/" and not (before == "]" or before == "value" or re.match(r"[\w.]", before)):
+            return program
+        out.append(" " if token == "~" or token.startswith("#") else token)  # an operator, or a comment
+        if kind != "skip":
+            before = "value" if kind == "string" else token
+        at = found.end()
+    return "".join(out)
+
+
+def operators_blanked(program, word):
+    """Return a program text or pattern word without the ~ that names no folder: awk's operator, or one that stands
+    alone in a grep pattern, which grep opens nothing for. sed can run a shell, so its text is left as it is."""
+    if kind(program) == "awk":
+        return awk_operators_blanked(word)
+    return re.sub(r"(?<!\S)!?~(?!\S)", " ", word) if kind(program) == "grep" else word
+
+
 def program_text(program, args):
     """Return the words of a simple command that are the program text or pattern of sed, awk or grep, or the value of
     awk's -F (and -e): not paths. A file operand, a -f file and a -i or -v word are not returned."""
