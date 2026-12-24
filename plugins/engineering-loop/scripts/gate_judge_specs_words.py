@@ -12,6 +12,7 @@ from gate_base import (
 from gate_gitrepo import (
     folder_record_error, hooks_folders, known, nearest_folder,
 )
+from gate_once import once, reading
 from gate_judge_specs_names import PYTHON_WRITE, PYTHON_STRING, held_state_files
 
 
@@ -21,6 +22,11 @@ class JudgeSpecsWords:
     def inline_writes(self, text, folder):
         """Return the refusal for an interpreter command (its words, heredocs and what is piped in) writing a guarded
         file."""
+        key = ("inline", text, folder, self.start, reading())
+        return list(once(key, lambda: self.inline_reached(text, folder)))
+
+    def inline_reached(self, text, folder):
+        """Return inline_writes' answer, looked up afresh."""
         literals = gate_trust.written_words(text)
         how = "an interpreter's code writes it"
         reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)

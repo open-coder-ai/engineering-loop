@@ -1,8 +1,14 @@
 """Names the gate trusts to read: a line that gives one another meaning, hands awk the plugin's path as a value, or
 gives git a program to run is not a read of the plugin. {F} is a file of the plugin, {D} its root."""
-from helpers import bashed
+import os
+import tempfile
+from unittest import mock
+
+from helpers import bashed, write
 import test_gate_plugin_reach
 from test_gate_plugin_reach import MARK
+
+MADE_LINES = 40  # the script a line here sources; test_gate_speed sends a large one through the hook
 
 # a reader's name that the line gives another meaning
 RENAMED = (
@@ -200,6 +206,16 @@ class Names(test_gate_plugin_reach.PluginReach):
     """The plugin's own protection, from a folder outside every repo."""
 
     maxDiff = None
+
+    def setUp(self):
+        """Point $NVM_DIR at a made script, so no line reads whatever this machine has installed."""
+        super().setUp()
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        write(made.name, "nvm.sh", "".join(f'nvm_{n}() {{ cat "$1" | wc -l; }}\n' for n in range(MADE_LINES)))
+        patch = mock.patch.dict(os.environ, {"NVM_DIR": made.name})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def spelled(self, line):
         """Return a line with the plugin's file and folder written in."""

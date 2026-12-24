@@ -75,6 +75,7 @@ test_gate_sed
 test_gate_seen_labels
 test_gate_snapshot
 test_gate_spec_lock
+test_gate_speed
 test_gate_split
 test_gate_step_env
 test_gate_step_env_driver_names

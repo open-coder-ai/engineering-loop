@@ -47,6 +47,7 @@ test_gate_reason_texts
 test_gate_registry
 test_gate_session
 test_gate_snapshot
+test_gate_speed
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item

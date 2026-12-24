@@ -23,6 +23,8 @@ Version 0.3.152.
 - Setup: the budget question and `status` name the cap a first run writes. With `--no-questions` and no specs
   repository, setup stops and never makes a local one by itself.
 - The project lead may check the branch tip while a feature is running.
+- The gate judges a large sourced script many times faster: within one hook call it reads each text and resolves each
+  path once. Its verdicts are the same, so a script it could not finish before may now be refused.
 
 Version 0.3.151.
 
