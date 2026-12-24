@@ -152,29 +152,43 @@ class SessionModel(Folder):
     def answer(model, **more):
         return {"type": "assistant", "message": {"model": model}, **more}
 
+    def model_of(self, path):
+        env = {"CLAUDE_CODE_SESSION_ID": os.path.basename(path)[:-6], "CLAUDE_CONFIG_DIR": self.root}
+        return builder.session_model(None, env)
+
     def test_the_latest_own_answer_counts(self):
         path = self.transcript(self.answer("a-1"), self.answer("b-2"), self.answer("c-3", isSidechain=True),
                                self.answer("<synthetic>"), {"type": "user", "message": {"model": "d-4"}})
-        self.assertEqual(builder.session_model(path, {}), "b-2")
+        self.assertEqual(self.model_of(path), "b-2")
 
     def test_found_by_the_session_id_the_client_gives(self):
         self.transcript(self.answer("a-1"))
         env = {"CLAUDE_CODE_SESSION_ID": "s-1", "CLAUDE_CONFIG_DIR": self.root}
-        self.assertEqual(builder.session_model(env=env), "a-1")
+        self.assertEqual(builder.session_model(SimpleNamespace(), env), "a-1")
 
     def test_not_known(self):
-        broken = write(self.root, "broken.jsonl", '{"type": "assistant", "model"\n[1]\n')
-        for path, env in (("", {}), (broken, {}), (os.path.join(self.root, "no.jsonl"), {}),
-                          ("", {"CLAUDE_CODE_SESSION_ID": "*", "CLAUDE_CONFIG_DIR": self.root})):
-            with self.subTest(path=path, env=env):
-                self.assertIsNone(builder.session_model(path, env))
+        broken = self.transcript(name="s-2")
+        write(self.root, "projects/p/s-2.jsonl", '{"type": "assistant", "model"\n[1]\n')
+        self.assertEqual(self.model_of(broken), "")
+        for session in ("", "no-such", "*"):
+            with self.subTest(session=session):
+                env = {"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CONFIG_DIR": self.root}
+                self.assertEqual(builder.session_model(None, env), "")
+
+
+class Defaults(unittest.TestCase):
+    def test_the_two_sizes_by_client(self):
+        self.assertEqual(builder.default_model("small", "claude"), SMALL)
+        self.assertEqual(builder.default_model("middle", "claude"), OTHER)
+        for client in ("codex", "other", "never-heard-of"):
+            self.assertEqual(builder.default_model("middle", client), "")
 
 
 class Orders(Folder):
     def setUp(self):
         super().setUp()
         repo, spec = os.path.join(self.root, "repo"), os.path.join(self.root, "specs", "001-top")
-        for name in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "notes.md"):
+        for name in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "notes.md"):
             write(repo, name, "x\n")
         settings = write(self.root, "config.md", "- Unit tests: `python -m pytest -q`\n- Lint / format / type check: "
                          "`ruff check .`\n")
@@ -189,7 +203,7 @@ class Orders(Folder):
 
     def test_the_helper_is_ordered_with_the_file(self):
         said = builder.order(self.ctx, self.helper)
-        self.assertTrue(said.startswith(f"DO: Start engineering-loop:coder-agent, model {SMALL}, "))
+        self.assertTrue(said.startswith(f"DO: start engineering-loop:coder-agent, model {SMALL}, "))
         self.assertIn("stage=build agent=coder-agent", said)
         self.assertIn("/prompts/build.md", said)
         self.assertNotIn("\\", said)
@@ -200,7 +214,7 @@ class Orders(Folder):
 
     def test_the_session_builds_from_the_same_file(self):
         said = builder.order(self.ctx, dict(self.helper, who="self"))
-        self.assertNotIn("Start ", said)
+        self.assertNotIn("start ", said)
         self.assertIn("build.md", said)
         self.assertIn("P2: without --top", self.prompt())
 
@@ -208,12 +222,35 @@ class Orders(Folder):
         builder.order(self.ctx, self.helper)
         text = self.prompt()
         for part in ("Add a --top option", "P1: ", "P3: ", "Assumed: N below 1", "AGENTS.md, CLAUDE.md",
-                     ".github/CONTRIBUTING.md", "They count", "`python -m pytest -q`", "`ruff check .`",
+                     "CONTRIBUTING.md", "They count", "`python -m pytest -q`", "`ruff check .`",
                      "fails without your change", "not done", "no test", "That is no failure", "shown.md",
-                     "P2: not done: <why>", "300 seconds", "Never weaken", "only what the points need"):
+                     "P2: not done: <why>", "300 seconds", "only what the points need",
+                     "Never change an old test to make it pass", "counts as not done",
+                     "P1: <tests>; changes: <old test>; removes: <old test>"):
             self.assertIn(part, text)
-        for part in ("Touches:", "notes.md", "__", "orchestrator", "pull request"):
+        for part in ("Touches:", "notes.md", "README", "__", "orchestrator", "pull request"):
             self.assertNotIn(part, text)
+
+    def test_rules_files_of_the_named_files_folders(self):
+        for name in ("pkg/AGENTS.md", "pkg/sub/CLAUDE.md", "pkg/README.md", "other/AGENTS.md", "GEMINI.md"):
+            write(self.ctx.repo, name, "x\n")
+        got = builder.rule_names(self.ctx.repo, [" pkg/sub/a.py", "`pkg/b.py`", "../x/c.py", "/etc/d"])
+        self.assertEqual(got, ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "pkg/sub/CLAUDE.md", "pkg/AGENTS.md"])
+        self.assertEqual(builder.rule_names(self.ctx.repo), ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "CONTRIBUTING.md"])
+        write(self.ctx.run, "points.md", SHEET.replace("Files: report.py", "Files: pkg/sub/report.py"))
+        builder.order(self.ctx, self.helper)
+        self.assertIn("pkg/sub/CLAUDE.md", self.prompt())
+
+    def test_only_the_sheets_own_touches_line_is_left_out(self):
+        write(self.ctx.run, "points.md", SHEET.replace("Add a --top", "Touches: nothing else. Add a --top"))
+        builder.order(self.ctx, self.helper)
+        self.assertIn("Touches: nothing else", self.prompt())
+        self.assertNotIn("Touches: none", self.prompt())
+
+    def test_the_do_texts_are_short(self):
+        for said in (builder.order(self.ctx, self.helper), builder.again(self.ctx, self.helper, ["x" * 900] * 40)):
+            self.assertLessEqual(tokens(said), 140)
+            self.assertNotIn("Build what the points ask", said)
 
     def test_text_in_the_request_is_not_filled_again(self):
         write(self.ctx.run, "points.md", SHEET.replace("Add a --top", "Keep __REPO__ and __NONE__, add --top"))
@@ -240,10 +277,11 @@ class Orders(Folder):
         said = builder.again(self.ctx, self.helper, ["test_a broke", "lint is red"], tries=2)
         self.assertIn("Try 2 of 3. Find the cause first.", said)
         self.assertIn("SendMessage", said)
-        self.assertIn(f"Start engineering-loop:coder-agent, model {SMALL}", said)
-        self.assertIn("build.md", said.split("Start ")[1])
+        self.assertIn(f"start engineering-loop:coder-agent, model {SMALL}", said)
+        self.assertTrue(said.endswith('/prompts/fix.md" and do what is written there.'))
         text = self.prompt("fix.md")
-        for part in ("Try 2 of 3", "Find the cause first", "- test_a broke\n- lint is red", "shown.md"):
+        for part in ("Try 2 of 3", "Find the cause first", "- test_a broke\n- lint is red", "shown.md", "build.md",
+                     "Never change an old test", "removes:"):
             self.assertIn(part, text)
 
     def test_the_fix_step_of_the_session_itself(self):

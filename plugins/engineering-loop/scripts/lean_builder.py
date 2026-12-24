@@ -41,10 +41,10 @@ def transcript_of(env):
     return found[0] if len(found) == 1 else ""
 
 
-def session_model(transcript="", env=None):
-    """Return the model of the latest answer in the session's transcript, or None when it cannot be known."""
-    path = transcript or transcript_of(os.environ if env is None else env)
-    model = None
+def session_model(ctx=None, env=None):
+    """Return the model of the latest answer in the session's transcript, or "" when it cannot be known."""
+    path = transcript_of(os.environ if env is None else env)
+    model = ""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             for line in handle:
@@ -59,8 +59,13 @@ def session_model(transcript="", env=None):
                 if own and isinstance(name, str) and name and not name.startswith("<"):
                     model = name
     except OSError:
-        return None
+        return ""
     return model
+
+
+def default_model(size, client_name=None):
+    """Return the client's model for `small` or `middle`, or "": the session's own. The one way to lean.json's names."""
+    return (table()["models"].get(client_name or client()) or {}).get(size, "")
 
 
 def bare(name):
@@ -122,8 +127,7 @@ def choose(points, files, touches, settings, flags, session_model, client_name=N
     reason = not_small(points, files, touches)
     small = not reason
     named = named_model(settings, flags)
-    models = table()["models"].get(client_name or client())
-    model = named or (models or {}).get("small" if small else "other", "")
+    model = named or default_model("small" if small else "middle", client_name)
     who = "self" if not model or same_model(model, session_model) else "helper"
     size = "Small" if small else reason[0].upper() + reason[1:]
     if named:
@@ -137,18 +141,35 @@ def choose(points, files, touches, settings, flags, session_model, client_name=N
     return {"small": small, "model": model, "who": who, "why": why + CHANGE}
 
 
-def rule_names(repo):
-    """Return the project's own rules files that are there, by the names the loop reads rules from."""
-    wanted = table("project_rules.json")["files"]
-    found = []
-    for folder, names in (("", wanted["root"]), (".github", wanted["github"])):
-        try:
-            there = os.listdir(os.path.join(repo, folder))
-        except OSError:
-            continue
-        found += [f"{folder}/{name}" if folder else name for name in there
-                  if name.lower() in names and os.path.isfile(os.path.join(repo, folder, name))]
-    return sorted(found, key=lambda name: (name.lower() not in ("agents.md", "claude.md"), name.lower()))
+def spelled(repo, path):
+    """Return the file at this repo path as the disk spells it, whatever the case asked for, or ''."""
+    folder, _, name = path.rpartition("/")
+    try:
+        there = sorted(os.listdir(os.path.join(repo, folder)))
+    except OSError:
+        return ""
+    found = next((one for one in there if one.lower() == name.lower()), "")
+    full = f"{folder}/{found}" if folder else found
+    return full if found and os.path.isfile(os.path.join(repo, full)) else ""
+
+
+def folders_above(name):
+    """Return the folders between a named file and the root, nearest first; none for a path that leaves the repo."""
+    parts = name.strip().strip("`").replace("\\", "/").split("/")
+    if ".." in parts or os.path.isabs(name.strip()) or ":" in parts[0]:
+        return []
+    parts = [part for part in parts[:-1] if part not in ("", ".")]
+    return ["/".join(parts[:depth]) for depth in range(len(parts), 0, -1)]
+
+
+def rule_names(repo, files=()):
+    """Return the rules files to read: the root's for agents, then a named file's folders', then for contributors."""
+    rules = table()["rules"]
+    first = [name for name in rules["root"] if "contributing" not in name.lower()]
+    nested = [f"{folder}/{name}" for one in files for folder in folders_above(one) for name in rules["nested"]]
+    last = [name for name in rules["root"] if name not in first]
+    found = dict.fromkeys(filter(None, (spelled(repo, path) for path in first + nested + last)))
+    return list(found)[:rules["most"]]
 
 
 def run_lines(ctx, label, key):
@@ -178,29 +199,32 @@ def keep(ctx, name, text):
     return path
 
 
-def helper_call(ctx, choice, *reading):
-    """Return the lines of the Agent call that starts the helper on these files."""
+def helper_call(ctx, choice, path):
+    """Return the helper's model and the two lines of its prompt."""
     spec = shown_path(ctx.spec)
     spec = f'"{spec}"' if " " in spec else spec
     model = family(choice["model"]) or choice["model"]
-    files = ", then ".join(f'"{path}"' for path in reading)
-    return (f"Start {AGENT}, model {model}, in the foreground, with exactly this prompt:\n"
+    return (f"{AGENT}, model {model}, in the foreground, with exactly these two lines:\n"
             f"RUN-LOG: spec={spec} stage=build agent={AGENT.split(':')[1]}\n"
-            f"Read {files} and do what is written there.")
+            f'Read "{path}" and do what is written there.')
 
 
 def order(ctx, choice):
-    """Write the build's prompt file and return the DO line: build it yourself, or the Agent call."""
+    """Write the build's prompt file and return the DO text: build it yourself, or the Agent call."""
     sheet = read_text(os.path.join(ctx.run, "points.md"))
-    sheet = re.sub(r"(?m)^Touches:.*\n?", "", sheet).strip()
+    touches = list(re.finditer(r"(?m)^Touches:.*\n?", sheet))
+    if touches:
+        sheet = sheet[:touches[-1].start()] + sheet[touches[-1].end():]
+    files = re.findall(r"(?m)^Files:(.*)$", sheet)
     lines = table()
     path = keep(ctx, "build.md", filled(lines["prompt"], {
-        "REPO": shown_path(ctx.repo), "SHEET": sheet, "RULES": ", ".join(rule_names(ctx.repo)) or "none",
+        "REPO": shown_path(ctx.repo), "SHEET": sheet.strip(),
+        "RULES": ", ".join(rule_names(ctx.repo, files[-1].split(",") if files else ())) or "none",
         "TESTS": run_lines(ctx, "Unit tests", "unit"), "LINT": run_lines(ctx, "Lint / format / type check", "lint"),
         "SECONDS": lines["run_seconds"], "SHOWN": shown_path(ctx.run, "shown.md")}))
     if choice["who"] == "self":
         return f'DO: build it yourself: read "{path}" and do what is written there.'
-    return "DO: " + helper_call(ctx, choice, path)
+    return "DO: start " + helper_call(ctx, choice, path)
 
 
 def capped(rows, most):
@@ -221,5 +245,5 @@ def again(ctx, choice, rows, tries=1):
     said = f"Try {tries} of {lines['tries']}. Find the cause first."
     if choice["who"] == "self":
         return f'DO: {said} Read "{path}" and fix it yourself.'
-    return (f'DO: {said} Send the helper you started, with SendMessage: Read "{path}" and do what is written there.\n'
-            "No SendMessage, or the helper is gone: " + helper_call(ctx, choice, build, path))
+    return (f"DO: {said} Send your helper the last line below with SendMessage.\n"
+            "Without SendMessage or that helper, start " + helper_call(ctx, choice, path))
