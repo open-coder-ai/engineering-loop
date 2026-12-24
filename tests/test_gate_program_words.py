@@ -1,7 +1,9 @@
 """Words of a program's text that are no path: awk's ~ operator passes, a path the text really names does not."""
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS
 
@@ -58,17 +60,33 @@ class SentenceIsNoShell(unittest.TestCase):
                 self.assertEqual(gate_wrappers.hidden(["x", word], program_name), ("shell", 1))
 
 
-class StaleEmptyValue(unittest.TestCase):
-    def test_a_value_set_anew_is_no_longer_read_as_empty(self):
-        for command in ("""d=''; d="${other}"; find "$d"/* -name x""", """d=; d=$(pwd); find "$d"/* -name x"""):
+class EmptyNameInFind(unittest.TestCase):
+    def test_a_find_with_no_action_reads_an_empty_name_as_unset(self):
+        for command in ("""d=''; find "$d"/* -name x""",
+                        """d=''; if t; then d="$o"; fi; if ! t; then d=''; fi; v="$(command find "$d"/* -type d)" """):
             with self.subTest(command=command):
                 self.assertNotIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
 
-    def test_an_empty_value_nothing_replaced_is_still_read_as_empty(self):
-        for command in ("""d=''; find "$d"/ -delete""", """d=''; rm -rf "$d"/""", """d="${other}"; d=''; rm -rf "$d"/""",
-                        """find ~ -name x | xargs rm""", """rm $(find ~ -name x)"""):
+    def test_every_other_use_of_it_is_judged_as_before(self):
+        for command in ("""d=''; find "$d"/ -delete""", """d=''; find "$d"/ -exec rm {} +""", """d=''; rm -rf "$d"/""",
+                        """d=''; tar -cf a.tar "$d"/""", """find ~ -name x | xargs rm""", """rm $(find ~ -name x)""",
+                        """d=~; find "$d" -name x"""):
             with self.subTest(command=command):
                 self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+
+class LoadedFileWayOut(unittest.TestCase):
+    def test_what_cannot_be_read_of_a_loaded_file_says_how_to_go_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "env.sh"), "w", encoding="utf-8") as handle:
+                handle.write('eval "$later"\n')
+            environment = {"ENGINEERING_LOOP_ITEM_SESSION": "1"}
+            with mock.patch.dict(os.environ, environment):
+                loaded = loop_gate_hook.judged("source ./env.sh", folder)
+                run = loop_gate_hook.judged("bash ./env.sh", folder)
+        self.assertIn("load it in your own shell", loaded)
+        self.assertIn("cannot read", run)
+        self.assertNotIn("load it in your own shell", run)
 
 
 if __name__ == "__main__":
