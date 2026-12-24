@@ -40,8 +40,26 @@ def another_folder(repo, name):
 
 
 def stopped(repo, name):
-    """Return the step that keeps run `name` from opening here, or ''."""
+    """Return the step that keeps run `name` from opening or being taken up here, or ''."""
     return beside(repo, name) or filled(repo, name)
+
+
+def over(repo, name):
+    """Return the step for a finished run called by its name from another branch, or '': it is said, not taken up (a
+    merged one would otherwise be asked to merge the default branch into its old branch)."""
+    import lean_record
+    spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
+    if lean_open.branch_of(repo) == f"loop/{name}" or not spec or not lean_record.is_lean(spec):
+        return ""
+    held = lean_record.get(spec, "pr") or {}
+    if "over" not in held:
+        return ""
+    named = held.get("url") or (f"#{held['number']}" if held.get("number") else "")
+    pull = f"Pull request: {named}." if named else f"No pull request was opened; the branch is loop/{name}."
+    words = os.path.join(spec, "run-summary.md").replace("\\", "/")
+    return (f"Run {name} is over. {pull}\n"
+            f"DO: tell the person; its last words are in {words}. Something more is a new run, under another name.\n"
+            "NEXT: nothing: the run is over.")
 
 
 def beside(repo, name):
@@ -104,15 +122,14 @@ def filled(repo, name):
     branch = f"loop/{name}"
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     if spec and lean_record.is_lean(spec):
-        if "over" not in (lean_record.get(spec, "pr") or {}) or lean_open.branch_of(repo) == branch:
-            return ""
-    elif spec and (lean_open.old_small_run(spec) or os.path.exists(os.path.join(spec, ".run", "progress.md"))):
+        return ""  # this record's own branch
+    if spec and (lean_open.old_small_run(spec) or os.path.exists(os.path.join(spec, ".run", "progress.md"))):
         return ""  # another path's run: the opening says so in its own words
     _, start = default_ref(repo)
     refs = [f"refs/heads/{branch}"] if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}",
                                            check=False) is not None else []
-    if git(repo, "remote").strip() and git(repo, "ls-remote", "--heads", "origin", branch, check=False):
-        git(repo, "fetch", "-q", "origin", branch)
+    if git(repo, "remote").strip() and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
+        git(repo, "fetch", "-q", "origin", f"refs/heads/{branch}")
         refs.append("FETCH_HEAD")
     for ref in refs:
         count = ahead(repo, start, ref)

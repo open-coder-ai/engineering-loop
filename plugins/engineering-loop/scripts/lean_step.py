@@ -80,6 +80,9 @@ def next_step(args):
     if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given))
     paths = loop_paths.locate(repo)
+    ended = lean_beside.over(repo, name)
+    if ended:
+        return 0, ended
     beside = lean_beside.stopped(repo, name)  # before anything is made or switched
     if beside:
         return 1, beside
@@ -110,10 +113,15 @@ def next_step(args):
 def status(args):
     """Return where the run stands."""
     import lean_record
+    repo = lean_open.top(args.repo)
+    half = lean_beside.unfinished(repo, lean_open.feature_of(repo) or NEW)
+    if half and not lean_open.feature_of(repo):  # a rebase stands on no branch
+        return 0, half
     ctx = lean_open.load(args.repo)
     held = {name: lean_record.get(ctx.spec, name) for name in ("step", "tries")}
-    return 0, (f"Run {ctx.feature} on {ctx.branch}: step {held['step'] or 'points'}, {held['tries'] or 0} fix tries.\n"
-               f"NEXT: {lean_show.again_line(ctx)}")
+    said = half.splitlines()[0] + "\n" if half else ""
+    run = f"Run {ctx.feature} on {ctx.branch}: step {held['step'] or 'points'}, {held['tries'] or 0} fix tries."
+    return 0, f"{said}{run}\nNEXT: {lean_show.again_line(ctx)}"
 
 
 def main(argv=None):

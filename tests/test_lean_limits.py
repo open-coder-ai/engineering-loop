@@ -100,6 +100,22 @@ class Taken(Beside):
         self.assertIn("Run open on loop/slug, cut from", self.step(self.first()))
         self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
 
+    def test_a_finished_run_called_again_from_main_is_said_to_be_over(self):
+        self.small_task()
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--squash", "loop/slug")  # as a pull request is often merged
+        self.git("commit", "-q", "-m", "squashed")
+        self.git("push", "-q", "origin", "main")
+        out = self.step(self.first())
+        self.assertIn("Run slug is over", out)
+        self.assertIn("https://github.com/acme/tool/pull/7", out)
+        self.assertNotIn("is there already", out)
+        self.assertEqual((self.branch(), next_line(out).split(":")[0]), ("main", "nothing"))
+
+    def test_a_branch_that_only_ends_in_the_name_is_somebody_elses_business(self):
+        self.theirs("me/loop/slug", push=True)
+        self.assertIn("Run open on loop/slug", self.step(self.first()))
+
     def record_of(self, name):
         return any(name in folders for _, folders, _ in os.walk(self.project))
 
@@ -149,6 +165,14 @@ class Unfinished(LeanWalk):
         out = self.step(self.first(), code=1)
         self.assertIn("A merge is not finished in this project, with 1 file in conflict: slug.py.", out)
         self.assertEqual(self.git("branch", "--list", "loop/slug"), "")
+
+    def test_status_says_it_too_in_one_line(self):
+        self.step(self.first())
+        self.git("add", "-A")
+        self.conflict()
+        out = self.shell(self.first().replace(" next slug", " status"))
+        self.assertIn("A merge is not finished in this project, with 1 file in conflict: slug.py.", out)
+        self.assertIn("Run slug on loop/slug: step points", out)
 
     def test_a_later_step_says_it_first_and_calls_nothing_broken(self):
         out = self.step(self.first())
