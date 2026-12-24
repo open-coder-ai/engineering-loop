@@ -143,8 +143,8 @@ def unfinished(repo, name):
         if os.path.exists(os.path.join(repo, path)):
             found = (what, abort)
             break
-    out = git(repo, "diff", "--name-only", "--diff-filter=U", "-z")
-    files = [clean_text(one) for one in out.split("\0") if one]
+    out = git(repo, "ls-files", "-u", "-z")  # the index alone: no file is read, so nothing the project names starts
+    files = [clean_text(one) for one in dict.fromkeys(entry.split("\t", 1)[1] for entry in out.split("\0") if entry)]
     if not found and not files:
         return ""
     what, abort = found or ("merge", "git checkout --merge")
