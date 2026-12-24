@@ -79,7 +79,7 @@ jobs:
       # Some cases run a sample project's own tests with a real pytest: exact versions, each file by its checksum.
       - name: Install pytest for the sample projects
         run: >-
-          sudo python3 -m pip install --break-system-packages --require-hashes
+          sudo python3 -m pip install --break-system-packages --ignore-installed --require-hashes
           -r tools/ci-requirements.txt
       - name: Unit tests for the check scripts, one shard
         env:
