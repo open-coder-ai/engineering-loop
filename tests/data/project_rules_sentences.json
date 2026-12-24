@@ -1,0 +1,158 @@
+{
+ "push": {
+  "yes": [
+   "Never push directly to `main`.",
+   "All changes to the default branch must go through a pull request.",
+   "Do not commit straight to main; open a PR instead.",
+   "Every change lands on `main` via a pull request, no direct pushes.",
+   "Please don't push to the main branch directly.",
+   "Direct pushes to `main` are not allowed.",
+   "Always open a pull request to get your work into `main`; never push there yourself.",
+   "**Do not push to `main`.**",
+   "`main` only accepts changes that arrive through pull requests.",
+   "You must submit a PR for any change to the default branch rather than pushing to it."
+  ],
+  "no": [
+   "Do not push directly to `main` during a release freeze.",
+   "Maintainers may push directly to `main` when cutting a release.",
+   "For example, a rule might say \"never push directly to main\".",
+   "Our bot prevents direct pushes to `main` in repositories where it is installed.",
+   "Never push directly to the `gh-pages` branch.",
+   "Open a pull request against the `develop` branch for new features.",
+   "Except for typo fixes, changes to `main` must go through a pull request.",
+   "When contributing to the upstream Linux kernel, do not push to its main branch.",
+   "Do not merge your own pull request into `main`.",
+   "Pull the latest `main` before you push your branch."
+  ]
+ },
+ "path": {
+  "yes": [
+   "Do not edit `dist/` by hand.",
+   "Never hand-edit `package-lock.json`.",
+   "Files in `generated/` must not be modified manually.",
+   "Don't touch `src/schema.py`.",
+   "`docs/api.md` is auto-generated, so do not edit it directly.",
+   "You must never make changes to anything under `generated/`.",
+   "Please do not manually edit `docs/api.md`.",
+   "**Never edit `dist/`.**",
+   "Leave `package-lock.json` alone and never change it by hand.",
+   "`src/schema.py` is off limits: do not modify it."
+  ],
+  "no": [
+   "Do not edit `dist/` unless you are preparing a release.",
+   "The build script overwrites `dist/` on every run.",
+   "Edit `src/schema.py` whenever you add a new field.",
+   "Do not commit `.env` files.",
+   "Only maintainers should edit `package-lock.json`.",
+   "Don't edit `docs/api.md` without also updating the changelog.",
+   "An example of a bad instruction is `never edit generated/`.",
+   "In the sister repository `acme-web`, never edit `generated/`.",
+   "Do not import anything from `generated/` in tests.",
+   "Our linter skips files in `generated/` and never rewrites them."
+  ]
+ },
+ "deps": {
+  "yes": [
+   "Use only the Python standard library.",
+   "Do not add any new dependencies.",
+   "This project is stdlib-only; keep it that way.",
+   "Never introduce a new runtime dependency.",
+   "No third-party packages are allowed in this project.",
+   "Please don't add runtime dependencies.",
+   "All code must rely solely on the standard library.",
+   "**Zero new dependencies.**",
+   "We do not accept changes that add dependencies, so write it with what the standard library offers.",
+   "Do not add packages to the project's dependency list."
+  ],
+  "no": [
+   "Do not add new dependencies without discussing it in an issue first.",
+   "The core module uses only the standard library.",
+   "Scripts under `tools/` must use only the standard library.",
+   "Keep dependencies up to date.",
+   "Avoid adding heavy dependencies where a small one will do.",
+   "New development dependencies are welcome, but pin their versions.",
+   "Unlike our previous tool, this library has no dependencies.",
+   "If you are writing a plugin, do not add dependencies to it.",
+   "Do not vendor third-party code into the repository.",
+   "Never call the standard library's `eval` on user input."
+  ]
+ },
+ "signoff": {
+  "yes": [
+   "All commits must be signed off.",
+   "Sign off every commit with `git commit -s`.",
+   "Each commit needs a `Signed-off-by` line.",
+   "You must certify the DCO by adding Signed-off-by to your commits.",
+   "Please sign off your commits.",
+   "Every commit must carry a DCO sign-off.",
+   "Always use `git commit --signoff`.",
+   "**Commits without a Signed-off-by trailer are not accepted.**",
+   "We require the Developer Certificate of Origin, so sign off each of your commits.",
+   "Do not submit commits that lack a Signed-off-by line."
+  ],
+  "no": [
+   "All commits must be GPG-signed.",
+   "Release tags must be signed off by a maintainer.",
+   "If your employer requires it, sign off your commits.",
+   "The CI job checks whether commits have a `Signed-off-by` line.",
+   "You must sign the Contributor License Agreement before your first pull request.",
+   "Get sign-off from a reviewer before merging.",
+   "Signing off your commits is optional.",
+   "A typical trailer looks like `Signed-off-by: Jane Doe <jane@example.com>`.",
+   "Sign your commits with your SSH key.",
+   "Patches sent to the upstream project need a Signed-off-by line."
+  ]
+ },
+ "force": {
+  "yes": [
+   "Never force-push.",
+   "Do not rewrite published history.",
+   "Force pushing is forbidden in this repository.",
+   "You must not use `git push --force`.",
+   "Please don't force-push to any branch.",
+   "Never rebase or amend commits that have already been pushed.",
+   "**No force pushes.**",
+   "Once history is shared, never rewrite it.",
+   "Do not run `git push -f`.",
+   "Add new commits instead of rewriting ones already published; history must never be rewritten."
+  ],
+  "no": [
+   "Never force-push after a review has started.",
+   "Use `git push --force-with-lease` after rebasing your branch.",
+   "Maintainers must not force-push release branches.",
+   "The server rejects force pushes to protected branches.",
+   "Do not force-add ignored files with `git add -f`.",
+   "Avoid force-pushing if you can.",
+   "Don't write something like `git push --force` in your CI examples.",
+   "Never force-push to `main` unless you are removing a leaked secret.",
+   "Do not use `--force` when installing packages.",
+   "Rebase your branch on `main` before opening a pull request."
+  ]
+ },
+ "note": {
+  "yes": [
+   "`docs/api.md` must list every public function.",
+   "Never import from `dist/` in source code.",
+   "Do not put secrets in `docs/api.md`.",
+   "Every model defined in `src/schema.py` must have a docstring.",
+   "`package-lock.json` must always be committed.",
+   "Never read files from `generated/` at import time.",
+   "Tests must not depend on the contents of `dist/`.",
+   "Do not link to `dist/` from the documentation.",
+   "`src/schema.py` must never import from the rest of the application.",
+   "You must keep the examples in `docs/api.md` runnable."
+  ],
+  "no": [
+   "`docs/api.md` describes the public API.",
+   "If you change `src/schema.py`, you must add a migration.",
+   "Never commit files under `build/`.",
+   "You may regenerate `generated/` with `make gen`.",
+   "The `dist/` folder never contains source maps.",
+   "For example, \"`src/schema.py` must stay small\" is a rule some teams adopt.",
+   "Consider updating `docs/api.md` when behaviour changes.",
+   "Release managers must verify `package-lock.json` before tagging.",
+   "In the `acme-cli` repository, `src/schema.py` must not import `click`.",
+   "Unless you are on Windows, do not run scripts from `dist/`."
+  ]
+ }
+}
