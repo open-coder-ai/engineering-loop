@@ -14,6 +14,7 @@ import check_backlog  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
 from helpers import person_only  # noqa: E402
+from seal_helpers import approve_change  # noqa: E402
 
 RECORD = project_verify.RECORD
 BRIEF = "# Brief\n\n## Goals\n| ID | Goal | Milestone |\n| --- | --- | --- |\n| G1 | It exports | M1 |\n"
@@ -361,6 +362,7 @@ class ProjectLockRule(test_project_deliver.DeliverCase):
     def test_a_correction_an_agent_recorded_is_never_accepted_whoever_it_names(self):
         write(self.repo, "tests/test_export.py", "assert True  # corrected\n")
         self.commit(f"[{self.number}] T01 tests: corrected")
+        approve_change(self, self.second, self.repo, ["tests/test_export.py"], env=self.env)  # for reviewer-agent
         for approver in ("reviewer-agent", "person:owner", "person:Dev"):
             code, out, err = run_script("check_tests_locked.py", "lock", self.second, "--task", "T01", "--also",
                                         "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
