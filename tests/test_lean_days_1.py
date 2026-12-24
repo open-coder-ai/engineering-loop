@@ -127,7 +127,8 @@ class Days(Day):
     def test_days_15_24_25_a_picture_names_in_other_scripts_and_a_very_long_path(self):
         picture = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 40
         long = "/".join(f"a_rather_long_folder_name_for_a_package_{n}" for n in range(7)) + "/module.py"
-        names = ("docs/my résumé notes.txt", "données/über $x 'q'.py", "app/routes/$postId.tsx", "データ/メモ.md", long)
+        names = ("docs/my résumé notes.txt", "données/über $x 'q'.py", "app/routes/$postId.tsx", "データ/メモ.md",
+                 long)
 
         def build(out, folder):
             self.build(out, shown=f"P1: tests/test_slug.py::test_words\nAlso: logo.png, {', '.join(names)}\n")
