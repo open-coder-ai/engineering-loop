@@ -6,7 +6,7 @@ import gate_records
 import loop_paths
 import os
 from gate_base import COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, REDIRECTED, STATE_REFUSAL, spec_folder
-from gate_programtext import program_text
+from gate_programtext import operators_blanked, program_text
 from gate_pull import merges_the_remote
 from gate_shell import program_name, split_words, unwrapped
 from gate_gitrepo import amends, known, operands, short_flags
@@ -41,6 +41,10 @@ class JudgeL2:
         assigned = {}
         real = unwrapped(words, assigned) or words if words else []
         data = program_text(program_name(real[0]), real[1:]) if real else set()  # sed, awk, grep: not paths
+        if data:
+            blanked = {word: operators_blanked(program_name(real[0]), word) for word in data}
+            words, real = [blanked.get(word, word) for word in words], [blanked.get(word, word) for word in real]
+            data = set(blanked.values())
         found = gate_layout2.grant_words(words, text, folder, "a command", data=data)
         found += gate_layout2.recursion_words(real, folder, "a command") if words else []
         found += gate_layout2.home_named(real, folder, "a command", data=data) if words else []

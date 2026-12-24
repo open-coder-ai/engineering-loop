@@ -1,6 +1,7 @@
 """Find the heredocs of a shell command as bash does: outside quotes and comments, the delimiter the whole word."""
 from gate_base import tick
 from gate_once import once
+from gate_shell_quotes import brace_end, opens
 from gate_shell_words import comment_at
 
 BLANKS = " \t"
@@ -76,6 +77,9 @@ def found_heredocs(text):
         char, top = text[index], stack[-1]
         if char == "\\":
             index += 2
+            continue
+        if opens(text, index, "${"):  # its quotes are its own, and a << in it is text
+            index = brace_end(text, index + 2) + 1
             continue
         if top == "dq":
             if char == '"':

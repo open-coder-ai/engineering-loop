@@ -1,7 +1,8 @@
 """Shell commands: split a command line into simple commands, and cut out heredocs and substitutions."""
 import re
 from gate_base import tick
-from gate_shell_words import words, comment_at
+from gate_shell_words import words
+from gate_shell_quotes import closing, comment_at, escaped_end, nested_end, opens, quote_end
 from gate_heredoc import heredocs
 from gate_once import once
 import gate_readings
@@ -49,17 +50,24 @@ def redirect_end(command, index):
         end += 1
     if command[end:end + 1] == "(":
         return found.end()
-    quote = None
     while end < len(command):
         tick()
-        char = command[end]
-        if quote:
-            quote = None if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif char.isspace() or char in ";|&()<>":
+        closes = quote_end(command, end)
+        if closes is not None:
+            end = closes + 1
+            continue
+        if command[end].isspace() or command[end] in ";|&()<>":
             break
         end += 1
+    return min(end, len(command))
+
+
+def glued_end(command, index):
+    """Return where the $(...) at index ends when its word goes on after it, which a cut at its ) would break in two;
+    None otherwise: the cut then reads what it runs."""
+    end = nested_end(command, index)
+    if end is None or end + 1 >= len(command) or command[end + 1] in " \t\n;&|()<>":
+        return None
     return end
 
 
@@ -86,22 +94,21 @@ def cut_commands(command):
     Redirections (>file, 2>&1, &>file, |&) are left out of the text: they are not the command's arguments. The files
     an output redirection writes are kept, as the third item, for the check on the loop's git hooks.
     """
-    pieces, text, quote, index, targets = [], "", None, 0, []
+    pieces, text, index, targets, unclosed = [], "", 0, [], []
     while index < len(command):
         tick()
-        char = command[index]
-        if quote:
-            if char == "\\" and quote == '"' and index + 1 < len(command):
-                text += command[index:index + 2]
-                index += 2
-                continue
-            if char == quote:
-                quote = None
-            text += char
-        elif char in "'\"":
-            quote = char
-            text += char
-        elif char == "\\" and index + 1 < len(command):
+        char, end = command[index], quote_end(command, index)
+        if end is None and (char == "`" or command.startswith("${", index)):
+            end = nested_end(command, index)  # what ` ` runs is read from the word (substitutions); ${ } runs none
+        elif end is None and command.startswith("$(", index):
+            end = glued_end(command, index)
+        if end is not None and end >= len(command) and not unclosed:  # never closes: the rest is kept as one piece,
+            unclosed = [(0, text + command[index:], list(targets))]  # to be refused unread, and read as commands too
+        if end is not None and end < len(command):  # a quoted string or level that closes is one run of a word
+            text += command[index:end + 1]
+            index = end + 1
+            continue
+        if char == "\\" and index + 1 < len(command):
             text += command[index:index + 2]
             index += 1
         elif comment_at(command, index):
@@ -140,7 +147,7 @@ def cut_commands(command):
             text += char
         index += 1
     pieces.append((0, text, targets))
-    return pieces
+    return pieces + unclosed
 
 
 def split_heredocs(command):
@@ -176,56 +183,41 @@ def without_heredocs(command):
     return split_heredocs(command)[0]
 
 
-def closing(text, start):
-    """Return where the parenthesis opened just before start closes, quotes respected; the end when it never does."""
-    depth, quote, index = 1, None, start
-    while index < len(text):
-        tick()
-        char = text[index]
-        if char == "\\" and quote != "'":
-            index += 1
-        elif quote:
-            quote = None if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif comment_at(text, index):
-            end = text.find("\n", index)
-            index = len(text) if end < 0 else end
-            continue
-        elif char in "()":
-            depth += 1 if char == "(" else -1
-            if depth == 0:
-                return index
-        index += 1
-    return len(text)
-
-
 def substitutions(text):
-    """Return the command texts inside $( ) and backticks of a command fragment, except within single quotes."""
-    found, index, single, double = [], 0, False, False
+    """Return the command texts inside $( ) and backticks of a command fragment, except within single quotes; in a
+    "${...}" the single quotes do not stop what they hold from running."""
+    found, index, double, outer = [], 0, False, []
     while index < len(text):
         tick()
         char = text[index]
-        if char == "\\" and not single:
+        if char == "\\":
             index += 1
-        elif single:
-            single = char != "'"
-        elif char == "'" and not double:
-            single = True
-        elif char == "#" and not double and comment_at(text, index):
+        elif char == "'" and not double or text.startswith("$'", index) and not double:
+            end = quote_end(text, index)
+            if any(outer):  # there a $( or ` between the quotes runs, and may end past the closing one
+                found += substitutions(text[index + 1 + (char == "$"):end])
+                found += [text[at + 2:closing(text, at + 2)] for at in range(index, end) if opens(text, at, "$(")]
+            index = end
+        elif char == "#" and not double and not outer and comment_at(text, index):
             end = text.find("\n", index)
             index = len(text) if end < 0 else end
             continue
         elif char == '"':
             double = not double
-        elif char == "$" and text[index + 1:index + 2] == "(" and text[index + 2:index + 3] != "(":
+        elif opens(text, index, "${"):  # a level with quotes of its own
+            outer.append(double)
+            double = False
+            index += 1
+        elif char == "}" and outer and not double:
+            double = outer.pop()
+        elif opens(text, index, "$(") and text[index + 2:index + 3] != "(":
             end = closing(text, index + 2)
             found.append(text[index + 2:end])
             index = end
         elif char == "`":
-            end = text.find("`", index + 1)
-            end = len(text) if end < 0 else end
-            found.append(text[index + 1:end])
+            end = escaped_end(text, index + 1, "`")
+            escaped = r'\\([\\`$"])' if double and not any(outer) else r"\\([\\`$])"  # what bash unescapes there
+            found.append(re.sub(escaped, r"\1", text[index + 1:end]))
             index = end
         index += 1
     return found

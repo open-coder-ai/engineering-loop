@@ -70,7 +70,7 @@ def scan(text, index=0, closing=False, body=False, layout=None):
     reads quotes as text. With closing, the scan stops at the paren that ends a $(...). With a layout, the scan of a
     whole command keeps each substitution it meets ("subs") and where each simple command starts ("breaks").
     """
-    found, plain, quote, pending, depth, start = [], [], None, [], 0, True
+    found, plain, quote, pending, depth, start, braces = [], [], None, [], 0, True, 0
     while index < len(text):
         char = text[index]
         if quote in ("'", "$'"):
@@ -94,7 +94,8 @@ def scan(text, index=0, closing=False, body=False, layout=None):
             index, start = end, False
             continue
         if quote == '"' or body:
-            quote = None if char == '"' and not body else quote
+            braces += 1 if text.startswith("${", index) else -1 if braces and char == "}" else 0
+            quote = None if char == '"' and not body and not braces else quote
             plain.append(char)
             index += 1
             continue
