@@ -23,7 +23,7 @@ def load(*parts):
 
 
 LIBRARIES = (
-    # RULES-FINDER: the written rules of a repository, read by project_rules.py; no hook or skill runs it yet
+    # RULES-FINDER: the written rules of a repository, read by project_rules.py for project_rules_hook.py; not drawn
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
     "project_rules_hook.py", "project_rules_state.py", "project_rules_act.py", "project_rules_act_git.py",
@@ -463,8 +463,11 @@ class GuardrailsFigure(unittest.TestCase):
     def test_the_hook_matcher_it_describes_is_the_one_in_the_hooks_file(self):
         hooks = load(PLUGIN, "hooks", "claude-hooks.json")["hooks"]["PreToolUse"][0]["matcher"]
         hook_line = next(box["line"] for box in self.figure["cards"] if box["id"] == "hook")
-        for tool in hooks.split("|"):
+        tools, mcp, writes = hooks.partition("|mcp__")  # the code host's write tools are one group, said in words
+        for tool in tools.split("|"):
             self.assertIn(tool, hook_line)
+        self.assertTrue(mcp and "merge_pull_request" in writes, hooks)
+        self.assertIn("MCP code-host writes", hook_line)
 
     def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
         names = {box["id"]: box["name"] for box in self.figure["cards"]}

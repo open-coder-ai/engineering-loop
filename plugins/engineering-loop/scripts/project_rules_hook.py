@@ -93,7 +93,7 @@ def after(event, path, record):
     command = (event.get("tool_input") or {}).get("command") or ""
     changed = False
     for one in asked:
-        if one["decision"] == "ask" and one["use"] == event.get("tool_use_id"):
+        if one["decision"] == "ask" and one["use"] and one["use"] == event.get("tool_use_id"):  # no id names no call
             one["ran"] = changed = True
             if one["rule"]["kind"] in ("path", "deps"):
                 record.setdefault("approved", []).append(one["key"])
@@ -120,7 +120,7 @@ def stop(event, path, record):
     for one in fresh:
         one["told"] = True
         seen = ("repaired" if one["ran"] else "refused") if one["decision"] == "deny" else \
-            ("ran" if one["ran"] else "not_run")
+            ("ran" if one["ran"] else "not_run" if one["use"] else "unknown")
         fact = fill(words["seen"][seen], action=one["action"])
         line = quoted(words["person"], one["rule"], fact=fact)
         if line not in person:

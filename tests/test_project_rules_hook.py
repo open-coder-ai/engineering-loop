@@ -131,6 +131,14 @@ class End(Session):
         self.send("PostToolUse", repo, tool_name="Bash", tool_input={"command": "git push"}, tool_use_id="p")
         self.assertIn("the push to main ran after the permission question", self.stop(repo, "")["systemMessage"])
 
+    def test_without_a_call_id_whether_it_ran_is_not_known(self):
+        repo = self.make({"README.md": PUSH})
+        for name in ("PreToolUse", "PostToolUse"):  # no tool_use_id: the two events cannot be told to be one call
+            self.send(name, repo, tool_name="Bash", tool_input={"command": "git push origin main"})
+        said = self.stop(repo, "")["systemMessage"]
+        self.assertIn("the push to main was asked about and whether it ran is not known", said)
+        self.assertNotIn("ran after", said)
+
     def test_a_refused_commit_made_again_with_sign_off_never_blocks(self):
         repo = self.make({"README.md": SIGN})
         self.bash(repo, "git commit -m x")

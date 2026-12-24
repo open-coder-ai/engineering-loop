@@ -38,7 +38,7 @@ class HookSeenCount(StateGateBase):
     def test_R3_14_every_tool_the_matcher_names_is_counted_not_only_bash(self):
         with open(os.path.join(SCRIPTS, "..", "hooks", "claude-hooks.json"), encoding="utf-8") as handle:
             matcher = json.load(handle)
-        tools = matcher["hooks"]["PreToolUse"][0]["matcher"].split("|")
+        tools = matcher["hooks"]["PreToolUse"][0]["matcher"].partition("|mcp__")[0].split("|")
         self.assertEqual(tools, ["Bash", "PowerShell", "Monitor", "Write", "Edit", "MultiEdit", "NotebookEdit"])
         inputs = {"Bash": {"command": "git status"}, "PowerShell": {"command": "Get-ChildItem"},
                   "Monitor": {"command": "git status", "description": "watch", "timeout_ms": 1000},

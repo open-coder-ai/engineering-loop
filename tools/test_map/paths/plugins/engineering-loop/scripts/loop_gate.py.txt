@@ -136,6 +136,7 @@ test_quick_seal
 test_quick_seal_hand
 test_readme_contracts
 test_repin_gate_layout2
+test_rules_hook_shell
 test_run_log_hook
 test_run_trace
 test_runlog_fix

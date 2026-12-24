@@ -7,6 +7,7 @@
   "seen": {
     "ran": "the __ACTION__ ran after the permission question",
     "not_run": "the __ACTION__ was asked about and was not seen to run",
+    "unknown": "the __ACTION__ was asked about and whether it ran is not known",
     "refused": "a commit without sign-off was refused",
     "repaired": "a commit without sign-off was refused and a signed-off commit followed"
   },

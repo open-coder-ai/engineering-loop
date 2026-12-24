@@ -55,6 +55,7 @@ test_quick_start
 test_readme_contracts
 test_red_reach
 test_retro_skill
+test_rules_hook_shell
 test_safe_git
 test_safe_git_honest
 test_select_checks

@@ -1231,7 +1231,8 @@ rule here is: it reads the command as written.
   file tool or the shell, to the person's own `~/.claude/settings.json`, `settings.local.json` or `~/.claude.json`.
 - **Writing on a code host through MCP.** The program refuses a merge, review, push, file change, branch update,
   public or deleted repository and workflow run made through an MCP tool, by the tool's name. It sees such a call only
-  where the hook's matcher names these tools, which the shipped `hooks/claude-hooks.json` does not yet do.
+  where the hook's matcher names these tools, as the shipped `hooks/claude-hooks.json` does for Claude Code; a tool of
+  another name is not seen.
 - **Installing a package nothing names.** On a `loop/` branch with a plan: `npm`, `pnpm`, `yarn` and `bun` add or install with a name, `pip`, `pipx`,
   `uv`, `poetry`, `cargo`, `go get` and `install`, `gem install` and `composer require`, when the name or address stands
   neither in backticks in the plan of this branch (a task or the forecast) nor in a manifest of the repository. A
