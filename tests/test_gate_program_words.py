@@ -27,6 +27,8 @@ PASS = (
 REFUSED = (
     """awk 'BEGIN { system("rm -r " "' ~ '") }'""",
     """awk 'BEGIN { system("cd ~ && ls") }'""",
+    """awk 'BEGIN { system("rm -r ~/.engineering-loop") }'""",
+    """awk 'BEGIN { print "x" > "~/.engineering-loop" }'""",
     """awk 'BEGIN { print "a" | "tee ~ x" }'""",
     """awk '/"/ { next } BEGIN { system("cd ~ && ls") }' notes.txt""",
     """awk 'function f() { return /"/ } BEGIN { system("cd ~ && ls") }'""",

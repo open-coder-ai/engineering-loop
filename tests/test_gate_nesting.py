@@ -33,7 +33,12 @@ class Lines:
 
     def word(self, depth, quoted):
         kinds = ["atom", "atom"] + (["double", "single", "tick", "paren", "brace"] if depth < DEPTH else [])
+        kinds += ["case"] if depth < DEPTH else []
         kind = self.random.choice(kinds)
+        if kind == "case":
+            body = self.command(depth + 1)
+            pattern = self.random.choice(("a)", "(a)", "a|b)"))
+            return f"$(case a in {pattern} {body};; esac; {self.mark()})"
         if kind == "atom":
             return self.random.choice(ATOMS if quoted else ("a", "\\'", '\\"', "\\`", "\\\\"))
         if kind == "single":
@@ -110,6 +115,18 @@ class Nesting(unittest.TestCase):
     def test_a_text_read_again_takes_no_command_for_a_heredoc_body(self):
         for line in ('z=$(true # a "\ncat <<E\nsay "\nE\n)x\nMARK1', 'echo "$(cat <<E\nsay "\nE\nMARK1)"',
                      'true $(true # a )\ncat <<\'E\'\n# b\nE\nMARK1)x'):
+            with self.subTest(line=line):
+                self.assertIn("MARK1", seen_by_gate(line, tempfile.gettempdir()))
+
+    def test_the_bracket_of_a_case_pattern_closes_no_substitution(self):
+        for line in ('echo "$(case a in a) :;; esac; MARK1)"', 'echo "$(case a in (a) :;; b|c) :;; esac; MARK1)"',
+                     'echo "$(case a in a) case b in b) :;; esac;; esac; MARK1)"',
+                     'echo "$(case "$(echo a)" in a) MARK1;; esac)"', 'echo "$(echo case in)"; MARK1; echo ")"'):
+            with self.subTest(line=line):
+                self.assertIn("MARK1", seen_by_gate(line, tempfile.gettempdir()))
+
+    def test_a_word_glued_to_an_assigned_value_hides_no_command(self):
+        for line in ("x=()\\; MARK1", "x=(a b)\\; MARK1", "x=$()\\; MARK1", "x=()y MARK1"):
             with self.subTest(line=line):
                 self.assertIn("MARK1", seen_by_gate(line, tempfile.gettempdir()))
 
