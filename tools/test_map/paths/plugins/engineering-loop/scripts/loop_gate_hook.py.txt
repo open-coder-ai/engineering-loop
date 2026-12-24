@@ -64,6 +64,7 @@ test_git_routing
 test_hook_seen_count
 test_hook_seen_env
 test_lazy_fetch_paths
+test_lean_gate_kept
 test_lock_strict
 test_loop_gate
 test_loop_gate_blind_spots
