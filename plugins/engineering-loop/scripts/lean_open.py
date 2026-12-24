@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import check_settings
 import close_witness
 import interpreter
+import lean_facts_tree
 import lean_kept
 import loop_paths
 import loop_run_ended
@@ -189,11 +190,11 @@ def open_run(repo, name, given):
     refuse_other_run(spec, name)
     default = default_branch(paths["settings"])
     spec = reserve(repo, name)
-    lean_kept.first(spec, there)
+    run = os.path.join(spec, ".run")
+    lean_facts_tree.note_untracked(run, repo)
+    lean_kept.first(spec, run, there)
     make_branch(repo, name, default)
     lean_record.start(spec, repo, base_of(repo, default))
-    run = os.path.join(spec, ".run")
-    os.makedirs(run, exist_ok=True)
     keep_flags(spec, given)
 
 

@@ -1,5 +1,5 @@
-"""What the loop's home keeps for a lean run's opening, where no agent writes: the untracked files that were there
-before the run, which are the person's and never the run's."""
+"""What the loop's home keeps of a lean run's opening, where no agent writes: a copy of FACTS' list of the untracked
+files that were there before the run, and their signatures, so that a change of one is said."""
 import hashlib
 import os
 
@@ -7,10 +7,10 @@ import close_witness
 import gate_records
 import loop_paths
 import person_step
+from lean_facts_tree import AT_OPEN
 from gate_base import git
 from loop_md import read_text, stop, untracked, write_atomic
 
-AT_OPEN = "untracked-at-open"  # the name FACTS reads in the run folder
 BEFORE = "lean_untracked"  # the record's key
 WHOLE = 1_000_000  # bytes up to which a file is compared by content, above it by size and time
 
@@ -44,28 +44,32 @@ def signature(path):
 
 
 def before(repo):
-    """Return {name: signature} of the untracked files the project holds now."""
+    """Return {name: signature} of the untracked files the project holds now, secret-named ones too."""
     return {name: signature(os.path.join(repo, name)) for name in untracked(repo, build_output=True)}
 
 
-def first(spec, found):
-    """Keep the list taken at open; a second open keeps the first one."""
-    if held(BEFORE, os.path.realpath(spec)) is None:
-        keep(BEFORE, os.path.realpath(spec), found)
+def record(spec):
+    """Return what was kept at the run's open: {"listed", "files"}, else {}."""
+    return held(BEFORE, os.path.realpath(spec)) or {}
+
+
+def first(spec, run, found):
+    """Keep, once, the list FACTS noted in the run folder and the files' signatures."""
+    if not record(spec):
+        keep(BEFORE, os.path.realpath(spec), {"listed": read_text(os.path.join(run, AT_OPEN)), "files": found})
 
 
 def names(spec):
     """Return the names that were there before the run."""
-    return set(held(BEFORE, os.path.realpath(spec)) or {})
+    return set(record(spec).get("files", {}))
 
 
 def restore(spec, run):
     """Write the run folder's list from the record, so that a change made to the file does not count."""
-    found = held(BEFORE, os.path.realpath(spec))
+    found = record(spec).get("listed")
     path = os.path.join(run, AT_OPEN)
-    wanted = "\0".join(sorted(found or {}))
-    if found is not None and (not os.path.isfile(path) or read_text(path) != wanted):
-        write_atomic(path, wanted)
+    if found is not None and (not os.path.isfile(path) or read_text(path) != found):
+        write_atomic(path, found)
 
 
 def unstage(spec, repo):
@@ -78,7 +82,7 @@ def unstage(spec, repo):
 
 def changed(spec, repo):
     """Return how many of the files that were there before the run are not as they were."""
-    found = held(BEFORE, os.path.realpath(spec)) or {}
+    found = record(spec).get("files", {})
     return sum(signature(os.path.join(repo, name)) != was for name, was in found.items())
 
 

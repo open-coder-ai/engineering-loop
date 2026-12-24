@@ -2,14 +2,16 @@
 settings' commands, and every stop before anything is made."""
 import json
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write
+from helpers import SCRIPTS, SH, stand_in, write
 from lean_walk import LeanWalk, next_line
 
 sys.path.insert(0, SCRIPTS)
+import close_witness  # noqa: E402
 import person_step  # noqa: E402
 
 SECRET = "API_TOKEN=not-a-real-value\n"
@@ -44,10 +46,8 @@ class Kept(LeanWalk):
                 if name != "untracked-at-open":
                     with open(os.path.join(top, name), encoding="utf-8", errors="replace") as handle:
                         found.append(handle.read())
-        folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "stand-in")
-        for name in os.listdir(folder):
-            with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                found.append(handle.read())
+        with mock.patch.dict(os.environ, self.env):
+            found.append(json.dumps(close_witness.held().get("lean", {})))
         return "\n".join(found)
 
     def to_build(self):
@@ -69,7 +69,7 @@ class TheirFiles(Kept):
         out = self.to_build()
         self.build(out)
         out = self.walk(self.step(next_line(out)))
-        self.assertIn("Done", out)
+        self.assertIn("The run is over.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
         self.assertNotIn("Also tell the person", out)
         texts = self.run_texts()
@@ -111,6 +111,13 @@ class Commands(Kept):
 
     LINE = "- Unit tests: `python3 -m unittest discover -s tests -t .`"
 
+    def allowed(self, line, code=0):
+        """Run a person's step's line as the shell does once the permission prompt is past; return what it printed."""
+        done = subprocess.run([SH, "-c", line], cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=60, env={**os.environ, **self.env})
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout
+
     def change(self, command):
         """Write another unit test command into the settings file."""
         path = os.path.join(self.project, "engineering-loop.md")
@@ -132,7 +139,7 @@ class Commands(Kept):
         self.assertIn("`touch ran-unasked`", out)
         line = next_line(out)
         self.assertIn("accept-commands --hash ", line)
-        self.assertIn("REFUSED", self.shell(line, code=1))  # this shell has an agent's session and no grant
+        self.assertIn("REFUSED", self.allowed(line, 1))  # an agent's session and no grant
         self.assertIn("changed since", self.step(self.first(), code=1))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-unasked")))
 
@@ -141,14 +148,12 @@ class Commands(Kept):
         self.change("python3 -m unittest discover -s tests")
         line = next_line(self.step(next_line(out), code=1))
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
-                   "cwd": self.repo, "session_id": "walk", "permission_mode": "default", "tool_use_id": "toolu_0"}
-        asked = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=self.env, cwd=self.repo,
-                           stdin=json.dumps(payload))[1]
-        self.assertIn('"ask"', asked, "the guard must put this step to the person")
+                   "permission_mode": "default", "tool_use_id": "toolu_0"}
+        self.assertIn('"ask"', self.hook("loop_gate.py", payload, "hook"), "the guard puts this step to the person")
         words = line.split()[line.split().index("accept-commands"):]
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.env["ENGINEERING_LOOP_HOME"]}):
             person_step.write_grant("lean_commands.py", words, self.repo, "x", "toolu_1", "walk")
-        out = self.shell(line)
+        out = self.allowed(line)
         self.assertIn("accept-commands: recorded.", out)
         self.assertNotIn("changed since", self.step(next_line(out)))
 
@@ -157,7 +162,7 @@ class Commands(Kept):
         self.change("python3 -V")
         line = next_line(self.step(next_line(out), code=1))
         self.change("python3 --version")
-        self.assertIn("the lines changed again", self.shell(line, code=1))
+        self.assertIn("the lines changed again", self.allowed(line, 1))
 
 
 class Starts(Kept):
@@ -183,9 +188,10 @@ class Starts(Kept):
 
     def test_an_unfinished_run_on_the_full_path_stops_it(self):
         self.step(self.first())
-        folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "stand-in")
-        for name in os.listdir(folder):
-            os.remove(os.path.join(folder, name))
+        with mock.patch.dict(os.environ, self.env):
+            held, path = close_witness.held(), close_witness.path()
+        del held["lean"]  # the folder as a full run leaves it: progress, and no lean record
+        write(os.path.dirname(path), os.path.basename(path), json.dumps(held))
         write(self.spec(), ".run/progress.md", "# progress\n")
         self.git("checkout", "-q", "main")
         self.assertIn("unfinished run on the full path", self.refused())

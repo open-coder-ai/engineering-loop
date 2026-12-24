@@ -403,7 +403,6 @@ class Walks(Walking):
 
     def test_a_default_branch_that_moved_is_merged_and_the_tree_checked_again(self):
         out = self.to_end()
-        base = self.git("rev-parse", "HEAD").strip()
         with tempfile.TemporaryDirectory() as folder:
             other = os.path.join(folder, "other")
             self.git("worktree", "add", "-q", "--detach", other, "main")
@@ -416,7 +415,9 @@ class Walks(Walking):
         self.assertIn("merged in, never rebased", out)
         out = self.walk(out)
         self.assertIn(PULL, out)
-        self.assertEqual(self.record()["facts"]["base"], base)
+        facts = self.record()["facts"]
+        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "the run's base is its base now")
+        self.assertNotIn("other.py", facts["files"]["changed"])
 
     def test_status_changes_nothing(self):
         self.to_build()
