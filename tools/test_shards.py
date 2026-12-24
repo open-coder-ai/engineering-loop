@@ -216,11 +216,16 @@ def main(argv):
         if unknown:
             raise ValueError(f"no such test module: {' '.join(unknown)}")
         times = load_test_times()
-        if sys.platform == "win32":  # a throwaway round: the driver's own time, twice
-            if int(argv[0]) > 1:
+        if sys.platform == "win32":  # a throwaway round: shards 0-2 before, 3-5 after, 6-8 with the scan change
+            number, tool = int(argv[0]), [sys.executable, os.path.join(ROOT, "tools", "resume_count.py")]
+            if number > 8:
                 return 0
-            tool = os.path.join(ROOT, "tools", "resume_count.py")
-            return subprocess.run([sys.executable, tool, "--profile"], check=False).returncode
+            if number < 3:
+                subprocess.run(["git", "-C", ROOT, "checkout", "origin/main", "--",
+                                "plugins/engineering-loop/scripts"], check=True)
+            elif number > 5:
+                subprocess.run(["git", "-C", ROOT, "apply", "tools/held_scan.patch"], check=True)
+            return subprocess.run(tool, check=False).returncode
         ids = shard_ids(int(argv[0]), int(argv[1]), wanted, times)
     except (IndexError, ValueError) as error:
         print(f"usage: test_shards.py INDEX COUNT [MODULE ...] ({error})", file=sys.stderr)

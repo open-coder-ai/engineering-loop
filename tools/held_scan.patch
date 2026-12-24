@@ -1,0 +1,30 @@
+diff --git a/plugins/engineering-loop/scripts/project_guard_run.py b/plugins/engineering-loop/scripts/project_guard_run.py
+index 963fedd..8277fc6 100644
+--- a/plugins/engineering-loop/scripts/project_guard_run.py
++++ b/plugins/engineering-loop/scripts/project_guard_run.py
+@@ -73,10 +73,10 @@ def data_digest():
+ def commits_of(tree, base, head):
+     """Return the commits of base..head, oldest first, each as (sha, its parents), or why they could not be listed."""
+     try:
+-        argv = ["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"]
++        argv = ["git", *loop_paths.NO_REPLACE, "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"]
+         done = subprocess.run(argv, executable=interpreter.started(argv), capture_output=True,
+-                              text=True, encoding="utf-8", errors="replace", timeout=60, env=git_environment(),
+-                              check=False)
++                              text=True, encoding="utf-8", errors="replace", timeout=60,
++                              env={**git_environment(), **loop_paths.NO_GRAFTS}, check=False)
+     except (OSError, subprocess.SubprocessError) as error:
+         return f"the item's commits cannot be listed: {error}"
+     if done.returncode != 0:
+@@ -219,7 +219,11 @@ def scan(tree, base, head, mode="report", packs=None):
+               "--no-header", "--expect-index-sha256", digest]
+     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
+     calls = []
++    alone = commits == [(head, [base])]  # its one commit and its range then diff the same two commit ids
+     for number, (span, label) in enumerate(jobs_of(commits, base, head, lambda parents: auto_merge(tree, parents))):
++        if alone and label is None:  # held for this call only: a commit id names its content
++            calls.append((label, calls[-1][1]))
++            continue
+         if number % MAX_COMMITS == 0:  # a part of the item: its own SCAN_SECONDS
+             deadline = time.monotonic() + SCAN_SECONDS
+         found, why = call(prefix, tree, span, deadline, salt)
