@@ -80,7 +80,8 @@ class JudgeCoreSimple:
         silent = words is None or listed or not self.feeds and (
             reader or awk and gate_programtext.awk_reads(words, source)) \
             and not (program == "sed" and gate_sed.unread_operand(words, source))
-        reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
+        named = gate_program_writes.named_words(words, source) if awk else words
+        reach = [] if silent else gate_trust.plugin_words(program, named, folder, source)
         if not reach and words is not None:  # a word that names the plugin, left alone because the program reads it
             why = gate_names.GIVEN if given else gate_names.RENAMED \
                 if self.renamed(tokens[0], reader, source) else None

@@ -1,12 +1,20 @@
 """Gate: the files a program's own text writes, which the gate's other rules do not read out of it."""
 import re
 
-from gate_programtext import AWK_STRING, awk_sends, kind
+from gate_programtext import AWK_STRING, awk_sends, kind, program_text
 from gate_shell_split import split_heredocs
 
 # programs whose text or typed commands write files that the gate's other rules do not read out of them
 EDITORS = frozenset({"ed", "red", "ex", "vi", "vim", "nvim", "gvim", "view", "vimdiff"})
 PHP = frozenset({"php"})
+
+
+def named_words(words, source):
+    """Return an awk command's words without a program that the line single-quotes and that holds a $: there the $ is
+    awk's own, so it is no path the shell builds, which would be judged from the folder in front of it. What such a
+    program writes is judged by write_targets."""
+    text = program_text("awk", words)
+    return [word for word in words if not (word in text and "$" in word and f"'{word}'" in source)]
 
 
 def write_targets(program, words, source, handed=()):
