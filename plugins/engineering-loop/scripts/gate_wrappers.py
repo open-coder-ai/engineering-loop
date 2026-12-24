@@ -3,7 +3,7 @@ import os
 import re
 import shlex
 
-from gate_launchers import launcher_command, runs_later  # noqa: F401  (read by gate_shell_words and the judge)
+from gate_launchers import launcher_command, parallel_commands, runs_later  # noqa: F401  (read through this module)
 from gate_readings import own_backslashes
 from gate_wrappers_specs import SPECS
 DURATION = re.compile(r"^\s*\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|"
@@ -244,16 +244,3 @@ def hidden(tokens, program, text="", folder="."):
         if token.endswith("$") and at == len(tokens) - 1 and substituted_push(program(tokens[0]), text):
             return "unread", at
     return None
-
-
-def parallel_commands(rest, values):
-    """Return the shell command lines parallel runs for its ::: arguments: its command with each argument, or each
-    argument alone when it gives no command ({} takes the argument's place)."""
-    index = 0
-    while index < len(rest) and rest[index].startswith("-") and rest[index] not in (":::", "::::"):
-        index += 2 if rest[index] in values else 1
-    stop = next((at for at in range(index, len(rest)) if rest[at] in (":::", "::::")), len(rest))
-    command, arguments = " ".join(rest[index:stop]), [word for word in rest[stop:] if word not in (":::", "::::")]
-    if not command:
-        return arguments
-    return [command.replace("{}", word) if "{}" in command else f"{command} {word}" for word in arguments]
