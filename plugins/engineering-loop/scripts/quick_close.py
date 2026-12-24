@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+import agent_seal_review
+import approved_commands
 import quick_check
 import quick_context as context
 import quick_prompt
@@ -56,6 +58,7 @@ def uncommitted(ctx):
 def verify(args):
     """A clean, up-to-date branch in a fresh checkout, stamped, and the verifier asked for."""
     ctx = context.load(args.repo)
+    approved_commands.require(ctx)
     if uncommitted(ctx):
         stop("the task is not committed: commit it (review prints the commands)")
     if git(ctx.repo, "remote").strip():
@@ -75,6 +78,8 @@ def verify(args):
     roles = read_text(expected).split() if os.path.exists(expected) else []
     if not roles or not all(os.path.exists(quick_prompt.target_path(ctx, role)) for role in roles):
         stop(f"the task's review is not saved; run: {context.stage_command('review')}")
+    if unreviewed := agent_seal_review.problem(ctx.spec):
+        stop(f"{unreviewed}; run: {context.stage_command('review')}")
     held = os.path.join(ctx.spec, ".run", "prompts", "reviewed")
     rounds = json.loads(read_text(held))["ci_rounds"] if os.path.exists(held) else 0
     if len(context.events(ctx, "fix-round", stage="ship")) == rounds:  # no CI fix since the review
@@ -132,6 +137,7 @@ def seal(args):
 def sealed(args):
     """After the verifier: the checkout is unchanged and the sealed table holds; commit verify.md."""
     ctx = context.load(args.repo)
+    approved_commands.require(ctx)
     ctx.checkout = checkout_of(ctx)
     if not quick_seal.held(ctx.spec).get("clean"):
         code, out = context.run("verify_checkout.py", "status", ctx.checkout, repo=ctx.repo)

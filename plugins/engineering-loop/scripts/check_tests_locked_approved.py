@@ -1,7 +1,8 @@
 """Approved changes and drops of a tests lock, from check_tests_locked.py (H5 split, moved unchanged)."""
 import os
 from loop_md import is_build_output, read_text, tracked_at
-from check_tests_locked_parse import InvalidLock, approver, lock_path, locked_files, parse_lock, spec_names, split_of
+from check_tests_locked_parse import (InvalidLock, approver, lock_path, locked_files, names_a_person, parse_lock,
+                                      spec_names, split_of)
 
 def entries_of(locks):
     """Return every (task, file) any of the lock versions held."""
@@ -44,6 +45,25 @@ def approved_drops(data, tracked=()):
         and approver(change["approved_by"])
         and is_build_output(change["file"], tracked=tracked)
     }
+
+
+def unsealed_change(args, changes):
+    """Refuse a changed test an agent is named for, when its APPROVE of exactly this change was never sealed."""
+    if names_a_person(args.approved_by):
+        return None
+    import agent_seal
+    import interpreter
+    missing = agent_seal.unapproved(args.spec_dir, args.approved_by, changes)
+    if not missing:
+        return None
+    ask = interpreter.script_command(os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_seal_ask.py"),
+                                     "ask")
+    print(f"tests locked: REFUSED (no {args.approved_by} returned APPROVE for this change of: {', '.join(missing)}). "
+          f"A name approves nothing.{agent_seal.not_approved(args.spec_dir)} Print the Agent call, start it in the "
+          "foreground, then lock again:\n"
+          f"{ask} [spec folder] --task {args.task} --repo [repo] [files]\n"
+          "Or a person reads the change and runs lock with --approved-by person:[name] in their own terminal.")
+    return 1
 
 
 def drop_entries(data, args):

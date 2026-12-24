@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import os
 
+import agent_identity
 import quick_record
 import run_log_background
 from verify_record_base import CannotJudge, text_sha256
@@ -39,10 +40,10 @@ def cycle(spec_dir, commit, prompt, inputs):
                                       "inputs_sha256": text_sha256(inputs), "hooked": hooked})
 
 
-def theirs(record, tool):
-    """Say whether an Agent call is the one `verify` printed, with the inputs file as it was written."""
-    kind = tool.get("subagent_type")
-    return record.get("prompt") == digest(tool.get("prompt")) and (not kind or kind.endswith("verifier-agent")) \
+def theirs(record, tool, folder=None):
+    """Say whether an Agent call is the one `verify` printed, by the plugin's verifier, with its inputs as written."""
+    return record.get("prompt") == digest(tool.get("prompt")) \
+        and agent_identity.ours(tool.get("subagent_type"), "verifier-agent", folder) \
         and record.get("inputs_sha256") == text_sha256(record.get("inputs", ""))
 
 
@@ -56,11 +57,11 @@ def on_call(event, call, spec_dir):
         return ""
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     table = os.path.join(spec_dir, "verify.md")
-    if event == "pre" and theirs(record, tool):
+    if event == "pre" and theirs(record, tool, call.get("cwd")):
         with contextlib.suppress(FileNotFoundError):  # only what this verifier writes is sealed
             os.replace(table, os.path.join(spec_dir, ".run", "verify.before.md"))
         note(spec_dir, armed=use, awaiting=None)
-    elif event == "post" and record.get("armed") == use and theirs(record, tool):
+    elif event == "post" and record.get("armed") == use and theirs(record, tool, call.get("cwd")):
         if run_log_background.launched_in_background(call):
             return ""  # its end is not this call's: quick_late takes it up
         return sealed_now(spec_dir, "hook")
