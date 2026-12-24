@@ -1,4 +1,5 @@
 """Tests that the growth helpers read a clock fine enough to tell growth from timer grain."""
+import subprocess
 import time
 import unittest
 
@@ -16,6 +17,15 @@ class Clock(unittest.TestCase):
 
     def test_a_fine_process_time_off_windows_is_cpu_time(self):
         self.assertIs(helpers.cpu_clock("posix", 1e-09), time.process_time)
+
+
+class FailedGit(helpers.RepoCase):
+    """A git that fails in any test says why."""
+
+    def test_the_failure_shows_what_git_wrote(self):
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.git("rev-parse", "--verify", "no-such-branch")
+        self.assertIn("fatal: Needed a single revision", str(failed.exception))
 
 
 if __name__ == "__main__":
