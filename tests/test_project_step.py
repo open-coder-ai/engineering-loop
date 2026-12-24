@@ -885,6 +885,53 @@ for _ in range(25):
         self.assertEqual([proc.returncode for proc in procs], [0, 0, 0], errors)
 
 
+    def test_a_breaker_windows_is_still_deleting_is_waited_for_not_an_error(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        lock = write(folder, "p.lock", "stale")
+        with mock.patch.object(project_run.os, "open", side_effect=PermissionError(13, "Permission denied")):
+            self.assertIsNone(project_run.break_stale(lock, "stale"))
+        self.assertTrue(os.path.exists(lock), "nothing is removed without the breaker")
+
+    def refused(self, system, call):
+        """Run a lock call on a scratch lock as on this system name, `call` refusing with PermissionError."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        ctx = {"lock": os.path.join(folder, "p.lock")}
+        denied = PermissionError(13, "Access is denied")
+        with mock.patch.object(project_run.os, call, side_effect=denied) as made, \
+                mock.patch.object(project_run.time, "sleep"), mock.patch.object(os, "name", system):
+            try:
+                project_run.take_lock(ctx)
+            except (PermissionError, project_run.Refused) as error:
+                return str(error), made.call_count
+        return "", made.call_count
+
+    def test_a_link_windows_refuses_is_tried_again_and_at_the_end_the_refusal_says_access_denied(self):
+        said, calls = self.refused("nt", "link")
+        self.assertEqual(calls, 40)
+        self.assertIn("permission denied (Access is denied) on every try", said)
+
+    def test_a_link_refused_on_another_system_is_an_error_at_once(self):
+        self.assertEqual(self.refused("posix", "link"), ("[Errno 13] Access is denied", 1))
+
+    def test_a_lock_whose_delete_a_reader_holds_up_on_windows_is_removed_after_it(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        ctx = {"lock": os.path.join(folder, "p.lock")}
+        project_run.take_lock(ctx)
+        real, calls = os.remove, []
+
+        def held_once(path):
+            calls.append(path)
+            if len(calls) == 1:
+                raise PermissionError(13, "Access is denied")
+            real(path)
+
+        with mock.patch.object(os, "remove", held_once), mock.patch.object(os, "name", "nt"):
+            project_run.drop_lock(ctx)
+        self.assertEqual((len(calls), os.path.exists(ctx["lock"])), (2, False))
+
     def test_a_lock_released_since_it_was_refused_is_tried_again(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)

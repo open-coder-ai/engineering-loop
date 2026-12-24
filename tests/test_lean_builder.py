@@ -230,8 +230,10 @@ class Orders(Folder):
                      "Never change an old test to make it pass", "counts as not done",
                      "P1: <tests>; changes: <old test>; removes: <old test>"):
             self.assertIn(part, text)
+        fixed = text.replace(self.root.replace("\\", "/"), "")  # a random folder name may hold "__"
+        self.assertNotEqual(fixed, text)
         for part in ("Touches:", "notes.md", "README", "__", "orchestrator", "pull request"):
-            self.assertNotIn(part, text)
+            self.assertNotIn(part, fixed)
 
     def test_rules_files_of_the_named_files_folders(self):
         for name in ("pkg/AGENTS.md", "pkg/sub/CLAUDE.md", "pkg/README.md", "other/AGENTS.md", "GEMINI.md"):

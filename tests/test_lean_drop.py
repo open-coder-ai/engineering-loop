@@ -10,6 +10,7 @@ from lean_walk import CODE, POINTS, REQUEST, LeanWalk, commands, named, next_lin
 
 sys.path.insert(0, SCRIPTS)
 import close_witness  # noqa: E402
+import lean_kept  # noqa: E402
 import lean_runs  # noqa: E402
 
 AT_HEAD = "def slugify(text):\n    return text\n"
@@ -122,13 +123,15 @@ class Dropping(LeanWalk):
         self.shell(self.command("drop", "slug"))
         self.assertFalse([name for name in os.listdir(record) if name.startswith(("lean-from-", "lean-open-"))])
 
-    def drop_without_the_opening(self, spoil):
-        """Build a little, spoil the run's file of the opening, drop: nothing is touched and the run is dropped."""
+    def drop_without_the_opening(self, spoil, which=lean_runs.from_file, next_says=""):
+        """Build a little, spoil a file of the run's opening, drop: nothing is touched and the run is dropped."""
         write(self.repo, "slug.py", AT_HEAD + "# theirs\n")
         self.to_build()
         write(self.repo, "tests/test_slug.py", "new\n")
         with mock.patch.dict(os.environ, self.env):
-            spoil(lean_runs.from_file(self.spec()))
+            spoil(which(self.spec()))
+        if next_says:
+            self.assertIn(next_says, self.shell(self.first(), code=2))
         out = self.shell(self.command("drop", "slug"))
         self.assertIn("isn't known which of these were yours before the run", out)
         for left in ("slug.py", "tests/test_slug.py"):
@@ -144,6 +147,13 @@ class Dropping(LeanWalk):
     def test_drop_goes_on_when_the_file_of_the_opening_was_changed(self):
         changed = '{"branch": "main", "changed": []}'
         self.drop_without_the_opening(lambda path: write(*os.path.split(path), changed))
+
+    def test_next_names_the_way_out_and_drop_takes_it_when_the_list_of_the_untracked_is_gone(self):
+        self.drop_without_the_opening(os.remove, lean_kept.store, " drop slug")
+
+    def test_next_names_the_way_out_and_drop_takes_it_when_the_list_of_the_untracked_was_changed(self):
+        changed = '{"listed": "", "files": {"never-there": ""}}'
+        self.drop_without_the_opening(lambda path: write(*os.path.split(path), changed), lean_kept.store, " drop slug")
 
     def test_an_open_pull_request_is_not_closed_and_the_person_is_told(self):
         out = self.to_build()

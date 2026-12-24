@@ -88,7 +88,7 @@ def next_step(args):
     if nothing:
         return nothing
     paths = loop_paths.locate(repo)
-    ended = lean_beside.over(repo, name)
+    ended = "" if args.wish else lean_beside.over(repo, name)  # a wish is answered on the run's branch
     if ended:
         return 0, ended
     beside = lean_beside.stopped(repo, name)  # before anything is made or switched
