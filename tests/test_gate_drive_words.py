@@ -97,6 +97,11 @@ class LoopHomeAndSpecs(test_gate_layout2.Layout2Base):
         passed = [line for line in lines if not git_bash_findings(self, line, self.mine, self.mine)]
         self.assertEqual(passed, [])
 
+    def test_a_pattern_that_reads_like_the_drive_above_them_passes(self):
+        lines = ('grep -r "/d/" src', "grep -rn -m 2 /d/ src", "grep -e /d/ -r src", "rg /d/ src", "awk '/d/' f.txt")
+        found = {line: git_bash_findings(self, line, self.mine, self.mine) for line in lines}
+        self.assertEqual({line: said for line, said in found.items() if said}, {})
+
 
 for _name in dir(test_gate_plugin_reach.PluginReach):
     if _name.startswith("test_") and _name not in vars(DriveWords):

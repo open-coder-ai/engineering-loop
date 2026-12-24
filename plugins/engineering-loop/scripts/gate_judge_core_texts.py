@@ -11,7 +11,8 @@ STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and v
 ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
                "the like can run a program or move the repo); only these are let through: GIT_TERMINAL_PROMPT, "
                "LANG, LC_*, TZ, TERM, NO_COLOR, GIT_AUTHOR_* and GIT_COMMITTER_* (NAME, EMAIL, DATE), an editor or "
-               "pager given true, : or cat, and GIT_TRACE*, GIT_CURL_VERBOSE set to 0, 1, true or false.")
+               "pager given true, : or cat, and GIT_TRACE*, GIT_CURL_VERBOSE, GIT_LFS_SKIP_SMUDGE set to 0, 1, true "
+               "or false.")
 
 
 PREFLIGHT_REPO_REFUSAL = ("preflight.py repo runs the commands a preflight.md names with no approval: it is for "

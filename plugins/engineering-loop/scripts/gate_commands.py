@@ -81,18 +81,21 @@ LOCALE_VALUE = re.compile(r"^[A-Za-z0-9_.@-]*$")  # a locale name: with a slash 
 ZONE_VALUE = re.compile(r"^(?!.*\.\.)[\w.@:/+-]*$")  # a zone name: America/New_York, UTC, Etc/GMT+1
 SWITCH_VALUE = ("", "0", "1", "2", "true", "false", "yes", "no", "on", "off")
 PASSED_ENV = ("GIT_TERMINAL_PROMPT",)
+LFS_SKIP, PLAIN_SWITCH = "GIT_LFS_SKIP_SMUDGE", ("0", "1", "true", "false")  # git-lfs then leaves the pointer files
 
 
 def passed(name, value):
     """Say whether a VAR=value before a git command is one the gate lets through: GIT_TERMINAL_PROMPT, a locale or
-    time zone, NO_COLOR, the author and committer git records, or a git trace or curl switch set to a plain on or off.
-    GIT_SSH*, GIT_DIR, GIT_CONFIG_*, HOME, PATH, a trace given a file name and anything else that selects a program, a
-    repo or a config file stays refused."""
+    time zone, NO_COLOR, the author and committer git records, a git trace or curl switch set to a plain on or off, or
+    GIT_LFS_SKIP_SMUDGE set to 0, 1, true or false. GIT_SSH*, GIT_DIR, GIT_CONFIG_*, HOME, PATH, a trace given a file
+    name and anything else that selects a program, a repo or a config file stays refused."""
     if name in PASSED_ENV or quiet(name, value) or RECORDED_ENV.match(name):
         return True
     text = (value or "").strip().lower()
     if LOCALE_ENV.match(name):
         return bool((ZONE_VALUE if name == "TZ" else LOCALE_VALUE).match(value or ""))
+    if name == LFS_SKIP:
+        return text in PLAIN_SWITCH
     return bool(SWITCH_ENV.match(name)) and text in SWITCH_VALUE
 
 

@@ -5,6 +5,7 @@ import shlex
 import gate_readings
 import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
+from gate_once import split_once
 from gate_readings import drive_path
 
 
@@ -88,10 +89,8 @@ def split_words(text, windows=None):
 
 def words(text, windows=None):
     """Return a shell fragment split into words; whitespace-split when its quoting cannot be read."""
-    try:
-        return split_words(text, windows)
-    except ValueError:
-        return text.split()
+    windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
+    return split_once(split_words, text, windows)
 
 
 def comment_at(text, index):

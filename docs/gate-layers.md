@@ -1109,7 +1109,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, `LANG`, `LC_*` and `TZ`
   (a name with no slash or `..` in it, a time zone's slash aside), `TERM`, `NO_COLOR`, `GIT_AUTHOR_*` and
   `GIT_COMMITTER_*` (`NAME`, `EMAIL`, `DATE`), `GIT_TRACE*` and `GIT_CURL_VERBOSE` set to `0`, `1`, `2`, `true`, `false`,
-  `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused), an editor or pager
+  `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused),
+  `GIT_LFS_SKIP_SMUDGE` set to `0`, `1`, `true` or `false` (git-lfs then leaves the pointer files), an editor or pager
   variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or
   nothing, which runs no program (`GIT_EDITOR=true git commit` passes), `GIT_NO_LAZY_FETCH=1` and an empty
   `GIT_ALLOW_PROTOCOL` before a git command that only reads (no `--output`, `--ext-diff`, `--textconv`, `--filters` or
