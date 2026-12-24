@@ -214,7 +214,7 @@ def run(command, tree, shims, budget, tests=True, named=False, origin=""):
         started = time.monotonic()
         try:
             with JUDGING:
-                refused = loop_gate_hook.judged(command, tree)
+                refused = loop_gate_hook.judged(command, origin or tree)  # as typed in the repository
             if refused:
                 result.update(end="fail", ran=False, why=refused)
                 return result
