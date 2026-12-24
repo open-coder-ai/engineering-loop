@@ -205,7 +205,7 @@ def run(args):
         import lean_commands
         commands = lean_commands.now(paths["settings"])
         lean_commands.remember(plan["root"], commands)
-        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}")
+        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
     return 0
 
 

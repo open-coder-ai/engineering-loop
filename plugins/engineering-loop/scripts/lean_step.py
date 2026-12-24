@@ -78,17 +78,19 @@ def next_step(args):
     if changed:
         return 1, changed
     spec = loop_paths.feature_dir(paths, name)
-    before = None
+    before, unwatched = None, ""
     if spec and lean_record.is_lean(spec):
         before = lean_open.resume(repo, spec, given)
     else:
-        lean_open.open_run(repo, name, given)
+        unwatched = lean_open.open_run(repo, name, given)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
     code, said = lean_next.advance(ctx, before)
     if seen:  # remembered only once they are printed
         lean_commands.remember(repo, lean_commands.now(paths["settings"]))
-        said = f"{seen}\n{said}"
+        said = f"{seen}\nDO: show the person these lines, once.\n{said}"
+    if unwatched:
+        said = f"{unwatched}\n{said}"
     return code, said
 
 

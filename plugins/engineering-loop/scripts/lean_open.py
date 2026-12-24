@@ -186,10 +186,11 @@ def open_run(repo, name, given):
     spec = reserve(repo, name)
     run = os.path.join(spec, ".run")
     lean_facts_tree.note_untracked(run, repo)
-    lean_kept.first(spec, run, there)
+    unwatched = lean_kept.first(spec, run, there)
     make_branch(repo, name, default)
     lean_record.start(spec, repo, base_of(repo, default))
     keep_flags(spec, given)
+    return unwatched
 
 
 def resume(repo, spec, given):

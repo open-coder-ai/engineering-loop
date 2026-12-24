@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, SH, stand_in, write
-from lean_walk import LeanWalk, next_line
+from lean_walk import REQUEST, LeanWalk, named, next_line
 
 sys.path.insert(0, SCRIPTS)
 import close_witness  # noqa: E402
@@ -106,6 +106,118 @@ class TheirFiles(Kept):
             self.assertEqual(sorted(handle.read().split("\0")), sorted(THEIRS))
 
 
+USES = "from notes import joined\n\n\ndef slugify(text):\n    return joined(text)\n"
+NOTES = "def joined(text):\n    return '-'.join(text.lower().split())\n"
+NAMED = "Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: {files}\nTouches: none\nAssumed: none\n"
+
+
+class Begun(Kept):
+    """A file the person began, never added, and asks the run to finish."""
+
+    def finish(self, files="slug.py, tests/test_slug.py, notes.py", edited=None):
+        """Walk a run whose points name these files; the change needs the begun file."""
+        write(self.repo, "notes.py", "def joined(text):\n    return text\n")
+        out = self.step(self.first())
+        self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files=files))
+        out = self.step(next_line(out))
+        if edited:
+            self.put(named(out, "points.md") or os.path.join(self.spec(), ".run", "points.md"),
+                     NAMED.format(request=REQUEST, files=edited))
+            out = self.step(next_line(out), code=1)
+            self.assertIn("was changed", out)
+            out = self.step(next_line(out))
+        write(self.repo, "notes.py", NOTES)
+        self.build(out, code=USES)
+        return self.step(next_line(out))
+
+    def facts(self):
+        """Return the recorded facts."""
+        with mock.patch.dict(os.environ, self.env):
+            return close_witness.held()["lean"][os.path.realpath(self.spec())]["facts"]
+
+    def test_named_it_is_judged_run_committed_and_said(self):
+        out = self.finish()
+        facts = self.facts()
+        self.assertIn("notes.py", facts["files"]["changed"])
+        self.assertEqual([point["state"] for point in facts["points"]], ["shown"], "the tests ran with the file")
+        out = self.walk(out)
+        self.assertEqual(self.committed(), ["notes.py", "slug.py", "tests/test_slug.py"])
+        self.assertIn("`notes.py` was there before the run and is in the commit, because the points name it.", out)
+        self.assertEqual(self.step(self.first()), out, "the last step is said again as it was")
+
+    def test_not_named_it_stays_the_persons(self):
+        out = self.finish("slug.py, tests/test_slug.py")
+        self.assertNotIn("notes.py", self.facts()["files"]["changed"])
+        self.assertIn("to fix", out, "without the file the change does not work")
+
+    def test_named_by_hand_after_the_choice_it_is_not_taken(self):
+        out = self.finish("slug.py, tests/test_slug.py", edited="slug.py, tests/test_slug.py, notes.py")
+        self.assertNotIn("notes.py", self.facts()["files"]["changed"])
+        self.assertIn("to fix", out)
+
+    def test_a_secret_named_file_is_never_taken(self):
+        self.theirs()
+        out = self.step(self.first())
+        self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files="slug.py, .env.local, ./my-notes.txt"))
+        out = self.step(next_line(out))
+        self.build(out)
+        self.git("add", "-A")
+        out = self.walk(self.step(next_line(out)))
+        self.assertEqual(self.committed(), ["my-notes.txt", "slug.py", "tests/test_slug.py"])
+        self.assertNotIn(".env", out)
+
+
+class TheList(Kept):
+    """The run's own file in the loop's home: protected, small in the accept record, gone when the run is over."""
+
+    def own(self):
+        """Return the run's files in the loop's home."""
+        folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run")
+        return [os.path.join(folder, name) for name in os.listdir(folder) if name.startswith("lean-open-")]
+
+    def test_the_guard_refuses_a_write_and_a_removal_of_it(self):
+        self.theirs()
+        self.to_build()
+        (path,) = self.own()
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                   "tool_input": {"file_path": path, "content": "{}"}}
+        self.assertIn('"deny"', self.hook("loop_gate.py", payload, "hook"))
+        self.assertIn('"deny"', self.gate(f"rm {path}"))
+
+    def test_the_accept_record_holds_its_hash_only_and_it_goes_with_the_run(self):
+        self.theirs()
+        out = self.to_build()
+        with mock.patch.dict(os.environ, self.env):
+            held = json.dumps(close_witness.held())
+        self.assertNotIn("my-notes", held)
+        self.build(out)
+        self.walk(self.step(next_line(out)))
+        self.assertEqual(self.own(), [])
+
+    def test_one_written_over_stops_the_run(self):
+        self.theirs()
+        out = self.to_build()
+        (path,) = self.own()
+        write(os.path.dirname(path), os.path.basename(path), "{}")
+        self.assertIn("is not the file written when the run opened", self.shell(next_line(out), code=2))
+
+    def test_above_the_limit_names_only_and_said_once(self):
+        with open(self.script("lean_kept.py"), encoding="utf-8") as handle:
+            text = handle.read()
+        write(self.scripts, "lean_kept.py", text.replace("MOST_FILES, MOST_BYTES = 5_000,", "MOST_FILES, MOST_BYTES = 1,"))
+        self.theirs()
+        out = self.step(self.first())
+        self.assertIn("2 files were there before the run; a change to them is not watched.", out)
+        self.assertNotIn("not watched", self.step(self.first()))
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        write(self.repo, "my-notes.txt", "call the bank today\n")
+        out = self.walk(self.step(next_line(out)))
+        self.assertNotIn("changed during it", out)
+        self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
+
+
 class Commands(Kept):
     """The settings' command lines are seen before they run, and so is every change of them."""
 
@@ -128,6 +240,7 @@ class Commands(Kept):
 
     def test_they_are_printed_once_and_then_not_at_all(self):
         out = self.step(self.first())
+        self.assertIn("DO: show the person these lines, once.", out)
         self.assertIn(f"{TITLE}:\n  - Unit tests: `python3 -m unittest", out)
         self.assertNotIn(TITLE, self.step(self.first()))
 
@@ -294,7 +407,7 @@ class NoSetup(Kept):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases only, not the fixtures they stand on."""
-    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in (TheirFiles, Commands, Starts, NoRemote, NoSetup)])
+    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in (TheirFiles, Begun, TheList, Commands, Starts, NoRemote, NoSetup)])
 
 
 if __name__ == "__main__":

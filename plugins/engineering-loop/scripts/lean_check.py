@@ -58,7 +58,7 @@ def key(ctx):
     """Return what a check is for: the work tree as it stands and this writing of shown.md."""
     seen = hashlib.sha256(git(ctx.repo, "rev-parse", "HEAD").encode())
     listed = git(ctx.repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
-    theirs = lean_kept.names(ctx.spec)  # there before the run: no part of what is checked
+    theirs = lean_kept.theirs(ctx.spec, ctx.run)  # no part of what is checked
     for entry in filter(None, listed.split("\0")):
         if entry.startswith("?? ") and entry[3:] in theirs:
             continue

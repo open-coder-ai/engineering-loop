@@ -27,7 +27,7 @@ PULL = "https://github.com/acme/tool/pull/7"
 
 def without_commands(out):
     """Return a step without the settings' command lines, which only the first call of a repository prints."""
-    return "".join(row for row in out.splitlines(True) if not row.startswith(("Commands the loop", "  - ")))
+    return "".join(row for row in out.splitlines(True) if not row.startswith(("Commands the loop", "  - ", "DO: show the person these")))
 
 
 def with_prompts(out):
