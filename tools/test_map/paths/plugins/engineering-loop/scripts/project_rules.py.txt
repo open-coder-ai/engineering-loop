@@ -1,0 +1,8 @@
+test_figure
+test_preflight_rules
+test_project_rules
+test_project_rules_act
+test_project_rules_carry
+test_project_rules_repo
+test_python_boxed_only
+test_skill_commands

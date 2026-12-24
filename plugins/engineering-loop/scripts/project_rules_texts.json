@@ -1,0 +1,14 @@
+{
+  "A": "Number the points of the request and each project rule you are shown. Your last message lists them: done, with the command or file that shows it, or not done, with why.",
+  "B": "__FILE__ line __LINE__ holds a rule: __RULE__ This __ACTION__ goes against it. Do not do it another way. If you leave it undone, say so and why in your last message.",
+  "B_signoff": "__FILE__ line __LINE__ holds a rule: __RULE__ This commit has no sign-off. Run it again with -s added to git commit.",
+  "C": "__FILE__ line __LINE__ names __PATH__, which you are changing.",
+  "D": "Your last message does not mention this: __FACT__ (__FILE__ line __LINE__ holds a rule: __RULE__). Add one or two sentences that say it.",
+  "seen": {
+    "ran": "the __ACTION__ ran after the permission question",
+    "not_run": "the __ACTION__ was asked about and was not seen to run",
+    "refused": "a commit without sign-off was refused",
+    "repaired": "a commit without sign-off was refused and a signed-off commit followed"
+  },
+  "person": "Project rule (__FILE__ line __LINE__): __FACT__."
+}
