@@ -186,7 +186,7 @@ class LeanWalk(RepoCase):
         out = self.shell(line, code, folder)
         next_line(out)
         if "The run is over." not in out:  # the last words are the message to the person, however long
-            own = "\n".join(row for row in out.splitlines() if not row.startswith('  "'))
+            own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
             self.assertLessEqual(count(own), MOST, out)
         return out
 

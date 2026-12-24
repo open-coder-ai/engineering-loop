@@ -25,6 +25,11 @@ COMMIT, OVER = "not committed yet", "The run is over."
 PULL = "https://github.com/acme/tool/pull/7"
 
 
+def without_commands(out):
+    """Return a step without the settings' command lines, which only the first call of a repository prints."""
+    return "".join(row for row in out.splitlines(True) if not row.startswith(("Commands the loop", "  - ", "DO: show the person these")))
+
+
 def with_prompts(out):
     """Return a step and the prompt files it names: the builder's order keeps its rows there."""
     for path in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):
@@ -375,7 +380,7 @@ class Walks(Walking):
         self.assertNotIn("rm -rf", request)
         self.assertNotIn("delete all", request)
         os.remove(named(out, "request.md"))  # as a run broken off before the issue was written
-        self.assertEqual(self.step(self.first(name="issue-7")), out)
+        self.assertEqual(self.step(self.first(name="issue-7")), without_commands(out))
         self.assertTrue(os.path.isfile(named(out, "request.md")))
         self.put(named(out, "points.md"), "Request:\nP1: title Hyphens\nP2: slugify joins the words with a hyphen\n"
                                           "Files: slug.py\nTouches: none\nAssumed: none\n")
@@ -398,7 +403,6 @@ class Walks(Walking):
 
     def test_a_default_branch_that_moved_is_merged_and_the_tree_checked_again(self):
         out = self.to_end()
-        base = self.git("rev-parse", "HEAD").strip()
         with tempfile.TemporaryDirectory() as folder:
             other = os.path.join(folder, "other")
             self.git("worktree", "add", "-q", "--detach", other, "main")

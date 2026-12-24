@@ -201,6 +201,11 @@ def run(args):
     if project_line:
         print("onboard: " + project_line)
     print(onboard_quick.done_lines(later) if args.quick else make.next_line(paths["settings"]))
+    if args.quick and args.no_models:  # the person sees the commands here, so the first run says nothing
+        import lean_commands
+        commands = lean_commands.now(paths["settings"])
+        lean_commands.remember(plan["root"], commands)
+        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
     return 0
 
 

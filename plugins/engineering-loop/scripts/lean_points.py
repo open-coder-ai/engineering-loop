@@ -21,6 +21,13 @@ SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|\s*,?\s+\band[, ]+also\b
 POINT = re.compile(r"^P(\d+):\s*(.*?)\s*$")
 
 
+def named_files(text):
+    """Return the files the points name as the run's own, from every `Files:` line; the guard reads them so too."""
+    said = re.findall(r"(?mi)^Files:(.*)$", text)
+    found = (name.strip(" `[]").replace("\\", "/") for line in said for name in line.split(","))
+    return {name[2:] if name.startswith("./") else name for name in found} - {""}
+
+
 class Wrong(Exception):
     """A file the lead or the builder wrote does not read as it must."""
 

@@ -3,6 +3,7 @@ import json
 import os
 
 import lean_check
+import lean_kept
 import lean_points
 import lean_show as show
 from loop_md import write_atomic
@@ -10,8 +11,7 @@ from loop_md import write_atomic
 TRIES = 3
 
 
-class Changed(Exception):
-    """points.md was edited after the builder was chosen."""
+Changed = type("Changed", (Exception,), {"__doc__": "points.md was edited after the builder was chosen."})
 
 
 def recorded(ctx):
@@ -89,6 +89,7 @@ def send_back(ctx, rows):
 
 def judge(ctx):
     """Have the facts taken and go where they lead; say "still checking" while the check is at work."""
+    lean_kept.unstage(ctx.spec, ctx.run, ctx.repo)
     facts, state, note, seconds, said = lean_check.check(ctx)
     if facts is None:
         name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
@@ -201,7 +202,11 @@ def ship(ctx):
         said, next_line = lean_ship.ship(ctx)
     except lean_ship.CannotShip as why:
         return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
-    return 0, f"{said.rstrip()}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
+    if not next_line:  # the run is over
+        import lean_record
+        committed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
+        said = said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
+    return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
 
 
 def end(ctx):

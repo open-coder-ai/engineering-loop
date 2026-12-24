@@ -9,6 +9,7 @@ import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
+import lean_points
 from check_sizing import is_test
 from gate_base import git, names, secret_paths
 from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
@@ -46,9 +47,13 @@ def there_at_open(run):
 
 
 def left_alone(repo, run):
-    """Return the untracked files that are not the run's: build output, what was there when it opened, and a
+    """Return the untracked files that are not the run's: build output, what was there when it opened and the points
+    do not name, and a
     secret-named file nobody added (it is the run's once `git add` took it)."""
     before, tracked = there_at_open(run), tracked_at(repo)
+    points = os.path.join(run, "points.md") if run else ""
+    if before and os.path.isfile(points):  # one the points name is the run's to finish
+        before -= lean_points.named_files(read_text(points))
     found = untracked(repo, build_output=True)
     return set(secret_paths(found)) | {name for name in found
                                        if name in before or is_build_output(name, tracked=tracked)}
