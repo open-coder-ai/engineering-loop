@@ -86,7 +86,8 @@ def old_lines(facts):
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
-        out.append(fill("red_before", names=listed(old["red_before"])))
+        said = "red_in_copy" if old.get("missing") else "red_before"
+        out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out
