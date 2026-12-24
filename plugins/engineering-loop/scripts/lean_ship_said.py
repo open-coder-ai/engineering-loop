@@ -1,18 +1,10 @@
 """What the end of a lean run says beside its own steps: a commit that did not happen, commits no printed line made,
 and a pull request a person merged or closed."""
-import os
-
-import interpreter
 import lean_end
 import lean_end_git as ask
-from lean_end_facts import HERE, fill
+from lean_end_facts import fill
 
 TRIES = 3
-
-
-def again(ctx):
-    """Return the command that asks for the next step."""
-    return interpreter.script_command(os.path.join(HERE, "lean_step.py").replace("\\", "/"), "next", ctx.feature)
 
 
 def put(ctx, **values):
@@ -59,10 +51,10 @@ def push(ctx):
         named = ", ".join(repr(subject[:70]) for subject in other[:3]) + (f" (and {len(other) - 3} more)"
                                                                          if len(other) > 3 else "")
         said = f"{fill('also_commits', names=named)}\n{said}"
-    return said, again(ctx)
+    return said
 
 
-def settled(ctx, facts):
+def settled(ctx, facts, following):
     """Return the step for a pull request a person merged or closed, or None while the run may go on."""
     import lean_record  # here: the record loads the gate's own modules
     held = lean_end.held(ctx, "pr") or {}
@@ -84,5 +76,5 @@ def settled(ctx, facts):
             if not known:
                 put(ctx, closed={"number": row["number"], "wishes": wishes})
             return fill("step_closed", n=row["number"]), ("nothing until the person has answered; a new pull request "
-                                                          f"needs their words, then: {again(ctx)} --wish")
+                                                          f"needs their words, then: {following} --wish")
     return None

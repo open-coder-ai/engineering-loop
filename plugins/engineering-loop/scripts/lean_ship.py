@@ -9,13 +9,14 @@ import shlex
 import time
 
 import gate_pr_text
+import interpreter
 import lean_end
 import lean_end_git as ask
 import lean_limits
 import loop_paths
 from gate_base import CannotCheck
-from lean_end_facts import fill, no_pull_request
-from lean_ship_said import again, keep_own, push, put, settled, unmade
+from lean_end_facts import HERE, fill, no_pull_request
+from lean_ship_said import keep_own, push, put, settled, unmade
 from loop_md import read_text, write_atomic
 
 ROUNDS, REGISTER_SECONDS = 3, 60
@@ -28,6 +29,11 @@ class CannotShip(CannotCheck):
 def word(path):
     """Return a path as one shell word, with forward slashes."""
     return shlex.quote(path.replace("\\", "/"))
+
+
+def again(ctx):
+    """Return the command that asks for the next step."""
+    return interpreter.script_command(os.path.join(HERE, "lean_step.py").replace("\\", "/"), "next", ctx.feature)
 
 
 def commit_specs(ctx, path):
@@ -137,7 +143,7 @@ def ship(ctx):
         raise CannotShip(fill("no_facts"))
     try:
         keep_own(ctx)
-        if ended := settled(ctx, facts):  # a merge or a close by hand counts, a limit or not
+        if ended := settled(ctx, facts, again(ctx)):  # a merge or a close by hand counts, a limit or not
             return ended
         limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
         names = ask.uncommitted(ctx, facts)
@@ -151,7 +157,7 @@ def ship(ctx):
         if moved := ask.behind(ctx):
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
-            return push(ctx)
+            return push(ctx), again(ctx)
         if limit:
             return done(ctx, "not-run")
         pull = ask.open_pull(ctx)
