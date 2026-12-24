@@ -161,8 +161,8 @@ def written_by(rest):
 
 
 # A code host's MCP tools that merge, review, write to a branch, open a repository or start a workflow. The server's
-# name differs from machine to machine, so the tool's own name decides. Not yet called: the hook's matcher names no
-# mcp tool.
+# name differs from machine to machine, so the tool's own name decides. Such a call reaches the hook only where its
+# matcher names these tools.
 MCP_WRITES = ("merge_pull_request", "merge_merge_request", "enable_pr_auto_merge", "push_files",
               "create_or_update_file", "delete_file", "pull_request_review_write", "create_pull_request_review",
               "submit_pending_pull_request_review", "approve_merge_request", "update_pull_request_branch",

@@ -6,6 +6,7 @@ import subprocess
 
 import gate_config
 import gate_folders
+import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_scripts import without_plugin_scripts
@@ -550,11 +551,10 @@ def protected(paths, folder, how, known, hooks_of=None):
     for token in paths:
         path = os.path.realpath(os.path.join(folder, local_path(token)))
         mine = folded(path)
-        if in_plugin(path):
-            refusal = plugin_refusal([path], folder, how)
-            found += refusal
-            if refusal:
-                continue
+        refusal = plugin_refusal([path], folder, how) if in_plugin(path) else []
+        found += refusal or gate_person_settings.refusal(path, folded, how, here, known)
+        if refusal:
+            continue
         if any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in here_hooks) and item_branch(here[0]) \
                 and cached(("known", tuple(here)), lambda: any(known(root) for root in here)):
             found.append(FILE_REFUSAL.format(name=path, how=how))
