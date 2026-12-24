@@ -696,6 +696,60 @@ class SingleBranch(LeanBase):
         self.assertEqual(self.asked(), ("", 0))
 
 
+class CarriedCommits(LeanBase):
+    """A run's commits on another branch are judged by the run's rules, through the hook's own program."""
+
+    def hooked(self, command):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": self.repo, "session_id": "s-1"}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+
+    def broken(self, limits=()):
+        """A run whose work the rules hold back: not at its end, so neither pushed nor asked to be merged."""
+        lean_record.put(self.spec, "points", {"points": [], "limits": list(limits)})
+        self.build()
+        self.git("checkout", "-q", "-b", "other")
+
+    def test_a_branch_from_the_runs_branch_is_held_by_the_run(self):
+        self.broken()
+        for command in ("git push -u origin other", "git push", "git push origin HEAD:elsewhere",
+                        f"git push origin {self.git('rev-parse', 'HEAD')}:refs/heads/x", "gh pr create --fill"):
+            said = self.hooked(command)
+            self.assertIn(f"commits of the run {self.NAME}", said, command)
+            self.assertIn("lean_step.py next", said, command)
+        opened = gate_mcp_lean.refusal("mcp__github__create_pull_request", {"head": "other", "title": "t"}, self.repo)
+        self.assertIn("commits of the run", opened)
+
+    def test_copied_commits_are_still_the_runs(self):
+        self.broken()
+        self.git("checkout", "-q", "-B", "picked", "main")
+        write(self.repo, "mine.txt", "x\n")
+        self.commit("mine first")
+        self.git("cherry-pick", f"loop/{self.NAME}")
+        self.assertIn("commits of the run", self.hooked("git push -u origin picked"))
+
+    def test_the_runs_limits_go_with_its_commits(self):
+        self.broken(limits=["no push", "no pull request"])
+        self.assertIn("the request says no push", self.hooked("git push -u origin other"))
+
+    def test_branches_without_a_runs_commits_are_judged_as_before(self):
+        self.build()
+        self.git("checkout", "-q", "-b", "mine", "main")
+        write(self.repo, "mine.txt", "x\n")
+        self.commit("mine")
+        for command in ("git push -u origin mine", "gh pr create --fill"):
+            self.assertEqual(self.hooked(command), "", command)
+        self.git("merge", "-q", "--no-ff", "-m", "the run is merged", f"loop/{self.NAME}")
+        self.git("push", "-q", "origin", "mine:main")
+        self.git("checkout", "-q", "-b", "after", "mine")
+        write(self.repo, "after.txt", "x\n")
+        self.commit("after the merged run")
+        for command in ("git push -u origin after", "gh pr create --fill"):
+            self.assertEqual(self.hooked(command), "", command)
+
+
 class ShallowClone(RepoCase):
     """The same in a real `--depth 1` clone of a bare origin, the usual start of a cloud session."""
 

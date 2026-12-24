@@ -13,6 +13,7 @@ from gate_base import CannotCheck, git, head_branch
 from gate_ghwrites import pr_refusal
 from gate_gitrepo import known
 from gate_rules import check
+from gate_rules_lean_carried import rule_lean_carried
 from loop_paths_records import origin_key
 
 OPENS = ("create_pull_request", "create_merge_request")
@@ -66,8 +67,10 @@ def opened(repo, given):
     """Return the findings for a call that opens a pull request."""
     head = branch_of(given) or head_branch(repo)
     run = judge.run_of(repo, head)
-    if not run:
-        return []
+    if not run:  # another branch: judged only for the lean runs' commits it holds
+        local = git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{head}", check=False)
+        ref = f"refs/heads/{head}" if local else f"refs/remotes/origin/{head}"
+        return rule_lean_carried(repo, "pr", ref, head, True)
     base = one_of(given, ("base", "target_branch"))
     title, body = str(given.get("title") or ""), one_of(given, TEXTS)
     body = body if isinstance(body, str) else None  # no text: it holds no block
