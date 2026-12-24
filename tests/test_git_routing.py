@@ -106,6 +106,7 @@ ALLOWED = {
                                        "reached only through the loop's scripts, which route their git",
     ("project_step.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
     ("test_shards.py", "launch"): "a development tool that starts this repository's own test workers",
+    ("test_shards.py", "warm"): "a development tool: git init in an empty temporary folder and the gate once on it",
     ("check_backlog.py", "opened"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_backlog.py", "walk_pinned"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_backlog_links.py", "<module>"): "getattr(os, 'O_NOFOLLOW', 0) reads an open flag constant; it starts no process",

@@ -5,6 +5,7 @@ A shard runs its tests in one process for each CPU. Every process has its own HO
 write there cannot meet the tests of another process.
 """
 import concurrent.futures
+import contextlib
 import glob
 import json
 import os
@@ -187,6 +188,16 @@ def run_parallel(ids, times, jobs):
     return passed, seconds
 
 
+def warm():
+    """On Windows, make the slow first starts before the workers compete for them; a failure here stops nothing."""
+    sys.path.insert(0, TESTS)
+    import helpers  # its stand-in program is built once, in the folder the workers share
+    with tempfile.TemporaryDirectory() as folder, contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["git", "init", "-q", folder], check=False)
+        subprocess.run([sys.executable, helpers.SCRIPTS + "/loop_gate.py", "check", "commit", "--repo", folder])
+        helpers.compiled_launcher()
+
+
 def report(seconds):
     """Print, for each module, the seconds and tests it ran, slowest first: the lines times_from_logs reads."""
     found = {}
@@ -222,6 +233,8 @@ def main(argv):
         return 2
     jobs = int(os.environ.get("TEST_JOBS") or os.cpu_count() or 1)
     print(f"shard {argv[0]} of {argv[1]}: {len(ids)} tests in {jobs} processes", file=sys.stderr)
+    if os.name == "nt":
+        warm()
     started = time.monotonic()
     passed, seconds = run_parallel(ids, times, jobs)
     report(seconds)
