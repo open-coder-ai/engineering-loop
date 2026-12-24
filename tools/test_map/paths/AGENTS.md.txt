@@ -4,5 +4,4 @@ test_lean_builder
 test_lean_gate
 test_never_rules
 test_project_rules_repo
-test_quick_lead
 test_strange_settings

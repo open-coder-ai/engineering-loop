@@ -130,17 +130,6 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
-test_quick_brief_build
-test_quick_gate
-test_quick_late
-test_quick_lead
-test_quick_lead_close
-test_quick_lead_moving
-test_quick_lead_paths
-test_quick_record
-test_quick_run
-test_quick_seal
-test_quick_seal_hand
 test_readme_contracts
 test_repin_gate_layout2
 test_rules_hook_shell
