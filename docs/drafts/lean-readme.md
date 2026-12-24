@@ -18,6 +18,14 @@ A plugin for coding agents. Pre-release.
 
     /engineering-loop:run make slugify join words with hyphens
 
+> **Is it a stranger's code?** Take care before you use this plugin on it. Code you don't know can hold text and files made to trick tools and AI agents, not only people. The loop works in the project: it runs the project's tests and commands with your rights. Its guard stops many dangerous commands, not all of them.
+> - Know where the code comes from and what it is, before you start.
+> - Open it in a throwaway place, such as a container or a cloud session, not beside your own files and keys.
+> - Keep this plugin up to date.
+
+What the guard does not see is listed under [what it does not protect you against](#what-it-does-not-protect-you-against).
+The full list is in `lean-limits.md`.
+
 ## What happens
 
 1. **It says who will build.** One line: a small model for a small change, a middle model for the rest, and why. One
