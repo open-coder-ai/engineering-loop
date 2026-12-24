@@ -1,4 +1,4 @@
-"""Quick-path setup: the message and command `open` prints, the test command and the allow rules; also run --quick."""
+"""Quick-path setup: the message and command `open` prints, the test command and the allow rules; also run --short."""
 import glob
 import os
 import re
@@ -35,13 +35,13 @@ def no_identity(root, specs):
 
 
 def need_identity(plan, quick):
-    """Stop a quick setup before anything runs or is made when git cannot name the person."""
+    """Stop a short setup before anything runs or is made when git cannot name the person."""
     if quick and no_identity(plan["root"], plan["specs"]):
         raise onboard_make.StepFailed(NO_IDENTITY)
 
 
 def say_fixes(results, quick):
-    """Print each doctor fix that stops nothing, once; return those a quick setup leaves for its last line."""
+    """Print each doctor fix that stops nothing, once; return those a short setup leaves for its last line."""
     fixes = [one for one in results if one["state"] == "fix"]
     later = [one for one in fixes if quick and one["scope"] == onboard_doctor.GITHUB]
     onboard_doctor.show([one for one in fixes if one not in later])
@@ -49,7 +49,7 @@ def say_fixes(results, quick):
 
 
 def done_lines(later):
-    """Return what follows a quick setup: how to be asked less, then what GitHub will need."""
+    """Return what follows a short setup: how to be asked less, then what GitHub will need."""
     return "\n".join([ask_less()] + ([SIGN_IN] if later else []))
 
 
@@ -170,9 +170,9 @@ def message(root, feature, folder, known):
 
 
 def setup_command(root, models=True):
-    """Return the one setup command of the quick path, with the defaults of the message filled in; without models
+    """Return the one setup command, with the defaults of the message filled in; without models
     none is asked and none written."""
-    words = ["run", "--quick"] + ([] if models else ["--no-models"])
+    words = ["run", "--short"] + ([] if models else ["--no-models"])
     for group in ("write", "review", "lead") if models else ():
         words += [f"--model-{group}", f"'{MODEL_SLOT}'"]
     words += ["--runs", "80", "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]

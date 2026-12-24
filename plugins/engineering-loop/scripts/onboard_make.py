@@ -46,7 +46,7 @@ def settings_text(template, plan):
     text = template.replace("[project]", plan["name"], 1)
     groups = " · ".join(f"{group} [{plan['models'][group]}]" for group in check_settings.GROUPS)
     on = datetime.date.today().isoformat()
-    chock = "not offered by quick setup" if plan.get("quick") else plan["chock"]
+    chock = "not offered by the short setup" if plan.get("short") else plan["chock"]
     for label, value in (
         ("Production repo", plan["key"]), ("Default branch", plan["branch"]), ("Merge policy", "pr-only"),
         ("Allowed without asking", "nothing"), ("Guardrails", plan["guardrails"]),
@@ -73,7 +73,7 @@ def first_run_lines(text, plan):
                         onboard_detect.MARK_DEFAULT + ": a cap, so a first run cannot spend without limit")
     for key, label in (("install", "Install"), ("unit", "Unit tests"), ("lint", "Lint / format / type check")):
         one = found["commands"].get(key)
-        if key == "lint" and plan.get("quick") and (not one or one["state"] == "failed"):
+        if key == "lint" and plan.get("short") and (not one or one["state"] == "failed"):
             why = f": `{one['command']}` {one['said']}" if one else ""
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT + why)
         elif one and one["state"] != "failed":

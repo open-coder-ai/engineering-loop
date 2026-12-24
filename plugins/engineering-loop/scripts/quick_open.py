@@ -9,7 +9,7 @@ import shutil
 import sys
 
 import model_choice
-import onboard_quick
+import onboard_short
 import preflight_settings
 import quick_context as context
 import quick_record
@@ -130,8 +130,8 @@ def open_run(args):
     if not git(repo, "remote").strip():  # said before anything is set up or paid for
         print(f"This project has no remote, so the run ends with the commits on the branch loop/{args.feature}, "
               "without a pull request.")
-    if not onboard_quick.set_up(repo):
-        return onboard_quick.offer(repo, args.feature, args.issue)
+    if not onboard_short.set_up(repo):
+        return onboard_short.offer(repo, args.feature, args.issue)
     code, out = context.run("check_settings.py", "check", "--quick", repo=repo)
     if code:
         stop(out.strip().removeprefix("error: ") + "\nThe settings file is the person's: tell them what it lacks, "

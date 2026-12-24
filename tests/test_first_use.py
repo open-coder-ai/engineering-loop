@@ -19,13 +19,13 @@ from quick_walk import CHECKS_TEST, FEATURE, SKILLS, Walk, read
 
 sys.path.insert(0, SCRIPTS)
 import onboard_detect  # noqa: E402
-import onboard_quick  # noqa: E402
+import onboard_short  # noqa: E402
 import onboard_rules  # noqa: E402
 
 MODEL = "session-model-1"
 UNITTEST = ("import unittest\nfrom slug import slugify\n\n\nclass T(unittest.TestCase):\n"
             "    def test_same(self):\n        self.assertEqual(slugify('a'), 'a')\n")
-PY = onboard_quick.python_word()
+PY = onboard_short.python_word()
 NEVER = ("check_backlog", "quick_record", "close_review", "push", "gh ", "git ", "approve")
 
 
@@ -67,7 +67,7 @@ class Detect(unittest.TestCase):
         for name, (files, want) in self.CASES.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as root:
                 lay(root, files)
-                self.assertEqual([one["command"] for one in onboard_quick.candidates(root)], want)
+                self.assertEqual([one["command"] for one in onboard_short.candidates(root)], want)
 
 
 class Machine(Walk):
@@ -116,7 +116,7 @@ class AnotherWriter(Machine):
 
     def test_where_the_plugin_has_no_name_the_words_name_none(self):
         with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
-            words = onboard_quick.other_writer()
+            words = onboard_short.other_writer()
         self.assertEqual(words, 'To let a cheaper model write, answer: "yes, but NAME writes", NAME being that model.')
 
 
@@ -125,9 +125,9 @@ class ByMode(unittest.TestCase):
 
     def test_setups_words_are_auto_modes_first_and_give_no_unmeasured_number(self):
         for words in ("In auto mode", "the brief's approval", "run without a question", "Manual mode"):
-            self.assertIn(words, onboard_quick.ASK_LESS)
-        self.assertNotIn("asks before each step", onboard_quick.ASK_LESS)
-        self.assertNotRegex(onboard_quick.ASK_LESS, r"\d")
+            self.assertIn(words, onboard_short.ASK_LESS)
+        self.assertNotIn("asks before each step", onboard_short.ASK_LESS)
+        self.assertNotRegex(onboard_short.ASK_LESS, r"\d")
 
     def test_the_rules_give_auto_mode_two_ask_rules_before_the_manual_list(self):
         said = "\n".join(onboard_rules.rules_block(["python3 -m unittest"], "/w/specs", "tool"))
@@ -141,16 +141,16 @@ class AnotherAgent(unittest.TestCase):
     """The rules are Claude Code's: another agent hears one line and gets no rule text."""
 
     def test_the_words_offer_the_rules_only_where_the_shell_is_claude_codes(self):
-        self.assertEqual(onboard_quick.ask_less({}), onboard_quick.OTHER_AGENT)
-        self.assertNotIn("show me the rules", onboard_quick.OTHER_AGENT)
-        self.assertIn('Say "show me the rules"', onboard_quick.ASK_LESS)
+        self.assertEqual(onboard_short.ask_less({}), onboard_short.OTHER_AGENT)
+        self.assertNotIn("show me the rules", onboard_short.OTHER_AGENT)
+        self.assertIn('Say "show me the rules"', onboard_short.ASK_LESS)
 
     def test_the_rules_command_then_says_one_line_and_prints_no_rule(self):
         out = io.StringIO()
-        other = mock.patch.object(onboard_quick, "ask_less", return_value=onboard_quick.OTHER_AGENT)
+        other = mock.patch.object(onboard_short, "ask_less", return_value=onboard_short.OTHER_AGENT)
         with other, contextlib.redirect_stdout(out):
-            self.assertEqual(onboard_quick.rules(None), 0)
-        self.assertEqual(out.getvalue().strip(), onboard_quick.OTHER_AGENT)
+            self.assertEqual(onboard_short.rules(None), 0)
+        self.assertEqual(out.getvalue().strip(), onboard_short.OTHER_AGENT)
 
 
 class NoSetup(Machine):
@@ -427,10 +427,10 @@ class Prompts(Walk):
         self.commit_reviewed()
         self.run_line(self.open_pr(self.verified(spec)), "gh pr create")
         commands = [line for line in self.typed if line.startswith(("python3 ", "git ", "gh "))]
-        prefixes = [rule[:-len(" *")] for rule in onboard_quick.allow_rules()]
+        prefixes = [rule[:-len(" *")] for rule in onboard_short.allow_rules()]
         asks = [line for line in commands
                 if not all(any(part.startswith(prefix + " ") for prefix in prefixes) for part in line.split(" && "))]
-        measured = onboard_quick.facts()["stand_in_walk"]
+        measured = onboard_short.facts()["stand_in_walk"]
         self.assertEqual((len(commands), len(asks)), (measured["commands"], measured["still_ask"]), asks)
 
 
@@ -458,7 +458,7 @@ class Prompts(Walk):
 
 class Text(unittest.TestCase):
     def test_the_reference_holds_what_the_walk_measured(self):
-        walk = onboard_quick.facts()["stand_in_walk"]
+        walk = onboard_short.facts()["stand_in_walk"]
         text = " ".join(read(SKILLS, "..", "..", "..", "docs", "reference.md").split())
         self.assertIn(f"{walk['commands']} shell commands", text)
         self.assertIn(f"{walk['still_ask']} still ask", text)

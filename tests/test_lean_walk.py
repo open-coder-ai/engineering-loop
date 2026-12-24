@@ -474,7 +474,7 @@ class Budget(unittest.TestCase):
     def test_the_setup_step_fits_with_its_command(self):
         plugin = "/home/pat/.claude/plugins/cache/open-coder-ai/engineering-loop/0.4.0/scripts/"
         said = lean_show.text("setup", specs="/home/pat/specs", tests="`python3 -m unittest`, run once and saved")
-        line = (f"python3 {plugin}onboard.py run --quick --model-write '[model]' --model-review '[model]' "
+        line = (f"python3 {plugin}onboard.py run --short --model-write '[model]' --model-review '[model]' "
                 "--model-lead '[model]' --runs 80 --tokens 10000000 --git-hooks yes && "
                 f"python3 {plugin}lean_step.py next export-csv")
         self.assertLessEqual(count(f"{said}\nNEXT: {line}"), MOST, said)

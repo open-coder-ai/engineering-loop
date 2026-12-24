@@ -1,16 +1,16 @@
-"""The allow rules quick setup offers a person to add; nothing here writes a setting."""
+"""The allow rules the short setup offers a person to add; nothing here writes a setting."""
 import json
 import os
 import re
 
 import interpreter
 
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_quick.json")
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onboard_short.json")
 PLAIN_COMMAND = re.compile(r"[\w./:=,+@-]+(?: [\w./:=,+@-]+)*")  # no quoting, operator or pattern
 
 
 def facts():
-    """Return the facts file of the quick path's setup."""
+    """Return the facts file of the short setup."""
     with open(DATA, encoding="utf-8") as handle:
         return json.load(handle)
 
