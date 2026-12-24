@@ -1221,6 +1221,12 @@ rule here is: it reads the command as written.
 - **Switching controls off.** `claude plugin` install, uninstall, remove, enable, disable and update, the same for its
   marketplaces, `claude mcp` add and remove, and `claude config` set. Listing and validating pass. A file tool or a
   redirect that writes the person's own agent settings is not covered by this rule.
+- **Installing a package nothing names.** `npm`, `pnpm`, `yarn` and `bun` add or install with a name, `pip`, `pipx`,
+  `uv`, `poetry`, `cargo`, `go get` and `install`, `gem install` and `composer require`, when the name or address stands
+  neither in backticks in the plan of this branch (a task or the forecast) nor in a manifest of the repository. A
+  local folder or archive, an install from a manifest and an upgrade of pip, setuptools, wheel or npm pass. Not covered:
+  `npx`, `uvx`, `pnpm dlx` and the other run-once runners, system packages (`apt-get`, `brew`), and a name an agent
+  writes into a manifest first (the finished diff's new-dependency check still sees that one).
 
 Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
 can read and a rule on spellings would stop honest work and little else. What is refused is a named way out of the

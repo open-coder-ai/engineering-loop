@@ -1,6 +1,7 @@
 """The rules for one simple command and for a git command in the loop gate judge."""
 import gate_commands
 import gate_gitargs
+import gate_installs
 import gate_launchers
 import gate_names
 import gate_options
@@ -143,6 +144,9 @@ class JudgeCoreSimple:
         leaked = gate_outbound.refusal(program, tokens[1:], folder, self.source or source)
         if leaked and self.guarded(folder):
             return leaked
+        added = gate_installs.refusal(program, tokens[1:], folder) if self.guarded(folder) else []
+        if added:
+            return added
         program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
