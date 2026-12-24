@@ -2,7 +2,9 @@ test_figure
 test_lean_check
 test_lean_facts
 test_lean_facts_copies
+test_lean_facts_ignored
 test_lean_facts_kept
+test_lean_facts_new_red
 test_lean_facts_runners
 test_lean_gate
 test_skill_commands

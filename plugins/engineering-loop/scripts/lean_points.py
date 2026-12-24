@@ -1,7 +1,6 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
 import os
 import re
-
 import lean_limits
 from loop_md import read_text, write_atomic
 
@@ -203,8 +202,7 @@ def parse_points(text, request=""):
     if unsaid := [one for one in background if not within(one, request or said)]:
         raise Wrong(f"`Background:` is a sentence of the request, word for word; not so: {unsaid[0][:120]}")
     return {"request": request or said, "files": files, "touches": [] if touched == ["none"] else touched,
-            "background": background,
-            "limits": limits,
+            "background": background, "limits": limits,
             "points": [{"id": f"P{found.group(1)}", "text": found.group(2)} for found in points],
             "assumed": [] if assumed.lower() == "none" else [line for line in assumed.splitlines() if line.strip()]}
 
