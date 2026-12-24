@@ -27,7 +27,6 @@ test_preflight
 test_preflight_runner
 test_project_trust_more
 test_python_version
-test_quick_lead_paths
 test_run_in_checkout
 test_safe_git_honest
 test_skill_commands

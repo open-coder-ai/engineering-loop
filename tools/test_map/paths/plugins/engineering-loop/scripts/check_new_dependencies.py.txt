@@ -3,6 +3,4 @@ test_figure
 test_headless_rules
 test_new_dependencies
 test_new_dependencies_moves
-test_quick_path
-test_quick_run
 test_skill_commands

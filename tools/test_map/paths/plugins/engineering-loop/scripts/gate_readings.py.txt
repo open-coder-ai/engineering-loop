@@ -1,5 +1,4 @@
 test_figure
 test_gate_drive_words
 test_lean_gate_kept
-test_quick_gate
 test_skill_commands

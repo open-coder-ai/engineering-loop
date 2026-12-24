@@ -5,5 +5,4 @@ test_gate_nesting
 test_gate_program_words
 test_gate_split
 test_lean_gate_kept
-test_quick_gate
 test_skill_commands

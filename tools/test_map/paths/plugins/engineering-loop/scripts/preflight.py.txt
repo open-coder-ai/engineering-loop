@@ -67,7 +67,6 @@ test_project_unpark
 test_project_verify_folder
 test_project_verify_layout2
 test_python_boxed_only
-test_quick_run
 test_readme_contracts
 test_repeat_new_tests
 test_review3_checks

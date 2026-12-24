@@ -117,12 +117,10 @@ test_project_suite_reach
 test_project_unpark_layout2
 test_project_verify_folder
 test_project_verify_layout2
-test_quick_lead
 test_record_lock
 test_repin_gate_layout2
 test_run_in_worktree
 test_run_render
-test_run_small_default
 test_runlog_fix
 test_safe_git
 test_safe_git_honest
