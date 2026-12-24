@@ -92,7 +92,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False, staged=staged)
-        elif not (quick or lean or tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])) and message_known:
+        elif message_known and not (quick or lean or tests_commit
+                                    or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])):
             findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip), staged=staged)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "--ignore-submodules=dirty",
@@ -124,7 +125,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
         findings += rule_quick_trigger(repo, folder, head, base)
     # a quick run's branch pushed without -u is pushed: its remote-tracking ref is read, not an upstream
-    tracked = (quick or lean) and git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{name}", check=False)
+    remote_ref = f"refs/remotes/origin/loop/{name}"
+    tracked = (quick or lean) and git(repo, "rev-parse", "--verify", "--quiet", remote_ref, check=False)
     # a quick run in a repository with no remote ends on its branch: the loop's own check asks for no push there (a
     # command the hook judges, agent, and a repository with a remote are judged as before)
     if not ((quick or lean) and event == "pr" and not agent and not git(repo, "remote").strip()):

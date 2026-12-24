@@ -123,8 +123,8 @@ def open_rows(spec_dir, tree):
     record = entry(spec_dir) or {}
     accepted = {one.get("row") for one in record.get("accepted", []) if one.get("tree") == tree}
     rows = (record.get("reader") or {}).get("rows", [])
-    return [(row_id(row), row) for row in rows
-            if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True and row_id(row) not in accepted]
+    blocking = [row for row in rows if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True]
+    return [(row_id(row), row) for row in blocking if row_id(row) not in accepted]
 
 
 def accept(args, argv):

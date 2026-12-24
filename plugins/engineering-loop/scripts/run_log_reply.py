@@ -156,7 +156,7 @@ def refresh(spec, reply):
 
 
 def save(fields, text, transcript=None):
-    """On a quick or lean run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
+    """On a quick or lean run, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
     import lean_record
     import quick_record
     from loop_md import write_atomic
