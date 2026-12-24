@@ -119,7 +119,7 @@ def stands_in_the_way(repo, spec, branch, on):
     gits = loop_paths.git_dirs(repo, contained=False)[0]
     if on == branch and any(os.path.exists(os.path.join(gits, name)) for name in UNFINISHED):
         return "a merge or rebase is not finished; the person finishes or aborts it first"
-    if on != branch and split_files(repo, spec)[0]:
+    if on != branch and came(spec) is not None and split_files(repo, spec)[0]:
         named = ", ".join(clean_text(name) for name in split_files(repo, spec)[0][:MOST_NAMES])
         return (f"this checkout is on {on} and has changes in files the run names ({named}). Nothing was touched. "
                 f"If they are the run's: git checkout {branch}, then drop again")
@@ -156,7 +156,9 @@ def drop(repo, name):
         return 1, f"Refused: {why}.\nDO: tell the person.\nNEXT: {lean_open.q('drop', name)}"
     pull, answered = pull_of(repo, spec)
     lines, patches = [f"Run {name} is dropped."], []
-    mine, left = split_files(repo, spec) if on == branch else ([], [])
+    opened = came(spec)  # None: nothing may be judged the run's, so no file is touched and no branch switched
+    mine, left = split_files(repo, spec) if opened is not None and on == branch else ([], [])
+    left = status_paths(repo) if opened is None else left
     if mine:
         patches = save(repo, os.path.join(spec, ".run"), mine)
         put_back(repo, mine)
@@ -165,9 +167,15 @@ def drop(repo, name):
         lines.append(f"Its {len(mine)} uncommitted file(s) are saved and put back as the last commit has them. "
                      f"To get them again, on {branch}: git apply {patches[0]}")
         lines += [f"What was staged and then changed again is in {path}." for path in patches[1:]]
+    elif opened is None:
+        lines.append("No file was changed and the checkout stays where it is: what was kept when the run opened is "
+                     "gone or changed.")
     else:
         lines.append("It had no uncommitted file of its own here; no file was changed.")
-    if left:
+    if left and opened is None:
+        named = ", ".join(clean_text(one) for one in left)
+        lines.append(f"Left as they are, because it isn't known which of these were yours before the run: {named}.")
+    elif left:
         named = ", ".join(clean_text(one) for one in left[:MOST_NAMES])
         more = f" and {len(left) - MOST_NAMES} more" if len(left) > MOST_NAMES else ""
         lines.append(f"Left as they are, because they are not the run's: {named}{more}.")
@@ -175,7 +183,7 @@ def drop(repo, name):
     if pull:
         lines.append(f"The pull request {pull} is not closed; the person closes it if they don't want it."
                      if answered else f"gh did not answer: if {pull} is still open, it is not closed.")
-    if on == branch:
+    if on == branch and opened is not None:
         lines.append(go_back(repo, spec, lean_open.default_branch(paths["settings"])))
     forget(spec)
     said = "\n".join(lines)

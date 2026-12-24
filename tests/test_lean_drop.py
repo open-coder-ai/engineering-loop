@@ -10,6 +10,7 @@ from lean_walk import CODE, POINTS, REQUEST, LeanWalk, commands, named, next_lin
 
 sys.path.insert(0, SCRIPTS)
 import close_witness  # noqa: E402
+import lean_runs  # noqa: E402
 
 AT_HEAD = "def slugify(text):\n    return text\n"
 OTHER = "Make slugify drop every digit."
@@ -120,6 +121,29 @@ class Dropping(LeanWalk):
             self.assertNotIn("my-notes", json.dumps(close_witness.held()))
         self.shell(self.command("drop", "slug"))
         self.assertFalse([name for name in os.listdir(record) if name.startswith(("lean-from-", "lean-open-"))])
+
+    def drop_without_the_opening(self, spoil):
+        """Build a little, spoil the run's file of the opening, drop: nothing is touched and the run is dropped."""
+        write(self.repo, "slug.py", AT_HEAD + "# theirs\n")
+        self.to_build()
+        write(self.repo, "tests/test_slug.py", "new\n")
+        with mock.patch.dict(os.environ, self.env):
+            spoil(lean_runs.from_file(self.spec()))
+        out = self.shell(self.command("drop", "slug"))
+        self.assertIn("isn't known which of these were yours before the run", out)
+        for left in ("slug.py", "tests/test_slug.py"):
+            self.assertIn(left, out)
+        self.assertEqual(self.on(), "loop/slug")
+        self.assertEqual((self.read("slug.py"), self.read("tests/test_slug.py")), (AT_HEAD + "# theirs\n", "new\n"))
+        self.assertFalse(os.path.exists(self.patch()))
+        self.assertIn("was dropped", self.shell(self.command("drop", "slug")))
+
+    def test_drop_goes_on_when_the_file_of_the_opening_is_gone(self):
+        self.drop_without_the_opening(os.remove)
+
+    def test_drop_goes_on_when_the_file_of_the_opening_was_changed(self):
+        changed = '{"branch": "main", "changed": []}'
+        self.drop_without_the_opening(lambda path: write(*os.path.split(path), changed))
 
     def test_an_open_pull_request_is_not_closed_and_the_person_is_told(self):
         out = self.to_build()

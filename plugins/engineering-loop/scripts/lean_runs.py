@@ -12,7 +12,7 @@ import lean_open
 import lean_points
 import loop_paths
 from gate_base import git
-from loop_md import clean_text, read_text, stop, write_atomic
+from loop_md import clean_text, read_text, write_atomic
 
 DROPPED, FROM = "lean_dropped", "lean_from"  # keys of the record in the loop's home
 
@@ -55,13 +55,12 @@ def came_from(spec, repo):
 
 
 def came(spec):
-    """Return {branch, changed} as kept at the run's open, else {}."""
+    """Return {branch, changed} as kept at the run's open, or None when that is not known: nothing was kept, or the
+    run's file is gone or is not the one written."""
     wanted = lean_kept.held(FROM, os.path.realpath(spec))
-    if not wanted:
-        return {}
     data = read_text(from_file(spec)) if os.path.isfile(from_file(spec)) else ""
     if hashlib.sha256(data.encode("utf-8")).hexdigest() != wanted:
-        stop(f"{from_file(spec)} is not the file written when the run opened; a person looks at it and removes it")
+        return None
     return json.loads(data)
 
 
