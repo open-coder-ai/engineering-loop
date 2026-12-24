@@ -135,14 +135,15 @@ def read_or_end(ctx, facts):
         lean_record.put(ctx.spec, "step", "reader")
         return show.reader(ctx, reader)
     changed = bool(reader) and reader["looks"] == 1 and facts["tree"] != reader["tree"]
-    if reader and not changed:
+    if reader and not changed and reader["state"] != "earlier":
         return end(ctx)
     why = lean_reader.wanted(lean_record.get(ctx.spec, "points"), facts, ctx.settings, ctx.flags)
     why = why or ("the code changed after the look" if changed else "")
     if not why:
         return end(ctx)
     rows = show.blocking_rows(reader["rows"]) if changed else []
-    return order_reader(ctx, {"why": why, "rows": rows, "tree": facts["tree"], "looks": 2 if changed else 1}, rows)
+    asked = {"why": why, "rows": rows, "tree": facts["tree"], "looks": 2 if changed else 1}
+    return order_reader(ctx, {**asked, "repaired": (reader or {}).get("repaired", [])}, rows)
 
 
 def on_reader(ctx):
@@ -161,7 +162,10 @@ def on_reader(ctx):
         if not taken["read"] and not reader.get("again"):  # one new order
             return order_reader(ctx, {**reader, "again": True}, show.blocking_rows(reader["rows"]))
     if taken["read"]:
-        reader = {**reader, "state": "read", "rows": taken["rows"]}
+        import lean_end_who
+        asked = reader["rows"] if reader["looks"] == 2 else []
+        fixed = [*reader.get("repaired", []), *lean_end_who.gone(asked, taken["rows"])]
+        reader = {**reader, "state": "read", "rows": taken["rows"], "repaired": fixed}
     else:  # the rows of an earlier look stay open
         reader = {**reader, "state": "not-read", "why": taken["why"]}
     lean_record.put(ctx.spec, "reader", reader)

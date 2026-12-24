@@ -163,7 +163,11 @@ class Walks(Walking):
         self.build(out, code=CODE + "# handled\n")
         out = self.step(next_line(out))
         self.reply(out, "GONE | 1\nEND\n")
-        self.assertIn(PULL, self.finish(self.step(next_line(out))))
+        out = self.finish(self.step(next_line(out)))
+        self.assertIn(PULL, out)
+        self.assertIn("The reader found 1 thing to fix: slug.py:2", out)
+        self.assertNotIn("found nothing to fix", out)
+        self.assertEqual(self.says(out), "")
 
     def test_no_reply_is_said_once_then_the_run_goes_on(self):
         out = self.reader_step()

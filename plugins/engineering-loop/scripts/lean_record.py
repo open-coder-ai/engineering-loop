@@ -141,8 +141,10 @@ def reopen(spec_dir):
         rows = [row for row in reader.get("rows", []) if str(row.get("level")).upper() != "NOTE"]
         for name in ("points_sha256", "choice", "facts", "reader", "tries"):
             record.pop(name, None)
-        if rows:
-            record["reader"] = {"state": "read", "why": reader.get("why", ""), "rows": rows, "looks": 1, "tree": ""}
+        if rows or reader.get("repaired"):
+            state, looks = ("read", 1) if rows else ("earlier", 0)  # earlier: named still, and it bars nothing
+            record["reader"] = {"state": state, "why": reader.get("why", ""), "rows": rows, "looks": looks,
+                                "tree": "", "repaired": reader.get("repaired", [])}
         record["step"] = "points"
     change(spec_dir, edit)
 

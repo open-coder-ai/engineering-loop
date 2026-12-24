@@ -73,6 +73,33 @@ class Block(unittest.TestCase):
         self.assertEqual(said[2], "2 old tests were changed to fit: tests/test_old.py::test_b (for P2), "
                                   "tests/test_old.py::test_c (removed, for P2).")
 
+    def test_a_changed_or_removed_old_test_is_not_among_those_said_to_pass(self):
+        said = "\n".join(self.lines(data.CHANGED))
+        self.assertNotIn("every one that passed before", said)
+        line = ("Old tests: every other one that passed before still passes; 1 was removed and 1 was changed "
+                "(named above).")
+        self.assertIn("- " + line, said)
+        self.assertEqual(lean_end.refused(line, data.CHANGED), [])
+        self.assertIn("- Old tests: every one that passed before still passes.", self.lines(data.DONE))
+
+    def test_a_repaired_finding_of_the_reader_is_named(self):
+        row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
+        held = {"state": "read", "rows": [], "looks": 2, "why": "", "tree": "", "repaired": [row]}
+        line = ("The reader found 1 thing to fix: export.py:3 an empty date crashes; it was repaired and the tests "
+                "ran again.")
+        said = self.lines(data.DONE, reader=held)
+        self.assertIn("- " + line, said)
+        self.assertNotIn("found nothing to fix", "\n".join(said))
+        self.assertEqual(lean_end.refused(line, data.DONE), [])
+        two = "\n".join(self.lines(data.DONE, reader={**held, "repaired": [row, dict(row, line=9)]}))
+        self.assertIn("found 2 things to fix: export.py:3", two)
+        self.assertIn("they were repaired and the tests ran again.", two)
+        later = self.lines(data.DONE, reader={**held, "state": "earlier", "looks": 0})
+        self.assertIn("- " + line, later)
+        self.assertIn("- Nobody but the author read this change.", later)
+        clean = self.lines(data.DONE, reader={**held, "repaired": []})
+        self.assertIn("- One more reader read the change and found nothing to fix.", clean)
+
     def test_changed_runner_settings_are_said(self):
         facts = data.facts(old_tests={"state": "pass", "why": "", "broken": [], "red_before": [], "changed": [],
                                       "settings": ["pyproject.toml"]})
