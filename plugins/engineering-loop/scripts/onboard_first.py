@@ -11,6 +11,9 @@ def models_given(args, models, groups):
     """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
     needs write, review and lead, explores with the writing model unless one is named, and implies --first-run."""
     needed = ("write", "review", "lead") if args.quick else groups
+    if args.quick and args.no_models:  # the lean path: the Models line stays unanswered, lean.json decides
+        args.first_run = True
+        return needed, {group: "unset" for group in groups}, []
     if args.quick:
         args.first_run = True
         models = {**models, "explore": models["explore"] or models["write"]}
@@ -57,6 +60,7 @@ def add(commands, run_parser, project):
                             "lint command once (only after the person said yes)")
     run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: --model-write, "
                             "--model-review and --model-lead are needed; implies --first-run; runs the tests once")
+    run_parser.add_argument("--no-models", action="store_true", help="with --quick: ask for no model and write none")
     run_parser.add_argument("--test-command", help="with --quick: the command that runs the tests")
     run_parser.add_argument("--save-failing", action="store_true", help="with --quick: save the test command though "
                             "it fails today (the person saw the result and said so)")

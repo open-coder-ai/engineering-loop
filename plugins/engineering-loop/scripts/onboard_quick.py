@@ -169,10 +169,11 @@ def message(root, feature, folder, known):
     ])
 
 
-def setup_command(root):
-    """Return the one setup command of the quick path, with the defaults of the message filled in."""
-    words = ["run", "--quick"]
-    for group in ("write", "review", "lead"):
+def setup_command(root, models=True):
+    """Return the one setup command of the quick path, with the defaults of the message filled in; without models
+    none is asked and none written."""
+    words = ["run", "--quick"] + ([] if models else ["--no-models"])
+    for group in ("write", "review", "lead") if models else ():
         words += [f"--model-{group}", f"'{MODEL_SLOT}'"]
     words += ["--runs", "80", "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
     if not candidates(root):
