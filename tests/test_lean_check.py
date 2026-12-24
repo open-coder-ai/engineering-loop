@@ -62,13 +62,14 @@ class Check(LeanWalk):
         with open(os.path.join(run, "check.json"), encoding="utf-8") as handle:
             return json.load(handle)["pid"]
 
-    def until_over(self, line):
-        """Type the line until it no longer says still checking; return that step."""
-        for _ in range(100):
+    def until_over(self, line, calls=100, run=None):
+        """Type the line until it no longer says still checking; return that step. With the run folder, a check that
+        is not over after so many calls fails with what it wrote and for how long it has run."""
+        for _ in range(calls):
             out = self.step(line)
             if "Still checking" not in out:
                 return out
-        self.fail(out)
+        self.fail(f"{out} || {self.check_said(run)}" if run else out)
 
     def reported(self, run):
         """Wait until the check has said what it did: it does so in its own time, not within a call's wait."""
@@ -161,7 +162,7 @@ class Check(LeanWalk):
         self.setting("facts-late", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        out = self.until_over(line)  # one call need not see it to its end: the program says to run NEXT again
+        out = self.until_over(line, 8, run)  # one call need not see it through; 8 of 60 s end a stuck one
         self.assertIn("not committed yet", out, self.check_said(run))
 
     def test_a_check_that_dies_by_itself_is_not_waited_for_for_ever(self):
@@ -181,7 +182,7 @@ class Check(LeanWalk):
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
         said = out = self.step(line)
         if "Still checking" in out:  # two checks need not end within one call
-            out = self.until_over(line)
+            out = self.until_over(line, 8, run)
             said += out
         self.assertIn("The tree changed while it was checked", said)
         self.assertIn("not committed yet", out, self.check_said(run))
