@@ -17,6 +17,9 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # RULES-FINDER: no hook or skill runs project_rules.py yet; the others are imported by it
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
+    # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
+    "project_rules_hook.py", "project_rules_state.py", "project_rules_act.py", "project_rules_act_git.py",
+    "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI

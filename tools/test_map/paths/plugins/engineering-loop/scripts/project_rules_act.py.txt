@@ -1,0 +1,4 @@
+test_figure
+test_project_rules_act
+test_project_rules_hook
+test_skill_commands

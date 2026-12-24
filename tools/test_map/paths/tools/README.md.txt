@@ -42,6 +42,8 @@ test_loop_paths_nits_b
 test_loop_paths_syncback
 test_project_item
 test_project_lead
+test_project_rules_act
+test_project_rules_hook
 test_project_rules_repo
 test_project_run
 test_python_version
