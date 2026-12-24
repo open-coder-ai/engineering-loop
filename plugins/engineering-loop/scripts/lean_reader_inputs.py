@@ -124,4 +124,5 @@ def inputs(ctx, facts, role, rows, tests):
         if os.path.islink(path):
             stop(f"could not check: {path} is a link")
         write_atomic(path, texts[name])
-    return paths["PROMPT"], {path: text_sha256(path) for path in paths.values()}
+    blind = not re.search(r"(?m)^(diff --git |New file, not yet tracked)", diff)  # no line and no new file shown
+    return paths["PROMPT"], {path: text_sha256(path) for path in paths.values()}, blind

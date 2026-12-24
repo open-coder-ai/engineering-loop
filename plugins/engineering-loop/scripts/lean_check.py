@@ -186,7 +186,7 @@ def take(ctx, wanted):
     left = lean_kept.plain(lean_facts_tree.taken(ctx.repo, ctx.run)[1])
     import lean_limits
     if lean_limits.stop(ctx.spec) != "no commit":  # nothing is in a commit then
-        facts["from_before"] = lean_kept.held_before(ctx.spec, facts["files"]["changed"])
+        facts["from_before"] = lean_kept.held_before(ctx.spec, ctx.repo, facts["files"]["changed"])
     facts["left_as_is"] = left
     held = lean_record.get(ctx.spec, "points") or {}
     if background := held.get("background"):  # said at the end, so that no wish hides there
