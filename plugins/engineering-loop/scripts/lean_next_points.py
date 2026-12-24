@@ -3,7 +3,7 @@ import lean_kept
 import lean_points
 import lean_show as show
 import lean_wish
-from loop_md import write_atomic
+from loop_md import clean_text, write_atomic
 
 
 def choose(ctx, held):
@@ -21,13 +21,35 @@ def choose(ctx, held):
 def asked(ctx, held):
     """Return the step that asks once more, else None: a background sentence that reads like a wish, or a limit the
     request says and the points do not; with --no-questions, stop where a file changed before the run is named."""
-    hers = lean_kept.plain(set(held["files"]) & lean_kept.changed_still(ctx.spec, ctx.repo))
-    if hers and ctx.flags.get("no_questions"):
-        return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
+    if question := theirs_named(ctx):
+        return question
     if asks := show.unasked(show.at(ctx, "background.asked"), held["background"]):
         named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
         return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
     return show.unsaid_limits(ctx, held)
+
+
+def theirs_named(ctx):
+    """Return the step on named files that were there before the run and that the request does not name, else None.
+    A person who can be asked is asked once; writing points.md again is the answer. With --no-questions a tracked file
+    stops the run, and one git does not hold stays out and is said at the end."""
+    before = lean_kept.names(ctx.spec, ctx.repo)
+    found = lean_kept.plain(lean_kept.unsaid_of(ctx.run, lean_kept.named(ctx.run) & before))
+    quiet = ctx.flags.get("no_questions")
+    if quiet:
+        found = [name for name in found if name in lean_kept.changed_still(ctx.spec, ctx.repo)]
+    if not found:
+        return None
+    files = ", ".join(f"`{clean_text(name)}`" for name in found)
+    if quiet:
+        return show.step("theirs", show.again_line(ctx), 1, files=files)
+    mark, body = show.at(ctx, "theirs.asked"), show.at(ctx, "points.md")
+    asked_on, _, asked_for = (show.read(mark) or "").partition("\n")
+    if asked_for != "\n".join(found) or asked_on == show.stamp(body):
+        write_atomic(mark, show.stamp(body) + "\n" + "\n".join(found))
+        return show.step("theirs-ask", show.again_line(ctx), 1, files=files, run=ctx.run)
+    lean_kept.agree(ctx.spec, found)
+    return None
 
 
 def on_points(ctx):

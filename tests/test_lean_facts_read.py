@@ -43,6 +43,17 @@ class NothingBuilt(unittest.TestCase):
                 facts = Project(self, change={"tests/test_shout.py": empty}, points=f"P1: {request}").take()
                 self.assertEqual(facts["points"][0]["state"], "not-shown", facts)
 
+    def test_requests_for_tests_said_in_passing_and_their_twins(self):
+        asks = ("Please add more tests too", "add a test as well", "raise the coverage by 10 percent",
+                "Add tests please", "write a test also", "we need tests here", "add a test, please", "add more tests now")
+        for request in asks:
+            with self.subTest(request):
+                self.assertTrue(lean_kinds.ASKS_TEST.search(request))
+        for request in ("Add a test page as well", "show the cover image too", "add a test mode please",
+                        "the spec sheet by email", "Add a test server here"):
+            with self.subTest(request):
+                self.assertFalse(lean_kinds.ASKS_TEST.search(request))
+
     def test_a_point_that_asks_for_a_test_still_reads_so(self):
         for request in ("Add a test that greet says hello", "add tests for greet", "Test that greet says hello",
                         "Cover greet with a test", "More unit tests for greet.", "Raise the coverage of greet"):

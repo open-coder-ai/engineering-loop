@@ -1,5 +1,6 @@
 """The clean copies of one take and the runs made in them."""
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -7,6 +8,7 @@ import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
 import lean_tests
+from loop_md import read_text
 from onboard_rules import settings_commands
 
 LINT = ("Lint / format / type check",)
@@ -117,11 +119,18 @@ class Before:
         return getattr(self.suite(), name)
 
 
+def no_lint(settings):
+    """Say why no lint command is set: none was found, or setup saw the one it found fail and did not record it."""
+    text = read_text(settings) if os.path.isfile(settings) else ""
+    failed = re.search(rf"(?m)^-[ \t]*{re.escape(LINT[0])}:.*<!--.*`([^`]+)` failed", text)
+    return f"`{failed.group(1)}` failed at the setup, so it is not set" if failed else "the project has no lint command"
+
+
 def lint(copies, ctx):
     """Return the facts' lint: red only counts against the change when the base was green."""
     commands = settings_commands(ctx.settings, LINT)
     if not commands:
-        return {"state": "not-run", "why": "the project has no lint command"}
+        return {"state": "not-run", "why": no_lint(ctx.settings)}
     red_before, unrun = False, ""
     for command in commands:  # every one: a new error in a later command is not hidden by an earlier red one
         result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)

@@ -2,11 +2,13 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import ADDED, BASE, CHANGE, OLD_TEST, PYTEST, UNITTEST, Project, lean_facts, write
 
 import lean_end
+import lean_facts_origin as origin
 
 READS = ("\n    def test_reads(self):\n        with open({path!r}, encoding='utf-8') as handle:\n"
          "            self.assertIn('yes', handle.read())\n")
@@ -19,6 +21,35 @@ def project(case, path, command=UNITTEST, ignored=None, **more):
     found = Project(case, base=base, commands=command, **more)
     write(found.repo, {path: MARK})
     return found
+
+
+class Unreadable(unittest.TestCase):
+    """A settings file that cannot be copied is left out and counted as missing; the check goes on."""
+
+    def test_it_is_left_out_and_counted(self):
+        real, copying = open, origin.private_copy
+
+        def meanwhile(source, target):
+            with real(target, "w", encoding="utf-8"):
+                pass
+            done = copying(source, target)
+            os.remove(target)
+            return done
+
+        def refused(path, *args, **kwargs):
+            if str(path).endswith(".env") and "lean-facts-" not in str(path):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+
+        for label, played in (("cannot be read", mock.patch.object(origin, "open", refused, create=True)),
+                              ("appears meanwhile", mock.patch.object(origin, "private_copy", meanwhile))):
+            with self.subTest(label):
+                made = project(self, ".env", command=UNITTEST)
+                write(made.repo, {"keep.local": "x\n"})
+                with played:
+                    facts = made.take()
+                self.assertEqual(facts["old_tests"]["missing"] >= 1, True, facts)
+                self.assertIn("state", facts["old_tests"])
 
 
 class Ignored(unittest.TestCase):

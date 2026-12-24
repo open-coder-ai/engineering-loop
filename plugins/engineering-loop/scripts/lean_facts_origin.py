@@ -103,16 +103,22 @@ def copy_settings(repo, tree):
             continue
         if not os.path.islink(source) and os.path.isfile(source) and os.path.getsize(source) <= SMALL \
                 and os.path.isdir(os.path.dirname(target)) and not os.path.lexists(target):
-            private_copy(source, target)
-            linked += 1
+            linked += private_copy(source, target)
 
 
 def private_copy(source, target):
-    """Write the file's bytes to a new file only this user may read; the source is opened for reading alone."""
-    with open(source, "rb") as handle:
-        data = handle.read(SMALL + 1)
-    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
-        handle.write(data)
+    """Write the file's bytes to a new file only this user may read; the source is opened for reading alone.
+
+    Return whether that was done: one that cannot be read, or a target that is there meanwhile, is left out (and
+    so counted as missing)."""
+    try:
+        with open(source, "rb") as handle:
+            data = handle.read(SMALL + 1)
+        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+            handle.write(data)
+    except OSError:
+        return False
+    return True
 
 
 def missing(repo, tree):

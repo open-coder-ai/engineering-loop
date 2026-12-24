@@ -122,12 +122,12 @@ NAMED = "Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: 
 class Begun(Kept):
     """A file the person began, never added, and asks the run to finish."""
 
-    def begun(self, files="slug.py, tests/test_slug.py, notes.py", edited=None):
+    def begun(self, files="slug.py, tests/test_slug.py, notes.py", edited=None, asks=False):
         """Walk a run whose points name these files; the change needs the begun file."""
         write(self.repo, "notes.py", "def joined(text):\n    return text\n")
         out = self.step(self.first())
         self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files=files))
-        out = self.step(next_line(out))
+        out = self.yes(named(out, "points.md"), next_line(out)) if asks else self.step(next_line(out))
         if edited:
             self.put(named(out, "points.md") or os.path.join(self.spec(), ".run", "points.md"),
                      NAMED.format(request=REQUEST, files=edited))
@@ -155,7 +155,7 @@ class Begun(Kept):
         self.assertIn("`notes.py` was there before the run, isn't in git and isn't named", out)
 
     def test_named_it_is_judged_run_committed_and_said(self):
-        out = self.begun()
+        out = self.begun(asks=True)
         facts = self.facts()
         self.assertIn("notes.py", facts["files"]["changed"])
         self.assertEqual([point["state"] for point in facts["points"]], ["shown"], "the tests ran with the file")
@@ -179,7 +179,7 @@ class Begun(Kept):
         self.git("add", "-A")
         out = self.step(self.first())
         self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files="slug.py, .env.local, ./my-notes.txt"))
-        out = self.step(next_line(out))
+        out = self.yes(named(out, "points.md"), next_line(out))
         self.build(out)
         out = self.finish(self.left(self.step(next_line(out))))
         self.assertEqual(self.committed(), ["my-notes.txt", "slug.py", "tests/test_slug.py"])

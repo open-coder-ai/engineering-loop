@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import lean_place
 import model_choice
 import onboard_detect
-from loop_md import read_text, write_atomic
+from loop_md import clean_text, read_text, write_atomic
 from onboard_rules import settings_commands
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
@@ -154,6 +154,26 @@ def spelled(repo, path):
     return full if found and os.path.isfile(os.path.join(repo, full)) else ""
 
 
+def leaves(repo, path):
+    """Say whether a file of the project is a link to somewhere outside it."""
+    inside = os.path.join(os.path.realpath(repo), "")
+    return not os.path.realpath(os.path.join(repo, path)).startswith(inside)
+
+
+def candidates(files=()):
+    """Return the paths a rules file may stand at: the root's for agents, a named file's folders', contributors'."""
+    rules = table()["rules"]
+    first = [name for name in rules["root"] if "contributing" not in name.lower()]
+    nested = [f"{folder}/{name}" for one in files for folder in folders_above(one) for name in rules["nested"]]
+    return first + nested + [name for name in rules["root"] if name not in first]
+
+
+def linked_out(repo, files=()):
+    """Return the rules files that link outside the project: they are not read."""
+    found = dict.fromkeys(filter(None, (spelled(repo, path) for path in candidates(files))))
+    return [path for path in found if leaves(repo, path)]
+
+
 def folders_above(name):
     """Return the folders between a named file and the root, nearest first; none for a path that leaves the repo."""
     parts = name.strip().strip("`").replace("\\", "/").split("/")
@@ -164,13 +184,9 @@ def folders_above(name):
 
 
 def rule_names(repo, files=()):
-    """Return the rules files to read: the root's for agents, then a named file's folders', then for contributors."""
-    rules = table()["rules"]
-    first = [name for name in rules["root"] if "contributing" not in name.lower()]
-    nested = [f"{folder}/{name}" for one in files for folder in folders_above(one) for name in rules["nested"]]
-    last = [name for name in rules["root"] if name not in first]
-    found = dict.fromkeys(filter(None, (spelled(repo, path) for path in first + nested + last)))
-    return list(found)[:rules["most"]]
+    """Return the rules files to read, in the order of `candidates`; none that links outside the project."""
+    found = dict.fromkeys(filter(None, (spelled(repo, path) for path in candidates(files))))
+    return [path for path in found if not leaves(repo, path)][:table()["rules"]["most"]]
 
 
 def run_lines(ctx, label, key):
@@ -217,15 +233,18 @@ def order(ctx, choice):
     if touches:
         sheet = sheet[:touches[-1].start()] + sheet[touches[-1].end():]
     files = re.findall(r"(?m)^Files:(.*)$", sheet)
+    files = files[-1].split(",") if files else ()
+    outside = ", ".join(clean_text(name) for name in linked_out(ctx.repo, files))
+    note = f"\nDO: tell the person: {outside} links outside the project and is not read." if outside else ""
     lines = table()
     path = keep(ctx, "build.md", filled(lines["prompt"], {
         "REPO": shown_path(ctx.repo), "SHEET": sheet.strip(),
-        "RULES": ", ".join(rule_names(ctx.repo, files[-1].split(",") if files else ())) or "none",
+        "RULES": ", ".join(rule_names(ctx.repo, files)) or "none",
         "TESTS": run_lines(ctx, "Unit tests", "unit"), "LINT": run_lines(ctx, "Lint / format / type check", "lint"),
         "SECONDS": lines["run_seconds"], "SHOWN": shown_path(ctx.run, "shown.md")}))
     if choice["who"] == "self":
-        return f'DO: build it yourself: read "{path}" and do what is written there.'
-    return "DO: start " + helper_call(ctx, choice, path)
+        return f'DO: build it yourself: read "{path}" and do what is written there.{note}'
+    return "DO: start " + helper_call(ctx, choice, path) + note
 
 
 def capped(rows, most):
