@@ -213,9 +213,10 @@ def main(argv=None, stdin=None):
         args = arguments(call, fields)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
+            import agent_seal
             import quick_late
             import quick_seal
-            said = [quick_seal.on_call(event[0], call, args.spec_dir)]
+            said = [module.on_call(event[0], call, args.spec_dir) for module in (quick_seal, agent_seal)]
             said += [quick_late.moved(call, args.spec_dir, fields)] if event == ["post"] else []
             text += "".join(f"; {one}" for one in said if one)
         if event == ["pre"] and code == 0:

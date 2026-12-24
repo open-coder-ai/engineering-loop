@@ -9,6 +9,7 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_tests_locked  # noqa: E402
+from seal_helpers import approve_for  # noqa: E402
 
 TEST_A, TEST_B = "tests/test_a.py", "tests/test_b.py"
 BODY_A, BODY_B = "assert a() == 1\n", "assert b() == 1\n"
@@ -105,6 +106,7 @@ class ProjectAdd(ProjectCase):
         os.makedirs(second)
         write(second, "item.json", json.dumps({"item": "W002", "base": "project/demo", "approval": "a" * 64}))
         self.edit(TEST_A, "assert True\n")
+        approve_for(self, second, self.repo, ["--approved-by", "reviewer-agent"])
         run_script(SCRIPT, "lock", second, "--task", "T01", "--also", TEST_A, "--repo", self.repo, "--reason", "r",
                    "--approved-by", "reviewer-agent")
         with open(os.path.join(second, "tests-lock.json"), encoding="utf-8") as handle:
@@ -221,6 +223,7 @@ class ProjectCorrection(ProjectCase):
 
     def correct(self, approver="reviewer-agent"):
         """Lock the corrected earlier test in the second item with a reason and an approver."""
+        approve_for(self, self.second, self.repo, ["--approved-by", approver])
         return run_script(SCRIPT, "lock", self.second, "--task", "T02", "--also", TEST_A, "--repo", self.repo,
                           "--reason", "the test was wrong", "--approved-by", approver)
 

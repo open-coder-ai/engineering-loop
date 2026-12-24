@@ -1,0 +1,155 @@
+"""What an agent the loop asked for returned, sealed by the Agent hook in the loop's home.
+
+A script records what it asked (the role, the exact prompt, the inputs file as written); the hook keeps what the agent
+of exactly that call returned. Nothing here takes a report from a command line or a file an agent writes. The record
+is in the loop's home, where the gate refuses every session a write, beside the verify seal (quick_seal).
+"""
+import os
+import re
+
+import close_witness
+import gate_records
+import loop_paths
+import person_step
+import quick_seal
+import run_log_background
+import run_log_reply
+from verify_record_base import text_sha256
+
+KEY = "agent_seals"  # a key of the record in the loop's home
+CORRECTION = "correction"
+VERDICT = re.compile(r"(?mi)^[ \t>*_#-]*(?:verdict:[ \t]*)?(APPROVE|REFUSE)[*_]*(?=[ \t]*(?:$|[.:,;(—-]))")
+
+
+def held(spec_dir):
+    """Return the spec folder's record, or {}."""
+    return close_witness.held().get(KEY, {}).get(os.path.realpath(spec_dir), {})
+
+
+def update(spec_dir, change):
+    """Change the spec folder's record under the record's lock; change(record) edits it in place."""
+    with loop_paths.exclusive(loop_paths.home(), "the accept record"):
+        whole = close_witness.held()
+        change(whole.setdefault(KEY, {}).setdefault(os.path.realpath(spec_dir), {}))
+        person_step.write_file(close_witness.path(), whole, gate_records.ACCEPT_RECORD)
+
+
+def ask(spec_dir, role, agent, prompt, inputs, **more):
+    """Record that this Agent call was asked for; an earlier return of the role counts no longer."""
+    with open(inputs, "rb"):  # the inputs file is there
+        asked = {"agent": agent, "prompt": quick_seal.digest(prompt), "inputs": inputs,
+                 "inputs_sha256": text_sha256(inputs), **more}
+
+    def change(record):
+        record.setdefault("asked", {})[role] = asked
+        record.get("returned", {}).pop(role, None)
+
+    update(spec_dir, change)
+
+
+def theirs(asked, tool):
+    """Say whether an Agent call is the one asked for, by the agent asked, with its inputs file as written."""
+    kind = str(tool.get("subagent_type") or asked["agent"]).split(":")[-1]
+    return (asked["prompt"] == quick_seal.digest(tool.get("prompt")) and kind == asked["agent"]
+            and os.path.isfile(asked["inputs"]) and text_sha256(asked["inputs"]) == asked["inputs_sha256"])
+
+
+def verdict(text):
+    """Return APPROVE only when the report's verdict lines say that and nothing else."""
+    said = {word.upper() for word in VERDICT.findall(text or "")}
+    return said.pop() if len(said) == 1 else None
+
+
+def keep(spec_dir, role, text, transcript, background=False):
+    """Seal one return: its text, and the agent's transcript where a later report of the same agent is read."""
+    latest = run_log_reply.handed_back(transcript) or said_last(transcript) or text
+    entry = {"text": text, "transcript": transcript, "taken": run_log_reply.digest(latest),
+             "background": background, "unreadable": not (text or transcript or background)}
+
+    def change(record):
+        record.setdefault("returned", {})[role] = entry
+        asked = record.get("asked", {}).get(role, {})
+        if role == CORRECTION and verdict(text) == "APPROVE":
+            record.setdefault("approved", []).extend(seen(asked))
+
+    update(spec_dir, change)
+
+
+def seen(asked):
+    """Return the approvals of an asked correction: the files that still are what the reviewer was shown."""
+    now = hashes(asked["repo"], sorted(asked["changes"]), asked["raw"])
+    return [{"agent": asked["agent"], "file": name, "from": was, "to": new}
+            for name, (was, new) in asked["changes"].items() if now.get(name) == new]
+
+
+def hashes(repo, names, raw):
+    """Return {name: the hash a lock would hold for it now}."""
+    from check_tests_locked_git import digests
+    return digests(repo, names, raw)
+
+
+def said_last(transcript):
+    """Return the last text of a sub-agent's transcript, or ''."""
+    if not transcript:
+        return ""
+    import quick_late
+    return quick_late.said_last(transcript)
+
+
+def on_call(event, call, spec_dir):
+    """The Agent hook's part: seal the return of a call that was asked for; return the words to show, or ''."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    if event != "post":
+        return ""
+    asked = held(spec_dir).get("asked", {})
+    role = next((name for name, one in asked.items() if theirs(one, tool)), None)
+    if role is None:
+        return ""
+    transcript = run_log_reply.transcript_of(call)
+    if run_log_background.launched_in_background(call):
+        keep(spec_dir, role, "", transcript, background=True)
+        return ""
+    keep(spec_dir, role, run_log_reply.reply_of(call), transcript)
+    return "what it returned is sealed"
+
+
+def late(fields, text, transcript):
+    """A background agent that was asked for has ended: seal its report (quick_late, in the gate's hook)."""
+    import quick_late
+    spec_dir = fields["spec"]
+    record = held(spec_dir)
+    for role, asked in record.get("asked", {}).items():
+        entry = record.get("returned", {}).get(role, {})
+        if entry.get("background") and asked.get("reply", f"reply-{asked['agent']}.md") == quick_late.name_of(fields):
+            keep(spec_dir, role, text, transcript)
+
+
+def latest(spec_dir, role):
+    """Return the role's sealed return, with the report its agent gave since (a resumed agent runs no Agent hook),
+    or None. A background agent counts only once it has handed back."""
+    entry = held(spec_dir).get("returned", {}).get(role)
+    if not entry or not entry.get("transcript"):
+        return entry
+    text = run_log_reply.handed_back(entry["transcript"])
+    if not text and not entry.get("background"):
+        text = said_last(entry["transcript"])
+    if not text or run_log_reply.digest(text) == entry.get("taken"):
+        return entry
+    keep(spec_dir, role, text, entry["transcript"])
+    return held(spec_dir)["returned"][role]
+
+
+def unapproved(spec_dir, by, changes):
+    """Return the files of {name: (from, to)} no APPROVE of this agent was sealed for."""
+    entry = held(spec_dir).get("returned", {}).get(CORRECTION, {})
+    if entry.get("background"):
+        latest(spec_dir, CORRECTION)
+    have = {(one["agent"], one["file"], one["from"], one["to"]) for one in held(spec_dir).get("approved", [])}
+    agent = plain(by)
+    return [name for name, (was, new) in sorted(changes.items())
+            if not any((plain(who), name, was, new) == (agent, file, start, end) for who, file, start, end in have)]
+
+
+def plain(name):
+    """Return an agent's name without its plugin prefix, case or separators, as approver() compares it."""
+    return re.sub(r"[^a-z]", "", name.split(":")[-1].lower())

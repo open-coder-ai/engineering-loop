@@ -8,6 +8,7 @@ import unittest
 
 from helpers import SCRIPTS, RepoCase, run_script, write
 from helpers import person_only  # noqa: E402
+from seal_helpers import approve_for  # noqa: E402
 
 
 class RecordHandedOver(RepoCase):
@@ -50,7 +51,8 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.tests = self.commit("[001] T01 tests: export")
 
     def lock(self, *args):
-        """Run lock for the spec folder."""
+        """Run lock for the spec folder, after the approval of the agent the arguments name."""
+        approve_for(self, self.spec, self.repo, args)
         return run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, *args)
 
     def verify(self, *args):
@@ -172,6 +174,7 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.lock("--task", "T01", "--commit", self.tests)
         write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
         later = self.commit("[001] T02 tests: export again")
+        approve_for(self, self.spec, self.repo, ["--approved-by", "reviewer-agent"])
         code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
                                     "--commit", later, "--reason", "no negative case", "--approved-by",
                                     "reviewer-agent", env={"CLAUDECODE": "1", "AI_AGENT": "claude-code_1.0_agent"})

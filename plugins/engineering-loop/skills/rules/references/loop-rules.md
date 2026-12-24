@@ -10,8 +10,10 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    implementer, builder, orchestrator or test author. `lock` refuses `--approved-by person:<name>` while an agent
    marker is set (`CLAUDECODE=1`, a non-empty `AI_AGENT`, or `CHOCK_AGENT_COMMIT`, read as `check_backlog.py approve`
    reads them). That is a check of the environment only: a shell without the markers, or a hand edit of the lock,
-   still records the claim. That
-   record is written by whoever calls `lock`: it records a claim of approval and does not prove one. Once
+   still records the claim. An agent's
+   name counts only when the Agent hook sealed that agent's `APPROVE` of exactly this change (`agent_seal_ask.py
+   ask` prints the call); a name alone approves nothing, and in an agent app with no Agent hook only a person can
+   approve. `lock` checks this; the record it writes is not proof to anyone reading it later. Once
    a task's lock file exists, which the build skill creates for every task, a commit subject authorises nothing;
    with no lock file the older commit-subject rule applies. The local merge check accepts a locked test changed with
    a recorded reason and approver; `verify_record.py ci --merge` refuses any such change, because CI cannot trust an
