@@ -78,7 +78,7 @@ def refuses(text):
 
 
 def judge_correction(record, asked, text, run):
-    """Note what a returned correction says: an approval, a refusal that stays, or an unclear answer (`run` names it)."""
+    """Note a returned correction: an approval, a refusal that stays, or an unclear answer (`run` names it)."""
     changes = [[name, was, new] for name, (was, new) in sorted(asked.get("changes", {}).items())]
     if verdict(text) == "APPROVE":
         record.setdefault("approved", []).extend(seen(asked))
