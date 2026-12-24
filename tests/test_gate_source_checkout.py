@@ -111,6 +111,9 @@ class SourceCheckout(TrustBase):
             self.assertTrue(self.refused(command, root, other), command)
         for path in (os.path.join(client, ".git"), os.path.join(home, ".git", "HEAD")):
             self.assertTrue(self.refused_write(path, root, other), path)
+        with mock.patch.object(gate_trust, "PLUGIN_ROOT", root):
+            said = " ".join(self.refusals(f"git init {home}", other))
+        self.assertIn("make the repository in a folder of its own", said)
 
     def test_other_folders_are_as_before(self):
         home, client, root = self.installed()

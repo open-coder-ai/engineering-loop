@@ -103,9 +103,12 @@ class CloneConfig(RepoCase):
                     self.assertIsNotNone(self.ask(command, cwd), f"allowed: {command}")
 
     def allowed(self, commands):
-        """Assert each command is allowed from the repo's folder and from outside any repo."""
+        """Assert each command is allowed from the repo's folder and from a folder of its own outside any repo (not
+        "/", which holds the plugin: no repository is made there)."""
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
         for command in commands:
-            for cwd in (None, "/"):
+            for cwd in (None, outside.name):
                 with self.subTest(command=command, cwd=cwd):
                     reason = self.ask(command, cwd)
                     self.assertIsNone(reason, f"refused: {command}: {reason}")

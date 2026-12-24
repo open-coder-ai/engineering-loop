@@ -20,6 +20,8 @@ INIT_VALUES = ("-b", "--initial-branch", "--template", "--object-format", "--ref
 CLONE_VALUES = ("-b", "--branch", "-o", "--origin", "-c", "--config", "-u", "--upload-pack", "-j", "--jobs", "--depth",
                 "--reference", "--reference-if-able", "--separate-git-dir", "--template", "--filter", "--shallow-since",
                 "--shallow-exclude", "--server-option", "--bundle-uri", "--revision", "--ref-format")
+NO_REPO = ("{name} holds the engineering-loop plugin this gate runs from, or lies in it ({how}): make the repository "
+           "in a folder of its own; only a person makes one here, in their own terminal.")
 
 
 def trust():
@@ -110,7 +112,7 @@ def new_repo(word, before, after, folder):
     for name in [*named, *apart]:
         path = os.path.join(base, t.home_path(name))
         if holds(path):
-            return [t.PLUGIN_REFUSAL.format(name=os.path.realpath(path), how=f"git {word}")]
+            return [NO_REPO.format(name=os.path.realpath(path), how=f"git {word}")]
     return []
 
 
@@ -121,5 +123,5 @@ def new_git(path, how):
         if part.casefold() == ".git" and at:
             above = os.sep.join(parts[:at]) or os.sep
             if not os.path.lexists(os.sep.join(parts[:at + 1])) and trust().in_plugin(above, above=True):
-                return [trust().PLUGIN_REFUSAL.format(name=path, how=how)]
+                return [NO_REPO.format(name=path, how=how)]
     return []
