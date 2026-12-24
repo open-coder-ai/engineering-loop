@@ -6,7 +6,9 @@ import unittest
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import gate_wrappers  # noqa: E402
 import loop_gate_hook  # noqa: E402
+from gate_shell import program_name  # noqa: E402
 
 HOME_WORD = "loop settings"
 PASS = (
@@ -42,6 +44,18 @@ class AwkMatch(unittest.TestCase):
         for command in REFUSED:
             with self.subTest(command=command):
                 self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+
+class SentenceIsNoShell(unittest.TestCase):
+    def test_a_message_that_ends_in_a_shells_name_is_no_shell(self):
+        for word in ("found for /bin/bash", "$SHELL: /bin/bash", "see /bin/sh"):
+            with self.subTest(word=word):
+                self.assertIsNone(gate_wrappers.hidden(["log", "say " + word], program_name))
+
+    def test_a_shell_is_still_a_shell(self):
+        for word in ("/bin/sh", "bash", "a; /bin/sh", "cat p | /bin/sh", "/my dir/bash", "./a dir/sh"):
+            with self.subTest(word=word):
+                self.assertEqual(gate_wrappers.hidden(["x", word], program_name), ("shell", 1))
 
 
 if __name__ == "__main__":
