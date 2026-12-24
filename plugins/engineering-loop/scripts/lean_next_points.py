@@ -21,7 +21,7 @@ def choose(ctx, held):
 def asked(ctx, held):
     """Return the step that asks once more, else None: a background sentence that reads like a wish, or a limit the
     request says and the points do not; with --no-questions, stop where a file changed before the run is named."""
-    hers = lean_kept.plain(set(held["files"]) & set(lean_kept.record(ctx.spec).get("changed", {})))
+    hers = lean_kept.plain(set(held["files"]) & lean_kept.changed_still(ctx.spec, ctx.repo))
     if hers and ctx.flags.get("no_questions"):
         return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
     if asks := show.unasked(show.at(ctx, "background.asked"), held["background"]):

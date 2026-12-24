@@ -1,6 +1,8 @@
 """The loop gate's base, push and pull-request rules: which branch a change goes into, and what is checked before it."""
+import fnmatch
 import os
 import re
+import subprocess
 
 import gate_folders
 import gate_layout2
@@ -10,6 +12,8 @@ import verify_record
 from gate_base import CannotCheck, git, head_branch, names, read, secret_paths, secret_refusal, specs_paths
 from gate_gitrepo import default_names
 from gate_rules_specs import rule_final_pr2
+
+ASK_SECONDS = 10  # how long origin has to say what a branch is at
 
 
 def base_ref(repo, paths, head="HEAD", item=None):
@@ -101,7 +105,8 @@ def rule_pushed(repo, changed, head="HEAD", branch=None):
     if not changed:
         return []
     ref = "@{u}" if branch is None else f"refs/remotes/origin/{branch}"
-    upstream = git(repo, "rev-parse", "--verify", "--quiet", ref, check=False)
+    upstream = git(repo, "rev-parse", "--verify", "--quiet", ref, check=False) \
+        or asked_origin(repo, branch or head_branch(repo))
     if not upstream:
         return ["remote: the branch has no upstream. Push the branch first; a pull request holds what is pushed."]
     if upstream.strip() != git(repo, "rev-parse", head).strip():
@@ -110,6 +115,28 @@ def rule_pushed(repo, changed, head="HEAD", branch=None):
             "then check again."
         ]
     return []
+
+
+def holds_ref(repo, branch):
+    """Say whether this clone's fetch rules for origin would keep a remote-tracking ref of the branch."""
+    specs = (git(repo, "config", "--get-all", "remote.origin.fetch", check=False) or "").split()
+    sources = [spec.lstrip("+").partition(":")[0] for spec in specs if ":" in spec]
+    return any(fnmatch.fnmatchcase(f"refs/heads/{branch}", source) for source in sources)
+
+
+def asked_origin(repo, branch):
+    """Return the commit origin holds for the branch, asked of origin itself, only where the clone can never name it
+    (a single-branch clone); None when it cannot be told."""
+    if not branch or holds_ref(repo, branch) or not git(repo, "remote", "get-url", "origin", check=False):
+        return None
+    wanted = f"refs/heads/{branch}"
+    try:
+        done = loop_paths.run_in(repo, ["ls-remote", "origin", wanted], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", check=False, timeout=ASK_SECONDS)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return None
+    found = [line.split()[0] for line in done.stdout.splitlines() if line.split()[1:] == [wanted]]
+    return found[0] if done.returncode == 0 and len(found) == 1 else None
 
 
 def default_remote_ref(repo, paths, item=None):

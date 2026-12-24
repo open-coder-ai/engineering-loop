@@ -173,8 +173,8 @@ def ship(ctx):
     except lean_ship.CannotShip as why:
         return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
     said = said if next_line else show.told(ctx, said)  # the run is over
-    last = "nothing: the run is over; say the words above to the person, and claim nothing else of the work."
-    return 0, f"{said}\nNEXT: {next_line or last}"
+    over = "nothing: the run is over; say the words above to the person, and claim nothing else of the work."
+    return 0, f"{said}\nNEXT: {next_line or over}"
 
 
 def end(ctx):

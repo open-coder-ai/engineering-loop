@@ -7,16 +7,17 @@ argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-spec
 $ARGUMENTS
 
 If the request has --feature, --item or --full, or asks for the full path or to go on with such a run: read
-`${CLAUDE_SKILL_DIR}/references/full.md` and follow only it. Else read no plugin file.
+`${CLAUDE_SKILL_DIR}/references/full.md` and follow only it. Else read none.
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
-Q is `python "[plugin scripts path]/lean_step.py"` (or python3, py -3), run in the production repo with the
+Q is `python "[plugin scripts path]/lean_step.py"` (or python3, py -3), run in the repo with the
 Bash tool (Windows: Git Bash, not PowerShell). Q next [name] starts or resumes a run; [name]: two or three words of the request, with hyphens.
-New or changed wish: Q next [name] --wish. "Forget it": Q drop [name].
+The person changes or adds a wish: run Q next [name] --wish before anything is built.
+"Forget it": Q drop [name].
 For issue #n run Q next issue-n --issue n; don't read the issue yourself. Add only the person's flags. For --specs first
 run loop_paths.py set --specs [folder].
 Do what each step says under DO, then run its NEXT line. Ask for no approval in between.
-Exit 1: refused; the text says why. 2: could not check; that is never a pass.
+Exit 1: refused; the text says why. 2: could not check, never a pass.
 If a hook refuses a helper or a command, stop: don't reword it, split it, or try another way.
 Tell the person the step and the hook's words.
 

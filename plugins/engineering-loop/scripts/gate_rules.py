@@ -22,9 +22,9 @@ from gate_rules_refs import (  # noqa: F401
     default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge, rule_base_change, project_branch,
     rule_final_pr,
 )
+from gate_lean_taken import rule_taken_names, taken_by
 from gate_rules_lean import (
-    lean_run, rule_lean_commit, rule_lean_limit, rule_lean_mixed, rule_lean_pr, rule_lean_push, rule_taken_names,
-    taken_by,
+    lean_run, rule_lean_commit, rule_lean_limit, rule_lean_mixed, rule_lean_pr, rule_lean_push,
 )
 from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 

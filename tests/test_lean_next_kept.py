@@ -176,6 +176,7 @@ class Begun(Kept):
 
     def test_a_secret_named_file_is_never_taken(self):
         self.theirs()
+        self.git("add", "-A")
         out = self.step(self.first())
         self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files="slug.py, .env.local, ./my-notes.txt"))
         out = self.step(next_line(out))

@@ -92,9 +92,10 @@ def row(level, name, line, given, says, repo):
 def capped(found):
     """Return the rows, the blocking ones first, with one NOTE for what is over the most shown."""
     found.sort(key=lambda one: one["level"] != "BLOCK")
-    if len(found) > MOST_ROWS:
-        more = len(found) - MOST_ROWS
-        found[MOST_ROWS:] = [note(f"{more} more rows of the reader are not shown")]
+    most = max(MOST_ROWS, sum(one["level"] == "BLOCK" for one in found))  # no blocking row is ever left out
+    if len(found) > most:
+        more = len(found) - most
+        found[most:] = [note(f"{more} more rows of the reader are not shown")]
     return found
 
 
@@ -103,9 +104,42 @@ def note(says):
     return {"level": "NOTE", "file": "", "line": 0, "says": says, "input": ""}
 
 
+def unmarked(line):
+    """Return the line with the mark-up a chat puts around its first two cells taken off."""
+    parts = line.split("|")
+    return " | ".join([*(part.strip(" *_`") for part in parts[:2]), *parts[2:]]) if len(parts) > 1 else line
+
+
+def meant_to_block(line):
+    """Say whether a line that is not in the form is a blocking row all the same (BLOCK in capitals, then cells or
+    a colon); a sentence about blocking rows, or "BLOCK: none", is not."""
+    found = re.match(r"(?:ROW\b[\W_]*)?BLOCK(?:ING|ED)?\b[\s*_`\]]*(.*)$", re.sub(r"^[\W_]+", "", line))
+    if not found:
+        return False
+    rest = found.group(1)
+    return "|" in line or rest[:1] in (":", "-", "–", "—") and not re.match(r"(?i)\W*(none|nothing|no\b|0\b)", rest)
+
+
+def kept_open(line):
+    """Return the open row of a blocking line that cannot be read, shown as it came."""
+    return {"level": "BLOCK", "file": "", "line": 0, "input": "",
+            "says": clean(f"a blocking row that could not be read: {line}")}
+
+
 def rows_in(lines, repo):
-    """Return the rows of a reply's lines; the form's own example line is not one."""
-    return [row(*cells(line), repo) for line in lines if FORM.match(line) and "<file>" not in line]
+    """Return the rows of a reply's lines; the form's own example line is not one, and no blocking row is dropped."""
+    found = []
+    for line in lines:
+        bare = unmarked(line)
+        if FORM.match(bare):
+            level, name, *rest = cells(bare)
+            if (level, name) == ("BLOCK OR NOTE", "<file>"):
+                continue
+            odd = level != "BLOCK" and level.startswith("BLOCK")
+            found.append(kept_open(line) if odd else row(level, name, *rest, repo))
+        elif meant_to_block(line):
+            found.append(kept_open(line))
+    return found
 
 
 def line_of(repo, test):
@@ -124,7 +158,7 @@ def answers(lines, tests, repo):
     said = {}
     for line in lines:
         answer = TEST.match(line)
-        if answer and "<test>" not in line:
+        if answer and answer.group(2).strip() != "<test>":
             name = answer.group(2).strip().strip("`")
             if said.get(name, ("", ""))[0] != "UNASKED":
                 said[name] = (answer.group(1).upper(), clean(answer.group(3) or ""))
