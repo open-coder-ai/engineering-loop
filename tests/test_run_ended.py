@@ -1,6 +1,7 @@
 """A git that runs out of time is really ended. On Windows `subprocess.run` ends the first process only and then waits
 for the pipe the one it started holds. On Linux a stand-in takes the Job Object's place, so what is proven here is what
 the runner does with a job; how Windows itself answers is proven by the last class, which runs only there."""
+import io
 import os
 import signal
 import subprocess
@@ -32,13 +33,13 @@ LEAVE = ("import subprocess, sys\n"
 
 
 def alive(pid):
-    """Say whether a process still runs (a zombie does not)."""
+    """Say whether a process still runs (a zombie or a dead one does not)."""
     if os.name == "nt":
         import loop_paths_wincalls  # noqa: PLC0415
         return loop_paths_wincalls.alive_windows(pid)
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
-            return handle.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+            return handle.read().rsplit(b")", 1)[1].split()[0] not in (b"Z", b"X", b"x")
     except (FileNotFoundError, ProcessLookupError):  # ProcessLookupError: it ended between the open and the read
         if os.path.isdir("/proc/self"):
             return False
@@ -98,9 +99,28 @@ class Base(unittest.TestCase):
         """Wait for the second process to end, and fail with what it is doing when it does not."""
         pid = second(self.record)
         until = time.monotonic() + GONE
-        while alive(pid) and time.monotonic() < until:
+        running = alive(pid)
+        while running and time.monotonic() < until:
             time.sleep(0.05)
-        self.assertFalse(alive(pid), f"process {pid} still runs after {GONE} s: {state_of(pid)}")
+            running = alive(pid)
+        self.assertFalse(running, f"process {pid} still runs after {GONE} s: {state_of(pid)}")
+
+
+@unittest.skipIf(os.name == "nt", "a made /proc state line; Windows has none")
+class MadeStates(Base):
+    def test_a_dead_or_zombie_state_is_an_end_and_the_others_are_not(self):
+        for state, running in ((b"Z", False), (b"X", False), (b"x", False), (b"R", True), (b"S", True)):
+            line = b"4242 (a) name) " + state + b" 1 1\n"
+            made = mock.patch("builtins.open", lambda *a, line=line, **k: io.BytesIO(line))
+            with self.subTest(state=state), made:
+                self.assertIs(alive(4242), running)
+
+    def test_assert_gone_judges_by_the_answer_that_ended_the_wait(self):
+        with open(self.record, "w", encoding="ascii") as handle:
+            handle.write("4242")
+        with mock.patch(f"{__name__}.alive", side_effect=[False, True]):
+            self.assert_gone()
+        os.remove(self.record)  # made up: the cleanup must not signal it
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in is for where there is no Job Object")
