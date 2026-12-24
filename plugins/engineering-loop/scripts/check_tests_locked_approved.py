@@ -59,7 +59,8 @@ def unsealed_change(args, changes):
     ask = interpreter.script_command(os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_seal_ask.py"),
                                      "ask")
     print(f"tests locked: REFUSED (no {args.approved_by} returned APPROVE for this change of: {', '.join(missing)}). "
-          "A name approves nothing. Print the Agent call, start it in the foreground, then lock again:\n"
+          f"A name approves nothing.{agent_seal.not_approved(args.spec_dir)} Print the Agent call, start it in the "
+          "foreground, then lock again:\n"
           f"{ask} [spec folder] --task {args.task} --repo [repo] [files]\n"
           "Or a person reads the change and runs lock with --approved-by person:[name] in their own terminal.")
     return 1

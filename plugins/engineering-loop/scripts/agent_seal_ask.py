@@ -40,7 +40,8 @@ def ask(spec_dir, task, repo, files, agent="reviewer-agent", model="[the review 
         "Approve or refuse a change of locked tests. This is not a findings review.",
         f"Production repo: {repo}", f"Spec folder: {spec_dir}", f"Run it yourself: {diff}, and read new files.",
         "Is each change right, and is no check weakened or removed?",
-        "Your first line is one word, APPROVE or REFUSE; then why. When in doubt, REFUSE."]) + "\n")
+        "Your first line is one word, APPROVE or REFUSE, with no condition on it; the reason goes on the lines "
+        "below. When in doubt, REFUSE."]) + "\n")
     spec_word = spec_dir.replace("\\", "/")
     spec_word = f'"{spec_word}"' if " " in spec_word else spec_word
     prompt = (f"RUN-LOG: spec={spec_word} stage=build agent={agent} task={task}\n"

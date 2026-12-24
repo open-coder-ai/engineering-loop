@@ -9,6 +9,7 @@ from helpers import SCRIPTS, bashed, write
 from quick_walk import TEST_FILE, Walk, read
 
 sys.path.insert(0, SCRIPTS)
+import agent_identity  # noqa: E402
 import check_backlog  # noqa: E402
 import check_tests_locked  # noqa: E402
 
@@ -73,6 +74,24 @@ class Correction(Walk):
             with self.subTest(reply=reply):
                 self.asked(reply)
                 self.refused(spec)
+
+    def test_only_a_first_line_with_no_condition_approves(self):
+        spec = self.changed(WEAKER)
+        for reply in ("REFUSED: no check is left.\n\nAPPROVE, once it is back.\n", "APPROVE: once it is back.\n",
+                      "I read it.\n\nAPPROVE\n", "APPROVE?\nNo.\n"):
+            with self.subTest(reply=reply):
+                self.asked(reply)
+                self.assertIn("its first line was not APPROVE", self.refused(spec))
+
+    def test_only_the_plugins_own_agent_approves(self):
+        spec = self.changed(WEAKER)
+        for kind, folder in (("other-plugin:reviewer-agent", None), ("general-purpose", None),
+                             ("reviewer-agent", ".claude/agents")):
+            with self.subTest(kind):
+                if folder:
+                    write(self.repo, f"{folder}/reviewer-agent.md", "---\nname: reviewer-agent\n---\n")
+                self.assertFalse(agent_identity.ours(kind, "reviewer-agent", self.repo))
+        self.assertTrue(agent_identity.ours("engineering-loop:reviewer-agent", "reviewer-agent", self.repo))
 
     def test_an_approval_is_of_the_change_that_was_shown_and_no_other(self):
         spec = self.changed(MORE)

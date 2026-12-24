@@ -57,7 +57,7 @@ def awaited(call, spec_dir, agent):
     record = quick_seal.held(spec_dir)
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     if record.get("sealed") or record.get("armed") != str(call.get("tool_use_id") or "") \
-            or not quick_seal.theirs(record, tool):
+            or not quick_seal.theirs(record, tool, call.get("cwd")):
         return False
     quick_seal.note(spec_dir, awaiting=agent, armed=None, launch=str(call.get("tool_use_id") or ""))
     return True

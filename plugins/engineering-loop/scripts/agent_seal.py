@@ -8,6 +8,7 @@ import json
 import os
 import re
 
+import agent_identity
 import close_witness
 import gate_records
 import loop_paths
@@ -20,6 +21,8 @@ from verify_record_base import text_sha256
 KEY = "agent_seals"  # a key of the record in the loop's home
 CORRECTION, CRITIC = "correction", "critic"
 VERDICT = re.compile(r"(?mi)^[ \t>*_#-]*(?:verdict:[ \t]*)?(APPROVE|REFUSE)[*_]*(?=[ \t]*(?:$|[.:,;(—-]))")
+APPROVED = re.compile(r"(?i)approve(?:\s*[.:\-—–].*)?")
+CONDITION = re.compile(r"(?i)\b(?:once|if|when|after|provided|unless|only|but)\b")
 
 
 def held(spec_dir):
@@ -48,17 +51,21 @@ def ask(spec_dir, role, agent, prompt, inputs, **more):
     update(spec_dir, change)
 
 
-def theirs(asked, tool):
-    """Say whether an Agent call is the one asked for, by the agent asked, with its inputs file as written."""
-    kind = str(tool.get("subagent_type") or asked["agent"]).split(":")[-1]
-    return (asked["prompt"] == quick_seal.digest(tool.get("prompt")) and kind == asked["agent"]
+def theirs(asked, tool, folder):
+    """Say whether an Agent call is the one asked for, by the plugin's own agent, with its inputs file as written."""
+    return (asked["prompt"] == quick_seal.digest(tool.get("prompt"))
+            and agent_identity.ours(tool.get("subagent_type"), asked["agent"], folder)
             and os.path.isfile(asked["inputs"]) and text_sha256(asked["inputs"]) == asked["inputs_sha256"])
 
 
 def verdict(text):
-    """Return APPROVE only when the report's verdict lines say that and nothing else."""
-    said = {word.upper() for word in VERDICT.findall(text or "")}
-    return said.pop() if len(said) == 1 else None
+    """Return APPROVE only when the first line says it, with no condition, and no later line is a REFUSE verdict."""
+    first = next((line for line in (text or "").splitlines() if line.strip()), "")
+    first = re.sub(r"^verdict\s*:\s*", "", re.sub(r"[*_`]", "", first).strip().lstrip("# -"), flags=re.I)
+    said = APPROVED.fullmatch(first.strip())
+    if not said or CONDITION.search(first) or "REFUSE" in {word.upper() for word in VERDICT.findall(text)}:
+        return None
+    return "APPROVE"
 
 
 def keep(spec_dir, role, text, transcript, background=False):
@@ -131,7 +138,7 @@ def on_call(event, call, spec_dir):
     if event != "post":
         return ""
     asked = held(spec_dir).get("asked", {})
-    role = next((name for name, one in asked.items() if theirs(one, tool)), None)
+    role = next((name for name, one in asked.items() if theirs(one, tool, call.get("cwd"))), None)
     if role is None:
         return ""
     transcript = run_log_reply.transcript_of(call)
@@ -177,6 +184,14 @@ def unapproved(spec_dir, by, changes):
     agent = plain(by)
     return [name for name, (was, new) in sorted(changes.items())
             if not any((plain(who), name, was, new) == (agent, file, start, end) for who, file, start, end in have)]
+
+
+def not_approved(spec_dir):
+    """Return words for a correction whose agent returned, but not an approval; else ''."""
+    entry = held(spec_dir).get("returned", {}).get(CORRECTION, {})
+    if not entry.get("text") or verdict(entry["text"]):
+        return ""
+    return " The agent returned, but its first line was not APPROVE: ask it once more."
 
 
 def plain(name):
