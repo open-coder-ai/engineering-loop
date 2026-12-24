@@ -76,6 +76,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Some cases run a sample project's own tests with a real pytest: exact versions, each file by its checksum.
+      - name: Install pytest for the sample projects
+        run: >-
+          sudo python3 -m pip install --break-system-packages --require-hashes
+          -r tools/ci-requirements.txt
       - name: Unit tests for the check scripts, one shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -141,6 +146,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Install pytest for the sample projects
+        run: python -m pip install --require-hashes -r tools/ci-requirements.txt
       - name: Unit tests for the check scripts, one shard
         env:
           SHARD: ${{ matrix.shard }}
