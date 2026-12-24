@@ -49,7 +49,7 @@ class Starts(Judged):
         self.allowed_within("git status", 4)
 
     def test_a_commit_of_named_files(self):
-        self.allowed_within(COMMIT, 24)
+        self.allowed_within(COMMIT, 23)
 
 
 class FirstLook(RepoCase):
@@ -123,6 +123,17 @@ class Refusals(Judged):
         self.git("config", "core.hooksPath", "elsewhere")
         for command in ("ls", "git status"):
             self.assertIn("core.hookspath", self.judge(command)[0], command)
+
+
+class SecretNames(Judged):
+    """The commit's two listings of untracked files are one at the top, and two in a folder below it."""
+
+    def test_an_untracked_secret_named_by_the_commit_is_refused(self):
+        write(self.repo, "sub/.env", "A=1\n")
+        below = os.path.join(self.repo, "sub")
+        for cwd, path in ((self.repo, "sub/.env"), (below, ".env")):
+            said, _ = self.judge(f"git add {path} && git commit -m x -- {path}", cwd)
+            self.assertIn("secret files: sub/.env", said, cwd)
 
 
 class Transports(unittest.TestCase):

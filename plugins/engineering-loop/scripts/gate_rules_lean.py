@@ -4,6 +4,7 @@ import re
 
 import lean_points
 import lean_record
+import loop_paths
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, EXPANSION, CannotCheck, git, names, secret_paths, secret_refusal,
 )
@@ -143,7 +144,8 @@ def taken_by(repo, only):
 
 def rule_taken_names(repo, taken):
     """Refuse a secret-named file among those a commit of named paths adds; others staged are not its own."""
-    added = set(names(git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")))
+    full = () if loop_paths.production_root(repo) == os.path.realpath(repo) else ("--full-name",)  # at the top: same
+    added = set(names(git(repo, "ls-files", "--others", "--exclude-standard", *full, "-z")))  # words, asked once
     for cached in ((), ("--cached",)):
         added.update(names(git(repo, "diff", *cached, "--name-only", "--diff-filter=AR", "-M", "-z", "HEAD")))
     return secret_refusal(secret_paths(sorted(added & set(taken))), "would be added by this commit")
