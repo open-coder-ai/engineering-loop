@@ -1,6 +1,8 @@
 {
   "open": "<!-- checked result __ID__ -->",
   "close": "<!-- end of checked result __ID__ -->",
+  "left_one": "Not part of the change: __NAMES__ (its name says it holds a secret).",
+  "left_many": "Not part of the change: __NAMES__ (each name says it holds a secret).",
   "all": "All __N__ points done and shown",
   "one": "The one point is done and shown",
   "some": "__DONE__ of __N__ done and shown",
@@ -83,5 +85,8 @@
   "broke_one": "1 old test broke",
   "broke_many": "__N__ old tests broke",
   "say_missing": "The run ended with something open and your last message does not name it: __WHAT__.\nTell the person this, whole and as it is:\n__WORDS__",
-  "cannot_gh": "Could not check: __WHY__. Nothing was changed."
+  "cannot_gh": "Could not check: __WHY__. Nothing was changed.",
+  "point_changed_during": "__ID__ changed during the run; before: __BEFORE__",
+  "point_added_during": "__ID__ was added during the run.",
+  "point_dropped_during": "Taken out during the run (was __ID__): __BEFORE__"
 }

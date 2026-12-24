@@ -1,6 +1,6 @@
 ---
 name: plan-reviewer-agent
-description: For loop skills only.
+description: Loop only.
 tools: Read, Grep, Glob, Write
 model: inherit
 ---

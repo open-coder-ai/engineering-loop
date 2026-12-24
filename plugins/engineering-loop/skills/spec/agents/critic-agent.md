@@ -1,6 +1,6 @@
 ---
 name: critic-agent
-description: For loop skills only.
+description: Loop only.
 tools: Read, Grep, Glob
 model: inherit
 ---

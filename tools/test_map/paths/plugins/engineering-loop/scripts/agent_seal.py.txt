@@ -1,4 +1,5 @@
 test_figure
 test_lean_reader
+test_lean_reader_kept
 test_new_dependencies_moves
 test_skill_commands

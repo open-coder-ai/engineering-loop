@@ -14,4 +14,4 @@ You build what a person asked for. Your prompt names a file. Read it first and d
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
   and run it in the same command.
 
-Reply in a few lines: what is done, what is not, and why.
+Reply with these words and no others: Done, see shown.md. What is not done stands in that file.

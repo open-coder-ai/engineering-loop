@@ -1,6 +1,6 @@
 ---
 name: verifier-agent
-description: For loop skills only.
+description: Loop only.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

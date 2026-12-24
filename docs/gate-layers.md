@@ -183,6 +183,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
+  (the one file of the loop's home that a lean run does not watch while its tests run: it holds counts and gives no
+  permission; a test that writes the run's record is still told)
   (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
   keeps it 10 seconds or a quarter of the hook's time is spent; a lock whose process, named in it, no longer exists
   is taken over at once on POSIX, and a lock that is a folder or a link is never waited for: the call is not counted
@@ -250,7 +252,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
-- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `loop_features.py ship`,
+- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
