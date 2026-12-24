@@ -66,17 +66,29 @@ class Check(LeanWalk):
                 return out
         self.fail(out)
 
+    def reported(self, run):
+        """Wait until the check has said what it did: it does so in its own time, not within a call's wait."""
+        until = time.monotonic() + 60
+        while not os.path.exists(os.path.join(run, "check.said")):
+            self.assertLess(time.monotonic(), until, "the check never said anything")
+            time.sleep(0.05)
+
     def test_a_slow_suite_is_waited_for_and_never_checked_twice(self):
-        line, _ = self.built()
+        line, run = self.built()
         self.short()
         self.setting("facts-sleep", 6)
+        self.setting("facts-quiet", 1)
         began = time.monotonic()
         out = self.step(line)
         self.assertLess(time.monotonic() - began, 5, "the call must not stay with the check")
         self.assertIn("Still checking", out)
-        self.assertIn("the named tests ran", out)
+        self.assertNotIn("the named tests ran", out)  # a call that returns before the check has said anything
         self.assertEqual(next_line(out), line)
-        self.assertIn("Still checking", self.step(line))
+        self.setting("facts-quiet", 0)
+        self.reported(run)
+        out = self.step(line)
+        self.assertIn("Still checking", out)
+        self.assertIn("the named tests ran", out)
         self.assertIn("not committed yet", self.until_over(line))
         self.assertEqual(self.taken(), 1)
 
