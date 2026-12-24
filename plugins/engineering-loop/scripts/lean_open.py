@@ -66,12 +66,6 @@ def feature_of(repo):
     return on.group(1) if on else None
 
 
-def setting(path, label):
-    """Return the value of a `- label:` line of the settings file, or ''."""
-    text = read_text(path) if os.path.isfile(path) else ""
-    return (check_settings.line_of(text, label) or "").strip("`")
-
-
 def reserve(repo, name):
     """Return the feature's spec folder, reserving it in the single split when it has none."""
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
@@ -233,7 +227,8 @@ def ensure_request(ctx):
 
 def default_branch(settings):
     """Return the default branch the settings file names, else main."""
-    return setting(settings, "Default branch").strip("[]") or "main"
+    text = read_text(settings) if os.path.isfile(settings) else ""
+    return (check_settings.line_of(text, "Default branch") or "").strip("`[]") or "main"
 
 
 def load(repo="."):

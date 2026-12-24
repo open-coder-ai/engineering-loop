@@ -1,5 +1,6 @@
 """The printed steps of a lean run: a text of lean_steps/ with its tokens filled, the DO lines and one NEXT line."""
 import hashlib
+import json
 import os
 
 import interpreter
@@ -85,6 +86,19 @@ def fix(ctx, rows, what, choice, tries):
 def reader(ctx, asked, note=""):
     """Return the step that has one reader read the change, from the order kept when it was made."""
     return step("reader", again_line(ctx), note=note, why=asked["why"], order=ordered(asked["order"]))
+
+
+def repair(ctx):
+    """Return the mark of a repair made after the end was reached: {"sent", "pending"}, else {}."""
+    try:
+        return json.loads(read(at(ctx, "repair.json")) or "{}")
+    except ValueError:
+        return {}
+
+
+def blocking_rows(rows):
+    """Return the rows of a reader that block."""
+    return [row for row in rows if row["level"] == "BLOCK"]
 
 
 def said_by(row):

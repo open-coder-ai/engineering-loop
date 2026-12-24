@@ -3,7 +3,6 @@ import gate_judge_lean
 import gate_folders
 import gate_ghleaks
 import gate_layout2
-import gate_pr_text
 import loop_paths
 import os
 import re
@@ -18,8 +17,8 @@ from gate_gitrefs import named_branches
 from gate_ghwrites import api_refusal, issue_refusal, pr_refusal
 from gate_rules import rule_default_merge
 from gate_judge_gh_names import (
-    REVIEW_ENDPOINT, MERGE_ENDPOINT, PULL_ENDPOINT, PULL_CREATE, PULL_EDIT, GRAPHQL_UPDATE, GRAPHQL_MERGE,
-    GRAPHQL_REF, GRAPHQL_REF_ANY, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CHECKS_ENDPOINT, GRAPHQL_CHECKS,
+    MERGE_ENDPOINT, PULL_ENDPOINT, PULL_CREATE, PULL_EDIT, GRAPHQL_UPDATE, GRAPHQL_MERGE, GRAPHQL_REF,
+    GRAPHQL_REF_ANY, CHECKS_ENDPOINT, GRAPHQL_CHECKS, WRITE_ENDPOINTS,
 )
 
 
@@ -126,8 +125,7 @@ class JudgeGhRules:
                 return [APPROVE_REFUSAL]
             refused = pr_refusal(kind, after[at + 1:]) if judged_here else []
             if kind in ("create", "edit") and judged_here:
-                refused = refused + gate_pr_text.findings(after[at + 1:], cwd, self.source or text) \
-                    + gate_judge_lean.body_findings(folder, kind, after[at + 1:], cwd, self.source or text)
+                refused += gate_judge_lean.text_findings(folder, kind, after[at + 1:], cwd, self.source or text)
             if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)
@@ -190,9 +188,7 @@ class JudgeGhRules:
                 return gate_judge_lean.api_findings(folder, after, blob)
             refused = (api_refusal(after, graph, blob) if judged_here else []) or (
                 self.graphql_writes(after, folder, text, cwd, repo) if graph and judged_here else [])
-            endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
-                         REVIEW_ENDPOINT)
-            judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints
+            judged = graph or written and any(pattern.search(api_path(token)) for pattern in WRITE_ENDPOINTS
                                               for token in after)
             if self.unseen_files and judged and self.guarded(folder):
                 return [f"{UNREADABLE} (gh api reads {self.unseen_files[0]}, which the gate cannot read now: stdin, "
