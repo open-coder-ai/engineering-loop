@@ -15,7 +15,7 @@ import lean_open
 import loop_paths
 import suite_clone
 from gate_base import git, secret_paths
-from lean_runs import DROPPED, FROM, dropped, pull_of, run_name, status_paths
+from lean_runs import DROPPED, came, dropped, forget, pull_of, run_name, status_paths
 from loop_md import clean_text, read_text, stop
 
 UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
@@ -36,7 +36,7 @@ def split_files(repo, spec):
         for line in re.findall(r"(?mi)^Also:(.*)$", read_text(shown)):
             owned |= {one.strip(" `").replace("\\", "/").removeprefix("./") for one in line.split(",")} - {""}
     changed = status_paths(repo)
-    theirs = set((lean_kept.held(FROM, os.path.realpath(spec)) or {}).get("changed", [])) | lean_kept.names(spec)
+    theirs = set(came(spec).get("changed", [])) | lean_kept.names(spec)
     theirs |= set(secret_paths(sorted(changed)))
     mine = [name for name in changed if covered(name, owned) and name not in theirs]
     return mine, [name for name in changed if name not in mine]
@@ -140,7 +140,7 @@ def stands_in_the_way(repo, spec, branch, on):
 def go_back(repo, spec, default):
     """Check out the branch the person came from; return the line that says where the checkout is."""
     branch = f"loop/{run_name(spec)}"
-    target = (lean_kept.held(FROM, os.path.realpath(spec)) or {}).get("branch")
+    target = came(spec).get("branch")
     for name in (target, default):
         switch = ["git", "-C", repo, "checkout", "-q", name]
         if name and name != branch and lean_open.process(switch, repo).returncode == 0:
@@ -188,5 +188,6 @@ def drop(repo, name):
                      if answered else f"gh did not answer: if {pull} is still open, it is not closed.")
     if on == branch:
         lines.append(go_back(repo, spec, lean_open.default_branch(paths["settings"])))
+    forget(spec)
     said = "\n".join(lines)
     return 0, f"{said}\nDO: tell the person these lines.\nNEXT: nothing: the run is over."

@@ -1,4 +1,7 @@
 """Which lean runs a project has: the list of open ones, the run that was dropped, and the same words asked again."""
+import contextlib
+import hashlib
+import json
 import os
 import re
 from types import SimpleNamespace
@@ -9,7 +12,7 @@ import lean_open
 import lean_points
 import loop_paths
 from gate_base import git
-from loop_md import clean_text, read_text
+from loop_md import clean_text, read_text, stop, write_atomic
 
 DROPPED, FROM = "lean_dropped", "lean_from"  # keys of the record in the loop's home
 
@@ -32,12 +35,42 @@ def status_paths(repo):
     return [entry[3:] for entry in out.split("\0") if entry]
 
 
+def from_file(spec):
+    """Return the run's own file in the loop's home: under a name the guard refuses every write to."""
+    tag = hashlib.sha256(os.path.realpath(spec).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(loop_paths.home(), "project-run", f"lean-from-{tag}.state.json")
+
+
 def came_from(spec, repo):
-    """Keep, once, where the person stood when the run opened and which files were changed then."""
+    """Keep, once, where the person stood when the run opened and which files were changed then: the names in the
+    run's own file, its hash alone in the record."""
     real = os.path.realpath(spec)
-    if not lean_kept.held(FROM, real):
-        on = lean_open.branch_of(repo)
-        lean_kept.keep(FROM, real, {"branch": None if on == "HEAD" else on, "changed": status_paths(repo)})
+    if lean_kept.held(FROM, real):
+        return
+    on = lean_open.branch_of(repo)
+    data = json.dumps({"branch": None if on == "HEAD" else on, "changed": status_paths(repo)})
+    os.makedirs(os.path.dirname(from_file(spec)), exist_ok=True)
+    write_atomic(from_file(spec), data)
+    lean_kept.keep(FROM, real, hashlib.sha256(data.encode("utf-8")).hexdigest())
+
+
+def came(spec):
+    """Return {branch, changed} as kept at the run's open, else {}."""
+    wanted = lean_kept.held(FROM, os.path.realpath(spec))
+    if not wanted:
+        return {}
+    data = read_text(from_file(spec)) if os.path.isfile(from_file(spec)) else ""
+    if hashlib.sha256(data.encode("utf-8")).hexdigest() != wanted:
+        stop(f"{from_file(spec)} is not the file written when the run opened; a person looks at it and removes it")
+    return json.loads(data)
+
+
+def forget(spec):
+    """Remove what was kept of the run's opening, once the run is dropped."""
+    lean_kept.keep(FROM, os.path.realpath(spec), None)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(from_file(spec))
+    lean_kept.forget(spec)
 
 
 def run_name(spec):

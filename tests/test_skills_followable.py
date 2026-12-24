@@ -22,6 +22,12 @@ def flat(stage):
         return " ".join(handle.read().split())
 
 
+def full_path():
+    """Return run's full-path text with its white space folded."""
+    with open(os.path.join(SKILLS, "run", "references", "full.md"), encoding="utf-8") as handle:
+        return " ".join(handle.read().split())
+
+
 def lead_step(name):
     """Return one of the project lead's references with its white space folded."""
     with open(os.path.join(SKILLS, "project-lead", "references", name), encoding="utf-8") as handle:
@@ -118,7 +124,7 @@ class Settings(unittest.TestCase):
     """Step 0 and setup name the settings check."""
 
     def test_run_checks_the_settings_at_step_0_for_a_standalone_run_and_setup_checks_what_it_wrote(self):
-        run = flat("run")
+        run = full_path()
         with open(os.path.join(PLUGIN, "skills", "setup", "references", "settings.md"), encoding="utf-8") as handle:
             setup = " ".join(handle.read().split())
         self.assertIn("check_settings.py\" check` before anything is written", run)
@@ -129,7 +135,7 @@ class Settings(unittest.TestCase):
     def test_the_check_is_for_a_standalone_run_so_an_item_session_gets_no_rule_for_it(self):
         _, rules = Lead.settings_of(self, False)
         self.assertFalse(any("check_settings.py" in rule for rule in rules))
-        self.assertIn("not with `--feature` or `--item`", flat("run"))
+        self.assertIn("not with `--feature` or `--item`", full_path())
 
 
 class Permissions(unittest.TestCase):

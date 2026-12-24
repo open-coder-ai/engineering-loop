@@ -2,6 +2,7 @@
 name: build
 description: Build or resume a plan's tasks, tests first.
 argument-hint: "[feature]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: build
@@ -31,11 +32,11 @@ a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`
 to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Every one is recorded with
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
 ## Start
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md`, `run-log-build.md` and `findings-format.md` from its folder.
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and `models.md`, `check-packs.md`, `run-log.md`, `run-log-build.md` and `findings-format.md` from its folder.
 Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 

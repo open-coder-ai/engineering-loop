@@ -1,9 +1,15 @@
 """`drop`, the list of open runs, and the same words under another name."""
+import json
 import os
+import sys
 import unittest
+from unittest import mock
 
-from helpers import write
+from helpers import SCRIPTS, write
 from lean_walk import CODE, POINTS, REQUEST, LeanWalk, commands, named, next_line
+
+sys.path.insert(0, SCRIPTS)
+import close_witness  # noqa: E402
 
 AT_HEAD = "def slugify(text):\n    return text\n"
 OTHER = "Make slugify drop every digit."
@@ -104,6 +110,16 @@ class Dropping(LeanWalk):
         self.assertIn("was dropped", self.shell(self.first(), code=1))
         self.assertEqual(self.on(), "main")
         self.assertIn("no run named nothing-here", self.shell(self.command("drop", "nothing-here"), code=1))
+
+    def test_the_record_holds_no_file_name_and_the_opening_is_forgotten_at_the_drop(self):
+        write(self.repo, "my-notes.txt", "theirs\n")
+        self.to_build()
+        record = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run")
+        self.assertTrue([name for name in os.listdir(record) if name.startswith("lean-from-")])
+        with mock.patch.dict(os.environ, self.env):
+            self.assertNotIn("my-notes", json.dumps(close_witness.held()))
+        self.shell(self.command("drop", "slug"))
+        self.assertFalse([name for name in os.listdir(record) if name.startswith(("lean-from-", "lean-open-"))])
 
     def test_an_open_pull_request_is_not_closed_and_the_person_is_told(self):
         out = self.to_build()

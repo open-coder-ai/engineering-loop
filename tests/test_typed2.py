@@ -100,7 +100,7 @@ class TheScan(unittest.TestCase):
                 self.assertEqual(found, [], name)
 
     def test_a_run_records_its_models_with_run_models_not_on_the_settings_line(self):
-        text = text_of("run/SKILL.md")
+        text = text_of("run/references/full.md")
         self.assertNotRegex(text, r"record the answers on the settings file's \"Models\" line")
         self.assertIn("record the answers with `run_models.py record`", text)
 
@@ -128,7 +128,7 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
         self.assertIn("approved by a person's Allow at the app's permission prompt (`check_backlog.py approve`)", text)
 
     def test_run_runs_the_preflight_check_itself_as_project_lead_does(self):
-        text = text_of("run/SKILL.md")
+        text = text_of("run/references/full.md")
         self.assertNotRegex(text, r"a person runs `[^`]*preflight\.py")
         self.assertRegex(text, r"Project mode: run `[^`]*preflight\.py\" check \[project folder\]` yourself")
         self.assertRegex(text_of("project-lead/references/start.md"),

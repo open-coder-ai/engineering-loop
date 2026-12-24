@@ -107,11 +107,11 @@ def barred(spec_dir, changes):
             if (name, was, new) in refused or unclear.count((name, was, new)) >= 2]
 
 
-def keep(spec_dir, role, text, transcript, background=False):
+def keep(spec_dir, role, text, transcript, background=False, **launched):
     """Seal one return: its text, and the agent's transcript where a later report of the same agent is read."""
     latest = run_log_reply.handed_back(transcript) or said_last(transcript) or text
     entry = {"text": text, "transcript": transcript, "taken": run_log_reply.digest(latest),
-             "background": background, "unreadable": not (text or transcript or background)}
+             "background": background, "unreadable": not (text or transcript or background), **launched}
 
     if role == CRITIC:
         import check_coverage_quick
@@ -185,7 +185,8 @@ def on_call(event, call, spec_dir):
         return ""
     transcript = run_log_reply.transcript_of(call)
     if run_log_background.launched_in_background(call):
-        keep(spec_dir, role, "", transcript, background=True)
+        keep(spec_dir, role, "", transcript, background=True,  # where a later message to it would show
+             session=call.get("transcript_path"), launch=str(call.get("tool_use_id") or ""))
         return ""
     keep(spec_dir, role, run_log_reply.reply_of(call), transcript)
     return "what it returned is sealed"
