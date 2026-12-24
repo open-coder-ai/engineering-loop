@@ -80,6 +80,7 @@
         "run_in_checkout",
         "run_in_worktree",
         "scrub_content",
+        "select_attacks",
         "select_checks",
         "verify_checkout",
         "verify_record"

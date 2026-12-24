@@ -1,0 +1,4 @@
+test_attack_cards
+test_figure
+test_select_attacks
+test_skill_commands

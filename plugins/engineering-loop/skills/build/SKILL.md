@@ -58,6 +58,8 @@ failing tests named in `baseline.md`).
    neither. Each agent is handed only the section it applies, printed by `python
    "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
    or Review]` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
+   Add the attack cards, when it names any, from `python "${CLAUDE_SKILL_DIR}/../../scripts/select_attacks.py" plan
+   [spec-folder]/plan.md --task T[nn] --for [tester for the tests, coder for the code]`.
 3. **Tests first.** Small task: start `engineering-loop:builder-agent` and ask for tests only. Full task: before you
    start any agent, read `references/full-task.md` (it holds steps 3 and 4 of a full task).
    Then, before you run or lock the new tests, read `references/tests-first.md`.

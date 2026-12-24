@@ -152,6 +152,7 @@ HELPERS = {
     # R1 check_dependencies (#478)
     "check_dependencies_names.py", "check_dependencies_json.py", "check_dependencies_requirements.py",
     "check_dependencies_toml.py", "check_dependencies_files.py", "check_dependencies_manifests.py",
+    "select_attacks_cards.py", "select_attacks_scan.py",  # halves of select_attacks.py; no command of their own
     # R1 select_checks (#479)
     "select_checks_read.py", "select_checks_diff.py", "select_checks_areas.py",
     # R1 project_trust (#480)

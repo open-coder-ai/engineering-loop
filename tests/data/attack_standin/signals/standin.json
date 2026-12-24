@@ -1,0 +1,12 @@
+{
+  "group": "standin",
+  "cards": [
+    {"id": "path-traversal", "weight": 3, "paths": [],
+     "words": ["\\bopen\\(", "send_file\\(", "os\\.path\\.join\\("], "honest": ["reopen(handle)", "opener = 1"]},
+    {"id": "shell-command", "weight": 3, "paths": ["\\.sh$"],
+     "words": ["os\\.system\\(", "shell=True"], "honest": ["shell=False", "subprocess.run([git, log])"]},
+    {"id": "open-redirect", "weight": 2, "paths": ["^redirects/"],
+     "words": ["\\bredirect\\("], "honest": ["redirected = True"]},
+    {"id": "card-not-written", "weight": 3, "paths": [], "words": ["\\bimport\\b"], "honest": []}
+  ]
+}

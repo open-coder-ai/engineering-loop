@@ -231,7 +231,8 @@ def lock(args):
         "say TEST DISPUTE if one is wrong, PLAN GAP (one question) if the plan is silent or wrong.",
         quick_prompt.HOW,
         quick_prompt.look(ctx),
-        quick_prompt.plan_packs(ctx, ["Code"])]) + "\n")
+        quick_prompt.plan_packs(ctx, ["Code"]),
+        quick_prompt.plan_cards(ctx, "coder")]) + "\n")
     print(f"Send the same builder agent (SendMessage): Read {context.shown_path(path)} and do it.")
     print(f"then (it runs the tests, lint and every check): {context.stage_command('check-task')}")
     return 0
