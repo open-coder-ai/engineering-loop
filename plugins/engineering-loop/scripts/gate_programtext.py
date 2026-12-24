@@ -1,6 +1,7 @@
 """Gate: the words of sed, awk and grep that are program text or a pattern, not paths (RUN3-GATE b)."""
 import re
 
+from gate_awk_regex import regex_end
 from gate_layout2_base import quoted
 from gate_trust_scripts import held_names
 
@@ -29,10 +30,6 @@ BEFORE_REGEX = frozenset(("", "(", "{", "}", ",", ";", "!", "~", "&", "|", "?", 
                           "<", ">", "\n", "print", "printf", "return", "case", "do", "else"))
 AWK_TOKEN = re.compile(r"""(?P<skip>[ \t\r]+|\\\n|\#[^\n]*)|(?P<string>"(?:\\.|[^"\\\n])*")|(?P<word>[\w.]+)
                           |(?P<sign>\+\+|--|.|\n)""", re.VERBOSE | re.DOTALL)
-# a /.../ with its [...] classes; each text has one reading only, or an unfinished one takes exponential time to fail
-AWK_REGEX = re.compile(r"/(?:\\.|\[(?:\^(?:\]|(?!\]))|\]|(?![\^\]]))(?:\\.|\[:\w+:\]|\[(?!:\w+:\])|[^\]\[\\\n])*\]"
-                       r"|[^/\\\[\n])*/")
-
 
 def awk_operators_blanked(program):
     """Return an awk program with each comment, and each ~ outside a string and a regular expression (there it is the
@@ -40,11 +37,11 @@ def awk_operators_blanked(program):
     out, before, at = [], "", 0
     while at < len(program):
         if program[at] == "/" and before in BEFORE_REGEX:
-            found = AWK_REGEX.match(program, at)
-            if not found:
+            end = regex_end(program, at)
+            if end is None:
                 return program
-            out.append(found[0])
-            before, at = "value", found.end()
+            out.append(program[at:end])
+            before, at = "value", end
             continue
         found = AWK_TOKEN.match(program, at)
         token, kind = found[0], found.lastgroup
