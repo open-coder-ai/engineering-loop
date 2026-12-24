@@ -23,15 +23,17 @@ def size_limits():
 
 
 def builder_name(choice):
-    """Return who built, without a model's name; an empty model is the session's own, which the person chose."""
+    """Return who built, without a model's name, or "" when no name would be true."""
     model = choice.get("model")
     small, middle = builder_models("small"), builder_models("middle")
+    if str(choice.get("why") or "").startswith("You named "):  # a flag or the Models line, in the builder's words
+        return fill("chosen_model")
     if model and model in small:
         return fill("small_model")
     if model and model in middle:
         return fill("middle_model")
     if any(small) or any(middle):
-        return fill("chosen_model")
+        return fill("chosen_model") if model else ""  # no name: the session's own model, which nobody chose here
     return fill("small_model" if choice.get("small") else "middle_model")
 
 
@@ -39,7 +41,8 @@ def builder_lines(facts, choice):
     """Return who built it, and what says a task called small was not."""
     if not choice:
         return []
-    out = [fill("built", who=builder_name(choice))]
+    who = builder_name(choice)
+    out = [fill("built", who=who)] if who else []
     if choice.get("small"):
         what = [fill("signal_" + name) for name in facts.get("signals") or [] if "signal_" + name in words()]
         changed, most = len((facts.get("files") or {}).get("changed") or []), size_limits().get("files")
@@ -49,11 +52,15 @@ def builder_lines(facts, choice):
     return out
 
 
+def row_words(rows):
+    """Return reader rows as words."""
+    return [safe(f"{row.get('file')}:{row.get('line')} {row.get('says')}", 140) for row in rows]
+
+
 def open_rows(reader):
     """Return the reader's rows that bar a pull request, as words."""
     rows = (reader or {}).get("rows") or []
-    return [safe(f"{row.get('file')}:{row.get('line')} {row.get('says')}", 140) for row in rows
-            if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True]
+    return row_words([row for row in rows if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True])
 
 
 def joined(rows):

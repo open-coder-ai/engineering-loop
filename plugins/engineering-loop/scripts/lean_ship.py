@@ -13,10 +13,15 @@ import interpreter
 import lean_end
 import lean_end_git as ask
 import loop_paths
+from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request
 from loop_md import read_text, write_atomic
 
 ROUNDS, REGISTER_SECONDS = 3, 60
+
+
+class CannotShip(CannotCheck):
+    """Nothing could be checked: the next step is unknown, so none is given (exit 2)."""
 
 
 def word(path):
@@ -56,9 +61,11 @@ def commit_specs(ctx, path):
 
 
 def done(ctx, ci):
-    """Write the run summary and return the last words, whole."""
-    if ci != (lean_end.held(ctx, "pr") or {}).get("ci"):
-        put(ctx, ci=ci)
+    """Write the run summary and return the last words, whole; record that the run is over, and on which tree."""
+    over = (lean_end.held(ctx, "facts") or {}).get("tree")
+    held = lean_end.held(ctx, "pr") or {}
+    if (ci, over) != (held.get("ci"), held.get("over")):
+        put(ctx, ci=ci, over=over)
     said = lean_end.last_words(ctx, ci)
     path, notes = os.path.join(ctx.spec, "run-summary.md"), ""
     text = f"# Run summary: {ctx.feature}\n\n{said}\n"
@@ -132,7 +139,7 @@ def ship(ctx):
     """Return (what to say with its DO lines, the next call), the call "" when the run is over."""
     facts = lean_end.held(ctx, "facts")
     if not facts:
-        return fill("no_facts"), again(ctx)
+        raise CannotShip(fill("no_facts"))
     try:
         if (names := ask.uncommitted(ctx, facts)) and not facts.get("secrets"):
             return commit(ctx, names)
@@ -144,7 +151,7 @@ def ship(ctx):
             return fill("step_push", line=f"git push -u origin {ctx.branch}"), again(ctx)
         pull = ask.open_pull(ctx)
         reader = lean_end.held(ctx, "reader")
-        if not pull and ask.barred(ctx, facts, lean_end.open_rows(reader)):
+        if not pull and ask.barred(ctx.spec, facts, reader):
             return done(ctx, "not-run")
         written = lean_end.block(facts, lean_end.held(ctx, "choice"), reader)
         if not pull or written not in (pull.get("body") or "").replace("\r\n", "\n"):
@@ -153,4 +160,4 @@ def ship(ctx):
             put(ctx, number=pull["number"], url=pull.get("url") or "")
         return checks(ctx, pull)
     except ask.CannotAsk as error:
-        return fill("cannot", why=error), again(ctx)
+        raise CannotShip(fill("cannot_gh", why=error)) from error

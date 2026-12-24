@@ -3,7 +3,7 @@ import os
 import re
 
 import lean_end_claims
-from lean_end_who import builder_lines, joined, open_rows, reader_lines
+from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, no_pull_request, old_state, safe,
                             scrub, timed_out, words)
 
@@ -21,7 +21,8 @@ def headline(facts):
     points, old = facts.get("points") or [], facts.get("old_tests") or {}
     worst = [fill("secret_first")] if facts.get("secrets") else []
     if old.get("broken"):
-        worst.append(fill("broke_first", n=len(old["broken"])))
+        count = len(old["broken"])
+        worst.append(fill("broke_one") if count == 1 else fill("broke_many", n=count))
     elif old_state(facts) == "fail":
         worst.append(fill("fail_first"))
     elif old_state(facts) == "not-run":
@@ -51,8 +52,9 @@ def point_lines(facts):
     out = []
     for point in facts.get("points") or []:
         why = safe(point.get("why") or "", 200) or fill("no_test" if point["state"] == "not-shown" else "no_reason")
+        note = f" ({safe(point['why'], 200)})" if point["state"] == "shown" and point.get("why") else ""
         out.append(fill("point_" + point["state"], id=point["id"], text=safe(point["text"], POINT), why=why,
-                        tests=listed(point.get("tests") or [])))
+                        tests=listed(point.get("tests") or []), note=note))
     return out
 
 
@@ -63,16 +65,6 @@ def changed_lines(facts):
                  point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
     return [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
-
-
-def side_lines(facts):
-    """Return what the change did to the test side: changed runner settings, and more when an old test is concerned."""
-    notes = (facts.get("old_tests") or {}).get("files") or []
-    settings = [note for note in notes if "runner settings changed" in note]
-    out = [fill("settings", names=listed([note.split(":")[0] for note in settings]))] if settings else []
-    if changed_tests(facts) or (facts.get("old_tests") or {}).get("broken"):
-        out += [fill("test_side", says=safe(note, 200)) for note in notes if note not in settings][:ROWS]
-    return out
 
 
 def old_lines(facts):
@@ -87,7 +79,9 @@ def old_lines(facts):
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
         out.append(fill("red_before", names=listed(old["red_before"])))
-    return out + side_lines(facts)
+    if old.get("settings"):
+        out.append(fill("settings", names=listed(old["settings"])))
+    return out
 
 
 def change_lines(facts):
@@ -209,7 +203,7 @@ def where(ctx, facts, ci):
     if not lean_end_git.remote(ctx):
         return [fill("no_remote", branch=ctx.branch)]
     pull = held(ctx, "pr") or {}
-    if not pull.get("number") and (live := lean_end_git.barred(ctx, facts, open_rows(held(ctx, "reader")))):
+    if not pull.get("number") and (live := lean_end_git.barred(ctx.spec, facts, held(ctx, "reader"))):
         return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]

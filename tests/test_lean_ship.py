@@ -159,16 +159,25 @@ class Ship(LeanCase):
         self.pull = {"number": 7, "url": "u", "body": lean_end.body(self.ctx)}
         self.assertIn("No checks ran", self.step())
 
-    def test_gh_that_does_not_answer_is_could_not_check(self):
+    def test_gh_that_does_not_answer_cannot_ship(self):
         self.pushed()
         self.gh_error = "HTTP 502"
-        self.assertIn("Could not check", self.step())
-        self.assertIn("next", self.following)
+        with self.assertRaisesRegex(lean_ship.CannotShip, "pull requests"):
+            lean_ship.ship(self.ctx)
 
-    def test_nothing_checked_is_could_not_check(self):
+    def test_nothing_checked_cannot_ship(self):
         self.record.pop("facts")
-        self.assertIn("Could not check", self.step())
-        self.assertIn("next", self.following)
+        with self.assertRaises(lean_ship.CannotShip):
+            lean_ship.ship(self.ctx)
+
+    def test_it_prints_nothing_and_marks_the_run_over_only_at_the_end(self):
+        self.opened()
+        self.check_rows = ["pending"]
+        self.assertEqual(self.printed(lean_ship.ship, self.ctx)[1], "")
+        self.assertNotIn("over", self.record["pr"])
+        self.check_rows = ["pass"]
+        self.assertEqual(self.printed(lean_ship.ship, self.ctx)[1], "")
+        self.assertEqual(self.record["pr"]["over"], self.record["facts"]["tree"])
 
     def test_a_step_is_short(self):
         self.pushed()

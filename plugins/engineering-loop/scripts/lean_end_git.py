@@ -5,6 +5,7 @@ import subprocess
 import interpreter
 import loop_paths
 import loop_run_ended
+from lean_end_who import open_rows, row_words
 
 
 class CannotAsk(Exception):
@@ -70,15 +71,14 @@ def listed(done):
     return found if isinstance(found, list) else None
 
 
-def barred(ctx, facts, rows):
-    """Return the reader's open rows that bar a pull request, without those a person accepted for this tree."""
-    if not rows:
+def barred(spec, facts, reader):
+    """Return, as words, the reader's open rows that bar a pull request, without those a person accepted."""
+    if not open_rows(reader):
         return []
     import lean_record
     if not hasattr(lean_record, "open_rows"):
-        return rows
-    live = lean_record.open_rows(ctx.spec, facts.get("tree"))
-    return rows if live else []
+        return open_rows(reader)
+    return row_words([row for _, row in lean_record.open_rows(spec, facts.get("tree"))])
 
 
 def open_pull(ctx):

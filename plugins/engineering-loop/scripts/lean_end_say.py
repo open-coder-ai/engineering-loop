@@ -1,4 +1,8 @@
-"""The stop hook's look at the lead's last message on a lean run: told once, never on anything it cannot read."""
+"""The stop hook's look at the lead's last message on a lean run: each hold once, never on anything it cannot read.
+
+Before the end, a message that says more than the facts is held. Once the run is over, so is one that does not name
+what is open.
+"""
 import os
 import re
 
@@ -24,7 +28,7 @@ def on_loop_branch(cwd):
 
 
 def check(event):
-    """Return the reason to hold this stop once, or ''."""
+    """Return the reason to hold this stop, or ''."""
     message = event.get("last_assistant_message")
     if event.get("stop_hook_active") or not isinstance(message, str) or not event.get("session_id"):
         return ""
@@ -36,22 +40,15 @@ def check(event):
     spec = loop_paths.feature_dir(loop_paths.locate(on[0]), on[1])
     if not spec or not lean_record.is_lean(spec):
         return ""
-    path = state.place("rules-sessions", "lean " + event["session_id"])
-    record = state.load(path)
-    if spec in record.get("told", []):
-        return ""
     facts = lean_record.get(spec, "facts")
     if not facts:
         return ""
-    import lean_end
-    import lean_end_claims
-    from lean_end_facts import fill
-    written = lean_end.block(facts, lean_record.get(spec, "choice"), lean_record.get(spec, "reader"))
-    words = "\n".join(written.splitlines()[1:-1]).replace("**", "")
-    # the program's own lines, a reader's words among them, are never held against the lead who repeats them
-    own = [*lean_end.own_lines(facts), *written.splitlines(), *words.splitlines()]
-    why = lean_end_claims.refused(message, facts, own)
-    if not why:
-        return ""
-    state.save(path, {"told": [*record.get("told", []), spec]})  # saved first: unsaved, it is never held
-    return fill("say_more", why="\n".join(f"- {line}" for line in why), words=words)
+    import lean_end_held
+    path = state.place("rules-sessions", "lean " + event["session_id"])
+    record = state.load(path)
+    for kind, hold in (("named", lean_end_held.over), ("told", lean_end_held.too_much)):
+        if spec not in record.get(kind, []) and (reason := hold(spec, facts, message)):
+            kinds = ("named", "told") if kind == "named" else (kind,)  # the last words answer both
+            state.save(path, {**record, **{one: [*record.get(one, []), spec] for one in kinds}})  # saved first
+            return reason
+    return ""

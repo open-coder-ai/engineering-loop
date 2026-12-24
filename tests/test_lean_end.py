@@ -26,7 +26,7 @@ class Block(unittest.TestCase):
         heads = {"All 5 points done and shown.": data.DONE,
                  "4 of 5 done and shown; not done: P3.": data.OPEN,
                  "4 of 5 done and shown; not shown: P3.": data.UNSHOWN,
-                 "1 old test(s) broke. All 5 points done and shown.": data.BROKEN,
+                 "1 old test broke. All 5 points done and shown.": data.BROKEN,
                  "The tests did not end in 600 s. None of the 5 points is shown by a test.": data.SLOW,
                  "A secret is in the change. All 5 points done and shown.": data.SECRET}
         for head, facts in heads.items():
@@ -70,20 +70,33 @@ class Block(unittest.TestCase):
     def test_changed_old_tests_are_said_right_after_the_first_line(self):
         said = self.lines(data.CHANGED)
         self.assertEqual(said[1], "All 5 points done and shown.")
-        self.assertEqual(said[2], "2 existing tests were changed to fit: tests/test_old.py::test_b (for P2), "
+        self.assertEqual(said[2], "2 old tests were changed to fit: tests/test_old.py::test_b (for P2), "
                                   "tests/test_old.py::test_c (removed, for P2).")
 
-    def test_changed_runner_settings_are_said_and_other_notes_only_with_an_old_test(self):
-        files = ["pyproject.toml: test runner settings changed; the old ones were used",
-                 "tests/test_a.py: its old text still passes"]
-        quiet = data.facts(old_tests={"state": "pass", "why": "", "broken": [], "red_before": [], "changed": [],
-                                      "files": files})
-        said = "\n".join(self.lines(quiet))
+    def test_changed_runner_settings_are_said(self):
+        facts = data.facts(old_tests={"state": "pass", "why": "", "broken": [], "red_before": [], "changed": [],
+                                      "settings": ["pyproject.toml"]})
+        said = "\n".join(self.lines(facts))
         self.assertIn("The test settings were changed (pyproject.toml); the check used the old ones.", said)
-        self.assertNotIn("still passes: tests/test_a.py", said)
-        self.assertNotIn("test_a.py", said)
-        quiet["old_tests"]["broken"] = ["tests/test_a.py::test_x"]
-        self.assertIn("tests/test_a.py: its old text still passes", "\n".join(self.lines(quiet)))
+
+    def test_two_broken_old_tests_are_counted_in_words(self):
+        facts = data.copy.deepcopy(data.BROKEN)
+        facts["old_tests"]["broken"].append("t::b")
+        self.assertTrue(self.lines(facts)[1].startswith("2 old tests broke."))
+
+    def test_a_point_that_checks_little_says_so_on_its_line(self):
+        facts = data.facts()
+        facts["points"][0]["why"] = "shown, but it checks little: no assertion in it uses a result of the change"
+        line = next(line for line in self.lines(facts) if line.startswith("- P1"))
+        self.assertIn("test_p1 (shown, but it checks little: no assertion", line)
+
+    def test_a_model_the_person_named_is_theirs_and_no_name_says_nothing_wrong(self):
+        with mock.patch.object(lean_end_who, "builder_models",
+                               lambda size: [{"small": "haiku", "middle": "sonnet"}[size]]):
+            named = {"small": True, "model": "haiku", "why": "You named haiku: it builds. To change: one word."}
+            self.assertIn("Built by the model you chose.", "\n".join(self.lines(data.DONE, named)))
+            own = {"small": True, "model": "", "why": "Small: this session's own model builds."}
+            self.assertNotIn("Built by", "\n".join(self.lines(data.DONE, own)))
 
     def test_what_else_the_person_must_know(self):
         facts = data.facts(files={"changed": [f"f{n}.py" for n in range(9)], "unsaid": ["extra.py"]},
@@ -170,7 +183,7 @@ class Texts(LeanCase):
         self.change()
         self.record["facts"] = data.BROKEN
         said = lean_end.last_words(self.ctx, "not-run")
-        self.assertTrue(said.startswith("1 old test(s) broke."), said)
+        self.assertTrue(said.startswith("1 old test broke."), said)
         self.assertIn("No pull request was opened. The work is on branch loop/since-date", said)
         self.assertIn("not all of it committed", said)
         self.assertNotIn("**", said)

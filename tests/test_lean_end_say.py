@@ -17,8 +17,8 @@ import loop_paths  # noqa: E402
 import project_rules_hook as hook  # noqa: E402
 
 
-class Stop(LeanCase):
-    """handle() on a Stop event."""
+class Stopped(LeanCase):
+    """A lean run with a point open, and the stop hook asked about it."""
 
     def setUp(self):
         super().setUp()
@@ -34,6 +34,10 @@ class Stop(LeanCase):
     def stop(self, message, **more):
         return hook.handle({"session_id": "s1", "hook_event_name": "Stop", "cwd": self.repo,
                             "last_assistant_message": message, **more})
+
+
+class Stop(Stopped):
+    """handle() on a Stop event, before the run is over."""
 
     def test_too_much_is_said_once_with_the_words_to_use(self):
         held = self.stop("All five are in.")
@@ -81,6 +85,55 @@ class Stop(LeanCase):
         self.git("worktree", "add", "-q", folder, "loop/since-date")
         self.addCleanup(self.git, "worktree", "remove", "--force", folder)
         self.assertEqual(self.stop("All five are in.", cwd=folder)["decision"], "block")
+
+
+class Over(Stopped):
+    """A run that is over: the last message names what is open."""
+
+    def setUp(self):
+        super().setUp()
+        self.over(data.OPEN)
+
+    def over(self, facts):
+        """Make the run one that ended with these facts."""
+        self.record["facts"], self.record["pr"] = facts, {"over": facts["tree"]}
+        write(self.spec, "run-summary.md", "# Run summary: since-date\n\n" + lean_end.headline(facts) + "\nwords\n")
+
+    def test_a_message_that_names_nothing_open_is_told_once_with_the_last_words(self):
+        held = self.stop("The work is finished as far as I can take it.")
+        self.assertEqual(held["decision"], "block")
+        self.assertIn("P3", held["reason"])
+        self.assertIn("4 of 5 done and shown; not done: P3.\nwords", held["reason"])
+        self.assertIsNone(self.stop("The work is finished as far as I can take it."))
+
+    def test_naming_it_by_id_by_its_words_or_by_the_first_line_passes(self):
+        for said in ("Four are in; P3 is not.", "Still missing: show the number of rows left out.",
+                     "4 of 5 done and shown; not done: P3."):
+            self.assertIsNone(self.stop(said), said)
+
+    def test_a_broken_test_is_named_by_its_name(self):
+        self.over(data.BROKEN)
+        self.assertIsNone(self.stop("test_help now fails, so there is no pull request."))
+        self.assertIn("test_help", self.stop("There is no pull request yet.")["reason"])
+
+    def test_tests_that_did_not_end_a_secret_and_an_open_finding_are_named(self):
+        for facts, said in ((data.SLOW, "P1 P2 P3 P4 P5 are written; the old tests did not end."),
+                            (data.SECRET, "A secret is in export.py, so nothing was published.")):
+            self.over(facts)
+            self.assertIsNone(self.stop(said), said)
+        self.over(data.DONE)
+        row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes the export"}
+        self.record["reader"] = {"state": "read", "rows": [row], "looks": 2, "why": "", "tree": ""}
+        self.assertIn("export.py", self.stop("There is one thing for you to look at.")["reason"])
+
+    def test_a_question_to_the_person_is_not_held(self):
+        self.assertIsNone(self.stop("Shall I try once more?"))
+
+    def test_nothing_open_or_a_run_not_over_is_not_held(self):
+        self.over(data.DONE)
+        self.assertIsNone(self.stop("Here is the pull request."))
+        self.record["facts"], self.record["pr"] = data.OPEN, {}
+        self.assertIsNone(self.stop("Working on it."))
 
 
 class Real(LeanCase):
