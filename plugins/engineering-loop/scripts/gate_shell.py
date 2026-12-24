@@ -13,6 +13,7 @@ from gate_base import (
     STDIN_PUSH, STEP_ENV, UNPARSED, XARGS_SHELL, GIT_VALUE_FLAGS, tick,
 )
 from gate_ghwords import gh_repo, only_expansions
+from gate_readings import git_bash_word
 from gate_shell_words import (  # noqa: F401
     ASSIGN, VARIABLE, PROGRAM_SUFFIX, WINDOWS_PATH_CHAR, program_name, windows_word, keep_backslashes, split_words,
     words, comment_at, uncommented, expand, shell_arguments, inner_command, subcommand, option_pairs, drive_path,
@@ -109,7 +110,8 @@ def programs(command, cwd, variables=None, moves=None):
             return left
         variables["PWD"] = cwd  # $PWD and ${PWD} are the command's own folder, never the hook process's
         if written:
-            found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
+            found.append(([REDIRECTED, *(git_bash_word(expand(name, variables, home=True)) for name in written)], cwd,
+                          text))
         for inside in substitutions(text):
             found.extend(programs(inside, cwd, dict(variables), moves))
         try:

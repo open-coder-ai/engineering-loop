@@ -103,6 +103,7 @@ LIBRARIES = (
     "check_tests_locked_content.py", "collect_run_summary_red.py", "red_record_reach.py",  # libraries, no CLI
     # H5 loop_gate split 2
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it, no CLI
+    "gate_once.py",  # a library of the gate, no CLI
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
@@ -203,6 +204,7 @@ LIBRARIES = (
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
+    "gate_last_net.py",  # the hook's timer: an answer before the client's time is up; no CLI
     "gate_trust_positional.py", "gate_names.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_braces.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI

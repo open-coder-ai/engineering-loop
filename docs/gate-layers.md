@@ -1103,7 +1103,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, `LANG`, `LC_*` and `TZ`
   (a name with no slash or `..` in it, a time zone's slash aside), `TERM`, `NO_COLOR`, `GIT_AUTHOR_*` and
   `GIT_COMMITTER_*` (`NAME`, `EMAIL`, `DATE`), `GIT_TRACE*` and `GIT_CURL_VERBOSE` set to `0`, `1`, `2`, `true`, `false`,
-  `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused), an editor or pager
+  `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused),
+  `GIT_LFS_SKIP_SMUDGE` set to `0`, `1`, `true` or `false` (git-lfs then leaves the pointer files), an editor or pager
   variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or
   nothing, which runs no program (`GIT_EDITOR=true git commit` passes), `GIT_NO_LAZY_FETCH=1` and an empty
   `GIT_ALLOW_PROTOCOL` before a git command that only reads (no `--output`, `--ext-diff`, `--textconv`, `--filters` or
@@ -1253,3 +1254,13 @@ first call from the last one at step 6, and refusing at step 3 would stop every 
 2026-12-17: refuse only where the flow requires it; it cannot be told apart reliably here). A review that was begun and
 not returned, or a trace of one without its begin, is refused. The ship skill's step 6 rerun of `check pr` is the
 agent's to make; no script enforces that it ran the review. The gate's close-review test pins the pass.
+
+## Limit: a command the hook cannot judge in time
+
+The hook has 40 s to judge. Where the loop judges, a command it could not finish is refused. Elsewhere it passes, after
+the cheap checks: a person's step still goes to the prompt, and git or gh on an unlinked `loop/` branch is still
+refused; what a sourced script itself runs is then not judged. A pattern that matches too many names, or takes more than
+5 s to list, is judged as the folder in front of its first star. A `cd` to a pattern that cannot be listed in time is a
+command the hook could not finish. At 50 s a timer writes a refusal and ends the process, in any repository. It cannot
+act while one call holds the interpreter (a long regular expression), before the hook has started, or while the process
+gets no time, and a client that stops the hook then may run the command.
