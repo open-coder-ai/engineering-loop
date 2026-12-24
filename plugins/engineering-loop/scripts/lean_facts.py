@@ -8,6 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
+import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
@@ -173,6 +174,13 @@ def tested(copies, ctx, changed, listed):
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": []}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
+    brought = {"count": 0, "red": [], "errors": []}
+    if copies.commands:
+        brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
+                            {"broken": kept, "red_before": found["red_before"]}, getattr(evidence, "stopped", {}))
+        new.unsaid_points(rows, brought)
+    for row in [*brought["red"], *brought["errors"]]:
+        row.update({name: clean_text(value)[:300] for name, value in row.items()})
     found["broken"] = [clean_text(name)[:300] for name in kept]
     found["red_before"] = [clean_text(name)[:300] for name in found["red_before"]]
     for row in rows:
@@ -180,7 +188,7 @@ def tested(copies, ctx, changed, listed):
     found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
-    return {"old_tests": found, "points": rows, "lint": lint(copies, ctx)}
+    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx)}
 
 
 def reader(tree):
@@ -196,6 +204,9 @@ def blocking(facts, tries_left=True):
     found = [f"an old test is broken: {name}" for name in facts["old_tests"]["broken"]]
     found += [f"a secret: {line}" for line in facts["secrets"]]
     found += [f"the guard: {line.removeprefix('error: ')}" for line in facts["guard"] if line.startswith("error: ")]
+    brought = facts.get("new_tests") or {"red": [], "errors": []}
+    found += [f"a new test is red: {row['test']}: {row['why']}" for row in brought["red"]]
+    found += [f"`{row['command']}` ends with an error on the change: {row['why']}" for row in brought["errors"]]
     if not tries_left:
         return found
     found += [f"{point['id']} is not done: {point['why']}" for point in facts["points"] if point["state"] == "not-done"]

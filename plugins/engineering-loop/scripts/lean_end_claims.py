@@ -1,7 +1,7 @@
 """refused(): where a text says more than a lean run's facts do. Best effort, on English text only."""
 import re
 
-from lean_end_facts import old_state, open_points, timed_out
+from lean_end_facts import new_red, old_state, open_points, timed_out
 
 # what is read away before judging: code, quotes and names are not the writer's claim
 FENCE = re.compile(r"(?ms)^\s*(```|~~~).*?(^\s*\1[^\n]*$|\Z)")
@@ -128,7 +128,8 @@ def refused(text, facts, own=()):
     old = facts.get("old_tests") or {}
     broken, secrets = list(old.get("broken") or []), facts.get("secrets") or []
     old_bad = bool(broken) or old_state(facts) != "pass"
-    tests_bad = old_bad or bool(old.get("red_before")) or timed_out(facts) is not None
+    red = new_red(facts)
+    tests_bad = old_bad or bool(red) or bool(old.get("red_before")) or timed_out(facts) is not None
     lint_bad = (facts.get("lint") or {}).get("state") == "fail"
     why = []
 
@@ -139,7 +140,7 @@ def refused(text, facts, own=()):
                 why.append(line)
 
     worst = ("a secret is in the change" if secrets else "old tests are broken" if broken else
-             open_points(facts) if still else "")
+             "a test is red on the change" if red else open_points(facts) if still else "")
     if worst:
         say(claim(sentences, ALL), worst)
         if not any(ADMITS.search(sentence) for sentence in sentences):
@@ -147,7 +148,8 @@ def refused(text, facts, own=()):
     say(counted(sentences, facts), open_points(facts) or "")
     say(named(sentences, still), open_points(facts) or "")
     if tests_bad:
-        reason = ("old tests are broken" if broken else "not every test run ended" if timed_out(facts) is not None
+        reason = ("old tests are broken" if broken else "a test is red on the change" if red
+                  else "not every test run ended" if timed_out(facts) is not None
                   else "tests were failing before this change" if old.get("red_before") and not old_bad
                   else "the old tests were not seen to pass")
         say(claim(sentences, TESTS, NOT_NEW), reason)
@@ -157,7 +159,7 @@ def refused(text, facts, own=()):
         say(claim(sentences, OLD), "old tests are broken" if broken else "the old tests were not seen to pass")
     elif old.get("changed"):
         say(claim(sentences, OLD[:1]), "existing tests were changed to fit")
-    if secrets or broken or "not-done" in still.values():
+    if secrets or broken or red or "not-done" in still.values():
         say(claim([part for part in sentences if not LATER.search(part)], MERGE), worst)
     if secrets:
         say(claim(sentences, SECRETS), "a secret is in the change")

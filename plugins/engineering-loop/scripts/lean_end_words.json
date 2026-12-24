@@ -26,6 +26,7 @@
   "old_fail": "- Old tests: they fail. __WHY__",
   "old_norun": "- Old tests: not run. __WHY__",
   "red_before": "- Already failing before this change: __NAMES__.",
+  "new_red": "- Red on the change: __NAMES__. No pull request is opened and the commits stay on the branch: you decide, with a new wish or your own pull request. A new test may fail on the code as it is because it found the bug it was asked to find.",
   "secret": "- A secret was found at __NAMES__. It must be taken out before anything is published.",
   "guard": "- The project's own rules flag: __SAYS__",
   "lint": "- The lint check fails. __WHY__",

@@ -79,9 +79,17 @@ def lint_red(facts):
     return lint.get("state") == "fail" and lint.get("why") != RED_BEFORE
 
 
+def new_red(facts):
+    """Return what the change brings that is red: each new or changed test, and each command that ends red."""
+    found = facts.get("new_tests") or {}
+    return [row["test"] for row in found.get("red") or []] + [f"`{row['command']}`"
+                                                              for row in found.get("errors") or []]
+
+
 def no_pull_request(facts):
-    """Say whether the facts forbid publishing: a secret, a broken old test or a refusal of the project's rules."""
-    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or guard_errors(facts))
+    """Say whether the facts forbid publishing: a secret, a broken old test, a red new one or a rule's refusal."""
+    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or new_red(facts)
+                or guard_errors(facts))
 
 
 def changed_tests(facts):

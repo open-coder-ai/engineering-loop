@@ -4,8 +4,8 @@ import re
 
 import lean_end_claims
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, no_pull_request, old_state, safe,
-                            scrub, timed_out, words)
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, new_red, no_pull_request,
+                            old_state, safe, scrub, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -90,6 +90,8 @@ def change_lines(facts):
     if secrets := facts.get("secrets"):
         places = [":".join(str(line).split(":")[:2]) for line in secrets]  # file and line, never the rest
         out.append(fill("secret", names=listed(places)))
+    if red := new_red(facts):
+        out.append(fill("new_red", names=listed(red)))
     out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
