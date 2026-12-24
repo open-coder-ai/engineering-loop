@@ -1,5 +1,6 @@
 test_dry_run
 test_figure
+test_lean_builder
 test_model_choice
 test_skill_commands
 test_skills_text_2

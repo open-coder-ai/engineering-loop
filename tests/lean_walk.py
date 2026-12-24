@@ -5,7 +5,6 @@ line typed goes past the gate's hook first. `python3 tests/lean_walk.py` walks a
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,7 +20,6 @@ try:
 except ImportError:
     estimate = None
 
-PLUGIN = os.path.dirname(SCRIPTS)
 SESSION = "s-lead"
 MOST = 220  # tokens a printed step may have, the person's own words left out
 SETTINGS = """# engineering-loop.md
@@ -79,15 +77,6 @@ def count(text):
     return estimate(text, "claude-code") if estimate else int(len(text.split()) * 1.4 + 0.999)
 
 
-def plugin_copy(case):
-    """Return the scripts folder of a copy of the plugin, which a test may alter."""
-    home = tempfile.TemporaryDirectory()
-    case.addCleanup(home.cleanup)
-    plugin = os.path.join(home.name, "engineering-loop")
-    shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
-    return os.path.join(plugin, "scripts")
-
-
 def next_line(out):
     """Return the one NEXT line of a step."""
     found = [line[len("NEXT: "):] for line in out.splitlines() if line.startswith("NEXT: ")]
@@ -117,10 +106,10 @@ class LeanWalk(RepoCase):
     """A project set up for the loop, and the lead that walks it."""
 
     remote = True
+    scripts = SCRIPTS  # a test that alters the plugin points this at a copy
 
     def setUp(self):
         super().setUp()
-        self.scripts = plugin_copy(self)
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         write(self.repo, "tests/__init__.py", "")
         write(self.repo, "tests/test_old.py", OLD_TEST)
@@ -150,7 +139,7 @@ class LeanWalk(RepoCase):
         self.typed, self.printed, self.wrote = [], [], []
 
     def script(self, name):
-        """Return a script of the plugin's copy."""
+        """Return a script of the plugin."""
         return os.path.join(self.scripts, name)
 
     def first(self, *words, name="slug"):
@@ -227,8 +216,9 @@ class LeanWalk(RepoCase):
     def reply(self, out, text, folder=None):
         """Do the reader's work: the Agent call a step orders, with this return, seen by the plugin's hooks."""
         prompt = out[out.index("RUN-LOG: "):].split("\nNEXT: ")[0]
+        model = re.search(r"reader-agent, model (\S+),", out).group(1)  # the lead passes what the order names
         call = {"tool_name": "Agent", "tool_use_id": f"u{len(self.wrote)}",
-                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "prompt": prompt}}
+                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "model": model, "prompt": prompt}}
         self.wrote.append(text)
         self.hook("run_log_hook.py", call, "pre", folder=folder)
         response = {"content": [{"type": "text", "text": text}], "totalDurationMs": 5}
@@ -240,7 +230,7 @@ class LeanWalk(RepoCase):
         out = self.hook("project_rules_hook.py", payload, folder=folder)
         return json.loads(out).get("reason", "") if out.strip() else ""
 
-    def walk(self, out, folder=None, limit=8):
+    def finish(self, out, folder=None, limit=8):
         """Run what each step says until the run is over; return the last step."""
         for _ in range(limit):
             if next_line(out).startswith("nothing"):
@@ -264,7 +254,7 @@ class LeanWalk(RepoCase):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        return self.walk(self.step(next_line(out)))
+        return self.finish(self.step(next_line(out)))
 
 
 def report():
