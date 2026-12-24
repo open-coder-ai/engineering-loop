@@ -105,7 +105,7 @@ class NamedOrShown(Repo):
         base = self.commit("images")
         self.put("img/logo.png", b"\x89PNG\0\0" + b"b" * 194)
         os.remove(os.path.join(self.repo, "img/old.png"))
-        self.put("img/Über 图.png", b"\0" * 7)
+        self.put("img/Über 图.png", b"\0\1\2\3\4\5\6")  # nothing like old.png: no git may pair them as a rename
         self.git("add", "-A")
         for revisions in ((base,), (base, self.commit("changed"))):
             out = self.diff(*revisions)

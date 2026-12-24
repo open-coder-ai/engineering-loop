@@ -20,6 +20,7 @@ import loop_gate  # noqa: E402
 from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 from helpers import person_only  # noqa: E402
+from seal_helpers import approve_change  # noqa: E402
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 
@@ -598,6 +599,7 @@ class LoopGate(RepoCase):
         write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
         head = self.commit("[001] T02 tests: export again")
         self.assertEqual(self.lock("--task", "T02", "--commit", head)[0], 1)
+        approve_change(self, self.spec, self.repo, ["tests/test_export.py"], env=self.env)
         code, out, err = self.lock("--task", "T02", "--commit", head, "--reason", "R2 had no negative case",
                                    "--approved-by", "reviewer-agent")
         self.assertEqual(code, 0, out + err)

@@ -1,6 +1,7 @@
 test_command_census
 test_dry_run_strict
 test_dry_run_walk
+test_evidence_answers
 test_figure
 test_first_use
 test_git_routing

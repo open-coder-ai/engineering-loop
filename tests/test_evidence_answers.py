@@ -48,7 +48,8 @@ class VerifyStep(unittest.TestCase):
     def test_the_reviewer_is_started_with_the_list_and_a_findings_file(self):
         self.assertIn("Otherwise start a second `engineering-loop:reviewer-agent` (a RUN-LOG line, `stage=verify "
                       "findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) "
-                      "with that file and the branch diff command.", self.text())
+                      "with that file and the branch diff command (`loop_git.py diff [repo top] [base] [head]`, "
+                      "by the script's full path).", self.text())
 
     def test_every_item_needs_one_answer_fix_or_keep_with_a_reason(self):
         self.assertIn("Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of answers must "
