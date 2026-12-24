@@ -109,7 +109,7 @@ def persons_files(repo, folder, taken, staged):
     """Refuse a commit that would take a file that was the person's before the run."""
     import lean_kept  # here: it reads the facts' parts, which only a lean run needs
 
-    theirs = lean_kept.theirs(folder, os.path.join(folder, ".run"))
+    theirs = lean_kept.theirs(folder, os.path.join(folder, ".run"), repo)
     if taken is None:
         taken = set() if staged else set(ADDING)
         for cached in (("--cached",),) if staged else (("--cached",), ()):

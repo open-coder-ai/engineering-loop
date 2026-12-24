@@ -25,7 +25,7 @@ def not_committed(repo, spec):
     found = [entry[3:] for entry in out.split("\0") if entry]
     if not found:
         return []
-    theirs, tracked = lean_kept.theirs(spec, os.path.join(spec, ".run")), tracked_at(repo)
+    theirs, tracked = lean_kept.theirs(spec, os.path.join(spec, ".run"), repo), tracked_at(repo)
     return [name for name in found if name not in theirs and not is_build_output(name, tracked=tracked)]
 
 
