@@ -4,6 +4,7 @@ import os
 import shlex
 
 import lean_kept
+import lean_limits
 import lean_open
 import lean_runs
 import loop_paths
@@ -42,7 +43,7 @@ def another_folder(repo, name):
 
 def stopped(repo, name):
     """Return the step that keeps run `name` from opening or being taken up here, or ''."""
-    return beside(repo, name) or filled(repo, name)
+    return beside(repo, name) or filled(repo, name) or blocked(repo, name)
 
 
 def over(repo, name):
@@ -52,6 +53,12 @@ def over(repo, name):
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     if lean_open.branch_of(repo) == f"loop/{name}" or not spec or not lean_record.is_lean(spec):
         return ""
+    return said_over(spec, name)
+
+
+def said_over(spec, name):
+    """Return the step that says a finished run is over, with its pull request, or '' for one that is not."""
+    import lean_record
     held = lean_record.get(spec, "pr") or {}
     if "over" not in held:
         return ""
@@ -70,15 +77,62 @@ def beside(repo, name):
     if not other or other == name:
         return ""
     spec = loop_paths.feature_dir(loop_paths.locate(repo), other)
-    if not spec or not lean_record.is_lean(spec) or "over" in (lean_record.get(spec, "pr") or {}):
+    if not spec or not lean_record.is_lean(spec) or lean_runs.dropped(spec):
         return ""
-    if lean_runs.dropped(spec):
-        return ""
+    if "over" in (lean_record.get(spec, "pr") or {}):
+        return left_uncommitted(repo, spec, other, name)
     if not not_committed(repo, spec):
         return ""
     return (f"Run {other} is not finished and its files are not committed: {name} would take them along.\n"
             f"DO: finish {other} first (the NEXT line). Or start {name} in a folder of its own, with this line:\n"
             f"{another_folder(repo, name)}\nNEXT: {lean_open.q('next', other)}")
+
+
+def left_uncommitted(repo, spec, other, name):
+    """Return the step for a run that ended without a commit (the person's limit, or a secret) and whose own files
+    still lie in the folder: run `name` would take them along; else ''."""
+    import lean_record
+    facts = lean_record.get(spec, "facts") or {}
+    if lean_limits.stop(spec) != "no commit" and not facts.get("secrets"):
+        return ""
+    mine = set((facts.get("files") or {}).get("changed") or [])
+    left = [clean_text(one) for one in lean_runs.status_paths(repo) if one in mine]
+    if not left:
+        return ""
+    more = f" and {len(left) - NAMED} more" if len(left) > NAMED else ""
+    return (f"Run {other} ended without a commit and its files are still uncommitted: {', '.join(left[:NAMED])}{more}. "
+            f"{name} would take them along.\n"
+            f"DO: ask the person: commit them or throw them away, then run the NEXT line. Or start {name} in a folder "
+            f"of its own, with this line:\n{another_folder(repo, name)}\nNEXT: {lean_open.q('next', name)}")
+
+
+def names_of(repo, *args):
+    """Return the names a git command lists, NUL between them."""
+    return {one for one in git(repo, *args, "-z").split("\0") if one}
+
+
+def blocked(repo, name):
+    """Return the step for files the person changed that the checkout of the run's branch would overwrite, or '':
+    said before anything is made, and not as git's own refusal."""
+    import lean_record
+    branch = f"loop/{name}"
+    if lean_open.branch_of(repo) == branch:
+        return ""
+    spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
+    there = git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", check=False) is not None
+    target = branch if there and spec and lean_record.is_lean(spec) else default_ref(repo)[1]
+    moved = ("diff", "--name-only", "--no-renames", "HEAD")
+    clash = names_of(repo, *moved) & names_of(repo, *moved, target)
+    new = names_of(repo, "ls-files", "--others", "--exclude-standard")
+    clash |= new & names_of(repo, "diff", "--name-only", "--no-renames", "--diff-filter=A", "HEAD", target)
+    if not clash:
+        return ""
+    files = sorted(clean_text(one) for one in clash)
+    more = f" and {len(files) - NAMED} more" if len(files) > NAMED else ""
+    return (f"The branch for run {name} stands on {target}, which differs from here in files you changed: "
+            f"{', '.join(files[:NAMED])}{more}. Nothing was changed.\n"
+            "DO: ask the person: commit those changes, stash them (git stash -u), or bring this branch up to date; "
+            f"then run the NEXT line.\nNEXT: {lean_open.q('next', name)}")
 
 
 def unfinished(repo, name):
@@ -157,12 +211,17 @@ def keep_cut(repo, name, stood):
     step says it each time."""
     default, start = default_ref(repo)
     branch, commit = stood
-    count = 0 if branch in (default, f"loop/{name}") else ahead(repo, start, commit)
-    lines = ""
-    if count:
-        place = "the commit you stood on" if branch == "HEAD" else clean_text(branch)
-        yours = "Your 1 commit" if count == 1 else f"Your {count} commits"
-        lines = (f"\n{yours} on {place} {'is' if count == 1 else 'are'} not in it.\nDO: if the request builds on them, "
-                 "ask the person: push that work first and name it as the base, or go on without.")
+    found = []  # (how many, where) of the person's commits the new branch does not hold
+    if branch != f"loop/{name}":
+        found.append((ahead(repo, start, commit), "the commit you stood on" if branch == "HEAD" else branch))
+    local = f"refs/heads/{default}"
+    if branch != default and git(repo, "rev-parse", "-q", "--verify", local, check=False) is not None:
+        unpushed = git(repo, "rev-list", "--count", local, f"^{start}", f"^{commit}")
+        found.append((int(unpushed.strip()), default))
+    lines = "".join(f"\n{'Your 1 commit' if count == 1 else f'Your {count} commits'} on {clean_text(place)} "
+                    f"{'is' if count == 1 else 'are'} not in it." for count, place in found if count)
+    if lines:
+        lines += ("\nDO: if the request builds on them, ask the person: push that work first and name it as the base, "
+                  "or go on without.")
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     write_atomic(os.path.join(spec, ".run", SAID), f", cut from {start}\n{lines}")

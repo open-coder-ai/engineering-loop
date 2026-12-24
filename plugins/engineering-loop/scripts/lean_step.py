@@ -127,6 +127,9 @@ def status(args):
     if listed:
         return 0, listed
     ctx = lean_open.load(args.repo)
+    over = lean_beside.said_over(ctx.spec, ctx.feature)
+    if over:
+        return 0, over
     held = {name: lean_record.get(ctx.spec, name) for name in ("step", "tries")}
     said = half.splitlines()[0] + "\n" if half else ""
     run = f"Run {ctx.feature} on {ctx.branch}: step {held['step'] or 'points'}, {held['tries'] or 0} fix tries."

@@ -229,6 +229,26 @@ class Take(Run):
         self.assertRegex(asked, r"Left out of the change.*deps\.lock \(\d+ KB of diff\)")
         self.assertEqual(asked.count("KB of diff"), 2)  # the lock file, and the third generated one
 
+    def test_a_reader_shown_none_of_the_change_has_not_read_it(self):
+        os.remove(os.path.join(self.repo, "src", "new.py"))
+        write(self.repo, "src/pager.py", "X = 1  # " + "g" * 90 + "\n" + ("y" * 90 + "\n") * 3000)
+        subprocess.run(["git", "-C", self.repo, "add", "-A"], check=True)
+        self.records["facts"]["tree"] = subprocess.run(["git", "-C", self.repo, "write-tree"], check=True,
+                                                       capture_output=True, text=True).stdout.strip()
+        _, prompt = self.order()
+        self.returns(prompt, NONE)
+        self.assertEqual(self.not_read("it was shown none of the change")["rows"], [])
+        _, prompt = self.order()
+        self.returns(prompt, "ROW | BLOCK | src/pager.py | 1 | x=2 | wrong\nEND")
+        self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
+
+    def test_an_empty_change_is_not_read_either(self):
+        self.records["facts"]["tree"] = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD^{tree}"],
+                                                       check=True, capture_output=True, text=True).stdout.strip()
+        _, prompt = self.order()
+        self.returns(prompt, NONE)
+        self.not_read("it was shown none of the change")
+
     def test_a_client_with_no_model_names_gets_none_in_the_call(self):
         sys.modules["lean_builder"].default_model = lambda size: ""
         self.assertIn("reader-agent, in the foreground", self.order()[0])
