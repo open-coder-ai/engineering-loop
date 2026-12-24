@@ -12,12 +12,12 @@ from gate_trust_develop import developing
 from gate_trust_scripts import plugin_script
 from gate_gitrepo import known
 from gate_rules import check
-from gate_rules_lean import NO_FACTS, asked, lean_run, tree_of
+from gate_rules_lean import NO_FACTS, asked, holds, lean_run, tree_of
 from gate_shell_split import simple_commands
 from gate_shell_words import drive_path, program_name, words
 from loop_md import clean_text
 
-LEAN_SCRIPTS = ("lean_step.py", "lean_ship.py", "lean_record.py")
+LEAN_SCRIPTS = ("lean_step.py", "lean_ship.py", "lean_record.py", "lean_commands.py", "lean_kept.py")
 VALUES = ("--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B", "--head", "-H", "--repo", "-R",
           "--label", "-l", "--assignee", "-a", "--reviewer", "-r", "--milestone", "-m", "--project", "-p")
 FLAGS = ("--draft", "-d", "--no-maintainer-edit")
@@ -26,7 +26,8 @@ USE_LINE = "lean: open the pull request with the printed `gh pr create --body-fi
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
-MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end)\b")
+MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end|commands|kept)\b")
+OURS = re.compile(r"\blean_(?:check|tests|setup)\b")  # also a Lean project's names: ours only beside our path
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
 
@@ -96,9 +97,12 @@ def plugin_scripts(source, folder):
 
 def interpreter_findings(source, folder, guarded):
     """Refuse an interpreter's own code that names the record, and a plugin script run with python's paths changed."""
-    if not (MODULES.search(source) or ENV_CODE.search(source)) or not guarded(folder) or own_development(folder):
+    if not any(pattern.search(source) for pattern in (MODULES, OURS, ENV_CODE)):
         return []
-    named = MODULES.search(code_of(gate_trust.without_plugin_scripts(source)))
+    if not guarded(folder) or own_development(folder):
+        return []
+    code = code_of(gate_trust.without_plugin_scripts(source))
+    named = MODULES.search(code) or gate_trust.PLUGIN_ROOT in code and OURS.search(code)
     moved = ENV_CODE.search(source) and plugin_scripts(source, folder)
     return ["lean: the run's record is written by the loop's own steps only; run the line `next` printed"] \
         if named or moved else []
@@ -136,31 +140,6 @@ def odd_option(args):
     return None
 
 
-def anonymous(line):
-    """Return a marker line without its ids, so an older block's marker counts as this one's."""
-    return re.sub(r"[0-9a-f]{40,64}", "#", line.strip())
-
-
-def hidden(before):
-    """Say whether the text ahead of the block opens a comment, a code fence or a folded part it does not close."""
-    before = re.sub(r"(?s)<!--.*?-->", "", before)
-    opened = any(len(re.findall(rf"(?i)<{tag}\b", before)) > len(re.findall(rf"(?i)</{tag}\s*>", before))
-                 for tag in ("details", "pre", "code", "template", "script", "style"))
-    return "<!--" in before or opened or len(re.findall(r"(?m)^ {0,3}(?:```|~~~)", before)) % 2 == 1
-
-
-def holds(text, block):
-    """Say whether the body holds the end block once, unchanged, at a line's start and in sight."""
-    text, block = text.replace("\r\n", "\n"), block.replace("\r\n", "\n").strip()
-    if not block or text.count(block) != 1:
-        return False
-    lines = [anonymous(line) for line in text.split("\n")]
-    ends = block.split("\n")[0], block.split("\n")[-1]
-    at = text.index(block)
-    return all(lines.count(anonymous(end)) == 1 for end in ends) and text[at - 1:at] in ("", "\n") \
-        and not hidden(text[:at])
-
-
 def numbered(repo, number):
     """Return (run folder, branch) of this repository's lean run whose pull request has the number, else None."""
     if not number or not known(repo):
@@ -192,7 +171,7 @@ def number_of(args):
     return None
 
 
-def text_findings(repo, run, branch, titles, bodies):
+def said_findings(repo, run, branch, titles, bodies):
     """Refuse a body without this tree's end block, and a title or body that says more than the facts do."""
     facts = lean_record.get(run, "facts")
     if not facts:
@@ -231,8 +210,13 @@ def body_findings(repo, kind, args, folder, source):
             and bodies else []  # a create is checked by its own verdict
         if not (bodies or lean_record.get(run, "facts")):
             return whole
-        return whole + text_findings(repo, run, branch, titles, texts)
-    return gate_pr_text.findings(args, folder, source) + asked(judged)
+        return whole + said_findings(repo, run, branch, titles, texts)
+    return asked(judged)
+
+
+def text_findings(repo, kind, args, folder, source):
+    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
+    return gate_pr_text.findings(args, folder, source) + body_findings(repo, kind, args, folder, source)
 
 
 def api_findings(repo, args, blob_text):
