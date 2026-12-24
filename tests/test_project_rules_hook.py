@@ -53,7 +53,7 @@ class Answers(Session):
         out = self.bash(repo, "git push origin main")["hookSpecificOutput"]
         self.assertEqual(out["permissionDecision"], "ask")
         self.assertEqual(out["permissionDecisionReason"],
-                         'README.md line 3 says: "Do not push to main." This push to main goes against it. Do not do it '
+                         "README.md line 3 holds a rule: Do not push to main. This push to main goes against it. Do not do it "
                          "another way. If you leave it undone, say so and why in your last message.")
 
     def test_a_commit_is_refused_with_the_one_flag(self):
@@ -67,7 +67,7 @@ class Answers(Session):
         with open(os.path.join(helpers.SCRIPTS, "project_rules_texts.json"), encoding="utf-8") as handle:
             words = json.load(handle)
         counted = {name: len([word for word in words[name].split() if "__" not in word]) for name in "ABCD"}
-        self.assertEqual(counted, {"A": 32, "B": 25, "C": 6, "D": 16})
+        self.assertEqual(counted, {"A": 32, "B": 27, "C": 6, "D": 19})
 
     def test_quoted_values_lose_control_characters_and_markup(self):
         text = project_rules_hook.fill("__RULE__", rule='a\x1b[31m\u202eb <x> `c` "d" __init__.py\n__FILE__')
@@ -110,7 +110,7 @@ class End(Session):
         out = self.stop(repo, "All done.")
         self.assertEqual(out["decision"], "block")
         self.assertIn("the push to main was asked about and was not seen to run", out["reason"])
-        self.assertIn('README.md line 1: "Do not push to main."', out["reason"])
+        self.assertIn("README.md line 1 holds a rule: Do not push to main.", out["reason"])
         self.assertEqual(out["systemMessage"],
                          "Project rule (README.md line 1): the push to main was asked about and was not seen to run.")
         self.assertIsNone(self.stop(repo, "All done."))

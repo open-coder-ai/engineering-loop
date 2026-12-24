@@ -81,8 +81,11 @@ def ahead(root, remote, branch):
     return bool(local) and local != git(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{branch}")
 
 
-def hits(root, args, given, current, rules):
-    """Return the push and force rules this push breaks; current is None when the line did not move HEAD."""
+def hits(root, args, given, current, rules, grown=False):
+    """Return the push and force rules this push breaks; current is None when the line did not move HEAD.
+
+    grown: the line commits before it pushes, so the checked-out branch will be ahead when the push runs.
+    """
     wanted = [rule for rule in rules if rule["kind"] in ("push", "force")]
     flags = push_flags(args)
     if not wanted or {"dry-run", "help"} & flags or "-h" in args:
@@ -103,7 +106,8 @@ def hits(root, args, given, current, rules):
     for rule in wanted:
         branch = rule["names"][0] if rule["names"] else ""
         reaches = [one for one in sent if not branch or one[0] == branch]
-        every = bool(branch) and (mirror or bool(flags & EVERY)) and ahead(root, remote, branch)
+        every = bool(branch) and (mirror or bool(flags & EVERY)) and (
+            grown and current == branch or ahead(root, remote, branch))
         if rule["kind"] == "push" and (reaches or every) and of_project(root, remote):
             found.append(act.hit(rule, f"push to {branch}", branch))
         elif rule["kind"] == "force" and forced and (every or any(not gone for _, _, gone in reaches)

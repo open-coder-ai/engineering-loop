@@ -52,27 +52,41 @@ def prune():
             pass
 
 
-def commit_key(root):
+def commit_key(commit):
     """Return what the rules read depend on: the commit they are read at, and the patterns' own files."""
-    import project_rules_git as source
-    try:
-        commit = source.Commit(root)
-        held = commit.git("rev-parse", "--verify", "--quiet", commit.ref).decode("ascii", "replace")
-    except source.Unreadable:
-        held, commit = "", None
+    held = commit.git("rev-parse", "--verify", "--quiet", commit.ref).decode("ascii", "replace")
     here = os.path.dirname(os.path.abspath(__file__))
     stamps = [str(os.stat(os.path.join(here, name)).st_mtime_ns) for name in PATTERN_FILES]
-    return " ".join([held.strip(), commit.ref if commit else "", str(commit.branch if commit else ""), *stamps])
+    return " ".join([held.strip(), commit.ref, str(commit.branch), *stamps])
+
+
+def holds_rule_files(commit):
+    """Say whether the commit has any of the files rules are read from."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), PATTERN_FILES[0]), encoding="utf-8") as handle:
+        wanted = json.load(handle)["files"]
+    below = {f".github/{name}" for name in wanted["github"]}
+    return any(row[3].lower() in wanted["root"] for row in commit.listing()) or any(
+        row[3].lower() in below for row in commit.listing(".github/"))
 
 
 def rules(root):
-    """Return the rules of a repository, read again only when a commit they can come from has changed."""
+    """Return the rules of a repository, read again only when a commit they can come from has changed.
+
+    A repository with none of the rule files leaves no record.
+    """
+    import project_rules_git as source
     path = place("rules-cache", root)
-    key = commit_key(root)
-    kept = load(path)
-    if kept.get("key") == key:
-        os.utime(path)
-        return kept["rules"]
+    try:
+        commit = source.Commit(root)
+        key = commit_key(commit)
+        kept = load(path)
+        if kept.get("key") == key:
+            os.utime(path)
+            return kept["rules"]
+        if not holds_rule_files(commit):
+            return []
+    except source.Unreadable:
+        return []
     import project_rules
     found = project_rules.find(root)
     save(path, {"key": key, "rules": found})

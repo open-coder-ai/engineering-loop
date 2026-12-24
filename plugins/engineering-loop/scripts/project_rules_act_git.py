@@ -11,6 +11,7 @@ from gate_gitrefs_push import current_branch_pushes
 from gate_shell import git_folder, option_pairs, program_name, programs, subcommand
 
 MOVES_HEAD = ("rebase", "bisect", "symbolic-ref", "worktree")
+MAKES_COMMIT = ("commit", "merge", "cherry-pick", "revert")
 
 
 def split(command, cwd):
@@ -53,7 +54,7 @@ def hits(command, cwd, rules_of):
     parts = split(command, cwd)
     if any(verb in ("init", "clone") for _, _, _, verb, _, _ in parts):
         return []  # the folder a later command acts in does not exist yet
-    found, branches, moved_by_gh = {}, {}, False
+    found, branches, moved_by_gh, grown = {}, {}, False, set()
     for index, (name, tokens, folder, verb, options, args) in enumerate(parts):
         root = act.find_root(folder) if os.path.isdir(folder) else None
         moved_by_gh = moved_by_gh or (name == "gh" and "checkout" in tokens)
@@ -68,9 +69,11 @@ def hits(command, cwd, rules_of):
             if verb == "push" and rules:
                 current = "" if moved_by_gh else branches.get(root)
                 settings = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
-                new = push_rules.hits(root, args, settings, current, rules)
+                new = push_rules.hits(root, args, settings, current, rules, root in grown)
             elif verb == "commit":
                 new = commit_rules.hits(command, root, args, parts[index + 1:], rules)
+            if verb in MAKES_COMMIT:
+                grown.add(root)
         elif os.path.realpath(folder) == root:
             new = deps.commanded(name, args, root, rules)
         for one in new:

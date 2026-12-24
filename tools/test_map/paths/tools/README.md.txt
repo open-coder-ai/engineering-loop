@@ -45,6 +45,7 @@ test_project_lead
 test_project_rules_act
 test_project_rules_carry
 test_project_rules_hook
+test_project_rules_quiet
 test_project_rules_repo
 test_project_run
 test_python_version
