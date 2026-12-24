@@ -20,7 +20,7 @@ def choose(ctx, held):
 def asked(ctx, held):
     """Return the step that asks once more, else None: a background sentence that reads like a wish, or a limit the
     request says and the points do not."""
-    if asks := lean_points.unasked(show.at(ctx, "background.asked"), held["background"]):
+    if asks := show.unasked(show.at(ctx, "background.asked"), held["background"]):
         named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
         return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
     return show.unsaid_limits(ctx, held)
