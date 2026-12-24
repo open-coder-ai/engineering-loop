@@ -92,6 +92,9 @@ def take(ctx, said=None):
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
     base = trees.present_base(ctx.repo, ctx.base, getattr(ctx, "default", "main"))
+    if git(ctx.repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}", check=False) is None:
+        stop(f"the commit this run started from ({base[:12]}) is not in this clone: run "
+             "`git fetch --unshallow origin`, then the same command again")
     ctx = SimpleNamespace(**{**vars(ctx), "base": base})
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
