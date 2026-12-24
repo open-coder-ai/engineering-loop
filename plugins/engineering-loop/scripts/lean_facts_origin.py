@@ -1,9 +1,19 @@
-"""Keep a clean copy from running the repository's own folder: installed dependencies, workspace links, path entries."""
+"""What a clean copy takes from the repository's folder, by link: dependencies and small settings files git ignores."""
 import os
 import re
 
+import suite_clone
+import loop_paths
+from loop_md import is_build_output
+
 DEPENDENCIES = ("node_modules", ".venv", "venv", "vendor")  # installed, never committed: a copy links to them
 MANIFESTS = ("go.mod", "go.work", "Cargo.toml")
+# .env and its kinds, and a person's local settings: what tests read and git ignores
+SETTINGS = re.compile(r"^(\.env(\..+)?|.+\.env|\.envrc|.+\.local(\.\w+)?|local\.(json|ya?ml|toml|ini|properties)|"
+                      r"local_settings\.py|settings_local\.py)$")
+SMALL, MOST = 256 * 1024, 50  # of a linked file in bytes, and how many are linked
+NOISE = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", "coverage", "htmlcov", ".coverage",
+         ".DS_Store", ".idea", ".vscode", ".git", "target"}
 PATHS = {"go.mod": re.compile(r"(=>\s*)([^\s\"]+)()"), "go.work": re.compile(r"(=>\s*|^\s*(?:use\s+)?)(/[^\s\"]+)()"),
          "Cargo.toml": re.compile(r"""(\bpath\s*=\s*["'])([^"']+)(["'])""")}
 
@@ -68,6 +78,39 @@ def link_dependencies(repo, tree):
         subfolders[:] = [] if deep else [name for name in subfolders if name not in (*DEPENDENCIES, ".git")]
 
 
+def ignored(repo):
+    """Return the files and folders git ignores in the repository, dependencies, caches and build output left out."""
+    listed = loop_paths.run_in(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                               timeout=600, env=suite_clone.git_environment(("ls-files",)))
+    found = []
+    for name in filter(None, listed.stdout.split("\0") if listed.returncode == 0 else []):
+        parts = name.rstrip("/").split("/")
+        if set(parts) & (NOISE | set(DEPENDENCIES)) or parts[-1].endswith((".pyc", ".log")) or is_build_output(name):
+            continue
+        found.append(name)
+    return found
+
+
+def link_settings(repo, tree):
+    """Link the small ignored settings files into the copy, never copying them."""
+    linked = 0
+    for name in ignored(repo):
+        source, target = os.path.join(repo, name), os.path.join(tree, name)
+        if linked >= MOST or name.endswith("/") or not SETTINGS.match(name.rsplit("/", 1)[-1]) \
+                or any(part.startswith(".") for part in name.split("/")[:-1]):
+            continue
+        if not os.path.islink(source) and os.path.isfile(source) and os.path.getsize(source) <= SMALL \
+                and os.path.isdir(os.path.dirname(target)) and not os.path.lexists(target):
+            join(source, target)
+            linked += 1
+
+
+def missing(repo, tree):
+    """Return how many files and folders git ignores that the copy does not have."""
+    return sum(not os.path.lexists(os.path.join(tree, name.rstrip("/"))) for name in ignored(repo))
+
+
 def is_link(path):
     """Say whether a path is a symbolic link or a junction."""
     where = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
@@ -83,8 +126,11 @@ def unlink(path):
 
 
 def unlink_dependencies(folder):
-    """Remove every dependency link below a folder, so that removing the folder never reaches the real one."""
-    for where, subfolders, _ in os.walk(folder):
+    """Remove every link below a folder that the copies were given, so removing it never reaches the real thing."""
+    for where, subfolders, names in os.walk(folder):
+        for name in names:
+            if os.path.islink(os.path.join(where, name)):
+                os.unlink(os.path.join(where, name))
         for name in [name for name in subfolders if name in DEPENDENCIES]:
             path = os.path.join(where, name)
             if is_link(path):

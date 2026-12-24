@@ -4,9 +4,9 @@ import os
 
 import lean_check
 import lean_kept
+import lean_next_points
 import lean_points
 import lean_show as show
-import lean_wish
 from loop_md import write_atomic
 
 TRIES = 3
@@ -22,48 +22,6 @@ def recorded(ctx):
     if body is None or show.digest(body) != held["sha256"]:
         raise Changed
     return held
-
-
-def choose(ctx, held):
-    """Ask who builds, record it and return the build step."""
-    import lean_builder
-    import lean_record
-    who = lean_builder.session_model(ctx)
-    choice = lean_builder.choose(held["points"], held["files"], held["touches"], ctx.settings, ctx.flags, who)
-    lean_record.put(ctx.spec, "choice", choice)
-    lean_record.put(ctx.spec, "tries", 0)
-    lean_record.put(ctx.spec, "step", "build")
-    return show.build(ctx, held, choice)
-
-
-def on_points(ctx):
-    """Read points.md: every sentence of the request in a point, then choose the builder."""
-    import lean_record
-    body = show.read(show.at(ctx, "points.md"))
-    if body is None:
-        return show.points(ctx)
-    if lean_wish.pending(ctx, body):
-        return lean_wish.step(ctx)
-    again = bool(lean_record.get(ctx.spec, "wishes"))
-    request = show.read(show.at(ctx, "request.md")) if ctx.flags.get("issue") else ""
-    try:
-        held = lean_wish.parsed(ctx, body) if again else lean_points.parse_points(body, request or "")
-    except lean_points.Wrong as wrong:
-        return show.points(ctx, 1, "points-wrong", why=wrong)
-    lacking = lean_wish.lacking(ctx, held) if again else lean_points.missing(held["request"], held["points"])
-    if lacking:
-        named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
-        return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
-    hers = lean_kept.plain(set(held["files"]) & set(lean_kept.record(ctx.spec).get("changed", {})))
-    if hers and ctx.flags.get("no_questions"):
-        return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
-    if asked := show.unsaid_limits(ctx, held):
-        return asked
-    if again:
-        lean_wish.accepted(ctx, held)
-    write_atomic(show.at(ctx, "points.kept.md"), body)
-    lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
-    return choose(ctx, held)
 
 
 def on_build(ctx):
@@ -236,6 +194,7 @@ def on_end(ctx):
     return judge(ctx)
 
 
+on_points = lean_next_points.on_points
 STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "end": on_end}
 
 
@@ -245,7 +204,7 @@ def rechoose(ctx, before):
     changed = any(ctx.flags.get(name) != before.get(name) for name in ("model_write", "model_review"))
     if not changed or lean_record.get(ctx.spec, "step") != "build" or os.path.exists(show.at(ctx, "shown.md")):
         return None
-    return choose(ctx, recorded(ctx))
+    return lean_next_points.choose(ctx, recorded(ctx))
 
 
 def advance(ctx, before=None):

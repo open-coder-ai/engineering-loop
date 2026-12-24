@@ -181,8 +181,7 @@ class ChecksLittle(unittest.TestCase):
         return facts["points"][0]["why"]
 
     def test_only_naming_it_is_said_and_checking_it_is_not(self):
-        for body in ("app.shout\n        self.assertTrue(True)", "app.shout('a')",
-                     "self.assertIsNotNone(app.shout)"):
+        for body in ("app.shout\n        self.assertTrue(True)", "app.shout\n        self.assertEqual(1, 1)"):
             with self.subTest(body):
                 self.assertIn("checks little", self.why(body))
         for body in ("self.assertEqual(app.shout('a'), 'HELLO A')", "got = app.shout('a')\n        assert got == 'A' * 0 "

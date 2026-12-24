@@ -34,7 +34,7 @@ def own(path):
 def outside():
     for module in list(sys.modules.values()):
         found = getattr(module, "__file__", None)
-        if found and own(found):
+        if found and not os.path.islink(found) and own(found):  # a linked settings file
             with open(os.environ.get("LEAN_OUTSIDE", os.devnull), "a", encoding="utf-8") as handle:
                 handle.write(found + "\\n")
             return

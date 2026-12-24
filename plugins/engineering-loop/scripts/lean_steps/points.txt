@@ -2,9 +2,10 @@ Run open on __BRANCH__.__REMOTE____BEGUN__
 __REQUEST__
 DO: write __RUN__/points.md:
 Request:
-<their words, unchanged>
-P1: <each sentence or demand word for word, one a line>
-Files: <expected files, comma-separated>
+<their words>
+P1: <each sentence or demand, word for word, one a line>
+Background: <a sentence asking nothing; only if any>
+Files: <expected files>
 Touches: <none, public, data, security, package>
-Limits: <none, no commit, no push, no pull request: what they forbid>
+Limits: <none, no commit, no push, no pull request>
 Assumed: <own choices, or none>__QUIET__

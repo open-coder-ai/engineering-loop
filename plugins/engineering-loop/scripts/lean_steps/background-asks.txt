@@ -1,0 +1,3 @@
+Named as background, but it reads like a wish:
+__SENTENCES__
+DO: make it a point; or, if it truly asks for nothing, leave points.md as it is and run NEXT again.
