@@ -153,7 +153,8 @@ def own_files(repo, base, files, spec_dir):
         return files  # an unreadable sizing block: judge everything
     held |= ADDING
     for cached in ((), ("--cached",)):
-        held.update(names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", base)))
+        held.update(names(git(repo, "diff", *cached, "--name-only", "--no-renames",
+                              "--ignore-submodules=dirty", "-z", base)))
     return [name for name in files if name in held]
 
 

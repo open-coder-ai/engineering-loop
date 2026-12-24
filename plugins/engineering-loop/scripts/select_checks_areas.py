@@ -2,8 +2,11 @@
 import json
 import os
 import re
+import unicodedata
 
 import check_sizing
+import loop_folder
+import loop_git_text
 import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import stop
@@ -15,6 +18,7 @@ SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
 SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
 ASSUMED = ("data", "security", "ai")
+HIDDEN_LIMIT = 4 * 1024 * 1024  # the size diff_text reads as text; a file beyond it is noted as not read
 
 
 def load_areas(path, packs=None):
@@ -70,9 +74,19 @@ def load_packs(folder, built_in):
     return found
 
 
+def readings(path):
+    """Return the path, and what its names read as without odd signs: spaces and controls as a word break, or gone."""
+    found = [path]
+    for gap in ("_", ""):
+        odd = "".join(gap if c.isspace() or unicodedata.category(c)[0] == "C" else c for c in path)
+        found.append("/".join(part.strip("_") or part for part in odd.split("/")))
+    return list(dict.fromkeys(found))
+
+
 def matches(path, patterns):
     """Say whether a path matches an area or sensitive pattern, case folded: a renamed folder keeps its area."""
-    return check_sizing.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
+    folded = [pattern.casefold() for pattern in patterns]
+    return any(check_sizing.matches(reading.casefold(), folded) for reading in readings(path))
 
 
 def split_checks(paths, split, feature):
@@ -188,6 +202,10 @@ def areas_of_diff(areas, repo, base, head, sensitive=()):
     docs = areas.get("docs", {}).get("paths", [])
     unread = []
     output = diff_text(repo, base, head, unread)
+    if not loop_folder.mode(repo):  # a text file git prints as binary is read as text, its removed lines too
+        revisions = [base, head] if head else [base]
+        hidden = loop_git_text.printed_binary(repo, revisions, "--no-renames", limit=HIDDEN_LIMIT)[0]
+        output += loop_git_text.as_text(repo, revisions, hidden, "-U0", "--no-renames")
     assume = bool(unread)
     patterns = {name: re.compile("|".join(area["signals"]), re.IGNORECASE) for name, area in areas.items()
                 if name not in found and area["signals"] and not (assume and name in ASSUMED)}

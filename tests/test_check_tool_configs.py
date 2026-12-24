@@ -56,6 +56,26 @@ class ToolConfigs(RepoCase):
         self.assertIn(f"- {path}:", out)
         self.assertIn("add it to a plan task, or leave it", out)
 
+    def test_a_new_mark_that_hides_source_is_a_finding_even_when_declared(self):
+        for text in ("src/** -diff\n", "*.py binary\n", "[attr]quiet -diff\nsrc/*.py quiet\n", "*.go -diff\n"):
+            for head in (False, True):
+                with self.subTest(text=text, head=head):
+                    write(self.repo, ".gitattributes", text)
+                    code, out = self.check((".gitattributes",), head=head)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("has git show source as binary", out)
+                    if head:
+                        self.git("reset", "-q", "--hard", self.base)
+
+    def test_a_mark_on_images_lock_and_generated_files_and_an_old_mark_pass(self):
+        write(self.repo, ".gitattributes", "src/** -diff\n")
+        self.base = self.commit("marked long ago")
+        write(self.repo, ".gitattributes", "src/** -diff\n*.png binary\n*-lock.json -diff\npnpm-lock.yaml -diff\n"
+              "*.min.js -diff\n*.doc diff=doc\n* text=auto\n")
+        for head in (False, True):
+            code, out = self.check((".gitattributes",), head=head)
+            self.assertEqual(code, 0, out)
+
     def test_an_undeclared_edit_of_a_listed_file_is_refused(self):
         write(self.repo, ".eslintrc.json", '{"rules": {"no-undef": "off"}}\n')
         self.assert_refused(("src/app.py",), ".eslintrc.json")

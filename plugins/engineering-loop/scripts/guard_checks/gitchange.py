@@ -74,7 +74,7 @@ def empty_tree(repo):
 def raw_diff(repo, base, head):
     """Return the rows (old mode, new mode, old sha, new sha, status, old path, path) of git diff --raw base head."""
     out = run_git(repo, "diff", "--raw", "-z", "-M", "--no-abbrev", "--no-ext-diff", "--no-textconv",
-                  base, head, "--").stdout.split(b"\0")
+                  "--ignore-submodules=dirty", base, head, "--").stdout.split(b"\0")
     rows, position = [], 0
     while position < len(out) and out[position]:
         head_match = RAW.match(out[position].decode("ascii", "replace"))

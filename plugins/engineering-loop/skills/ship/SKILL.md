@@ -96,7 +96,7 @@ Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run
    `engineering-loop:close-security-reviewer-agent`, its RUN-LOG line with
    `findings=[spec-folder]/.run/handoff/close/findings-close-security.md` and `head=[the commit it reviews]`, in its own session, always, whatever `select_checks.py` printed,
    with only the merge base with the default branch and the command that prints the whole change
-   (`git diff [merge base]..HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
+   (`python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff [repo top] [merge base] HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
    and Review sections of the security pack and of the dependencies pack when a dependency changed
    (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff ... --section Code --section Review --only security,dependencies`) and the path of
    `findings-format.md`. It returns its findings as its reply and you save it as build step 6 does (`save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`; `-round2`, `-round3`

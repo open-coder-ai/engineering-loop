@@ -33,7 +33,7 @@ import stat
 import sys
 import time
 
-from loop_md import console_replace
+from loop_md import console_replace, shown
 
 ZERO = "0" * 64
 HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -332,9 +332,9 @@ def do_changed(args):
     added, removed, modified = compare(old, new)
     for word, names in (("added", added), ("removed", removed), ("modified", modified)):
         for rel in names:
-            print(f"{word} {rel}")
+            print(shown(f"{word} {rel}"))
     for rel in unreadable_of(newer):
-        print(f"unreadable {rel}")
+        print(shown(f"unreadable {rel}"))
 
 
 def text_of(data):
@@ -351,23 +351,23 @@ def do_diff(args):
     added, removed, modified = compare(old, new)
     for rel in sorted(added + removed + modified):
         before, after = old.get(rel), new.get(rel)
+        sizes = " -> ".join("none" if side is None else f"{side['size']} bytes" for side in (before, after))
         if before and after and before["sha256"] == after["sha256"]:
-            print(f"mode changed: {rel} {before['mode']:o} -> {after['mode']:o}")
+            print(shown(f"mode changed: {rel} {before['mode']:o} -> {after['mode']:o}"))
             continue
         if max((side["size"] for side in (before, after) if side), default=0) > MAX_DIFF_BYTES:
-            print(f"changed, too large to diff: {rel}")
+            print(shown(f"changed, too large to diff: {rel} ({sizes})"))
             continue
-        texts = []
-        for side, number in ((before, one), (after, two)):
-            texts.append(b"" if side is None else blob_bytes(args.state, rel, side, number))
+        texts = [b"" if side is None else blob_bytes(args.state, rel, side, number)
+                 for side, number in ((before, one), (after, two))]
         left, right = text_of(texts[0]), text_of(texts[1])
         if left is None or right is None:
-            print(f"binary changed: {rel}")
+            print(shown(f"binary changed: {rel} ({sizes})"))
             continue
-        sys.stdout.writelines(difflib.unified_diff(left.splitlines(True), right.splitlines(True), f"a/{rel}",
-                                                   f"b/{rel}"))
+        sys.stdout.writelines(difflib.unified_diff(left.splitlines(True), right.splitlines(True),
+                                                   shown(f"a/{rel}"), shown(f"b/{rel}")))
     for rel in unreadable_of(newer):
-        print(f"unreadable {rel}")
+        print(shown(f"unreadable {rel}"))
 
 
 def safe_parts(rel):

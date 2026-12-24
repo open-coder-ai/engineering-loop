@@ -3,7 +3,8 @@ import os
 import re
 
 from collect_run_summary_findings import FINDING_ROW
-from loop_md import read, read_text, shown
+from loop_git_text import numstat_rows
+from loop_md import read_text, shown
 
 UNKNOWN = "unknown"
 TABLE_ROW = re.compile(r"^\|")
@@ -18,13 +19,10 @@ def numstat(repo, commits):
     for commit in commits:
         if not HASH.match(str(commit)):
             return None
-        try:
-            done = read(repo, "show", "--numstat", "--format=", commit)
-        except SystemExit:
+        lines = numstat_rows(repo, commit)
+        if lines is None:
             return None
-        if done.returncode:
-            return None
-        for line in done.stdout.decode("utf-8", "replace").splitlines():
+        for line in lines:
             added, _, rest = line.partition("\t")
             removed, _, path = rest.partition("\t")
             if added.isdigit() and removed.isdigit():

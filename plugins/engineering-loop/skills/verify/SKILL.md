@@ -84,7 +84,7 @@ Before step 1, load `engineering-loop:rules` and read its `models.md`, `check-pa
    is not refused. With `0 items listed` go on to step 6. Otherwise start a
    second `engineering-loop:reviewer-agent` (a RUN-LOG line,
    `stage=verify findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
-   file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
+   file and the branch diff command (`loop_git.py diff [repo top] [base] [head]`, by the script's full path). Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
    reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
 5b. **Guard scan.** The packs are the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:

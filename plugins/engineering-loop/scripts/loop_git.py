@@ -7,6 +7,7 @@ import sys
 
 import interpreter
 import loop_paths
+from loop_git_text import DIFF, extra, one_line_names, options
 from loop_md import (
     NO_GIT,
     cannot_check_missing,
@@ -20,7 +21,6 @@ from loop_md import (
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
 SAFE = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "diff.external=", "--no-pager",
         "--no-optional-locks"]
-DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color")
 
 
 TRANSPORT_VERBS = ("clone", "fetch", "pull", "push")  # what keeps its transport: they exist to reach a remote
@@ -107,20 +107,24 @@ def main():
         each = sub.add_parser(name)
         each.add_argument("repo")
         each.add_argument("base")
-        each.add_argument("head")
+        each.add_argument("head", nargs="?", help="omit to compare the work tree")
     args = parser.parse_args()
     repo = work_tree(args.repo)
     if args.command == "status":
-        argv = ["status", "--short"]
+        argv = ["status", "--short", "--ignore-submodules=dirty"]
     else:
-        stat = ["--stat"] if args.command == "diff-stat" else []
-        argv = [*DIFF, *stat, commit(repo, args.base), commit(repo, args.head), "--"]
+        short = ["--stat=200,150"] if args.command == "diff-stat" else []
+        revisions = [commit(repo, ref) for ref in (args.base, args.head) if ref is not None]
+        argv = [*options(), *DIFF, *short, *revisions, "--"]
     result = git(repo, *argv)
     if result.returncode != 0:
         if missing_object(result.stderr):
-            git_failed(f"git {' '.join(argv[:1])}", result.stderr)  # cannot check, exit 2: one line naming the way out
-        cannot_check_missing(repo, argv[:1], result.stderr)
-    sys.stdout.write(result.stdout)
+            git_failed(f"git {args.command}", result.stderr)  # cannot check, exit 2: one line naming the way out
+        cannot_check_missing(repo, [args.command], result.stderr)
+    out = result.stdout
+    if args.command == "diff" and result.returncode == 0:
+        out = one_line_names(out) + extra(repo, revisions)
+    sys.stdout.write(out)
     sys.stderr.write(result.stderr)
     return result.returncode
 
