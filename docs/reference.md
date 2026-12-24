@@ -239,6 +239,13 @@ and `Models` (`unset` until the person names a model for each of four groups). T
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
 
+## Your repository's rules
+
+In Claude Code the plugin reads simple written rules from the committed README, CONTRIBUTING, AGENTS.md and CLAUDE.md:
+commit sign-off, a file or folder not to edit, no push or force push to a branch, and no new package. A commit without
+the sign-off is refused; for the others you are asked first. At the end it tells you what it saw. It reads whole, plain
+sentences only and says nothing when unsure.
+
 ## Tests
 
 ```
