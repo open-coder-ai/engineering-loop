@@ -39,6 +39,8 @@ WHAT = {
            "first; nothing is contacted now",
     "full": "take the run of {target} off the quick path: its approval and trigger records are removed and the gate "
             "judges it as a full-path run from then on",
+    "accept-row": "accept one open blocking row of the reader, {target}, so the pull request is no longer refused "
+                  "for it at that tree (changed code voids it); read the row and the reason first",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -71,6 +73,8 @@ def target(words):
             value("--head"), value("--row"), value("--reason"))), "?")
         return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
                 f"reason: {value('--reason') or '?'}")
+    if words[0] == "accept-row":
+        return f"row {value('--row') or '?'}, reason: {value('--reason') or '?'}"
     if words[0] == "accept-check":
         return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
                 f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")
