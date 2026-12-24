@@ -1942,8 +1942,7 @@ def drive_item(ctx, status, item, prompt):
 
     The item stays `running` until deliver() returns None; only then is it `merged`. When deliver() raises, the item
     is parked with the reason, the items after it are blocked by settle(), and the error goes on to stop the driver.
-    The item's time limit covers all its sessions (`elapsed`), and a session is counted in `attempts` when it
-    starts, so neither resets when the driver restarts.
+    The time limit (`elapsed`) and each started session (`attempts`) count over them all, a driver restart included.
     """
     entry, spec = open_item(ctx, status, item)
     while not own_result(ctx, entry, spec, item):
@@ -1951,7 +1950,8 @@ def drive_item(ctx, status, item, prompt):
         if why:
             entry.update(state="failed", reason=why)
             break
-        with synced(ctx): check_item(ctx, status, item, entry)  # no other run writes the split while it reads
+        with synced(ctx):  # no other run writes the split while it is read
+            check_item(ctx, status, item, entry)
         catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is in run_session
         print(f"{item}: starting a {'catch-up ' if catching else ''}session (attempt {entry['attempts'] + 1})")
         run_session(ctx, status, prompt, entry, attempt=True)
