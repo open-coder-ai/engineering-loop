@@ -103,7 +103,7 @@ class Finding(Repo):
         folder = self.make({"README.md": "Never force-push.\n"})
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "project_rules.py"), "show", "--repo", folder,
                                "--json"], capture_output=True, check=True, text=True, encoding="utf-8")
-        self.assertEqual(json.loads(done.stdout)[0]["sentence"], "Never force-push.")
+        self.assertEqual(json.loads(done.stdout)[0]["sentence"], "Do not force-push.")
 
 
 class AStrangersRepository(Repo):

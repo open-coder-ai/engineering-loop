@@ -6,7 +6,7 @@ import time
 
 KEEP_SECONDS = 7 * 24 * 3600
 FOLDERS = ("rules-sessions", "rules-cache")
-PATTERN_FILES = ("project_rules.json", "project_rules_match.py", "project_rules_md.py")
+PATTERN_FILES = ("project_rules.json", "project_rules.py", "project_rules_match.py", "project_rules_md.py")
 
 
 def home():

@@ -1,6 +1,7 @@
 """Find the rules a repository writes down that a program can check: project_rules.py show --repo DIR [--json]."""
 import argparse
 import json
+import re
 import sys
 
 import project_rules_git
@@ -10,10 +11,14 @@ import project_rules_md
 MAX_RULES = 100
 MAX_PATHS = 200
 MANIFESTS = ("package.json", "pyproject.toml", "Cargo.toml", "go.mod")
+REQUIREMENTS = re.compile(r"requirements[\w.-]*\.txt")
 
 
 def find(repo):
-    """Return the rules as dicts (kind, file, line, sentence, names); none when the repository cannot be read."""
+    """Return the rules as dicts (kind, file, line, sentence, names); none when the repository cannot be read.
+
+    The sentence is rebuilt from what was understood: no word of the file is handed on.
+    """
     patterns = project_rules_match.Patterns()
     try:
         commit = project_rules_git.Commit(repo)
@@ -46,19 +51,24 @@ def rules(patterns, commit, root, read):
         elif any(other == kind for other, _ in against):
             continue
         if kind == "deps":
-            names = sorted(entry for entry in root if entry in MANIFESTS or
-                           (entry.startswith("requirements") and entry.endswith(".txt")))
-        found.append(rule(kind, name, one, names))
+            names = sorted(entry for entry in root if entry in MANIFESTS or REQUIREMENTS.fullmatch(entry))
+        found.append(rule(patterns, kind, name, one, names))
     for name, one, paths in notes:
         paths = [path for path in paths if path in held and path != commit.branch]
         if paths:
-            found.append(rule("note", name, one, paths))
+            found.append(rule(patterns, "note", name, one, paths))
     return sorted(found, key=lambda item: (item["file"], item["line"]))[:MAX_RULES]
 
 
-def rule(kind, name, sentence, names):
+def rule(patterns, kind, name, sentence, names):
     """Return one rule; a note is shown and never enforced."""
-    return {"kind": kind, "file": name, "line": sentence.line, "sentence": sentence.raw, "names": list(names),
+    says = kind
+    if kind == "force" and names:
+        says = "force_to"
+    elif kind == "deps" and "python" in sentence.text.lower():
+        says = "deps_python"
+    words = patterns.says[says].replace("__NAMES__", ", ".join(names))
+    return {"kind": kind, "file": name, "line": sentence.line, "sentence": words, "names": list(names),
             "note_only": kind == "note"}
 
 
@@ -76,8 +86,8 @@ def main(argv=None):
         return 0
     for item in found:
         names = f" [{', '.join(item['names'])}]" if item["names"] else ""
-        only = " (note only)" if item["note_only"] else ""
-        print(f"{item['file']}:{item['line']} {item['kind']}{names}{only}: {item['sentence']}")
+        only = " (note only)" if item["note_only"] else f": {item['sentence']}"
+        print(f"{item['file']}:{item['line']} {item['kind']}{names}{only}")
     if not found:
         print("no rule found")
     return 0

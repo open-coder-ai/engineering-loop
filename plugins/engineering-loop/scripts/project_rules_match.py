@@ -24,6 +24,7 @@ class Patterns:
 
         self.files = data["files"]
         self.literals = data["literals"]
+        self.says = data["says"]
         self.kinds = {kind: [build(one) for one in group] for kind, group in data["kinds"].items()}
         self.permits = {kind: [build(one) for one in group] for kind, group in data["permits"].items()}
         self.waives = {kind: [build(one) for one in group] for kind, group in data["waives"].items()}
@@ -53,15 +54,6 @@ def unsure(patterns, sentence, text):
     bare = drop["neutral_phrase"].sub(" ", text)
     return bool(drop["condition"].search(bare) or drop["elsewhere"].search(bare) or drop["quote"].search(text)
                 or drop["qualifier_next"].match(sentence.after.lower()))
-
-
-def clauses(text):
-    """Return the whole sentence and its first clause, or each part of a list of nevers."""
-    parts = text.split(", ")
-    if len(parts) > 1 and all(part.startswith(("never ", "do not ", "don't ")) for part in parts):
-        return tuple(parts)
-    first = re.split(r";| [—–-] ", text, maxsplit=1)[0].rstrip(" .")
-    return (text, first) if first != text else (text,)
 
 
 def spans_of(sentence, words):
@@ -94,25 +86,24 @@ def branch_of(sentence, words, default):
 
 
 def match(patterns, sentence, default):
-    """Return (kind, what it names) for a sentence that is one of the five kinds of rule, or None."""
+    """Return (kind, what it names) for a sentence that is, whole, one of the five kinds of rule, or None."""
     text = normal(patterns, sentence)
     if unsure(patterns, sentence, text):
         return None
     for kind, group in patterns.kinds.items():
-        for clause in clauses(text):
-            for pattern in group:
-                found = pattern.fullmatch(clause)
-                if not found:
-                    continue
-                held = found.groupdict()
-                if kind == "path":
-                    return kind, paths_of(spans_of(sentence, held["paths"]))
-                if kind in ("push", "force"):
-                    branch = branch_of(sentence, held.get("branch"), default)
-                    if branch is None or (kind == "push" and branch != default) or (held.get("branch") and not branch):
-                        return None
-                    return kind, [branch] if branch else []
-                return kind, []
+        for pattern in group:
+            found = pattern.fullmatch(text)
+            if not found:
+                continue
+            held = found.groupdict()
+            if kind == "path":
+                return kind, paths_of(spans_of(sentence, held["paths"]))
+            if kind in ("push", "force"):
+                branch = branch_of(sentence, held.get("branch"), default)
+                if branch is None or (kind == "push" and branch != default) or (held.get("branch") and not branch):
+                    return None
+                return kind, [branch] if branch else []
+            return kind, []
     return None
 
 
