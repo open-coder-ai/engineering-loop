@@ -438,7 +438,8 @@ class SelectChecks(RepoCase):
             self.base = self.commit("a file with a name that git quotes")
             write(self.repo, name, "def r():\n    pass\n")
             _, out, _ = self.diff()
-            self.assertIn(f"- security: {name} removes: verify_password(1)", out, repr(name))
+            printed = name.replace("\t", "\\x09")  # a control character prints visibly
+            self.assertIn(f"- security: {printed} removes: verify_password(1)", out, repr(name))
             self.git("checkout", "--", ".")
 
     def test_a_user_diff_tool_and_noprefix_config_do_not_change_the_result(self):

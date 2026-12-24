@@ -6,7 +6,7 @@ import re
 import sys
 
 import loop_folder
-from loop_md import console_replace, git, read_text, stop, untracked
+from loop_md import console_replace, git, read_text, shown, stop, untracked
 
 FLAGS = (
     ("public interface", "public_interface"),
@@ -69,7 +69,8 @@ def changed_files(repo, base, head):
     if loop_folder.mode(repo):
         return loop_folder.changed_files(repo, base, head)
     revisions = [base, head] if head else [base]
-    files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
+    files = set(git(repo, "diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z",
+                    "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
         import quick_build  # here, not at the top: it imports this module
@@ -117,7 +118,7 @@ def is_test(path):
 def notes_for(block, files):
     """Return the changed files the plan's sizing block does not list, as one note, or nothing."""
     undeclared = [name for name in files if block["files"] and name not in block["files"]]
-    return [f"changed but not in the declared list: {', '.join(undeclared)}"] if undeclared else []
+    return [shown(f"changed but not in the declared list: {', '.join(undeclared)}")] if undeclared else []
 
 
 def main(argv=None):

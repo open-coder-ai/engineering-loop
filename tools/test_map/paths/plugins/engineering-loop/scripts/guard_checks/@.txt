@@ -15,4 +15,5 @@ test_secret_pattern_linear
 test_secret_refusals
 test_select_tests
 test_special_git_files
+test_submodule_lists
 test_windows_audit

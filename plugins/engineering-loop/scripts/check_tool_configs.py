@@ -7,6 +7,7 @@ import sys
 
 from check_dependencies import CannotCheck, NotChecked
 from check_sizing import parse_block, sizing_line
+from check_tool_configs_attributes import hidden_source
 from check_tool_configs_git import blob_at, bytes_at_head, changes
 from check_tool_configs_match import declared_matcher
 from check_tool_configs_parts import what_changed
@@ -132,15 +133,18 @@ def main(argv=None):
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     try:
         files = changes(repo, args.base, args.head)
+        hiding = hidden_source(repo, args.base, args.head, files)
         if not args.head:
             files = pair_moves(repo, args.base, files, lambda path: listed(path, names, sections, skipped))
     except CannotCheck as error:
         stop(str(error))
     refused, cannot, read_count = check(repo, args.base, args.head, files, block["files"], names, sections, skipped)
-    if not refused and not cannot:
+    if not refused and not cannot and not hiding:
         print(f"tool configs {args.task}: pass ({read_count} undeclared listed file(s) in the diff, none altered)")
         return 0
-    print(f"tool configs {args.task}: {'REFUSED' if refused else 'COULD NOT CHECK'}")
+    print(f"tool configs {args.task}: {'REFUSED' if refused or hiding else 'COULD NOT CHECK'}")
+    for path, what in hiding[:MAX_SHOWN]:
+        print(shown(f"- {path}: {what}; take the mark out: a person makes this change, a task does not"))
     for entry in declared_matcher(block["files"], repo)[1]:
         print(shown(f"- note: the declared entry {entry!r} names no file; declare the files"))
     for path, what in refused[:MAX_SHOWN]:
@@ -152,7 +156,7 @@ def main(argv=None):
         print(shown(f"- cannot check {reason}"))
     if len(cannot) > MAX_SHOWN:
         print(f"- {len(cannot) - MAX_SHOWN} more files not shown ({len(cannot)} in all)")
-    return 1 if refused else 2
+    return 1 if refused or hiding else 2
 
 
 if __name__ == "__main__":

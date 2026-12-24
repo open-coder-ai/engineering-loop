@@ -7,7 +7,7 @@
   `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log-build.md`).
   Then route each `fix before merge:` one as a fix round (step 7).
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
-  plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
+  plan ("branch review"; its diff command: `python "[plugin scripts path]/loop_git.py" diff [repo top] [that branch point] HEAD`): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`python "[plugin scripts path]/select_checks.py" diff --base [where the branch left the default
   branch] --section Review`; an item: `--base` is its project branch) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.

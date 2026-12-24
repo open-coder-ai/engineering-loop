@@ -11,7 +11,7 @@ import interpreter
 import loop_folder
 import loop_md
 import loop_paths
-from loop_md import stop
+from loop_md import shown, stop
 from loop_md_git import read_pipe
 from select_checks_read import NotRead, read_capped
 
@@ -97,14 +97,14 @@ def unseen_lines(repo, name, unread):
     try:
         data, beyond = read_capped(full)
     except NotRead as error:
-        print(f"not read: {name}: {error}", file=sys.stderr)
+        print(shown(f"not read: {name}: {error}"), file=sys.stderr)
         return []
     if beyond and b"\0" in data:
-        print(f"not read: {name}: binary, beyond 2 MB", file=sys.stderr)
+        print(shown(f"not read: {name}: binary, beyond 2 MB"), file=sys.stderr)
         return []
     if beyond:
         reason = f"{name}: beyond 2 MB"
-        print(f"not read: {reason}; content signals assumed", file=sys.stderr)
+        print(shown(f"not read: {reason}; content signals assumed"), file=sys.stderr)
         unread.append((name, reason))
     text = data.decode("utf-8", errors="replace")
     return [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]

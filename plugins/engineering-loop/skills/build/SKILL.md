@@ -66,8 +66,8 @@ failing tests named in `baseline.md`).
    and do both steps.
 6. **Review.** Only if the diff selection said "security reviewer agent: yes": before you start either reviewer, read
    `references/security-review.md`. Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
-   (below), with the base commit and the command that prints the diff (`git diff [base]`; the
-   reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
+   (below), with the base commit and the command that prints the diff (`git diff [base]`, run as
+   `python "[plugin scripts path]/loop_git.py" diff [repo top] [base]`; the reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
    the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
    of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, the `added dependency` lines of the diff selection, and one line: "tests and code by: one agent / separate agents".
