@@ -19,6 +19,7 @@ HELPERS = {
     "gate_judge_lean.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_builder.py", "lean_check.py",
     "lean_kept.py", "lean_beside.py", "lean_limits.py",
     "lean_wish.py", "lean_setup.py", "lean_end.py",
+    "lean_end_title.py", "lean_next_points.py",
     "lean_end_claims.py", "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py",
     "lean_end_who.py", "lean_facts.py", "lean_facts_named.py", "lean_facts_new.py", "lean_facts_old.py",
     "lean_facts_origin.py",
