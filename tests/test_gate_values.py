@@ -97,7 +97,7 @@ SUBSTITUTED = (
     "echo x | tee $(echo __P__)",
     "rm $(ls __P__)",
     "P=__P__; Q=$P; rm $Q",
-    "P=__P__; Q=/tmp/x; Q+=/../..$P; rm $Q",
+    "P=__G__; Q=/tmp/x; Q+=/../..$P; rm $Q",  # joined behind ../.., only Git Bash's /d/... spelling names the file
 )
 
 ASSIGNED = (
@@ -142,8 +142,10 @@ class Values(Layout2Base):
         self.co = next(line[len("checkout: "):] for line in out.splitlines() if line.startswith("checkout: "))
 
     def written(self, line):
-        """Return a line of the lists with this world's paths in it."""
+        """Return a line of the lists with this world's paths in it; __G__ is __P__ as Git Bash spells it on Windows."""
+        drive, path = os.path.splitdrive(os.path.join(gate_trust.PLUGIN_ROOT, "scripts", "loop_gate.py"))
         for key, value in {
+                "__G__": ("/" + drive[0].lower() if drive else "") + path,
                 "__S__": self.specs, "__A__": os.path.relpath(self.mine_folder, self.specs),
                 "__B__": os.path.relpath(self.theirs_folder, self.specs), "__CO__": self.co,
                 "__M__": os.path.join(gate_trust.PLUGIN_ROOT, "scripts"),
