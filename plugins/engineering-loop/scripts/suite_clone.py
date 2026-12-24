@@ -158,10 +158,15 @@ def shell(env=None):
     found = shutil.which("git", path=path)
     if not found:
         return None
-    top = os.path.dirname(os.path.dirname(os.path.realpath(found)))  # <Git>\cmd\git.exe or <Git>\bin\git.exe
-    for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
-        if os.path.isfile(candidate):
-            return candidate
+    # git.exe sits in <Git>\cmd or \bin, and a process started from Git Bash finds <Git>\mingw64\bin's first
+    top = os.path.dirname(os.path.realpath(found))
+    for _ in range(3):  # as far as <Git>\mingw64\libexec\git-core, and never up to the drive's own bin
+        top = os.path.dirname(top)
+        if top == os.path.dirname(top):
+            break
+        for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
+            if os.path.isfile(candidate):
+                return candidate
     return None
 
 

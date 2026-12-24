@@ -7,8 +7,8 @@ import lean_kinds as kinds
 import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, new_red, no_pull_request,
-                            old_state, safe, timed_out, words)
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, lint_unrun, new_red,
+                            no_pull_request, old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -35,6 +35,8 @@ def headline(facts):
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
     if lint_red(facts):
         worst.append(fill("lint_first"))
+    elif lint_unrun(facts):
+        worst.append(fill("lint_norun_first"))
     if guard_errors(facts):
         worst.append(fill("guard_first"))
     missed, unshown, total = ids(facts, "not-done"), ids(facts, "not-shown"), len(points)

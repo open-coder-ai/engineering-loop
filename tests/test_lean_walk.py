@@ -61,6 +61,11 @@ class Walking(LeanWalk):
         self.build(out)
         return self.step(next_line(out))
 
+    def facts_said(self):
+        """Return what a failed walk must show of the facts: a runner nobody can reach says nothing else."""
+        facts = self.record().get("facts") or {}
+        return repr({name: facts.get(name) for name in ("lint", "old_tests", "points")})
+
     def set_record(self, name, value):
         """Change one value of the record, as a break between two writes would leave it."""
         with mock.patch.dict(os.environ, self.env):
@@ -106,12 +111,12 @@ class Walks(Walking):
         self.build(out, code=BUG)
         for used in (1, 2, 3):
             out = self.step(next_line(out))
-            self.assertIn(f"1 to fix (tries used: {used} of 3)", out)
+            self.assertIn(f"1 to fix (tries used: {used} of 3)", out, self.facts_said())
             self.build(out, code=BUG + f"# {used}\n")
         out = self.step(next_line(out))
         self.assertIn(COMMIT, out)
         self.assertEqual((self.record()["tries"], self.record()["step"]), (3, "end"))
-        self.assertIn("The lint check fails", self.finish(out))
+        self.assertIn("The lint check fails", self.finish(out), self.facts_said())
 
     def test_an_old_test_still_broken_after_the_tries_opens_no_pull_request(self):
         out = self.to_build("public")
@@ -200,7 +205,7 @@ class Walks(Walking):
         self.to_end()
         write(self.repo, "slug.py", BUG)
         out = self.step(self.first())
-        self.assertIn("to fix", out)
+        self.assertIn("to fix", out, self.facts_said())
         self.assertEqual((self.record()["step"], self.record()["tries"]), ("fix", 0), "a repair has its own rounds")
         self.build(out, code=CODE + "# repaired\n")
         out = self.step(next_line(out))
@@ -287,6 +292,7 @@ class Walks(Walking):
         out = resumed(self.step(next_line(out)))
         self.build(out, code=BUG)
         out = resumed(self.step(next_line(out)))
+        self.assertIn("to fix", out, self.facts_said())
         self.build(out)
         out = self.step(next_line(out))
         self.assertEqual(self.step(self.first()).replace("No reply was seen.\n", ""), out)

@@ -236,4 +236,6 @@ def run(command, tree, shims, budget, tests=True, named=False, origin=""):
         else:
             result.update(end="fail" if code else "pass", ran=code not in (126, 127),
                           why=f"exit {code}" if code else "")
+            if code in (126, 127):
+                result["why"] += ": the command was not found or could not run"
     return result
