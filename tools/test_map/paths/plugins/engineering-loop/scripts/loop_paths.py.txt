@@ -132,6 +132,7 @@ test_specs_round7
 test_specs_routing
 test_state_gate_branches
 test_state_integrity
+test_two_runs
 test_verify_checkouts_p5c
 test_verify_fix2_folder
 test_verify_fix2_tree

@@ -9,6 +9,18 @@ class NotSet(Exception):
     """No specs repo has been named for this production repo."""
 
 
+class Moved(NotSet):
+    """Another command changed or held a git file, and nothing this one did was applied: it may be run again."""
+
+
+def answered(attempt):
+    """Return attempt()'s (exit code, what git said); a command that applied nothing (Moved) answers 128 and why."""
+    try:
+        return attempt()
+    except Moved as error:
+        return 128, str(error)
+
+
 class NoSpecs(NotSet):
     """No specs repo is named for this production repo."""
 
