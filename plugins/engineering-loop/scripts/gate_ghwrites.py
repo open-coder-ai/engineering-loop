@@ -158,3 +158,26 @@ def written_by(rest):
     if kind is None:
         return []
     return pr_refusal(kind, after[at + 1:]) if word == "pr" else issue_refusal(kind)
+
+
+# A code host's MCP tools that merge, review, write to a branch, open a repository or start a workflow. The server's
+# name differs from machine to machine, so the tool's own name decides. Such a call reaches the hook only where its
+# matcher names these tools.
+MCP_WRITES = ("merge_pull_request", "merge_merge_request", "enable_pr_auto_merge", "push_files",
+              "create_or_update_file", "delete_file", "pull_request_review_write", "create_pull_request_review",
+              "submit_pending_pull_request_review", "approve_merge_request", "update_pull_request_branch",
+              "create_repository", "delete_repository", "actions_run_trigger")
+MCP_REFUSAL = ("Engineering loop: refused.\n- {name} through an MCP server is refused: a person merges, reviews and "
+               "changes what is on the code host; push your branch with git and say in your report what is needed.")
+
+
+def mcp_refusal(tool, given):
+    """Return the refusal for an MCP tool call that writes on a code host, else "" (given is the call's input)."""
+    name = str(tool).rpartition("__")[2]
+    if not str(tool).startswith("mcp__") or name not in MCP_WRITES:
+        return ""
+    if name == "delete_file" and not {"repo", "project_id"} & set(given):
+        return ""  # another server's file of that name
+    if name == "create_repository" and given.get("private") is True:
+        return ""
+    return MCP_REFUSAL.format(name=name)
