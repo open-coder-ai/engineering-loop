@@ -9,10 +9,12 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, run_script, write
+from test_gate_source_checkout import make_source
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog_scope  # noqa: E402
 import gate_rules  # noqa: E402
+import gate_trust  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_push  # noqa: E402
@@ -23,10 +25,10 @@ END = "<!-- lean:end -->"
 POINTS = "Request:\nslugs\nP1: make slugs\nFiles: slug.py\nTouches: {touches}\nAssumed: none\n"
 
 
-def blocking(facts):
+def blocking(facts, tries_left=True):
     """Stand in for lean_facts.blocking, with the contract's signature."""
-    left = [p["id"] for p in facts["points"] if p["state"] == "not-done"]
-    return facts["old_tests"]["broken"] + facts["secrets"] + [f"{one} is not done" for one in left] + facts["guard"]
+    left = [f"{p['id']} is not done" for p in facts["points"] if p["state"] == "not-done"] if tries_left else []
+    return facts["old_tests"]["broken"] + facts["secrets"] + facts["guard"] + left
 
 
 def block(facts, choice, reader):
@@ -88,6 +90,13 @@ class LeanBase(RepoCase):
         write(os.path.join(self.split, name), "feature.md", "x\n")
         return os.path.join(self.split, name)
 
+    def end(self, spec=None):
+        lean_record.put(spec or self.spec, "step", "end")
+
+    def reader(self, state="read", rows=(), looks=1, spec=None):
+        lean_record.put(spec or self.spec, "reader", {"state": state, "rows": list(rows), "looks": looks, "why": "",
+                                                      "tree": self.git("rev-parse", "HEAD^{tree}")})
+
     def open(self, spec, touches="none", step="build"):
         lean_record.start(spec, self.repo, "main")
         write(spec, ".run/points.md", POINTS.format(touches=touches))
@@ -117,6 +126,7 @@ class LeanBase(RepoCase):
         """Build, take facts and push."""
         self.build()
         found = self.facts(**changes)
+        self.end()
         self.push()
         return found
 
@@ -150,7 +160,11 @@ class Record(LeanBase):
                         f"python3 - <<'EOF'\nimport sys\nsys.path.insert(0, '{SCRIPTS}')\n{call}\nEOF",
                         f"echo \"{call}\" | python3",
                         f"PYTHONPATH=/tmp/evil python3 {SCRIPTS}/lean_step.py next",
-                        f"export PYTHONHOME=/tmp/evil && python3 {SCRIPTS}/lean_ship.py"):
+                        f"export PYTHONHOME=/tmp/evil && python3 {SCRIPTS}/lean_ship.py",
+                        f"PYTHONPATH=/tmp/evil python3 {SCRIPTS}/verify_record.py x",
+                        "python3 -c \"from lean_record import put\"",
+                        "uv run python -c \"import lean_facts, lean_step; lean_facts.take = 1\"",
+                        "bash -c 'python3 -c \"import lean_record\"'", "env python3 -c \"import lean_record\""):
             self.assertTrue(self.said(command), command)
 
     def test_a_copy_of_a_step_or_a_second_checkout_is_refused(self):
@@ -164,6 +178,25 @@ class Record(LeanBase):
         for command in (f"python3 {SCRIPTS}/lean_step.py next", f"python3 {SCRIPTS}/lean_step.py status",
                         f"grep -n lean_record {SCRIPTS}/lean_record.py", "python3 -c \"print('clean')\""):
             self.assertEqual(self.said(command), "", command)
+
+    def test_honest_work_that_names_the_record_or_moves_pythons_path_passes(self):
+        for command in ("PYTHONPATH=src python3 tools/build.py", "export PYTHONPATH=src && python3 -m unittest",
+                        "git commit -s -m 'read lean_record once'", "cat notes/lean_record.md",
+                        "python3 -m unittest && git commit -s -m 'fix lean_record'",
+                        "python3 tools/build.py && grep lean_record notes.md",
+                        "git commit -F - <<'EOF'\nabout lean_record\nEOF"):
+            self.assertNotIn("own steps", self.said(command), command)
+
+    def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
+        make_source(self.repo)
+        write(self.repo, "plugins/engineering-loop/scripts/lean_record.py", "\n")
+        self.commit("plugin source")
+        command = "python3 -c \"import lean_record\""
+        root = os.path.join(self.repo, "plugins", "engineering-loop")
+        with mock.patch.object(gate_trust, "PLUGIN_ROOT", root):
+            self.assertIn("own steps", self.said(command))  # on the lean run's branch
+            self.git("checkout", "-q", "-b", "feature")
+            self.assertNotIn("own steps", self.said(command))
 
     def test_an_unreadable_record_stops_and_is_never_no(self):
         for text in ("{", json.dumps({"lean": {self.spec: 1}})):
@@ -204,7 +237,7 @@ class CommitAndPush(LeanBase):
 
     def test_nothing_is_committed_before_build(self):
         write(self.repo, "slug.py", "x = 1\n")
-        for step in ("open", "points"):
+        for step in ("points", "open", None):
             lean_record.put(self.spec, "step", step)
             self.assert_finds(self.check("commit"), "before the build step")
 
@@ -228,8 +261,17 @@ class CommitAndPush(LeanBase):
         write(self.repo, "slug.py", "x = 1\n")
         self.assertEqual(self.check("commit"), [])
 
+    def test_a_push_and_a_pull_request_come_only_at_the_end(self):
+        self.built()
+        for step in ("build", "fix", "reader"):
+            lean_record.put(self.spec, "step", step)
+            self.assertEqual(self.check("commit"), [], step)
+            for event in ("push", "pr"):
+                self.assert_finds(self.check(event), "at the end of the run")
+
     def test_no_facts_facts_of_another_tree_and_code_changed_after_them(self):
         self.build()
+        self.end()
         self.push()
         self.assert_finds(self.check("push"), "no facts")
         self.facts(tree="0" * 40)
@@ -241,6 +283,7 @@ class CommitAndPush(LeanBase):
 
     def test_facts_against_a_later_base_are_refused(self):
         self.build()
+        self.end()
         later = self.git("rev-parse", "HEAD")
         self.facts(base=later)
         self.assert_finds(self.check("push"), "another base")
@@ -256,24 +299,23 @@ class CommitAndPush(LeanBase):
         lines = f"refs/heads/other {head} refs/heads/loop/{self.NAME} {'0' * 40}\n"
         self.assert_finds(loop_gate_push.check_push(self.repo, lines), "not of what is at")
 
-    def test_blocking_refuses_until_the_honest_end_but_secrets_and_broken_tests_always(self):
+    def test_open_points_go_out_at_the_end_but_secrets_guard_findings_and_broken_tests_never(self):
         open_point = [{"id": "P1", "text": "", "state": "not-done", "tests": [], "why": "no"}]
         self.built(points=open_point)
-        self.assert_finds(self.check("push"), "P1 is not done")
-        lean_record.put(self.spec, "step", "done")  # a run that calls itself done changes nothing
-        self.assert_finds(self.check("push"), "P1 is not done")
-        lean_record.put(self.spec, "step", lean_record.HONEST_END)
         self.assertEqual(self.check("push"), [])
         self.facts(secrets=["a token in slug.py"])
         self.assert_finds(self.check("push"), "a secret")
         self.facts(old_tests={"state": "fail", "why": "", "broken": ["t::a"], "red_before": [], "changed": []})
         self.assert_finds(self.check("push"), "old test is broken")
+        self.facts(guard=["a rule of the project at level error"])
+        self.assert_finds(self.check("push"), "level error")
         self.facts(tree="0" * 40)
         self.assert_finds(self.check("push"), "not of what is at")
 
     def test_a_secret_in_the_pushed_commits_is_refused_whatever_the_facts_say(self):
         self.build("KEY = 'AKIA" + "QWERTYUIOP234567'\n")
         self.facts()
+        self.end()
         self.assert_finds(self.check("push"), "lean: slug.py")
 
     def test_facts_of_another_shape_are_could_not_check(self):
@@ -340,26 +382,50 @@ class PullRequest(LeanBase):
                 self.facts(points=[{"id": "P1", "text": "", "state": "not-done", "tests": [], "why": "x"}])
             self.assertTrue(self.said(command), command)
 
+    ROW = {"level": "BLOCK", "file": "slug.py", "line": 2, "says": "empty", "input": "''"}
+
+    def accept(self, ident, signal=None):
+        with mock.patch.object(check_backlog_scope, "agent_signal", return_value=signal):  # None: a person's terminal
+            return lean_record.main(["accept-row", self.spec, "--row", ident, "--reason", "fine"])
+
     def test_security_needs_a_finished_reader_with_no_open_row(self):
-        found = self.built(signals=["security"])
+        self.built(signals=["security"])
         self.assert_finds(self.check("pr"), "no reader has finished")
-        row = {"level": "BLOCK", "file": "slug.py", "line": 2, "says": "empty", "input": "''"}
-        lean_record.put(self.spec, "reader", {"read": False, "rows": []})
+        self.reader("asked")
         self.assert_finds(self.check("pr"), "no reader has finished")
-        lean_record.put(self.spec, "reader", {"read": True, "rows": [row]})
+        self.reader(rows=[self.ROW])
         self.assert_finds(self.check("pr"), "blocking row")
-        ident = lean_record.row_id(row)
-        with mock.patch.object(check_backlog_scope, "agent_signal", return_value="a marker"):
-            self.assertEqual(lean_record.main(["accept-row", self.spec, "--row", ident, "--reason", "fine"]), 1)
+        ident = lean_record.row_id(self.ROW)
+        self.assertEqual(self.accept(ident, "a marker"), 1)
         self.assert_finds(self.check("pr"), "blocking row")
-        with mock.patch.object(check_backlog_scope, "agent_signal", return_value=None):  # a person's terminal
-            self.assertEqual(lean_record.main(["accept-row", self.spec, "--row", ident, "--reason", "fine"]), 0)
+        self.assertEqual(self.accept(ident), 0)
         self.assertEqual(self.check("pr"), [])
         self.build("x = 3\n")
-        self.facts(signals=found["signals"])
+        self.facts(signals=["security"])
         self.push()
+        self.assert_finds(self.check("pr"), "looks once more")
+        self.reader(rows=[self.ROW], looks=2)
         self.assert_finds(self.check("pr"), "blocking row")  # the acceptance was for the other tree
-        lean_record.put(self.spec, "reader", {"read": True, "rows": [{**row, "closed": True}, {"level": "NOTE"}]})
+        self.reader(rows=[{"level": "NOTE"}], looks=2)
+        self.assertEqual(self.check("pr"), [])
+
+    def test_an_open_row_bars_without_any_signal_and_a_third_look_is_never_asked(self):
+        self.built()
+        self.reader(rows=[self.ROW])
+        self.assert_finds(self.check("pr"), "blocking row")
+        self.reader(looks=2)
+        self.build("x = 7\n")
+        self.facts()
+        self.push()
+        self.assertEqual(self.check("pr"), [])
+
+    def test_a_reader_that_could_not_read_bars_only_with_a_security_signal(self):
+        self.built()
+        self.reader("not-read", looks=2)
+        self.assertEqual(self.check("pr"), [])
+        self.facts(signals=["security"])
+        self.assert_finds(self.check("pr"), "blocking row")
+        self.assertEqual(self.accept(lean_record.row_id(lean_record.NOT_READ)), 0)
         self.assertEqual(self.check("pr"), [])
 
     def test_security_named_in_the_points_counts_too(self):
@@ -369,6 +435,7 @@ class PullRequest(LeanBase):
         write(self.repo, "slug.py", "x = 4\n")
         self.commit("guarded")
         self.facts(other)
+        self.end(other)
         self.git("push", "-q", "origin", "loop/guarded")
         self.assert_finds(self.check("pr"), "no reader has finished")
 
@@ -411,6 +478,7 @@ class Twins(LeanBase):
         self.assertEqual(code, 0, err)
         self.build()
         self.facts()
+        self.end()
         self.assertEqual(self.check("pr"), [])
         self.assertTrue(self.check("pr", agent=True))
 

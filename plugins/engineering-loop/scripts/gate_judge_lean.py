@@ -6,8 +6,10 @@ import gate_pr_text
 import gate_trust
 import lean_record
 import person_step
-from gate_base import BRANCH, head_branch, spec_folder, specs_paths
+from gate_base import BRANCH, SHELLS, head_branch, spec_folder, specs_paths
 from gate_ghwords import api_path
+from gate_trust_develop import developing
+from gate_trust_scripts import plugin_script
 from gate_gitrepo import known
 from gate_rules_lean import NO_FACTS, asked, lean_run, tree_of
 from gate_shell_split import simple_commands
@@ -23,6 +25,8 @@ USE_LINE = "lean: open the pull request with the printed `gh pr create --body-fi
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
+MODULES = re.compile(r"\blean_(?:record|step|next|open|points|check|ship|facts|tests|builder|reader|end)\b")
+SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
 
 def run_of(repo, branch=None):
@@ -36,21 +40,65 @@ def run_of(repo, branch=None):
     return folder if lean_run(folder) else None
 
 
+def own_development(folder):
+    """Say whether this is the plugin's own source checkout, off a lean run's branch."""
+    return developing(folder) and not run_of(folder)
+
+
 def lookalike(tokens, folder, guarded):
     """Refuse a lean step run from any file but this plugin's own: a copy or a second checkout writes the record."""
     called = person_step.script_call(tokens, LEAN_SCRIPTS)
     word = person_step.script_word(tokens, LEAN_SCRIPTS)
-    if not called or person_step.own_script(word, called[0], folder) or not guarded(folder):
+    if not called or person_step.own_script(word, called[0], folder) or not guarded(folder) or own_development(folder):
         return []
     return [f"lean: {clean_text(word or '-m')} is not this plugin's own {called[0]}; run the line `next` printed"]
 
 
-def interpreter_findings(text, folder, guarded):
-    """Refuse an interpreter's code that names the record, and a lean step run with python's own paths changed."""
-    if not guarded(folder):
+def interpreted(source):
+    """Yield (the words after an interpreter, its piece's text) for each interpreter the command line starts, those
+    in a shell's -c text too."""
+    for _, text, _ in simple_commands(source):
+        found = words(text) if text.strip() else []
+        for at, token in enumerate(found):
+            if program_name(token) in SHELLS and "-c" in found[at + 1:-1]:
+                yield from interpreted(found[found.index("-c", at + 1) + 1])
+                break
+            if gate_trust.language(program_name(token)):
+                yield found[at + 1:], text
+                break
+
+
+def code_of(source):
+    """Return the text an interpreter of the line runs as its own code: its words, or the whole line where the code
+    comes from a heredoc or a pipe. A script it runs, and what the line's other programs are given, are not it."""
+    said = []
+    for args, text in interpreted(source):
+        script = next((arg for arg in args if not arg.startswith("-")), "")
+        if any(arg in ("-m", "-c", "-e") for arg in args):
+            said.append(text)
+        else:  # a script's own name is not code that is typed here
+            said.append(text.replace(script, "") if SCRIPT_NAME.search(script) else source)
+    return "\n".join(said)
+
+
+def plugin_scripts(source, folder):
+    """Say whether the line runs a script of this plugin, or one named as a lean step."""
+    scripts = os.path.join(gate_trust.PLUGIN_ROOT, "scripts") + os.sep
+    for args, _ in interpreted(source):
+        for arg in args:
+            name = os.path.basename(arg)
+            if name.endswith(".py") and (name.startswith("lean_") or plugin_script(arg, source)
+                                         or os.path.realpath(os.path.join(folder, arg)).startswith(scripts)):
+                return True
+    return False
+
+
+def interpreter_findings(source, folder, guarded):
+    """Refuse an interpreter's own code that names the record, and a plugin script run with python's paths changed."""
+    if not (MODULES.search(source) or ENV_CODE.search(source)) or not guarded(folder) or own_development(folder):
         return []
-    named = re.search(r"\blean_record\b", gate_trust.without_plugin_scripts(text))
-    moved = ENV_CODE.search(text) and re.search(r"\blean_(?:step|ship)\.py\b", text)
+    named = MODULES.search(code_of(gate_trust.without_plugin_scripts(source)))
+    moved = ENV_CODE.search(source) and plugin_scripts(source, folder)
     return ["lean: the run's record is written by the loop's own steps only; run the line `next` printed"] \
         if named or moved else []
 

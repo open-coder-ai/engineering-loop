@@ -20,9 +20,10 @@ from gate_base import git
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
-NAMES = ("points", "choice", "facts", "reader", "tries", "step", "pr")
-HONEST_END = "honest-end"  # the step of a run that ends with something open, said as open
-BEFORE_BUILD = (None, "open", "points")
+NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")
+BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
+END = "end"  # the only step of a push and a pull request
+NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}
 OTHER = ("spec.md", "plan.md", "approval.json", "item.json")  # any of these makes the folder another kind of run
 QUICK_KEYS = ("quick_started", "quick_approved", "quick_trigger")
 
@@ -118,12 +119,14 @@ def row_id(row):
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
-def open_rows(spec_dir, tree):
-    """Return [(id, row)] of the reader's blocking rows that are neither closed nor accepted for this tree."""
+def open_rows(spec_dir, tree, unread=True):
+    """Return [(id, row)] of the reader's blocking rows not accepted for this tree; with unread, a reader that could
+    not read counts as one such row."""
     record = entry(spec_dir) or {}
     accepted = {one.get("row") for one in record.get("accepted", []) if one.get("tree") == tree}
-    rows = (record.get("reader") or {}).get("rows", [])
-    blocking = [row for row in rows if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True]
+    reader = record.get("reader") or {}
+    blocking = [row for row in reader.get("rows", []) if str(row.get("level")).upper() != "NOTE"]
+    blocking += [NOT_READ] if unread and reader.get("state") == "not-read" else []
     return [(row_id(row), row) for row in blocking if row_id(row) not in accepted]
 
 

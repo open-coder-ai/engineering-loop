@@ -1,5 +1,4 @@
 """The interpreter and file-word rules of the specs-repo rules of the loop gate's judge."""
-import gate_judge_lean
 import gate_folders
 import gate_records
 import gate_trust
@@ -34,8 +33,7 @@ class JudgeSpecsWords:
                    if not gate_trust.at_root(path) and gate_trust.in_plugin(path, above=True)]
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)
-                                  + gate_trust.plugin_refusal(reached, folder, how)
-                                  + gate_judge_lean.interpreter_findings(text, folder, self.guarded)))
+                                  + gate_trust.plugin_refusal(reached, folder, how)))
 
     def words_reach(self, program, args, folder):
         """Return the refusal for a cp, mv, ln, install, rsync or rm whose words reach a run's own files.

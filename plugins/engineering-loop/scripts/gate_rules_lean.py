@@ -83,7 +83,7 @@ def rule_lean_commit(repo, folder, files, merge, staged):
     """Refuse a commit while a step before build is open, with other points, or with a secret."""
     def check():
         found = points_findings(folder)
-        if lean_record.get(folder, "step") in lean_record.BEFORE_BUILD:
+        if lean_record.get(folder, "step") not in lean_record.BUILDING:
             found = found or ["lean: nothing is committed before the build step; run `lean_step.py next`"]
         return found + ([] if merge else pending_leaks(repo, files, staged))
     return asked(check)
@@ -100,8 +100,8 @@ def tree_of(repo, head):
 
 
 def facts_findings(repo, folder, base, head):
-    """Refuse facts that are not of exactly this tree and this run, a secret, a broken old test, and, except at the
-    honest end, anything the facts call blocking."""
+    """Refuse facts that are not of exactly this tree and this run, a secret, a broken old test, and whatever else
+    the facts say no pull request may carry."""
     facts = lean_record.get(folder, "facts")
     if not facts:
         return [NO_FACTS]
@@ -114,17 +114,20 @@ def facts_findings(repo, folder, base, head):
         return ["lean: the facts were taken against another base than this run's; run `lean_step.py next`"]
     found = [f"lean: a secret: {clean_text(str(one))[:200]}" for one in facts["secrets"]]
     found += [f"lean: an old test is broken: {clean_text(str(one))[:200]}" for one in facts["old_tests"]["broken"]]
-    if lean_record.get(folder, "step") != lean_record.HONEST_END:
-        import lean_facts  # here: it is read only where a lean run is judged
+    import lean_facts  # here: it is read only where a lean run is judged
 
-        found += [f"lean: {clean_text(str(one))[:200]}" for one in lean_facts.blocking(facts)]
+    found += [f"lean: {clean_text(str(one))[:200]}" for one in lean_facts.blocking(facts, tries_left=False)]
     return list(dict.fromkeys(found))
 
 
 def rule_lean_push(repo, folder, base, head):
-    """Refuse a push of anything but what the facts clear: other points, a secret in base..head, other facts."""
-    return asked(lambda: points_findings(folder) + leaks(between(repo, base, head)[0])
-                 + facts_findings(repo, folder, base, head))
+    """Refuse a push before the end step, with other points, a secret in base..head, or facts that do not clear it."""
+    def check():
+        early = [] if lean_record.get(folder, "step") == lean_record.END else [
+            "lean: a push and a pull request come at the end of the run; run `lean_step.py next`"]
+        return early + points_findings(folder) + leaks(between(repo, base, head)[0]) \
+            + facts_findings(repo, folder, base, head)
+    return asked(check)
 
 
 def security_signal(folder, facts):
@@ -135,15 +138,20 @@ def security_signal(folder, facts):
 
 
 def rule_lean_pr(repo, folder, head):
-    """Refuse a pull request with a security signal until a reader has finished with no blocking row open."""
+    """Refuse a pull request while a reader's blocking row is open, the code changed after its one look, or, with a
+    security signal, no reader has finished."""
     def check():
         facts = lean_record.get(folder, "facts")
-        if not facts or not security_signal(folder, facts):
-            return []  # no facts is the push rule's finding
-        if not (lean_record.get(folder, "reader") or {}).get("read") is True:
+        if not facts:
+            return []  # the push rule's finding
+        reader, tree = lean_record.get(folder, "reader") or {}, tree_of(repo, head)
+        signal = security_signal(folder, facts)
+        if signal and reader.get("state") not in ("read", "not-read"):
             return ["lean: this change touches security and no reader has finished; run `lean_step.py next`"]
-        return [f"lean: the reader's blocking row {ident} is open: "
-                f"{clean_text(str(row.get('file')))}:{clean_text(str(row.get('line')))}; repair it, or a person "
-                "accepts it (lean_record.py accept-row)"
-                for ident, row in lean_record.open_rows(folder, tree_of(repo, head))]
+        if reader.get("state") == "read" and reader["tree"] != tree and reader["looks"] < 2:
+            return ["lean: the code changed after the reader looked; it looks once more (`lean_step.py next`)"]
+        return [f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
+                f"{clean_text(str(row.get('line')))}, {clean_text(str(row.get('says')))[:120]}; repair it, or a "
+                "person accepts it (lean_record.py accept-row)"
+                for ident, row in lean_record.open_rows(folder, tree, unread=signal)]
     return asked(check) if folder else []
