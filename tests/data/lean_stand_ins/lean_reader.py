@@ -1,20 +1,35 @@
 """Stand-in for the reader: wanted on a signal or --care; a reply is `clean` or `BLOCK file:line says | input`."""
+import os
 import re
 
 
 def wanted(points, facts, settings, flags):
     """Return why one reader reads, or ''."""
+    assert "touches" in points, "wanted gets the whole points record"
     signals = [name for name in facts["signals"] if name in ("public", "data", "security")]
     return f"signal: {', '.join(signals)}" if signals else "asked for" if flags.get("care") else ""
 
 
-def order(ctx, why):
-    """Return the Agent call."""
-    return "DO: Agent call: the reader, on the diff."
+def _reply():
+    return os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "reader-reply")
 
 
-def take(ctx, reply):
-    """Return {"read", "why", "rows"} of a reply."""
+def order(ctx, why, rows=None):
+    """Return the Agent call; an earlier reading's return counts no more."""
+    if os.path.exists(_reply()):
+        os.remove(_reply())
+    return "DO: Agent call: the reader, on the diff." + "".join(f" Open: {row['says']}." for row in rows or [])
+
+
+def received(ctx):
+    """Say whether the hook kept a return of the reader."""
+    return os.path.exists(_reply())
+
+
+def take(ctx):
+    """Return {"read", "why", "rows"} of the kept return."""
+    with open(_reply(), encoding="utf-8") as handle:
+        reply = handle.read()
     if reply.strip() == "clean":
         return {"read": True, "why": "", "rows": []}
     found = re.match(r"(BLOCK|NOTE) (\S+):(\d+) (.+) \| (.+)", reply.strip())

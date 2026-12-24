@@ -1,9 +1,9 @@
 """Stand-in for the facts: a file holding BUG blocks, `not done` in shown.md blocks, the signals are the Touches."""
-import hashlib
 import os
 import subprocess
 import time
 
+import lean_facts_tree
 import lean_record
 
 
@@ -35,17 +35,12 @@ def take(ctx, said=None):
     if _setting("facts-die"):
         raise SystemExit("the stand-in ended without a result")
     names = sorted(_git(ctx.repo, "ls-files", "-co", "--exclude-standard").splitlines())
-    seen, bugs = hashlib.sha256(), []
-    for name in names:
-        data = _bytes(ctx.repo, name)
-        seen.update(name.encode() + b"\0" + data)
-        if b"BUG" in data:
-            bugs.append(name)
+    bugs = [name for name in names if b"BUG" in _bytes(ctx.repo, name)]
     with open(os.path.join(ctx.run, "shown.md"), encoding="utf-8") as handle:
         undone = [line.split(":")[0] for line in handle if ": not done:" in line]
     held = lean_record.get(ctx.spec, "points")
     broken = [name for name in bugs if b"BROKEN" in _bytes(ctx.repo, name)]
-    return {"tree": seen.hexdigest(), "base": ctx.base, "secrets": [], "old_tests": {"broken": broken},
+    return {"tree": lean_facts_tree.tree_id(ctx.repo, ctx.run), "base": ctx.base, "secrets": [], "old_tests": {"broken": broken},
             "bugs": bugs, "undone": undone, "signals": held["touches"]}
 
 

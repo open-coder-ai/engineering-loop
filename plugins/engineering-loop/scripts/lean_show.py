@@ -82,10 +82,9 @@ def fix(ctx, rows, what, choice, tries):
                 order=ordered(lean_builder.again(ctx, choice, rows, tries)))
 
 
-def reader(ctx, why):
-    """Return the step that has one reader read the change."""
-    import lean_reader
-    return step("reader", again_line(ctx), why=why, run=ctx.run, order=ordered(lean_reader.order(ctx, why)))
+def reader(ctx, asked, note=""):
+    """Return the step that has one reader read the change, from the order kept when it was made."""
+    return step("reader", again_line(ctx), note=note, why=asked["why"], order=ordered(asked["order"]))
 
 
 def said_by(row):

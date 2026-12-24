@@ -1,4 +1,5 @@
 """Which step of a lean run is next: one function a state, chosen by a table from what the record holds."""
+import json
 import os
 
 import lean_check
@@ -96,16 +97,46 @@ def judge(ctx):
     return code, f"{note}\n{text}" if note else text
 
 
+def repair(ctx):
+    """Return the mark of a repair made after the end was reached: {"sent", "pending"}, else {}."""
+    try:
+        return json.loads(show.read(show.at(ctx, "repair.json")) or "{}")
+    except ValueError:
+        return {}
+
+
 def follow(ctx, facts):
     """Go where the facts lead: a fix while tries are left, else the reader or the end."""
     import lean_facts
     import lean_record
+    mark = repair(ctx)
+    if mark:  # after the end, the rounds are the CI repairs' own
+        rows = lean_facts.blocking(facts, mark["sent"] < TRIES)
+        write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + bool(rows), "pending": False}))
+        if rows and mark["sent"] < TRIES:
+            return send_back(ctx, rows)
+        return end(ctx) if rows else read_or_end(ctx, facts)
     tries = lean_record.get(ctx.spec, "tries") or 0
     rows = lean_facts.blocking(facts, tries < TRIES)
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
     return end(ctx) if rows else read_or_end(ctx, facts)  # rows left without tries: no pull request, nothing to read
+
+
+def blocking_rows(rows):
+    """Return the rows of a reader that block."""
+    return [row for row in rows if row["level"] == "BLOCK"]
+
+
+def order_reader(ctx, reader, rows):
+    """Have the reader ordered and keep the order, so that saying the step again changes nothing."""
+    import lean_reader
+    import lean_record
+    reader = {**reader, "state": "asked", "order": lean_reader.order(ctx, reader["why"], rows), "unseen": False}
+    lean_record.put(ctx.spec, "reader", reader)
+    lean_record.put(ctx.spec, "step", "reader")
+    return show.reader(ctx, reader)
 
 
 def read_or_end(ctx, facts):
@@ -115,46 +146,39 @@ def read_or_end(ctx, facts):
     reader = lean_record.get(ctx.spec, "reader")
     if reader and reader["state"] == "asked":  # recorded, and broken off before the step was
         lean_record.put(ctx.spec, "step", "reader")
-        return show.reader(ctx, reader["why"])
+        return show.reader(ctx, reader)
     changed = bool(reader) and reader["looks"] == 1 and facts["tree"] != reader["tree"]
     if reader and not changed:
         return end(ctx)
-    points = lean_record.get(ctx.spec, "points")["points"]
-    why = lean_reader.wanted(points, facts, ctx.settings, ctx.flags)
+    why = lean_reader.wanted(lean_record.get(ctx.spec, "points"), facts, ctx.settings, ctx.flags)
     why = why or ("the code changed after the look" if changed else "")
     if not why:
         return end(ctx)
-    reply = show.at(ctx, "reader-reply.md")
-    if os.path.exists(reply):
-        os.replace(reply, show.at(ctx, "reader-reply.1.md"))
-    if os.path.exists(show.at(ctx, "reader-reply.unread.md")):
-        os.remove(show.at(ctx, "reader-reply.unread.md"))
-    lean_record.put(ctx.spec, "reader", {"state": "asked", "why": why, "rows": reader["rows"] if changed else [],
-                                         "tree": facts["tree"], "looks": 2 if changed else 1})
-    lean_record.put(ctx.spec, "step", "reader")
-    return show.reader(ctx, why)
+    rows = blocking_rows(reader["rows"]) if changed else []
+    return order_reader(ctx, {"why": why, "rows": rows, "tree": facts["tree"], "looks": 2 if changed else 1}, rows)
 
 
 def on_reader(ctx):
-    """Take the reader's saved reply: blocking rows go to the builder once, then the facts are taken again."""
+    """Take what the hook kept of the reader: blocking rows go to the builder once, then the facts are taken again."""
     import lean_reader
     import lean_record
     recorded(ctx)
     reader = lean_record.get(ctx.spec, "reader")
-    path, unread = show.at(ctx, "reader-reply.md"), show.at(ctx, "reader-reply.unread.md")
-    reply = show.read(path)
-    if reply is None:
-        return show.reader(ctx, reader["why"])
-    taken = lean_reader.take(ctx, reply)
-    if not taken["read"] and not os.path.exists(unread):  # asked for once more, then the run goes on
-        os.replace(path, unread)
-        return show.reader(ctx, reader["why"])
+    if not lean_reader.received(ctx):
+        if not reader["unseen"]:  # said once more, then the run goes on
+            lean_record.put(ctx.spec, "reader", {**reader, "unseen": True})
+            return show.reader(ctx, reader, "No reply was seen.\n")
+        taken = {"read": False, "why": "no reply of the reader was seen", "rows": []}
+    else:
+        taken = lean_reader.take(ctx)
+        if not taken["read"] and not reader.get("again"):  # one new order
+            return order_reader(ctx, {**reader, "again": True}, blocking_rows(reader["rows"]))
     if taken["read"]:
         reader = {**reader, "state": "read", "rows": taken["rows"]}
     else:  # the rows of an earlier look stay open
         reader = {**reader, "state": "not-read", "why": taken["why"]}
     lean_record.put(ctx.spec, "reader", reader)
-    blocking = [show.said_by(row) for row in reader["rows"] if row["level"] == "BLOCK"]
+    blocking = [show.said_by(row) for row in blocking_rows(reader["rows"])]
     if taken["read"] and blocking and reader["looks"] == 1:
         lean_record.put(ctx.spec, "tries", (lean_record.get(ctx.spec, "tries") or 0) + 1)
         return send_back(ctx, blocking)
@@ -167,7 +191,7 @@ def waiting_rows(ctx):
     import lean_record
     rows = lean_facts.blocking(lean_record.get(ctx.spec, "facts"), True)
     reader = lean_record.get(ctx.spec, "reader") or {"rows": []}
-    return rows or [show.said_by(row) for row in reader["rows"] if row["level"] == "BLOCK"]
+    return rows or [show.said_by(row) for row in blocking_rows(reader["rows"])]
 
 
 def on_fix(ctx):
@@ -183,18 +207,33 @@ def on_fix(ctx):
     return judge(ctx)
 
 
+def ship(ctx):
+    """Commit, push, pull request, CI and done: the end's own program says each."""
+    import lean_ship
+    try:
+        said, next_line = lean_ship.ship(ctx)
+    except lean_ship.CannotShip as why:
+        return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
+    return 0, f"{said.rstrip()}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
+
+
 def end(ctx):
     """Record that the run reached its end and say the end's first step."""
     import lean_record
     lean_record.put(ctx.spec, "step", "end")
-    return on_end(ctx)
+    return ship(ctx)
 
 
 def on_end(ctx):
-    """Commit, push, pull request, CI and done: the end's own program says each."""
-    import lean_ship
-    said, next_line = lean_ship.ship(ctx)
-    return 0, f"{said.rstrip()}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
+    """Ship only the tree the facts are of: another one (a CI repair, a merge) is checked again first."""
+    import lean_facts_tree
+    import lean_record
+    mark = repair(ctx)
+    facts = lean_record.get(ctx.spec, "facts")
+    if not mark.get("pending") and lean_facts_tree.tree_id(ctx.repo, ctx.run) == facts["tree"]:
+        return ship(ctx)
+    write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark.get("sent", 0), "pending": True}))
+    return judge(ctx)
 
 
 STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "end": on_end}

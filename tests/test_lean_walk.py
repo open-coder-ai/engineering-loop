@@ -63,7 +63,7 @@ class Walks(LeanWalk):
         self.build(out, shown="P1: tests/test_slug.py::a\nP2: no test: by reading\n")
         out = self.step(next_line(out))
         self.assertIn("Reader: signal: public", out)
-        self.put(named(out, "reader-reply.md"), "clean")
+        self.reply("clean")
         out = self.walk(self.step(next_line(out)))
         self.assertEqual(self.record("slug")["reader"]["state"], "read")
         self.assertIn("Done", out)
@@ -94,38 +94,84 @@ class Walks(LeanWalk):
             out = self.step(next_line(out))
         self.assertIn("Not done: P1.", self.walk(out))
 
+    def reply(self, text):
+        """Stand in for the hook keeping what the reader returned."""
+        write(self.env["ENGINEERING_LOOP_HOME"], "reader-reply", text)
+
     def test_a_readers_blocking_row_goes_back_once_and_is_looked_at_once(self):
         out = self.to_build("public")
         self.build(out)
         out = self.step(next_line(out))
         row = "BLOCK slug.py:2 an empty text is not handled | ''"
-        self.put(named(out, "reader-reply.md"), row)
+        self.reply(row)
         out = self.step(next_line(out))
         self.assertIn("slug.py:2: an empty text is not handled (input: '')", with_prompts(out))
         self.build(out, code=CODE + "# handled\n")
         out = self.step(next_line(out))
-        self.assertIn("Reader: ", out)
-        self.assertIsNotNone(named(out, "reader-reply.md"))
-        self.assertFalse(os.path.exists(named(out, "reader-reply.md")), "the first reply must not count again")
-        self.put(named(out, "reader-reply.md"), row)
+        self.assertIn("Open: an empty text is not handled.", out, "the second look is given the open rows")
+        self.reply(row)
         out = self.step(next_line(out))
         self.assertIn("Commit the work.", out, "a row still open ends the run; it is not sent back twice")
         self.assertEqual(self.record("slug")["reader"]["rows"][0]["level"], "BLOCK")
 
-    def test_a_reply_that_is_no_reply_is_not_read(self):
-        for reply in ("", "not read", "I could not."):
-            with self.subTest(reply=reply):
-                self.setUp()
-                out = self.to_build("public")
-                self.build(out)
-                out = self.step(next_line(out))
-                self.put(named(out, "reader-reply.md"), reply)
-                again = self.step(next_line(out))
-                self.assertIn("Reader: ", again, "asked for once more")
-                self.assertEqual(self.step(next_line(again)), again)
-                self.put(named(again, "reader-reply.md"), reply)
-                self.assertIn("Commit the work.", self.step(next_line(again)))
-                self.assertEqual(self.record("slug")["reader"]["state"], "not-read")
+    def reader_step(self):
+        """Take a run to the step that has the reader read."""
+        out = self.to_build("public")
+        self.build(out)
+        return self.step(next_line(out))
+
+    def test_no_reply_is_said_once_then_the_run_goes_on(self):
+        out = self.reader_step()
+        again = self.step(next_line(out))
+        self.assertIn("No reply was seen.", again)
+        self.assertEqual(again.replace("No reply was seen.\n", ""), out)
+        self.assertIn("Commit the work.", self.step(next_line(again)))
+        reader = self.record("slug")["reader"]
+        self.assertEqual((reader["state"], reader["why"]), ("not-read", "no reply of the reader was seen"))
+
+    def test_a_reply_that_does_not_read_is_ordered_once_more(self):
+        out = self.reader_step()
+        self.reply("I could not.")
+        again = self.step(next_line(out))
+        self.assertIn("Reader: ", again)
+        self.reply("I still could not.")
+        self.assertIn("Commit the work.", self.step(next_line(again)))
+        self.assertEqual(self.record("slug")["reader"]["state"], "not-read")
+
+    def test_a_tree_changed_after_the_end_is_checked_before_anything_ships(self):
+        out = self.small_to_end()
+        write(self.repo, "slug.py", BROKEN)
+        out = self.step(self.first())
+        self.assertIn("to fix", out)
+        self.assertEqual(self.record("slug")["step"], "fix")
+        self.assertEqual(self.record("slug")["tries"], 0, "a repair after the end has rounds of its own")
+        self.build(out, code=CODE + "# repaired\n")
+        out = self.step(next_line(out))
+        self.assertIn("Commit the work.", out)
+        self.assertEqual(self.step(self.first()), out)
+
+    def test_a_repair_that_never_works_ends_after_three_rounds(self):
+        self.small_to_end()
+        write(self.repo, "slug.py", BROKEN)
+        out = self.step(self.first())
+        for used in range(3):
+            self.build(out, code=BROKEN + f"# {used}\n")
+            out = self.step(next_line(out))
+        self.assertIn("Commit the work.", out)
+        self.assertEqual(self.record("slug")["step"], "end")
+
+    def test_an_end_that_cannot_ship_is_could_not_check(self):
+        self.small_to_end()
+        write(self.env["ENGINEERING_LOOP_HOME"], "cannot-ship", "1")
+        self.assertIn("Could not check: the host did not answer.", self.step(self.first(), code=2))
+
+    def small_to_end(self):
+        """Take a small run to the end's first step."""
+        out = self.to_build()
+        self.build(out)
+        out = self.step(next_line(out))
+        self.assertIn("Commit the work.", out)
+        return out
 
     def test_broken_off_between_two_writes_the_reader_is_still_asked(self):
         out = self.to_build("public")
@@ -201,8 +247,9 @@ class Walks(LeanWalk):
         self.build(out, code=BROKEN)
         out = resumed(self.step(next_line(out)))
         self.build(out)
-        out = resumed(self.step(next_line(out)))
-        self.put(named(out, "reader-reply.md"), "clean")
+        out = self.step(next_line(out))
+        self.assertEqual(self.step(self.first()).replace("No reply was seen.\n", ""), out)
+        self.reply("clean")
         out = self.step(next_line(out))
         for _ in range(3):  # commit, push, pull request
             out = resumed(out)

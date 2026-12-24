@@ -6,12 +6,18 @@ import lean_open
 import lean_record
 
 
+class CannotShip(Exception):
+    """The end could not check."""
+
+
 def _git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False).stdout
 
 
 def ship(ctx):
     """Return (what to say, the next line or '')."""
+    if os.path.exists(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "cannot-ship")):
+        raise CannotShip("the host did not answer")
     after = lean_open.q("next", ctx.feature)
     if _git(ctx.repo, "status", "--porcelain").strip():
         return "Commit the work.", f"git add -A && git commit -q -s -m 'feat: {ctx.feature}' && {after}"
