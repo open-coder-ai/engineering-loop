@@ -67,6 +67,13 @@ class Kinds(Day):
         out = self.only_a_test("Add a test that slugify joins words with a hyphen.")
         self.over(out, "The one point is done and shown.", "the test asked for is there and passes")
 
+    def test_d07_a_test_asked_for_that_looks_at_no_result_is_named(self):
+        self.project_is({**BASE, "slug.py": CODE})
+        empty = TEST.replace("self.assertEqual(slugify('a b'), 'a-b')", "slugify('a b')")
+        out = self.day({"tests/test_slug.py": empty}, SHOWN, "Add a test that slugify joins words with a hyphen.",
+                       "tests/test_slug.py")
+        self.over(out, "the test asked for is there and passes; shown, but")
+
     def test_d07_a_change_that_is_not_made_is_not_shown_by_a_passing_test(self):
         out = self.only_a_test("Make slugify join the words with a hyphen.")
         self.over(out, "not shown", "passes without the change")
@@ -80,7 +87,7 @@ class Kinds(Day):
 
     def test_d02_no_test_before(self):
         self.project_is({"slug.py": PLAIN})
-        out = self.day({**WORK, "tests/__init__.py": ""}, SHOWN)
+        out = self.day({**WORK, "tests/__init__.py": ""}, SHOWN + "Also: tests/__init__.py\n")
         self.over(out, "done, shown by", "There were no tests before")
         self.assertNotIn("reported no result", out)
 

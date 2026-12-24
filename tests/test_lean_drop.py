@@ -63,6 +63,31 @@ class Dropping(LeanWalk):
         self.assertEqual(self.read("slug.py"), CODE)
         self.assertEqual(self.read("tests/test_slug.py"), "new\n")
 
+    def built_beside_the_points(self, shown):
+        """The points name slug.py alone; the builder writes it and a test, and shown.md when it gets that far."""
+        out = self.step(self.first())
+        points = POINTS.format(request=REQUEST, touches="none").replace("slug.py, tests/test_slug.py", "slug.py")
+        self.put(named(out, "points.md"), points)
+        out = self.step(next_line(out))
+        write(self.repo, "slug.py", CODE)
+        write(self.repo, "tests/test_slug.py", "new\n")
+        if shown:
+            self.put(named(out, "shown.md"), shown)
+        return self.shell(self.command("drop", "slug"))
+
+    def test_a_test_that_shown_md_names_goes_with_the_code_it_tests(self):
+        out = self.built_beside_the_points("P1: tests/test_slug.py::test_words\n")
+        self.assertFalse(self.there("tests/test_slug.py"), out)
+        self.assertEqual(self.read("slug.py"), AT_HEAD)
+        self.git("apply", self.patch())
+        self.assertEqual((self.read("slug.py"), self.read("tests/test_slug.py")), (CODE, "new\n"))
+
+    def test_before_shown_md_a_file_nobody_named_is_left_and_said_as_that(self):
+        out = self.built_beside_the_points("")
+        self.assertEqual(self.read("tests/test_slug.py"), "new\n")
+        self.assertIn("nobody named them as the run's: tests/test_slug.py", out)
+        self.assertNotIn("not the run's", out)
+
     def test_a_file_changed_before_the_run_is_left_as_it_is_even_when_the_points_name_it(self):
         write(self.repo, "slug.py", AT_HEAD + "# theirs\n")
         self.to_build()

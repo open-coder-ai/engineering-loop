@@ -14,7 +14,7 @@ import lean_kept
 import lean_open
 import loop_paths
 import suite_clone
-from gate_base import git, secret_paths
+from gate_base import git
 from lean_runs import DROPPED, came, dropped, elsewhere, forget, pull_of, run_name, status_paths
 from loop_md import clean_text, stop
 
@@ -22,16 +22,37 @@ UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "
 MOST_NAMES = 5
 
 
+def before_the_run(repo, spec):
+    """Return the files that were changed or untracked when the run opened and are still not committed."""
+    return lean_kept.names(spec, repo)
+
+
 def split_files(repo, spec):
-    """Return (the run's own uncommitted files, the other uncommitted files). The run's own is what `taken` says is
-    the change's; what was there at the open and is still not committed stays, named or not, and so does a
-    secret-named file."""
+    """Return (the run's own uncommitted files, the other uncommitted files). Which files are the change's has one
+    answer, lean_facts_tree.taken; what was there before the run is the person's, named or not."""
     run = os.path.join(spec, ".run")
-    lean_kept.restore(spec, run)
+    lean_kept.restore(spec, run)  # the lists taken() reads, as the record holds them
+    ours = lean_facts_tree.taken(repo, run)[0] - before_the_run(repo, spec)
     changed = status_paths(repo)
-    stays = lean_kept.names(spec, repo) | set(secret_paths(sorted(changed)))
-    own = lean_facts_tree.taken(repo, run)[0] - stays
-    return [name for name in changed if name in own], [name for name in changed if name not in own]
+    return [name for name in changed if name in ours], [name for name in changed if name not in ours]
+
+
+def left_lines(repo, spec, left):
+    """Say which files stay as they are, and why, in words that are true of each."""
+    said, built = lean_facts_tree.somebody_named(os.path.join(spec, ".run"))
+    earlier = before_the_run(repo, spec)
+    groups = {"because they were changed or there before the run": [name for name in left if name in earlier],
+              "because their names say they hold secrets": [name for name in left if name not in earlier
+                                                            and name in said | built]}
+    nobody = [name for name in left if name not in earlier and name not in said | built]
+    lines = [f"Left as they are, {why}: {some(names)}." for why, names in groups.items() if names]
+    return lines + ([f"Left as they are; nobody named them as the run's: {some(nobody)}."] if nobody else [])
+
+
+def some(names):
+    """Return at most five names as words, and how many more there are."""
+    more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
+    return ", ".join(clean_text(name) for name in names[:MOST_NAMES]) + more
 
 
 def raw(repo, args, index=None, data=None):
@@ -168,9 +189,7 @@ def drop(repo, name):
         named = ", ".join(clean_text(one) for one in left)
         lines.append(f"Left as they are, because it isn't known which of these were yours before the run: {named}.")
     elif left:
-        named = ", ".join(clean_text(one) for one in left[:MOST_NAMES])
-        more = f" and {len(left) - MOST_NAMES} more" if len(left) > MOST_NAMES else ""
-        lines.append(f"Left as they are, because they are not the run's: {named}{more}.")
+        lines += left_lines(repo, spec, left)
     lines.append(f"Its commits, if any, stay on {branch}.")
     if pull:
         lines.append(f"The pull request {pull} is not closed; the person closes it if they don't want it."
