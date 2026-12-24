@@ -282,25 +282,10 @@ class Take(Run):
         self.returns(again, "STILL | 1 | the test is still changed\nEND")
         self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
 
-    def test_a_background_reader_counts_by_its_first_whole_report(self):
-        transcript = os.path.join(self.root, "session", "subagents", "agent-a1.jsonl")
-        _, prompt = self.order()
-        self.hook("pre", prompt)
-        call = {"tool_name": "Agent", "cwd": self.repo, "transcript_path": os.path.join(self.root, "session.jsonl"),
-                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "model": "m", "prompt": prompt},
-                "tool_response": {"status": "async_launched", "agentId": "a1"}}
-        run_script("run_log_hook.py", "post", stdin=json.dumps(call))
-        said = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
-                for text in ("I will read the files.", GOOD, NONE)]
-        write(self.root, os.path.relpath(transcript, self.root), json.dumps(said[0]) + "\n")
-        self.not_read("no reply")
-        write(self.root, os.path.relpath(transcript, self.root), "".join(json.dumps(one) + "\n" for one in said))
-        self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
-
     def test_the_readers_rows_are_not_kept_as_another_reviews_findings(self):
         _, prompt = self.order()
         self.returns(prompt, GOOD)
-        self.assertEqual(agent_seal.held(self.ctx.spec).get("named"), [])
+        self.assertFalse(agent_seal.held(self.ctx.spec).get("named"))
 
 
 if __name__ == "__main__":

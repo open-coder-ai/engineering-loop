@@ -158,6 +158,22 @@ def current(ctx):
     return role, asked.get(role)
 
 
+def messaged(entry):
+    """Say whether the session sent any message after it started a background reader: whom it went to is not asked,
+    since an agent is also reached by a name. A transcript that does not show the launch cannot clear it."""
+    if not entry.get("background"):
+        return False
+    after = False
+    for line in run_log_reply.rows(entry.get("session")):
+        for block in blocks(line):
+            if block.get("type") != "tool_use":
+                continue
+            after = after or block.get("id") == entry.get("launch")
+            if after and block.get("name") == "SendMessage":
+                return True
+    return not after
+
+
 def received(ctx):
     """Say whether the hook has kept a return of the reader last ordered; a background one only once it is whole."""
     role, one = current(ctx)
@@ -187,6 +203,8 @@ def take(ctx):
             raise NotRead("no reader was asked for")
         if kept is None:
             raise NotRead("no reply of the reader was seen")
+        if messaged(agent_seal.held(ctx.spec)["returned"][role]):
+            raise NotRead("a message was sent after it was started")
         if role == LOOK:
             rows = replies.look(kept, ctx.repo, before)
         else:
