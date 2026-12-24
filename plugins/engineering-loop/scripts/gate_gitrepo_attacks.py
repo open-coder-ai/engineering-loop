@@ -191,7 +191,8 @@ def network_attacks(word, args, where):
 def git_attacks(word, options, args, where, line=""):
     """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
     found = []
-    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word, line) and machine_linked():
+    built = any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word, line)
+    if built and machine_linked():
         found.append(BUILT_REFUSAL)
     if word in OUTPUT_WORDS and outside_paths(args, where) or two_paths_outside_a_repo(word, args, where):
         found.append(OUTSIDE_REFUSAL)
