@@ -19,12 +19,13 @@ QUICK = " ".join(read(SKILLS, "quick", "SKILL.md").split())
 class WhichPath(unittest.TestCase):
     """The text of `run`: what goes to the full path, read from its file; everything else stays."""
 
-    ROUTE = ("If --feature, --item, --full or the full path: read "
-             "`${CLAUDE_SKILL_DIR}/references/full.md` and follow only it. Else read no other plugin file.")
+    ROUTE = ("If the request has --feature, --item or --full, or the person asks for the full path or to go on with a "
+             "run on it: read `${CLAUDE_SKILL_DIR}/references/full.md` and follow only it. Otherwise read no other "
+             "plugin file.")
 
     def test_the_path_is_decided_first_and_only_the_full_path_reads_its_file(self):
         self.assertIn(self.ROUTE, RUN)
-        self.assertLess(RUN.index(self.ROUTE), RUN.index("## Steps"))
+        self.assertLess(RUN.index(self.ROUTE), RUN.index("Q is `python"))
         self.assertEqual(RUN.count("references/full.md"), 1)
 
     def test_no_other_skill_is_named_to_be_loaded(self):
