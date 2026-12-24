@@ -1,10 +1,13 @@
 """Answers the gate asks for again and again, kept while one hook call runs and never after it."""
+import contextlib
+import functools
 import os
 
 import gate_readings
-from gate_base_clock import check_clock
+from gate_base_clock import check_clock, phase
 
 CACHE = None  # a dict while one hook call runs (loop_gate_hook sets and drops it)
+JUDGED = None  # a dict while one command is judged: what the settings reader was answered, never across two
 
 
 def once(key, compute):
@@ -16,6 +19,38 @@ def once(key, compute):
     else:
         check_clock()
     return CACHE[key]
+
+
+def primed(ask):
+    """Return ask(folder, *args), answered without a start when the first look (gate_first) already asked."""
+    @functools.wraps(ask)
+    def answer(folder, *args):
+        found = None if JUDGED is None else JUDGED.get((folder, args, os.getcwd()))
+        return ask(folder, *args) if found is None else found
+    return answer
+
+
+@contextlib.contextmanager
+def judgement(folder):
+    """Keep the settings reader's answers for one judged command, and take the first look at its folder."""
+    global JUDGED
+    import gate_first  # it reads through gate_confread, which imports this module
+    JUDGED = {}
+    try:
+        with phase("reading where the repo is"):
+            gate_first.look(folder)
+        yield
+    finally:
+        JUDGED = None
+
+
+def placed(folder, lines):
+    """Return (git dir, common git dir, the top git reports, the top the .git folder sits in) from rev-parse's lines:
+    the git folder, the common one (it may be relative) and, in a work tree, the top."""
+    gitdir, common = os.path.realpath(lines[0]), os.path.realpath(os.path.join(folder, lines[1]))
+    main = os.path.dirname(common) if os.path.basename(common).casefold() == ".git" else None
+    top = os.path.realpath(lines[2]) if len(lines) > 2 and lines[2] else main
+    return gitdir, common, top, main
 
 
 def split_once(split, text, windows):

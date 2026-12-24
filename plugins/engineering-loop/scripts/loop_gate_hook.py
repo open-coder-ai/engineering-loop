@@ -144,7 +144,7 @@ def hook_event_judged(payload=None):
         return 0
     reason, timed_out, unjudged = "", False, False
     try:
-        with within(HOOK_BUDGET):
+        with within(HOOK_BUDGET), gate_once.judgement(repo):
             with phase("counting the call"):
                 mark_hook_seen(repo, payload.get("session_id"))
             with phase("checking the repo's place"):

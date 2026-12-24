@@ -6,6 +6,7 @@ import subprocess
 
 import gate_config
 import gate_folders
+import gate_once
 import gate_person_settings
 import gate_sed
 import loop_paths
@@ -138,10 +139,7 @@ def git_places(folder):
         lines = lines or ask("--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
         if not lines or len(lines) < 2:
             return None, None, None, None
-        gitdir, common = os.path.realpath(lines[0]), os.path.realpath(os.path.join(folder, lines[1]))  # may be relative
-        main = os.path.dirname(common) if os.path.basename(common).casefold() == ".git" else None
-        top = os.path.realpath(lines[2]) if len(lines) > 2 and lines[2] else main
-        return gitdir, common, top, main
+        return gate_once.placed(folder, lines)
     return cached(("places", folder), compute)
 
 

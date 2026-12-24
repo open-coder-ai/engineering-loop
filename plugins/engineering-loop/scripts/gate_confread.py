@@ -2,13 +2,11 @@
 
 The gate judges command text. A command whose text it cannot resolve (a script fed to a shell, an alias, a run-time
 assembly) can still set core.bare, core.hooksPath, core.fsmonitor or a key that names a program git runs. This module
-asks git for the repo's own settings (`git rev-parse --absolute-git-dir`, then
-`git config -z --list --show-scope --includes`, local
-and worktree scopes only, so git's own parser reads BOMs, comments, continuation lines and `~` in an include as it will
-when it runs), with every GIT_* variable dropped from the environment, so GIT_DIR and GIT_CONFIG_* cannot point it
-elsewhere or hide a file. HOME stays: git expands `~` from it and will again. `git config` runs no hook and no
-fsmonitor.
-The repo is the one git resolves from the folder.
+asks git for the repo's own settings (`git rev-parse --git-common-dir`, then `git config -z --list --show-scope
+--includes`, local and worktree scopes only, so git's own parser reads BOMs, comments, continuation lines and `~` in an
+include as it will when it runs), with every GIT_* variable dropped from the environment, so GIT_DIR and GIT_CONFIG_*
+cannot point it elsewhere or hide a file. HOME stays: git expands `~` from it and will again. `git config` runs no hook
+and no fsmonitor. The repo is the one git resolves from the folder.
 
 Kept at first sight, per repo: the values of each watched key, core.bare as git's boolean, and every include directive
 (include.path and includeIf.*.path, which a branch or folder condition can switch on later, so the effective values at
@@ -32,6 +30,7 @@ import os
 import subprocess
 
 import gate_gitconfig  # noqa: F401  (read through this module by tests/test_gate_confread)
+import gate_once
 import gate_trust  # noqa: F401
 import interpreter
 import person_step
@@ -64,6 +63,7 @@ def pending(folder):
                 "first"]
 
 
+@gate_once.primed
 def ask(folder, *args):
     """Run git in a folder with the cleaned environment; return (exit code, output, error)."""
     try:
