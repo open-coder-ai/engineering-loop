@@ -8,12 +8,12 @@ import tempfile
 import loop_paths
 import suite_clone
 import verify_checkout
+import lean_facts_origin as origin
 from check_sizing import is_test
 from gate_base import git, names
 from loop_md import is_build_output, read_text, stop, tracked_at, untracked
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
-DEPENDENCIES = ("node_modules", ".venv", "venv", "vendor")  # installed, never committed: a copy links to them
 RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspace)\..*|\.mocharc.*|karma\.conf\..*)$")
 SIDE_FOLDERS = {"__snapshots__", "testdata", "__fixtures__", "fixtures"}
 SECTIONS = {"pyproject.toml": re.compile(r"^\[\[?\s*tool\.pytest\b"), "setup.cfg": re.compile(r"^\[tool:pytest\]"),
@@ -79,43 +79,9 @@ def copy(repo, commit, folder):
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
         stop(f"cannot make a clean copy: {error}")
-    link_dependencies(repo, tree)
+    origin.link_dependencies(repo, tree)
+    origin.redirect(repo, tree)
     return tree
-
-
-def link_dependencies(repo, tree):
-    """Link the installed, uncommitted dependency folders of the repository into the copy, to three levels."""
-    for folder, subfolders, _ in os.walk(repo):
-        relative = os.path.relpath(folder, repo)
-        for name in [name for name in subfolders if name in DEPENDENCIES]:
-            source, target = os.path.join(folder, name), os.path.join(tree, relative, name)
-            if not os.path.lexists(target) and os.path.isdir(os.path.dirname(target)):
-                join(source, target)
-        deep = relative != "." and relative.count(os.sep) >= 2
-        subfolders[:] = [] if deep else [name for name in subfolders if name not in (*DEPENDENCIES, ".git")]
-
-
-def join(source, target):
-    """Link a folder: a symbolic link, or a junction on Windows."""
-    try:
-        os.symlink(source, target, target_is_directory=True)
-    except OSError:
-        if os.name == "nt":
-            import _winapi
-
-            _winapi.CreateJunction(source, target)
-
-
-def unlink_dependencies(folder):
-    """Remove every dependency link below a folder, so that removing the folder never reaches the real one."""
-    for where, subfolders, _ in os.walk(folder):
-        for name in [name for name in subfolders if name in DEPENDENCIES]:
-            path = os.path.join(where, name)
-            if os.path.islink(path):
-                os.unlink(path)
-            elif os.path.realpath(path) != os.path.join(os.path.realpath(where), name):
-                os.rmdir(path)  # a junction: rmdir removes the link alone
-        subfolders[:] = [name for name in subfolders if name not in DEPENDENCIES]
 
 
 def is_side(path):

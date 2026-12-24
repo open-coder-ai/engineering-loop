@@ -1,7 +1,7 @@
 """The reporters written into a clean copy's side folder: unittest, pytest and node:test say what they ran."""
 import os
 
-SHIM = r'''import json, os, sys, unittest
+SHIM = r'''import atexit, json, os, sys, unittest
 
 PATH = [os.environ.get("LEAN_REPORT")]
 
@@ -15,7 +15,34 @@ def say(row):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(row) + "\n")
 
-tree = os.environ.get("LEAN_TREE")
+tree, origin = os.environ.get("LEAN_TREE"), os.environ.get("LEAN_ORIGIN")
+
+def own(path):
+    """Return a path's place in the original repository when it is the project's code, not an installed package."""
+    try:
+        inside = os.path.relpath(os.path.realpath(path), origin)
+    except (ValueError, OSError):
+        return None
+    parts = inside.split(os.sep)
+    if parts[0] == ".." or any(p in ("node_modules", ".venv", "venv", "vendor") or p.endswith("-packages")
+                               for p in parts):
+        return None
+    if any(os.path.exists(os.path.join(origin, *parts[:at], "pyvenv.cfg")) for at in range(1, len(parts))):
+        return None
+    return inside
+
+def outside():
+    for module in list(sys.modules.values()):
+        found = getattr(module, "__file__", None)
+        if found and own(found):
+            with open(os.environ.get("LEAN_OUTSIDE", os.devnull), "a", encoding="utf-8") as handle:
+                handle.write(found + "\\n")
+            return
+
+if tree and origin:
+    atexit.register(outside)
+    sys.path[:] = [os.path.join(tree, own(entry)) if entry and own(entry) else entry for entry in sys.path]
+
 if tree:
     at = next((i for i, entry in enumerate(sys.path) if "-packages" in entry), len(sys.path))
     sys.path[at:at] = [tree, os.path.join(tree, "src")]

@@ -16,6 +16,7 @@ def read_points(run):
     return list(dict(POINT.findall(text)).items()), files.group(1) if files else "", text
 
 
+LITTLE = "shown, but it checks little: no assertion in it uses a result of the change"
 MORE = re.compile(r";\s*(changes|removes):")
 
 
@@ -86,6 +87,12 @@ class Evidence:
     def found(self, suite, name):
         """Return the results of one named test."""
         return [result for result in suite.tests.values() if matches(name, result)]
+
+    def little(self, name):
+        """Say whether the named test surely asserts nothing about a result."""
+        file, chain = parts(name)
+        body = red.text_of(file, self.texts(file), chain)
+        return bool(body) and red.checks_little(file, body, self.names)
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
@@ -158,6 +165,8 @@ def judged(points, shown, evidence, silent):
             else:
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))
                 row["state"] = "not-shown" if row["why"] else "shown"
+                if row["state"] == "shown" and all(map(evidence.little, value)):
+                    row["why"] = LITTLE
         found.append(row)
     return found
 

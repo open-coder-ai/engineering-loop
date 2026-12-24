@@ -4,7 +4,6 @@ import re
 
 import lean_facts_points as points
 import lean_facts_red as red
-from check_sizing import is_test
 from lean_facts_tree import is_side
 
 ORDER = {"pass": 0, "skip": 1, "fail": 2}
@@ -62,42 +61,29 @@ def file_of(key, tests_at_base):
             and re.search(rf"\b(?:func|fn)\s+{function}\b", text)]
 
 
-def compare(base, after, altered, texts):
-    """Compare the old tests at the base and on the change.
+def compare(base, after, texts):
+    """Compare the old tests at the base and on the change; `texts`: {path: text at the base} of the test files.
 
-    `altered`: test-side files the change modified or removed; `texts`: {path: text at the base} of the test files.
-    Returns (state, why, broken [(label, files)], red_before [label], {altered path: pass, fail or not-run}).
+    Returns (state, why, broken [(label, files)], red_before [label]).
     """
-    why = base.silent()
+    elsewhere = next((run["why"] for run in [*base.runs, *after.runs] if run.get("outside")), "")
+    why = elsewhere or base.silent()
     if why:
-        return "not-run", why, [], [], {path: "not-run" for path in altered}
+        return "not-run", why, [], []
     before = base.statuses()
     red_before = sorted({label(base, key) for key, status in before.items()
                          if status == "fail" and key[2] != "(exit code)"})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
-        return "not-run", why, [], red_before, {path: "not-run" for path in altered}
+        return "not-run", why, [], red_before
     now = after.statuses()
     broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
               for key, status in before.items() if status == "pass" and now.get(key) != "pass"]
     quiet = [run for run, was in zip(after.runs, base.runs) if not run["ran"] and was["ran"]]
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
-    old = {}
-    for path in altered:
-        hit = any(path in files for _, files in broken) or any(path in name for name in after_loads(after))
-        unread = any(not run["read"] and run["end"] != "pass" for run in after.runs)
-        data = bool(broken) and not is_test(path)  # data or a conftest: which test it feeds is not known
-        old[path] = "fail" if hit or unread or data else "pass"
-    ran = any(status != "skip" for status in before.values())
-    if not ran:
-        return "not-run", "no tests ran", broken, red_before, old
-    return "fail" if broken else "pass", "", broken, red_before, old
-
-
-def after_loads(suite):
-    """Return the files and modules that did not load."""
-    return [name.replace(".", "/") + ".py" if "/" not in name and "." in name else name
-            for run in suite.runs for name in run["loads"]]
+    if not any(status != "skip" for status in before.values()):
+        return "not-run", "no tests ran", broken, red_before
+    return "fail" if broken else "pass", "", broken, red_before
 
 
 def needs_own_run(changed, settings):

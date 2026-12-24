@@ -8,6 +8,7 @@ import shlex
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 
 import lean_facts_report as report
@@ -16,10 +17,13 @@ import loop_run_ended
 import suite_clone
 from loop_md import clean_text, read_text
 
-LIMIT = 300  # seconds for one command when the settings file names none
-ALL = 900  # seconds for all commands of one call
+LIMIT = 900  # seconds for one whole command when the settings file names none
+NAMED = 300  # seconds for one run of the tests the points name, alone
+ALL = 2400  # seconds for all commands of one call
 LIMIT_LINE = re.compile(r"(?m)^-[ \t]*Command time limit:[ \t]*`?(\d{1,5})")
 MARK = "LEAN_RUN_MARK"
+JUDGING = threading.Lock()  # the gate's judgement keeps state of its own: one command at a time
+OUTSIDE = "the tests used the project's installed code, not this copy"
 MAX_OUTPUT = 40 * 1024 * 1024
 NONE_RAN = re.compile(r"(?i)\bno tests? (?:ran|found|were found|to run|files? found)\b|\bran 0 tests\b|"
                       r"\bcollected 0 items\b|\b0 passing\b|\[no test files\]")
@@ -34,9 +38,9 @@ class Budget:
         self.clock, self.each = clock, int(found.group(1)) if found else LIMIT
         self.ends = clock() + ALL
 
-    def seconds(self):
+    def seconds(self, named=False):
         """Return the seconds the next command may take; 0 when the time is used up."""
-        return max(min(self.each, self.ends - self.clock()), 0)
+        return max(min(NAMED if named else self.each, self.ends - self.clock()), 0)
 
 
 def kill_marked(mark):
@@ -91,11 +95,13 @@ def process(argv, cwd, env, seconds):
         return code, out.read(MAX_OUTPUT).decode("utf-8", errors="replace")
 
 
-def environment(tree, shims, report_file):
+def environment(tree, shims, report_file, origin):
     """Return the environment of a command in a clean copy, with the reporters switched on."""
     env = suite_clone.environment(tree=tree)
     paths = [shims, env.get("PYTHONPATH", "")]
-    env.update({"LEAN_REPORT": report_file, "LEAN_TREE": tree, "CI": "1", "NO_COLOR": "1", "FORCE_COLOR": "0",
+    env.update({"LEAN_REPORT": report_file, "LEAN_TREE": tree,
+                "LEAN_ORIGIN": os.path.realpath(origin), "LEAN_OUTSIDE": report_file + ".outside",
+                "CI": "1", "NO_COLOR": "1", "FORCE_COLOR": "0",
                 "CARGO_TERM_COLOR": "never", "PYTHONDONTWRITEBYTECODE": "1",
                 "PYTHONPATH": os.pathsep.join(filter(None, paths)),
                 "PYTEST_ADDOPTS": " ".join(filter(None, [env.get("PYTEST_ADDOPTS"), "-p lean_pytest_report",
@@ -186,9 +192,9 @@ def judge(run, code):
         run.update(end="pass", why="")
 
 
-def run(command, tree, shims, budget, tests=True):
+def run(command, tree, shims, budget, tests=True, named=False, origin=""):
     """Run one approved command in a clean copy; return what happened. `ran` False: it says nothing of the tests."""
-    seconds = budget.seconds()
+    seconds = budget.seconds(named)
     result = {"line": command, "seconds": 0, "end": "time", "why": "the time for all commands was used up",
               "limit": seconds, "out": "", "tests": [], "loads": {}, "read": False, "whole": True, "ran": True,
               "expected": False}
@@ -198,7 +204,7 @@ def run(command, tree, shims, budget, tests=True):
     with tempfile.TemporaryDirectory(prefix="lean-report-") as folder:
         report_file = os.path.join(folder, "report.jsonl").replace("\\", "/")
         json_file = os.path.join(folder, "report.json").replace("\\", "/")
-        env = environment(tree, shims, report_file)
+        env = environment(tree, shims, report_file, origin or tree)
         text = recipe(command, tree)
         if "--test-reporter" not in text:
             url = pathlib.Path(shims, "lean_node.mjs").as_uri()
@@ -206,7 +212,8 @@ def run(command, tree, shims, budget, tests=True):
                                                           "--test-reporter-destination=stdout"]))
         started = time.monotonic()
         try:
-            refused = loop_gate_hook.judged(command, tree)
+            with JUDGING:
+                refused = loop_gate_hook.judged(command, tree)
             if refused:
                 result.update(end="fail", ran=False, why=refused)
                 return result
@@ -216,7 +223,9 @@ def run(command, tree, shims, budget, tests=True):
             result.update(end="fail", ran=False, why=clean_text(f"{type(error).__name__}: {error}"))
             return result
         result["seconds"] = round(time.monotonic() - started, 1)
-        if tests:
+        if os.path.exists(report_file + ".outside"):
+            result.update(end="fail", ran=False, why=OUTSIDE, outside=True)
+        elif tests:
             read_results(result, text, tree, report_file, json_file)
             judge(result, code)
         elif code is None:

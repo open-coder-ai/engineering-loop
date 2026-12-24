@@ -140,7 +140,7 @@ class OldTests(unittest.TestCase):
                                 commands=PYTEST).take()
                 self.assertTrue(any("test_greet" in name for name in facts["old_tests"]["broken"]), facts)
                 if label != "conftest":
-                    self.assertTrue(any("settings changed" in line for line in facts["old_tests"]["files"]), facts)
+                    self.assertTrue(facts["old_tests"]["settings"], facts)
 
     def test_a_request_that_changes_an_old_test_is_said_not_blocked(self):
         change = {"app.py": BROKEN, "tests/test_greet.py": UPDATED_OLD}
@@ -250,8 +250,7 @@ class Wrappers(unittest.TestCase):
                   "package.json": script.format(" --test-name-pattern=none")}
         facts = Project(self, base=base, change=change, commands="npm test", shown="P1: no test: x\n").take()
         self.assertTrue(any("adds" in name for name in facts["old_tests"]["broken"]), facts)
-        self.assertIn("package.json: test runner settings changed; the old ones were used",
-                      facts["old_tests"]["files"])
+        self.assertEqual(facts["old_tests"]["settings"], ["package.json"])
 
 
 class OwnFiles(unittest.TestCase):
@@ -267,6 +266,9 @@ class OwnFiles(unittest.TestCase):
         project = Project(self)
         key = key or os.path.realpath(project.ctx.spec)
         write(project.repo, {"tests/test_greet.py": OLD_TEST + self.WRITE.format(key=key)})
+        git(project.repo, "add", "tests/test_greet.py")
+        git(project.repo, "commit", "-qm", "the writing test is an old one")
+        project.ctx.base = git(project.repo, "rev-parse", "HEAD")
         self.addCleanup(lambda: os.path.exists(record) and os.remove(record))
         record = os.path.expanduser("~/.engineering-loop/r.json")
         return project

@@ -1,0 +1,89 @@
+"""The clean copies of one take and the runs made in them."""
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import lean_facts_named as named
+import lean_facts_old as old
+import lean_facts_tree as trees
+import lean_tests
+
+
+class Copies:
+    """The clean copies of one take, made when first asked for, and what ran in them."""
+
+    def __init__(self, ctx, commit, folder, budget, commands, shims, said):
+        self.ctx, self.commit, self.folder = ctx, commit, folder
+        self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
+        self.log, self.made, self.ran = [], {}, {}
+        self.lock = threading.Lock()
+
+    def tree(self, name, commit, edit=None):
+        """Return the copy of that name, made of the commit and then edited."""
+        if name not in self.made:
+            self.made[name] = trees.copy(self.ctx.repo, commit, self.folder)
+            if edit:
+                edit(self.made[name])
+        return self.made[name]
+
+    def run(self, tree, command, what, tests=True, one=False):
+        """Run one command in a copy, keep its line for the facts and say it was done."""
+        result = lean_tests.run(command, tree, self.shims, self.budget, tests, one, self.ctx.repo)
+        with self.lock:
+            self.log.append({"line": command, "seconds": result["seconds"], "end": result["end"]})
+            if self.said:
+                self.said(f"ran {what}: {result['end']} after {result['seconds']:g} s")
+        return result
+
+    def suite(self, tree, what, commands=None):
+        """Run the test commands in a copy (else these, which name single files), once."""
+        key = (tree, tuple(commands or ()))
+        if key not in self.ran:
+            runs = [self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
+            self.ran[key] = old.Suite(runs)
+        return self.ran[key]
+
+    def side_by_side(self, sides):
+        """Run every test command in two copies at once; `sides`: [(tree, what)]."""
+        with ThreadPoolExecutor(2) as pool:
+            return list(pool.map(lambda side: self.suite(*side), sides))
+
+    def narrowed(self, tree, files):
+        """Return the commands that run only these files, or [] when one command cannot be narrowed."""
+        found = []
+        for command in self.commands:
+            found += named.commands(command, lean_tests.recipe(command, tree), files)
+        return list(dict.fromkeys(found))
+
+
+class Before:
+    """The base with the change's new tests on it, run when a point asks."""
+
+    def __init__(self, copies, base, side, commands):
+        self.copies, self.base, self.side, self.commands = copies, base, side, commands
+        self.found, self.files = None, {}
+
+    def place(self, name, paths):
+        """Return a copy of the base with these test files as the change has them."""
+        return self.copies.tree(name, self.base, lambda tree: [trees.put(tree, self.copies.commit, path)
+                                                               for path in paths])
+
+    def suite(self):
+        """Return the runs with every new and changed test file."""
+        if self.found is None:
+            tree = self.place("red", self.side)
+            self.found = self.copies.suite(tree, "the named tests without the change", self.commands)
+        return self.found
+
+    def alone(self, file):
+        """Return the runs with one test file of the change, and its conftests and data."""
+        if file not in self.files:
+            others = [path for path in self.side if path != file and not path.endswith("conftest.py")
+                      and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
+            paths = [path for path in self.side if path not in others]
+            tree = self.place(f"red-{len(self.files)}", paths)
+            self.files[file] = self.copies.suite(tree, f"{file} without the change")
+        return self.files[file]
+
+    def __getattr__(self, name):
+        """Answer as the suite does: tests, runs, silent."""
+        return getattr(self.suite(), name)
