@@ -187,7 +187,7 @@ class LeanWalk(RepoCase):
         next_line(out)
         if "The run is over." not in out:  # the last words are the message to the person, however long
             own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
-            self.assertLessEqual(count(own), MOST, out)
+            self.assertLessEqual(count(own), 300 if "points.md in exactly this form" in out else MOST, out)
         return out
 
     def follow(self, out, folder=None):

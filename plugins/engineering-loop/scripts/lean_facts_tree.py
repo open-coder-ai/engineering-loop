@@ -58,13 +58,19 @@ def changed_before(repo, run):
     """Return the tracked files that were changed and not committed at the open and whose HEAD is still that one."""
     path = os.path.join(run, CHANGED_AT_OPEN) if run else ""
     held = json.loads(read_text(path)) if path and os.path.isfile(path) else {}
-    return {name for name, blob in held.items() if head_blob(repo, name) == blob}
+    return unmoved(repo, held)
 
 
-def head_blob(repo, name):
-    """Return the object HEAD holds for a path, '' when it holds none."""
-    out = git(repo, "ls-tree", "-z", "HEAD", "--", f":(top,literal){name}")
-    return out.split("\t")[0] if out else ""
+def head_blobs(repo):
+    """Return {path: object} of everything HEAD holds, from one git process, wherever in the repository it runs."""
+    out = git(repo, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
+    return {entry.split("\t", 1)[1]: entry.split("\t", 1)[0] for entry in out.split("\0") if entry}
+
+
+def unmoved(repo, held):
+    """Return the names of {name: HEAD's object then} for which HEAD still holds that object."""
+    now = head_blobs(repo) if held else {}
+    return {name for name, blob in held.items() if now.get(name, "") == blob}
 
 
 def differing(repo):
@@ -76,11 +82,11 @@ def differing(repo):
 
 def taken(repo, run):
     """Return (the files that are the change's, those left as they are): the change is what somebody named. What was
-    there before the run is the person's unless the points name it; an untracked secret-named file never counts."""
+    there before the run is the person's unless the points name it; a secret-named one there before never counts."""
     said, built = somebody_named(run)
     opened = there_at_open(run)
     theirs = opened | changed_before(repo, run)
-    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(opened)]))  # staged since or not
+    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(theirs)]))  # staged or not
     found = differing(repo) - secret
     mine = {name for name in found if name in said or name in built and name not in theirs}
     return mine, sorted(found - mine)
@@ -98,8 +104,9 @@ def tree_id(repo, run=""):
     with tempfile.TemporaryDirectory(prefix="lean-index-") as folder:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
         written(repo, env, "read-tree", "HEAD")
+        held = head_blobs(repo)
         mine = sorted(name for name in taken(repo, run)[0]
-                      if os.path.lexists(os.path.join(repo, name)) or head_blob(repo, name))
+                      if os.path.lexists(os.path.join(repo, name)) or name in held)
         for start in range(0, len(mine), 100):
             written(repo, env, "add", "-A", "--", *(f":(top,literal){name}" for name in mine[start:start + 100]))
         return written(repo, env, "write-tree").strip()

@@ -4,42 +4,34 @@ The run's own uncommitted files are saved as a patch in the run's folder, the pa
 only then are they put back as the last commit has them. Every other file stays as it is.
 """
 import os
-import re
 import tempfile
 import time
 from types import SimpleNamespace
 
 import lean_check
+import lean_facts_tree
 import lean_kept
 import lean_open
 import loop_paths
 import suite_clone
 from gate_base import git, secret_paths
 from lean_runs import DROPPED, came, dropped, elsewhere, forget, pull_of, run_name, status_paths
-from loop_md import clean_text, read_text, stop
+from loop_md import clean_text, stop
 
 UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 MOST_NAMES = 5
 
 
-def covered(name, owned):
-    """Say whether a file is one of the named ones, or stands in a named folder."""
-    return name in owned or any(one.endswith("/") and name.startswith(one) for one in owned)
-
-
 def split_files(repo, spec):
-    """Return (the run's own uncommitted files, the other uncommitted files)."""
+    """Return (the run's own uncommitted files, the other uncommitted files). The run's own is what `taken` says is
+    the change's; what was there at the open and is still not committed stays, named or not, and so does a
+    secret-named file."""
     run = os.path.join(spec, ".run")
-    owned = lean_kept.named(run)
-    shown = os.path.join(run, "shown.md")
-    if os.path.isfile(shown):
-        for line in re.findall(r"(?mi)^Also:(.*)$", read_text(shown)):
-            owned |= {one.strip(" `").replace("\\", "/").removeprefix("./") for one in line.split(",")} - {""}
+    lean_kept.restore(spec, run)
     changed = status_paths(repo)
-    theirs = set(came(spec).get("changed", [])) | lean_kept.names(spec)
-    theirs |= set(secret_paths(sorted(changed)))
-    mine = [name for name in changed if covered(name, owned) and name not in theirs]
-    return mine, [name for name in changed if name not in mine]
+    stays = lean_kept.names(spec, repo) | set(secret_paths(sorted(changed)))
+    own = lean_facts_tree.taken(repo, run)[0] - stays
+    return [name for name in changed if name in own], [name for name in changed if name not in own]
 
 
 def raw(repo, args, index=None, data=None):
