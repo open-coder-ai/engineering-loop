@@ -66,6 +66,9 @@ def next_step(args):
         return 0, lean_show.text("full") + "\nNEXT: /engineering-loop:run --full"
     repo = lean_open.top(args.repo)
     name = args.name or (f"issue-{args.issue}" if args.issue else lean_open.feature_of(repo))
+    half = lean_beside.unfinished(repo, name or NEW)  # at every step, before anything is read off the tree
+    if half:
+        return 1, half
     if not name or not loop_paths.FEATURE_NAME.match(name):
         return refusal("give the run a name of 3 to 48 lowercase letters, digits and hyphens", NEW)
     stopped = lean_open.setup_stop(repo)
@@ -86,7 +89,9 @@ def next_step(args):
     if spec and lean_record.is_lean(spec):
         before = lean_open.resume(repo, spec, given)
     else:
+        stood = lean_beside.standing(repo)
         unwatched = lean_open.open_run(repo, name, given)
+        lean_beside.keep_cut(repo, name, stood)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
     code, said = lean_next.advance(ctx, before)

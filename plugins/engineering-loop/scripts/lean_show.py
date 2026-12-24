@@ -9,6 +9,7 @@ import lean_setup
 from loop_md import read_text
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+CUT = "cut.said"  # in the run folder: where the branch was cut from, then the lines on what is not in it
 
 
 def text(name, **tokens):
@@ -61,8 +62,9 @@ def points(ctx, code=0, name="points", **tokens):
     said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
     quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
         else ""
-    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch,
-                remote=lean_setup.no_remote(ctx.repo), **tokens)
+    cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
+    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
+                remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
 
 
 def changed(ctx):
