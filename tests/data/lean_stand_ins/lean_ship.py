@@ -28,5 +28,6 @@ def ship(ctx):
     if not os.path.exists(opened):
         return "Open the pull request.", f"gh pr create --fill && {after}"
     left = lean_record.get(ctx.spec, "facts")
-    undone = f" Not done: {', '.join(left['undone'])}." if left["undone"] else ""
+    missing = [point["id"] for point in left["points"] if point["state"] == "not-done"]
+    undone = f" Not done: {', '.join(missing)}." if missing else ""
     return "Done: a pull request is open." + undone, ""

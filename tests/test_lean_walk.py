@@ -7,7 +7,7 @@ import sys
 import unittest
 
 from helpers import SCRIPTS, stand_in, write
-from lean_walk import CODE, MOST, REQUEST, LeanWalk, count, named, next_line
+from lean_walk import BROKEN_OLD, CODE, MOST, OLD_TEST, REQUEST, LeanWalk, count, named, next_line
 
 sys.path.insert(0, SCRIPTS)
 import lean_show  # noqa: E402
@@ -82,7 +82,7 @@ class Walks(LeanWalk):
     def test_an_old_test_still_broken_after_the_tries_ends_with_no_reader(self):
         out = self.to_build("public")
         for used in range(4):
-            self.build(out, code=BROKEN + f"# BROKEN {used}\n")
+            self.build(out, code=BROKEN_OLD + f"# {used}\n")
             out = self.step(next_line(out))
         self.assertNotIn("reader", self.record("slug"))
         self.assertEqual(self.record("slug")["step"], "end")
@@ -326,12 +326,47 @@ class Walks(LeanWalk):
                                           "Files: slug.py\nTouches: none\nAssumed: none\n")
         self.assertIn("point(s) read", self.step(next_line(out)))
 
+    def test_an_old_test_a_point_asks_to_change_is_no_broken_test(self):
+        out = self.to_build()
+        self.build(out, code=CODE.replace("return ", "return 'A' if text == 'a' else "),
+                   shown="P1: tests/test_slug.py::test_words; changes: tests/test_old.py::test_a_word_stays\n")
+        write(self.repo, "tests/test_old.py", OLD_TEST.replace("'a')\n", "'A')\n"))
+        out = self.step(next_line(out))
+        self.assertIn("Commit the work.", out)
+        facts = self.record("slug")["facts"]
+        self.assertEqual(facts["old_tests"]["broken"], [])
+        self.assertEqual([one["how"] for one in facts["old_tests"]["changed"]], ["altered"])
+        self.assertIn("old-test", facts["signals"])
+
+    def test_a_default_branch_that_moved_keeps_the_runs_base(self):
+        out = self.to_build()
+        base = self.git("rev-parse", "HEAD").strip()
+        ahead = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "someone else").strip()
+        self.git("update-ref", "refs/heads/main", ahead)
+        self.git("push", "-q", "origin", "main")
+        self.build(out)
+        self.assertIn("Done", self.walk(self.step(next_line(out))))
+        self.assertEqual(self.record("slug")["facts"]["base"], base)
+
     def test_status_changes_nothing(self):
         self.to_build()
         before = self.record("slug")
         out = self.step(self.first().replace("next slug", "status"))
         self.assertIn("step build", out)
         self.assertEqual(self.record("slug"), before)
+
+
+class NoRemote(LeanWalk):
+    """A project that has no remote."""
+
+    remote = False
+
+    def test_it_opens_and_is_checked(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        self.assertIn("Commit the work.", self.step(next_line(out)))
 
 
 class Budget(unittest.TestCase):
@@ -358,7 +393,7 @@ class Budget(unittest.TestCase):
 
 def load_tests(loader, tests, pattern):
     """Run this module's walks and bounds, not the fixture they stand on."""
-    return unittest.TestSuite([loader.loadTestsFromTestCase(Walks), loader.loadTestsFromTestCase(Budget)])
+    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in (Walks, NoRemote, Budget)])
 
 
 if __name__ == "__main__":

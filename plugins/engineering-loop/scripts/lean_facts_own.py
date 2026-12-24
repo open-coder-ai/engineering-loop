@@ -8,6 +8,7 @@ import loop_paths
 
 NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")
 LARGEST = 4 * 1024 * 1024
+COUNTS = "hook-seen.json"
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -50,6 +51,8 @@ def records(spec, repo):
     """Return this run's records in the loop's home, as text that changes when they do."""
     found = []
     for path in files(loop_paths.home()):
+        if os.path.basename(path) == COUNTS:  # the guard counts every call, also the lead's while the check runs
+            continue
         data = read(path)
         if data is None:
             continue

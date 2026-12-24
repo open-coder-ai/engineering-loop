@@ -44,7 +44,7 @@ def tree_id(repo, run=""):
     """Return the tree id of the working tree: tracked files as they are, and the run's new files."""
     with tempfile.TemporaryDirectory(prefix="lean-index-") as folder:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-        real = loop_paths.git_dirs(repo)[0]
+        real = loop_paths.git_dirs(repo, contained=False)[0]  # the person's checkout may be a linked worktree
         if os.path.isfile(os.path.join(real, "index")):
             shutil.copy2(os.path.join(real, "index"), env["GIT_INDEX_FILE"])
         written(repo, env, "add", "-u", "--", ":/")

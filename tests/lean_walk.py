@@ -1,4 +1,4 @@
-"""A lean run that types nothing but printed lines and writes the files they name, the helpers stood in.
+"""A lean run that types nothing but printed lines and writes the files they name, the helpers' work made here.
 
 `python3 tests/lean_walk.py` walks a small task and prints its calls and tokens."""
 import json
@@ -25,6 +25,7 @@ SETTINGS = """# engineering-loop.md
 - Production repo: {key}
 - Default branch: main
 - Unit tests: `python3 -m unittest discover -s tests -t .`
+- Lint / format / type check: `python3 -c "import sys; sys.exit('BUG' in open('slug.py').read())"`
 - Merge policy: pr-only
 - Models: explore [unset] · write [unset] · review [unset] · lead [unset]
 - Commit subjects: conventional
@@ -34,7 +35,11 @@ REQUEST = "Make slugify join the words with a hyphen. Thanks!"
 POINTS = ("Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: slug.py, tests/test_slug.py\n"
           "Touches: {touches}\nAssumed: none\n")
 CODE = "def slugify(text):\n    return '-'.join(text.lower().split())\n"
-TEST = "from slug import slugify\n"
+TEST = ("import unittest\n\nfrom slug import slugify\n\n\nclass Words(unittest.TestCase):\n"
+        "    def test_words(self):\n        self.assertEqual(slugify('a b'), 'a-b')\n")
+OLD_TEST = ("import unittest\n\nfrom slug import slugify\n\n\nclass Old(unittest.TestCase):\n"
+            "    def test_a_word_stays(self):\n        self.assertEqual(slugify('a'), 'a')\n")
+BROKEN_OLD = CODE.replace("return ", "return 'x' if text == 'a' else ")
 
 
 def count(text):
@@ -43,8 +48,8 @@ def count(text):
 
 
 def plugin_copy(case, parts=None):
-    """Return the scripts folder of a copy of the plugin with the stand-ins in the helpers' places, and over them the
-    real parts a folder holds (lean_builder.py, lean.json and such)."""
+    """Return the scripts folder of a copy of the plugin with the stand-ins in the places of the parts not yet in,
+    and over them what a folder holds."""
     home = tempfile.TemporaryDirectory()
     case.addCleanup(home.cleanup)
     plugin = os.path.join(home.name, "engineering-loop")
@@ -82,31 +87,35 @@ class LeanWalk(RepoCase):
     """A project set up for the loop, and the lead that walks it."""
 
     parts = None  # a folder of real helper parts, over the stand-ins
+    remote = True
 
     def setUp(self):
         super().setUp()
         self.scripts = plugin_copy(self, self.parts)
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         write(self.repo, "tests/__init__.py", "")
+        write(self.repo, "tests/test_old.py", OLD_TEST)
         write(self.repo, ".gitignore", "__pycache__/\n")
         self.commit("slug as it is")
         self.specs, self.project = self.specs_repo()
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
+        self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name)  # the builder's models
         stand_in(fake_gh(self, self.env), "gh", "#!{python}\nimport os\n"
                  "open(os.path.join(os.environ['ENGINEERING_LOOP_HOME'], 'opened-' + os.path.basename(os.getcwd())), "
                  "'w').close()\nprint('https://github.com/acme/tool/pull/7')\n")
         for repo in (self.repo, self.specs):
             for name, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
                 self.git("config", name, value, repo=repo)
-        remote = tempfile.TemporaryDirectory()
-        self.addCleanup(remote.cleanup)
-        bare = os.path.join(remote.name, os.path.basename(self.repo))
-        os.mkdir(bare)
-        self.git("init", "-q", "--bare", repo=bare)
-        self.git("remote", "add", "origin", allow_remote(bare, home.name))
-        self.git("push", "-q", "origin", "main")
+        if self.remote:
+            remote = tempfile.TemporaryDirectory()
+            self.addCleanup(remote.cleanup)
+            bare = os.path.join(remote.name, os.path.basename(self.repo))
+            os.mkdir(bare)
+            self.git("init", "-q", "--bare", repo=bare)
+            self.git("remote", "add", "origin", allow_remote(bare, home.name))
+            self.git("push", "-q", "origin", "main")
         code, out, err = run_script("loop_paths.py", "show", env=self.env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
         key = re.search(r"production key: (.+)", out).group(1)

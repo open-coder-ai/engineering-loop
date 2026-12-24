@@ -1,6 +1,7 @@
 """The check of a lean run goes on in its own process, once for a tree; and setup on this path asks for no model."""
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -10,11 +11,20 @@ from helpers import SH, run_script, write
 from lean_walk import CODE, LeanWalk, named, next_line
 
 
+SLOW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lean_slow_facts", "lean_facts.py")
+
+
 class Check(LeanWalk):
-    """A small run taken to its build, and a stand-in check that is slow, dies or meets a changed tree."""
+    """A small run taken to its build, and a check that is slow, dies or meets a changed tree."""
+
+    def setUp(self):
+        super().setUp()
+        facts = os.path.join(self.scripts, "lean_facts.py")
+        os.rename(facts, os.path.join(self.scripts, "lean_facts_real.py"))
+        shutil.copy(SLOW, facts)
 
     def setting(self, name, value):
-        """Keep a number the stand-in facts read."""
+        """Keep a number the slowed facts read."""
         write(self.env["ENGINEERING_LOOP_HOME"], name, str(value))
 
     def taken(self):

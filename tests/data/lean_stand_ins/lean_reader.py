@@ -6,7 +6,8 @@ import re
 def wanted(points, facts, settings, flags):
     """Return why one reader reads, or ''."""
     assert "touches" in points, "wanted gets the whole points record"
-    signals = [name for name in facts["signals"] if name in ("public", "data", "security")]
+    seen = {*facts["signals"], *points["touches"]}
+    signals = [name for name in ("public", "data", "security") if name in seen]
     return f"signal: {', '.join(signals)}" if signals else "asked for" if flags.get("care") else ""
 
 
