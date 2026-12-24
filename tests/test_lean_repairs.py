@@ -1,0 +1,128 @@
+"""What a fresh reader and the first runs with a real model found: a heading and an open fence in a request, the
+title, the commit step's words and a commit with a message of its own."""
+import os
+import shlex
+import unittest
+
+from helpers import SCRIPTS  # noqa: F401  (puts the plugin's scripts on the path)
+from lean_end_case import LeanCase
+from lean_walk import LeanWalk, commands, next_line
+
+import lean_end
+import lean_points
+
+HYPHEN = "Make slugify join the words with a hyphen."
+LONG = ("Make slugify join the words with a hyphen, keep the letters in lower case, and document the change so "
+        "that users see it.")
+
+
+class Asked(unittest.TestCase):
+    """demands()."""
+
+    def test_a_heading_that_asks_counts(self):
+        said = lean_points.demands("# Add dark mode\n\nThe settings page is too bright at night.")
+        self.assertIn("Add dark mode", said)
+
+    def test_a_heading_a_sentence_below_repeats_is_not_asked_twice(self):
+        said = lean_points.demands("# Add dark mode\n\nPlease add a dark mode to the settings page.")
+        self.assertEqual(said, ["Please add a dark mode to the settings page."])
+
+    def test_the_names_of_an_issues_sections_ask_nothing(self):
+        text = ("## Description\n\nAdd a dark mode.\n\n## Steps to reproduce\n\n## Expected behaviour\n\n"
+                "### Acceptance criteria\n\n## Additional context\n\n## What happened?\n")
+        self.assertEqual(lean_points.demands(text), ["Add a dark mode."])
+
+    def test_an_unclosed_fence_hides_nothing(self):
+        said = lean_points.demands("Fix the export.\n\n```\nsome output\n\nAlso add a date filter.")
+        self.assertIn("Also add a date filter.", " ".join(said))
+
+    def test_a_closed_fence_is_still_left_out(self):
+        said = lean_points.demands("Fix the export.\n\n```\nrm the database\n```\n\nAdd a date filter.")
+        self.assertEqual(said, ["Fix the export.", "Add a date filter."])
+
+
+class Titled(LeanCase):
+    """title()."""
+
+    def title(self, request, background=()):
+        self.points(request)
+        self.record["points"] = {**(self.record.get("points") or {}), "background": list(background)}
+        return lean_end.title(self.ctx)
+
+    def test_request_lines_from_the_days(self):
+        for request, want in (
+                (f"{HYPHEN} Thanks!", HYPHEN[:-1]),
+                (f"{HYPHEN} Do not open a pull request.", HYPHEN[:-1]),
+                ("Add a test that slugify lower-cases the words.", "Add a test that slugify lower-cases the words"),
+                ("How does slugify treat spaces?", "How does slugify treat spaces"),
+                ("hyphenate slugify please", "hyphenate slugify please"),
+                ("also handle leading spaces", "also handle leading spaces")):
+            with self.subTest(request):
+                self.assertEqual(self.title(request), want)
+
+    def test_a_long_first_sentence_is_cut_at_a_joint_without_dots(self):
+        self.assertEqual(self.title(LONG), "Make slugify join the words with a hyphen")
+        said = self.title("Refuse an empty text with a ValueError naming the field that was empty for the caller")
+        self.assertNotIn("...", said)
+        self.assertLessEqual(len(said), 65)
+        self.assertTrue("Refuse an empty text with a ValueError naming the field".startswith(said), said)
+
+    def test_a_name_is_not_cut_in_two(self):
+        said = self.title("Rename the menu entry that opens the report to Search and Replace in all views")
+        self.assertNotRegex(said, r"Search$|Search and$")
+
+    def test_a_value_is_never_changed(self):
+        said = self.title("Reject -$5.00 as an amount. The form must say why.")
+        self.assertNotIn("5.00", said.replace("-$5.00", ""))
+        self.assertEqual(said, "The form must say why")
+
+    def test_a_contraction_keeps_its_not(self):
+        self.assertEqual(self.title("Don't crash on an empty file."), "Don’t crash on an empty file")
+
+    def test_a_background_sentence_gives_no_title(self):
+        story = "Our users have asked for this since spring."
+        self.assertEqual(self.title(f"{story} Add a date filter.", [story]), "Add a date filter")
+
+
+class Committing(LeanWalk):
+    """The commit step."""
+
+    def to_commit(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        return self.step(next_line(out))
+
+    def test_the_step_says_to_add_nothing_to_the_message(self):
+        out = self.to_commit()
+        self.assertIn("add nothing to the message, no trailers", out)
+        self.assertEqual(len(commands(out)), 1)
+
+    def test_the_runs_commit_with_its_own_message_is_not_asked_about(self):
+        out = self.to_commit()
+        (line,) = commands(out)
+        start, rest = line.split(" commit -s -m ", 1)
+        files = rest[rest.index(" -- "):]
+        self.shell(f"{start} commit -s -m {shlex.quote('slugify: hyphens')} -m 'Co-Authored-By: A'{files}")
+        self.assertNotIn("Also on this branch", self.step(next_line(out)))
+
+    def test_a_persons_commit_of_other_files_is_still_named(self):
+        out = self.to_commit()
+        with open(os.path.join(self.repo, "rate.py"), "w", encoding="utf-8") as handle:
+            handle.write("RATE = 2\n")
+        self.git("add", "rate.py")
+        self.git("commit", "-q", "-m", "wip: rate", "--", "rate.py")
+        for line in commands(out):
+            self.shell(line)
+        out = self.step(next_line(out))
+        self.assertIn("wip: rate", out)
+
+
+def load_tests(loader, tests, pattern):
+    """Run this module's cases, not the fixtures they stand on."""
+    return unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in (Asked, Titled, Committing))
+
+
+if __name__ == "__main__":
+    unittest.main()

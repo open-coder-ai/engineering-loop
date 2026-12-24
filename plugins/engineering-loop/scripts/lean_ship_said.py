@@ -23,7 +23,7 @@ def unmade(ctx, facts, names, ordered):
     on = {"tree": facts.get("tree"), "head": ask.head(ctx)}
     held = (lean_end.held(ctx, "pr") or {}).get("commit") or {}
     if any(held.get(name) != value for name, value in on.items()):
-        put(ctx, commit={**on, "title": lean_end.title(ctx), "tries": 0})
+        put(ctx, commit={**on, "title": lean_end.title(ctx), "files": sorted(names), "tries": 0})
         return ordered
     status = ask.git(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     if any(entry[1] != " " and entry[3:] in names for entry in status.split("\0") if entry):

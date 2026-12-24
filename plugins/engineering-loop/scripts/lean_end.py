@@ -188,15 +188,9 @@ def own_paths(ctx, text):
 
 
 def title(ctx):
-    """Return the pull request's title: the request's first line, fit for a quoted shell word, with its type when the
-    settings ask for conventional subjects."""
-    request = points_file(ctx)[0]
-    lines, facts = request.splitlines(), held(ctx, "facts") or {}
-    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, lines[0] if lines else "")).split())
-    if not found or refused(found, facts):
-        found = ctx.feature
-    kind = lean_end_title.kind(ctx, request, found, facts)
-    return cut(f"{kind}: {found}" if kind else found, 65)  # 68 with the dots of a cut
+    """Return the title of the commit and of the pull request, with its type when the settings ask for one."""
+    background = held(ctx, "points", {}).get("background") or []
+    return lean_end_title.title(ctx, own_paths(ctx, points_file(ctx)[0]), background, held(ctx, "facts") or {}, refused)
 
 
 def body(ctx):
