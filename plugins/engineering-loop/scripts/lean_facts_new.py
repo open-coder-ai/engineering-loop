@@ -72,6 +72,12 @@ def unexplained(run, listed, before):
     return run["line"] not in before and not any(f"`{run['line']}`" in one for one in listed)
 
 
+def said_of(run, listed):
+    """Return why a command ended red: the failing tests nothing else names, then its last lines."""
+    names = [label(result) for result in run["tests"] if result["status"] == "fail" and label(result) not in listed]
+    return " · ".join(filter(None, [", ".join(names[:3]), tail(run["out"]) or run["why"]]))
+
+
 def counted(runs, files, texts):
     """Return how many tests of these files the change adds or changes; None when no runner named one."""
     seen, named = set(), False
@@ -90,9 +96,13 @@ def counted(runs, files, texts):
 
 
 def cover(copies, tree, files, stopped):
-    """Run, on the change, each of these files that no run there has held yet."""
+    """See that every test command ran whole on the change: a test can fail only beside the others. Where a file's
+    run did not end, run each other file that no run there has held, alone."""
     runs, whole = runs_on(copies, tree)
-    if whole:
+    if whole or not files:
+        return
+    if not stopped:
+        copies.suite(tree, "every test on the change")
         return
     held = {result["file"] for run in runs for result in run["tests"]}
     for path in files:
@@ -129,12 +139,12 @@ def check(copies, changed, texts, trees_of, old, stopped):
     suspects = red_tests(runs, files, known)
     if suspects:
         suspects = again(copies, files, suspects)
-    listed = known | set(suspects) | {name for name in red_tests(runs, files, known)}
+    listed = known | set(suspects)  # red beside the others and green alone is not explained: the whole runs again
     red_before = {run["line"] for run in before if run["end"] == "fail"}
     errors = []
     if any(unexplained(run, listed, red_before) for run in runs):
         whole = copies.suite(copies.tree("now-whole", copies.commit), "every test on the change, once more")
-        errors = [{"command": run["line"], "why": tail(run["out"]) or run["why"]}
+        errors = [{"command": run["line"], "why": said_of(run, listed)}
                   for run in whole.runs if unexplained(run, listed, red_before)]
     return {"count": counted(runs, files, texts), "errors": errors,
             "red": [{"test": name, "why": why} for name, (_, why) in sorted(suspects.items())]}

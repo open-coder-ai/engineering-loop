@@ -1,4 +1,6 @@
 """The clean copies of one take and the runs made in them."""
+import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -6,6 +8,11 @@ import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
 import lean_tests
+from loop_md import read_text
+from onboard_rules import settings_commands
+
+LINT = ("Lint / format / type check",)
+RED_BEFORE = "it was red before the change too"
 
 
 class Copies:
@@ -86,6 +93,17 @@ class Before:
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 
+    def without(self, file, text):
+        """Return the runs of one file on the base with this text, its failing imports taken out."""
+        key = ("cut", file, text)
+        if key not in self.files:
+            tree = self.place(f"red-cut-{len(self.files)}", self.side)
+            with open(os.path.join(tree, file), "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            what = f"{file} without the change and its new imports"
+            self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
+        return self.files[key]
+
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""
         if file not in self.files:
@@ -99,3 +117,31 @@ class Before:
     def __getattr__(self, name):
         """Answer as the suite does: tests, runs, silent."""
         return getattr(self.suite(), name)
+
+
+def no_lint(settings):
+    """Say why no lint command is set: none was found, or setup saw the one it found fail and did not record it."""
+    text = read_text(settings) if os.path.isfile(settings) else ""
+    failed = re.search(rf"(?m)^-[ \t]*{re.escape(LINT[0])}:.*<!--.*`([^`]+)` failed", text)
+    return f"`{failed.group(1)}` failed at the setup, so it is not set" if failed else "the project has no lint command"
+
+
+def lint(copies, ctx):
+    """Return the facts' lint: red only counts against the change when the base was green."""
+    commands = settings_commands(ctx.settings, LINT)
+    if not commands:
+        return {"state": "not-run", "why": no_lint(ctx.settings)}
+    red_before, unrun = False, ""
+    for command in commands:  # every one: a new error in a later command is not hidden by an earlier red one
+        result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
+        if result["end"] == "time" or not result["ran"]:
+            unrun = unrun or f"`{command}`: {result['why']}"
+        elif result["end"] == "fail":
+            was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
+            if was["end"] == "pass":
+                tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
+                return {"state": "fail", "why": f"`{command}`: {tail}"}
+            red_before = True
+    if unrun:
+        return {"state": "not-run", "why": unrun}
+    return {"state": "fail", "why": RED_BEFORE} if red_before else {"state": "pass", "why": ""}

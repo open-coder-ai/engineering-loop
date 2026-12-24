@@ -5,51 +5,9 @@ import re
 import lean_facts_hollow as hollow
 import lean_facts_red as red
 import lean_kinds as kinds
-from loop_md import read_text
-
-POINT = re.compile(r"(?m)^(P\d+):[ \t]*(.*)$")
-
-
-def read_points(run):
-    """Return (the request's points [(id, text)], the Files line, the whole text) of points.md."""
-    path = os.path.join(run, "points.md")
-    text = read_text(path) if os.path.isfile(path) else ""
-    files = re.search(r"(?m)^Files:[ \t]*(.*)$", text)
-    return list(dict(POINT.findall(text)).items()), files.group(1) if files else "", text
-
+from lean_facts_sheet import listed, read_points, read_shown, read_touched  # noqa: F401  (read here)
 
 LITTLE = "shown, but it checks little: no assertion in it uses a result of the change"
-MORE = re.compile(r";\s*(changes|removes):")
-
-
-def listed(value):
-    """Return the test names of a comma-separated list; a comma inside [parameters] is part of the name."""
-    names = [one.strip(" `").replace("\\", "/") for one in re.split(r",(?![^\[]*\])", value)]
-    return [one for one in names if one]
-
-
-def read_touched(run):
-    """Return the old tests shown.md names under a point: [(point, "altered" or "removed", name)]."""
-    path, found = os.path.join(run, "shown.md"), []
-    for number, value in POINT.findall(read_text(path) if os.path.isfile(path) else ""):
-        pieces = MORE.split(value)
-        for word, names in zip(pieces[1::2], pieces[2::2]):
-            found += [(number, {"changes": "altered", "removes": "removed"}[word], name) for name in listed(names)]
-    return found
-
-
-def read_shown(run):
-    """Return {id: (kind, value)}: ("tests", [names]), ("not-done", why) or ("no-test", why)."""
-    path, found = os.path.join(run, "shown.md"), {}
-    for number, value in POINT.findall(read_text(path) if os.path.isfile(path) else ""):
-        value = MORE.split(value)[0].strip(" ;")
-        if said := re.match(r"(?i)not[ -]done\b:?\s*(.*)", value):
-            found[number] = ("not-done", said.group(1))
-        elif said := re.match(r"(?i)no[ -]test\b:?\s*(.*)", value):
-            found[number] = ("no-test", said.group(1))
-        else:
-            found[number] = ("tests", listed(value)) if value else ("none", [])
-    return found
 
 
 def parts(name):
@@ -87,7 +45,7 @@ class Evidence:
         self.names, self.added, self.green = names, added, green
         self.stopped = {}  # file -> why its named run says nothing
         self.changed, self.side, self.only = set(), None, False  # set by the taker; `asks`: the point names a test
-        self.asks, self.notes = False, {}
+        self.asks, self.notes, self.said = False, {}, ""
 
     def found(self, suite, name):
         """Return the results of one named test."""
@@ -103,7 +61,8 @@ class Evidence:
             return LITTLE
         asked = self.notes.get(name) == kinds.ASKED  # nothing is new then: what the test imports is what it is about
         said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
-                                                                (lambda _: "") if asked else self.old_texts)
+                                                                (lambda _: "") if asked else self.old_texts, not asked,
+                                                                self.said)
         return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
     def guard(self, name):
@@ -150,14 +109,20 @@ class Evidence:
         if silent:
             return f"{name}: not run without the change ({silent})"
         results = self.found(before, name)
+        return self.seen_red(name, results) if results else self.unloaded(before, name, file, source, body)
+
+    def seen_red(self, name, results):
+        """Judge a test by its own results at the base."""
         failed = [result for result in results if result["status"] == "fail"]
         if failed:
-            missing, why, _ = red.judge(failed[0]["err"], self.names, self.added)
+            missing, why, _ = self.judge(failed[0]["err"])
             return "" if missing else f"{name}: red without the change, but {why}"
-        if results:
-            return f"{name}: passes without the change" if all(r["status"] == "pass" for r in results) else (
-                f"{name}: skipped without the change")
-        return self.unloaded(before, name, file, source, body)
+        return f"{name}: passes without the change" if all(r["status"] == "pass" for r in results) else (
+            f"{name}: skipped without the change")
+
+    def judge(self, err):
+        """Tell a failure at the base that misses the change's behaviour from a broken setup."""
+        return red.judge(err, self.names, self.added, [path for path in self.changed if not self.side(path)])
 
     def unloaded(self, before, name, file, source, body):
         """Judge a test that has no result at the base: only its file's or package's load error can say why."""
@@ -167,9 +132,13 @@ class Evidence:
                   or where == stem.replace("/", ".") or stem.replace("/", ".").endswith("." + where)]
         if not errors:
             return f"{name}: did not run without the change, and nothing says why"
-        missing, why, wanted = red.judge(errors[0], self.names, self.added)
+        missing, why, wanted = self.judge(errors[0])
         if not missing:
             return f"{name}: its file did not load without the change: {why}"
+        cut = red.without_imports(source, wanted) if file.endswith(".py") and wanted else None
+        results = self.found(self.before.without(file, cut), name) if cut else []
+        if results:  # what is true of this test, not of its file
+            return self.seen_red(name, results)
         if not wanted or not red.uses(body, source, wanted):
             return f"{name}: its file did not load without the change, and the test does not use what was missing"
         return ""
@@ -194,7 +163,7 @@ def judged(points, shown, evidence, silent):
             elif not evidence.stopped and evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
                 whole(row, value, evidence)
             else:
-                evidence.asks = bool(kinds.ASKS_TEST.search(text))
+                evidence.asks, evidence.said = bool(kinds.ASKS_TEST.search(text)), text
                 named(row, value, evidence)
         found.append(row)
     return found

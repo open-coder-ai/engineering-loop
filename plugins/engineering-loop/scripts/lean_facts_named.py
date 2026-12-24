@@ -37,6 +37,8 @@ def commands(command, text, files):
     `text`: the command with what it stands for (package.json's script, a Makefile).
     """
     words = command.split()
+    if words[:1] == ["cd"] or {"&&", "||", ";", "|"} & set(words):
+        return []  # a compound command cannot be narrowed by adding words to it
     python = [path for path in files if path.endswith(PYTHON)]
     script = [path for path in files if path.endswith(SCRIPT)]
     for at, word in enumerate(words):

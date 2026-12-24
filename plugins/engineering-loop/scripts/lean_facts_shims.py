@@ -34,7 +34,7 @@ def own(path):
 def outside():
     for module in list(sys.modules.values()):
         found = getattr(module, "__file__", None)
-        if found and not os.path.islink(found) and own(found):  # a linked settings file
+        if found and own(found):
             with open(os.environ.get("LEAN_OUTSIDE", os.devnull), "a", encoding="utf-8") as handle:
                 handle.write(found + "\\n")
             return
@@ -47,6 +47,10 @@ if tree:
     at = next((i for i, entry in enumerate(sys.path) if "-packages" in entry), len(sys.path))
     sys.path[at:at] = [tree, os.path.join(tree, "src")]
 
+def placed(path):
+    """A file as the whole copy names it, wherever below it the runner stands."""
+    return os.path.relpath(os.path.realpath(path), os.path.realpath(tree or "."))
+
 def of(test):
     cls = type(test)
     found = getattr(sys.modules.get(cls.__module__), "__file__", "") or ""
@@ -55,7 +59,7 @@ def of(test):
         return {"load": name}
     if cls.__name__ == "_ErrorHolder":
         return {"file": "", "path": [], "name": str(test)}
-    return {"file": os.path.relpath(found) if found else "", "path": [cls.__qualname__], "name": name}
+    return {"file": placed(found) if found else "", "path": [cls.__qualname__], "name": name}
 
 def hook(method, status):
     real = getattr(unittest.TestResult, method)
@@ -88,6 +92,8 @@ def run(self, test):
     claim()
     say({"start": "unittest"})
     result = real_start(self, test)
+    if getattr(result, "failfast", False) and result.shouldStop:
+        say({"cut": "unittest"})
     say({"end": "unittest"})
     return result
 
@@ -113,16 +119,31 @@ def say(row):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(row) + "\n")
 
+ROOT = ["."]
+
+def pytest_configure(config):
+    ROOT[0] = str(config.rootpath)
+
+def placed(part):
+    """A runner's path, from its own root, as the whole copy names it: settings in a subfolder move the root."""
+    tree = os.environ.get("LEAN_TREE")
+    if not tree or not part:
+        return part
+    return os.path.relpath(os.path.realpath(os.path.join(ROOT[0], part)), os.path.realpath(tree)).replace(os.sep, "/")
+
 def pytest_sessionstart(session):
     PATH[0] = os.environ.pop("LEAN_REPORT", None) or PATH[0]
     say({"start": "pytest"})
 
 def pytest_sessionfinish(session):
+    if session.shouldfail or session.shouldstop:
+        say({"cut": "pytest"})
     say({"end": "pytest"})
 
 def pytest_collectreport(report):
     if report.failed:
-        say({"load": report.nodeid, "err": str(report.longrepr)[-3000:]})
+        path, mark, rest = report.nodeid.partition("::")
+        say({"load": placed(path) + mark + rest, "err": str(report.longrepr)[-3000:]})
 
 def pytest_runtest_logreport(report):
     if report.when != "call" and report.passed:
@@ -131,7 +152,7 @@ def pytest_runtest_logreport(report):
     status = "fail" if report.failed else "skip" if report.skipped else "pass"
     if hasattr(report, "wasxfail"):
         status = "pass" if report.skipped else status
-    say({"file": parts[0], "path": parts[1:-1], "name": parts[-1], "status": status,
+    say({"file": placed(parts[0]), "path": parts[1:-1], "name": parts[-1], "status": status,
          "err": report.longreprtext[-3000:] if report.failed else ""})
 '''
 
@@ -139,6 +160,7 @@ NODE = r'''import {appendFileSync} from 'node:fs';
 import {relative} from 'node:path';
 
 const target = process.env.LEAN_REPORT;
+const tree = process.env.LEAN_TREE || process.cwd();
 delete process.env.LEAN_REPORT;
 const say = (row) => target && appendFileSync(target, JSON.stringify(row) + '\n');
 
@@ -146,7 +168,7 @@ export default async function* lean(source) {
   const open = new Map();
   for await (const event of source) {
     const data = event.data || {};
-    const file = data.file ? relative(process.cwd(), data.file) : '';
+    const file = data.file ? relative(tree, data.file) : '';
     if (event.type === 'test:start') {
       const stack = open.get(file) || [];
       stack.length = data.nesting;

@@ -10,7 +10,11 @@ import lean_facts_red as red
 import onboard_detect
 from check_sizing import is_test
 
-ASKS_TEST = re.compile(r"(?i)\b(?:tests?|specs?|coverage|cover)\b")
+# the word alone is no request ("a cover page", "a test mode"): it is asked for as a thing, a verb or with a test
+ASKS_TEST = re.compile(r"(?i)\b(?:tests?|specs?|coverage)\b(?=\s*(?:$|[.,;:)!?]|(?:for|that|which|to|of|on|about|"
+                       r"around|covering|cases?|and|in|when|too|also|as\s+well|please|here|now|by)\b))|"
+                       r"^\s*test\s+(?!page|mode|data|server|account)|"
+                       r"\bcover\b[^.]*\bwith\s+(?:a\s+)?tests?\b")
 ASKED = "the test asked for is there and passes"
 STANDS = "it can't be run without the change, because it stands in the changed file"
 NOTHING = "and it names nothing the change adds or changes"

@@ -188,6 +188,13 @@ class ChecksLittle(unittest.TestCase):
         for body, said in cases.items():
             with self.subTest(body):
                 self.assertIn(said, self.why(body))
+        for body, said in (("self.assertTrue(app.LOUD)", "only checks a value the change itself writes"),
+                           ("assert hasattr(app, 'LOUD')", "only checks that it exists")):
+            with self.subTest(body):
+                test = NEW_TEST.replace("self.assertEqual(app.shout('a'), 'HELLO A')", body)
+                facts = Project(self, change={"app.py": SOURCE + "LOUD = True\n", "tests/test_shout.py": test}).take()
+                self.assertEqual(facts["points"][0]["state"], "shown", facts)
+                self.assertIn(said, facts["points"][0]["why"], "behaviour is unchanged, and the point says so")
         for body in ("self.assertEqual(app.shout('a'), 'HELLO A')", "got = app.shout('a')\n        assert got == 'A' * 0 "
                      "+ 'HELLO A'", "self.assertRaises(TypeError, app.shout)",
                      "with self.assertRaises(TypeError):\n            app.shout()"):

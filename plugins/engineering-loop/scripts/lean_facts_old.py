@@ -77,7 +77,10 @@ def compare(base, after, texts):
                          if status == "fail" and key[2] != "(exit code)"})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
-        return "not-run", why, [], red_before
+        now = after.statuses()
+        seen = [(label(base, key), file_of(key, texts)) for key, status in before.items()
+                if status == "pass" and now.get(key) == "fail" and key[2] not in ("", "(exit code)")]
+        return "fail" if seen else "not-run", why, seen, red_before
     now = after.statuses()
     broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
               for key, status in before.items() if status == "pass" and now.get(key) != "pass"]
@@ -87,6 +90,9 @@ def compare(base, after, texts):
     if "pass" not in ran:
         why = "no test passed before the change" if ran else kinds.before_words("no tests ran", texts)
         return "not-run", why, broken, red_before
+    stopped = next((run["line"] for run in [*base.runs, *after.runs] if run.get("cut")), "")
+    if stopped and not broken:
+        return "not-run", f"`{stopped}` stops at the first failure, so not every test ran", broken, red_before
     return "fail" if broken else "pass", "", broken, red_before
 
 
