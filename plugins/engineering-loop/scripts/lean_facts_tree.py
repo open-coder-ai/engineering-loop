@@ -32,24 +32,32 @@ def written(repo, env, *args):
 
 
 def note_untracked(run, repo):
-    """Keep, once, the names of the untracked files there when the run opens; never a secret-named one."""
+    """Keep, once, the names of all untracked files there when the run opens; the run folder is never committed."""
     held = os.path.join(run, AT_OPEN)
     if not os.path.exists(held):
-        found = untracked(repo)
-        secret = set(secret_paths(found))
         os.makedirs(run, exist_ok=True)
-        write_atomic(held, "\0".join(name for name in found if name not in secret))
+        write_atomic(held, "\0".join(untracked(repo)))
+
+
+def there_at_open(run):
+    """Return the names note_untracked kept; none when nothing was kept."""
+    held = os.path.join(run, AT_OPEN) if run else ""
+    return set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
 
 
 def left_alone(repo, run):
     """Return the untracked files that are not the run's: build output, what was there when it opened, and a
     secret-named file nobody added (it is the run's once `git add` took it)."""
-    held = os.path.join(run, AT_OPEN) if run else ""
-    before = set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
-    tracked = tracked_at(repo)
+    before, tracked = there_at_open(run), tracked_at(repo)
     found = untracked(repo, build_output=True)
     return set(secret_paths(found)) | {name for name in found
                                        if name in before or is_build_output(name, tracked=tracked)}
+
+
+def left_out(repo, run):
+    """Return the secret-named files left out of the change that were not there at open, to be said."""
+    before = there_at_open(run)
+    return sorted(name for name in secret_paths(untracked(repo)) if name not in before)
 
 
 def tree_id(repo, run=""):

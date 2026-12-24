@@ -45,15 +45,23 @@ class Untracked(unittest.TestCase):
     """A person's own files stop nothing; what the run brings is named."""
 
     def test_a_persons_note_and_env_file_stop_nothing_and_reach_no_text(self):
-        for label, opened in (("recorded at open", ("todo-notes.txt",)), ("nothing recorded", ())):
-            with self.subTest(label):
-                project = Project(self)
-                write(project.repo, {".env": ENV, **({"todo-notes.txt": "my own notes\n"} if opened else {})})
-                at_open(project, *opened)
-                facts = project.take()
-                self.assertEqual((facts["secrets"], lean_facts.blocking(facts)), ([], []), facts)
-                for name in ("todo-notes", ".env", AWS):
-                    self.assertNotIn(name, json.dumps(facts))
+        project = Project(self)
+        write(project.repo, {".env": ENV, "todo-notes.txt": "my own notes\n"})
+        trees.note_untracked(project.run, project.repo)
+        facts = project.take()
+        self.assertEqual((facts["secrets"], facts["left_out"], lean_facts.blocking(facts)), ([], [], []), facts)
+        for name in ("todo-notes", ".env", AWS):
+            self.assertNotIn(name, json.dumps(facts))
+
+    def test_a_secret_named_file_made_during_the_run_is_left_out_and_said(self):
+        project = Project(self)
+        trees.note_untracked(project.run, project.repo)
+        write(project.repo, {".env.local": ENV})
+        facts = project.take()
+        self.assertEqual(facts["left_out"], [".env.local"], facts)
+        self.assertEqual((facts["secrets"], lean_facts.blocking(facts)), ([], []))
+        self.assertNotIn(".env.local", facts["files"]["changed"])
+        self.assertNotIn(AWS, json.dumps(facts))
 
     def test_an_env_file_that_is_staged_is_still_a_secret(self):
         project = Project(self)

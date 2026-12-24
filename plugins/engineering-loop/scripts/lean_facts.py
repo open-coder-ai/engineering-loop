@@ -94,6 +94,7 @@ def take(ctx, said=None):
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
              "files": {"changed": sorted(changed), "unsaid": scan.unsaid(sorted(changed), expected)},
              "secrets": secrets, "packages": packages, "guard": guard,
+             "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
     folder = tempfile.mkdtemp(prefix="lean-facts-")
     try:
