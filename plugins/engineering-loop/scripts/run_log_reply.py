@@ -7,7 +7,8 @@ import re
 from run_log_background import AGENT_ID, launched_in_background
 from run_log_notice import blocks
 
-REPLIES = ("critic-agent", "reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
+REPLIES = ("critic-agent", "reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent",
+           "reader-agent")
 # the client's words in place of a report it delivered as a message (auto mode, Claude Code 2.1.271 and later)
 NOTICE = re.compile(r"report was delivered to you as a message\b.*\bSubagentHandback\b", re.DOTALL)
 NO_REPORT = ("run-log: reply not saved, this client delivered the report in a form this hook does not read; ask the "
@@ -155,11 +156,12 @@ def refresh(spec, reply):
 
 
 def save(fields, text, transcript=None):
-    """On a quick run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
+    """On a quick or lean run, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
+    import lean_record
     import quick_record
     from loop_md import write_atomic
     spec = fields["spec"]
-    if not quick_record.is_quick(spec):
+    if not (quick_record.is_quick(spec) or lean_record.is_lean(spec)):
         return []
     name = "reply-" + (os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md")
     note(spec, name, transcript, text)

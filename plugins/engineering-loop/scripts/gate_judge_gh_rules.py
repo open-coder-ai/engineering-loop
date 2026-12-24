@@ -1,4 +1,5 @@
 """The gh rules of the loop gate's judge: gh commands and pull requests."""
+import gate_judge_lean
 import gate_folders
 import gate_ghleaks
 import gate_layout2
@@ -125,7 +126,8 @@ class JudgeGhRules:
                 return [APPROVE_REFUSAL]
             refused = pr_refusal(kind, after[at + 1:]) if judged_here else []
             if kind in ("create", "edit") and judged_here:
-                refused = refused + gate_pr_text.findings(after[at + 1:], cwd, self.source or text)
+                refused = refused + gate_pr_text.findings(after[at + 1:], cwd, self.source or text) \
+                    + gate_judge_lean.body_findings(folder, kind, after[at + 1:], cwd, self.source or text)
             if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)
@@ -184,6 +186,8 @@ class JudgeGhRules:
             if moved:
                 return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
                         "that."]
+            if written and gate_judge_lean.api_findings(folder, after, blob):
+                return gate_judge_lean.api_findings(folder, after, blob)
             refused = (api_refusal(after, graph, blob) if judged_here else []) or (
                 self.graphql_writes(after, folder, text, cwd, repo) if graph and judged_here else [])
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,

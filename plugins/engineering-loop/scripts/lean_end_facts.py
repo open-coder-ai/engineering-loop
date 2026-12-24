@@ -1,0 +1,89 @@
+"""Small readings of a lean run's facts, and the cleaning of words that reach a person or GitHub."""
+import json
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
+# folders of one machine; a path below one is cut to its last name, wherever the text is made
+MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
+                     r"(?:/[^\s/\\:'\"`|()\]]+)+|(?:\b[A-Za-z]:|\\\\[\w.-]+)(?:[\\/][^\s/\\:'\"`|()\]]+)+)")
+MENTION = re.compile(r"(?<![\w`])@[A-Za-z][\w/-]*")
+
+
+def scrub(text):
+    """Return the text with each path of this computer cut to its last name."""
+    return MACHINE.sub(lambda found: re.split(r"[\\/]", found.group(0))[-1], str(text))
+
+
+def cut(text, limit):
+    """Return the text on one line, cut at a word with "..." when it is longer than the limit."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    kept = text[:limit + 1].rsplit(" ", 1)[0] if " " in text[:limit + 1] else text[:limit]
+    return kept.rstrip(" ,.;:") + "..."
+
+
+def safe(text, limit=160):
+    """Return words from a person, a file or an agent as one harmless line: no marker, no mention, no local path."""
+    text = str(text).replace("<!--", "").replace("-->", "")
+    return cut(MENTION.sub(lambda found: f"`{found.group(0)}`", scrub(text)), limit)
+
+
+def words():
+    """Return the text templates."""
+    with open(os.path.join(HERE, "lean_end_words.json"), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def fill(name, /, **slots):
+    """Fill the __TOKEN__ words of a template, in one pass, so a value cannot name a token."""
+    return re.sub(r"__([A-Z]+)__", lambda found: str(slots[found[1].lower()]), words()[name])
+
+
+def old_state(facts):
+    """Return pass, fail or not-run for the old tests; anything else unknown is not-run."""
+    state = (facts.get("old_tests") or {}).get("state")
+    return state if state in ("pass", "fail") else "not-run"
+
+
+def timed_out(facts):
+    """Return the seconds of the first command stopped at its limit, or None."""
+    return next((row.get("seconds", 0) for row in facts.get("commands") or [] if row.get("end") == "time"), None)
+
+
+def ids(facts, state):
+    """Return the ids of the points in this state."""
+    return [point["id"] for point in facts.get("points") or [] if point["state"] == state]
+
+
+def open_points(facts):
+    """Return what is open among the points, as words, or ''."""
+    held = [f"{ident} is not done" for ident in ids(facts, "not-done")]
+    held += [f"{ident} is not shown by a test" for ident in ids(facts, "not-shown")]
+    if not (facts.get("points") or []):
+        return "no point of the request was checked"
+    return ", ".join(held)
+
+
+def guard_errors(facts):
+    """Return the findings of the project's rules that block, as words."""
+    return [safe(line.removeprefix("error: ")) for line in facts.get("guard") or []
+            if str(line).startswith("error: ")]
+
+
+def lint_red(facts):
+    """Say whether lint fails and did not fail like that before the change."""
+    lint = facts.get("lint") or {}
+    return lint.get("state") == "fail" and lint.get("why") != RED_BEFORE
+
+
+def no_pull_request(facts):
+    """Say whether the facts forbid publishing: a secret, a broken old test or a refusal of the project's rules."""
+    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or guard_errors(facts))
+
+
+def changed_tests(facts):
+    """Return the old tests the request asked to change, each {"test", "how", "point"}."""
+    return (facts.get("old_tests") or {}).get("changed") or []

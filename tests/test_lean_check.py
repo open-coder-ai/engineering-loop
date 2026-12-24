@@ -71,7 +71,7 @@ class Check(LeanWalk):
         self.assertIn("the named tests ran", out)
         self.assertEqual(next_line(out), line)
         self.assertIn("Still checking", self.step(line))
-        self.assertIn("Commit the work.", self.until_over(line))
+        self.assertIn("not committed yet", self.until_over(line))
         self.assertEqual(self.taken(), 1)
 
     def test_a_killed_check_is_started_once_more_then_could_not_check(self):
@@ -91,7 +91,7 @@ class Check(LeanWalk):
         self.setting("facts-sleep", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        self.assertIn("Commit the work.", self.step(line))
+        self.assertIn("not committed yet", self.step(line))
 
     def test_a_check_that_dies_by_itself_is_not_waited_for_for_ever(self):
         line, _ = self.built()
@@ -110,7 +110,7 @@ class Check(LeanWalk):
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
         out = self.step(line)
         self.assertIn("The tree changed while it was checked", out)
-        self.assertIn("Commit the work.", out)
+        self.assertIn("not committed yet", out)
         self.assertEqual(self.taken(), 2)
 
     @unittest.skipIf(os.name == "nt", "kills a process group")
@@ -124,7 +124,7 @@ class Check(LeanWalk):
             time.sleep(0.05)
         os.killpg(shell.pid, signal.SIGKILL)
         shell.communicate(timeout=30)
-        self.assertIn("Commit the work.", self.step(line))
+        self.assertIn("not committed yet", self.step(line))
         self.assertEqual(self.taken(), 1)
 
 

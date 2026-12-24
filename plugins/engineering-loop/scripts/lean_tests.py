@@ -40,7 +40,8 @@ class Budget:
 
     def seconds(self, named=False):
         """Return the seconds the next command may take; 0 when the time is used up."""
-        return max(min(NAMED if named else self.each, self.ends - self.clock()), 0)
+        limit = min(NAMED, self.each) if named else self.each
+        return max(min(limit, self.ends - self.clock()), 0)
 
 
 def kill_marked(mark):

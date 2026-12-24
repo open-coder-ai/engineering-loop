@@ -1,6 +1,7 @@
 """A lean run that types nothing but printed lines and writes the files they name, the helpers' work made here.
 
-`python3 tests/lean_walk.py` walks a small task and prints its calls and tokens."""
+The program is the real one; only gh is a stand-in, and the builder's and the reader's work is made by the test. Every
+line typed goes past the gate's hook first. `python3 tests/lean_walk.py` walks a small task and prints its cost."""
 import json
 import os
 import re
@@ -8,8 +9,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 from helpers import PY, SCRIPTS, SH, RepoCase, allow_remote, bashed, fake_gh, run_script, stand_in, write
+
+sys.path.insert(0, SCRIPTS)
+import close_witness  # noqa: E402
 
 try:
     from context_report.produce.cost import estimate
@@ -17,7 +22,6 @@ except ImportError:
     estimate = None
 
 PLUGIN = os.path.dirname(SCRIPTS)
-STAND_INS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lean_stand_ins")
 SESSION = "s-lead"
 MOST = 220  # tokens a printed step may have, the person's own words left out
 SETTINGS = """# engineering-loop.md
@@ -40,6 +44,34 @@ TEST = ("import unittest\n\nfrom slug import slugify\n\n\nclass Words(unittest.T
 OLD_TEST = ("import unittest\n\nfrom slug import slugify\n\n\nclass Old(unittest.TestCase):\n"
             "    def test_a_word_stays(self):\n        self.assertEqual(slugify('a'), 'a')\n")
 BROKEN_OLD = CODE.replace("return ", "return 'x' if text == 'a' else ")
+CLEAN = "NOTHING FOUND\nEND\n"
+ROW = "ROW | BLOCK | slug.py | 2 | text='' | an empty text is not handled\nEND\n"
+GH = """#!{python}
+import json
+import os
+import sys
+
+home, words = os.environ["ENGINEERING_LOOP_HOME"], sys.argv[1:]
+held = os.path.join(home, "pr-" + os.path.basename(os.getcwd()) + ".json")
+if os.path.exists(os.path.join(home, "gh-down")):
+    sys.exit("HTTP 502")
+if words[:2] == ["pr", "list"]:
+    print(json.dumps([json.load(open(held))] if os.path.exists(held) else []))
+elif words[:2] in (["pr", "create"], ["pr", "edit"]):
+    with open(words[words.index("--body-file") + 1], encoding="utf-8") as handle:
+        body = handle.read()
+    url = "https://github.com/acme/tool/pull/7"
+    with open(held, "w") as handle:
+        json.dump({"number": 7, "url": url, "body": body, "isCrossRepository": False}, handle)
+    print(url)
+elif words[:2] == ["pr", "checks"]:
+    rows = os.path.join(home, "checks")
+    if not os.path.exists(rows):
+        sys.exit("no checks reported on the branch")
+    print(open(rows).read())
+else:
+    sys.exit(1)
+"""
 
 
 def count(text):
@@ -47,20 +79,13 @@ def count(text):
     return estimate(text, "claude-code") if estimate else int(len(text.split()) * 1.4 + 0.999)
 
 
-def plugin_copy(case, parts=None):
-    """Return the scripts folder of a copy of the plugin with the stand-ins in the places of the parts not yet in,
-    and over them what a folder holds."""
+def plugin_copy(case):
+    """Return the scripts folder of a copy of the plugin, which a test may alter."""
     home = tempfile.TemporaryDirectory()
     case.addCleanup(home.cleanup)
     plugin = os.path.join(home.name, "engineering-loop")
     shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
-    scripts = os.path.join(plugin, "scripts")
-    for name in os.listdir(STAND_INS):
-        if name.endswith(".py"):
-            shutil.copy(os.path.join(STAND_INS, name), os.path.join(scripts, name))
-    for name in [name for name in os.listdir(parts) if name.endswith((".py", ".json"))] if parts else []:
-        shutil.copy(os.path.join(parts, name), os.path.join(scripts, name))
-    return scripts
+    return os.path.join(plugin, "scripts")
 
 
 def next_line(out):
@@ -70,12 +95,17 @@ def next_line(out):
     return found[0]
 
 
+def commands(out):
+    """Return the git and gh lines a step has the lead run."""
+    return [line[4:] for line in out.splitlines() if line.startswith(("DO: git ", "DO: gh pr "))]
+
+
 def named(out, name):
     """Return the path a step names for a file, or None."""
     found = re.search(rf"([^\s\"']+/\.run/{re.escape(name)})", out)
     if found:
         return found.group(1)
-    for prompt in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):  # a real builder's order names its file
+    for prompt in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):  # the builder's order names its file
         with open(prompt, encoding="utf-8") as handle:
             path = named(handle.read(), name)
         if path:
@@ -86,12 +116,11 @@ def named(out, name):
 class LeanWalk(RepoCase):
     """A project set up for the loop, and the lead that walks it."""
 
-    parts = None  # a folder of real helper parts, over the stand-ins
     remote = True
 
     def setUp(self):
         super().setUp()
-        self.scripts = plugin_copy(self, self.parts)
+        self.scripts = plugin_copy(self)
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         write(self.repo, "tests/__init__.py", "")
         write(self.repo, "tests/test_old.py", OLD_TEST)
@@ -102,9 +131,7 @@ class LeanWalk(RepoCase):
         self.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
         self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name)  # the builder's models
-        stand_in(fake_gh(self, self.env), "gh", "#!{python}\nimport os\n"
-                 "open(os.path.join(os.environ['ENGINEERING_LOOP_HOME'], 'opened-' + os.path.basename(os.getcwd())), "
-                 "'w').close()\nprint('https://github.com/acme/tool/pull/7')\n")
+        stand_in(fake_gh(self, self.env), "gh", GH)
         for repo in (self.repo, self.specs):
             for name, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
                 self.git("config", name, value, repo=repo)
@@ -113,7 +140,7 @@ class LeanWalk(RepoCase):
             self.addCleanup(remote.cleanup)
             bare = os.path.join(remote.name, os.path.basename(self.repo))
             os.mkdir(bare)
-            self.git("init", "-q", "--bare", repo=bare)
+            self.git("init", "-q", "--bare", "-b", "main", repo=bare)
             self.git("remote", "add", "origin", allow_remote(bare, home.name))
             self.git("push", "-q", "origin", "main")
         code, out, err = run_script("loop_paths.py", "show", env=self.env, cwd=self.repo)
@@ -122,28 +149,44 @@ class LeanWalk(RepoCase):
         write(self.project, "engineering-loop.md", SETTINGS.format(key=key))
         self.typed, self.printed, self.wrote = [], [], []
 
+    def script(self, name):
+        """Return a script of the plugin's copy."""
+        return os.path.join(self.scripts, name)
+
     def first(self, *words, name="slug"):
         """Return the line a run starts with: the only one the lead has from its own text."""
-        script = bashed(os.path.join(self.scripts, "lean_step.py"))
-        return " ".join([PY, f"'{script}'", "next", name, *words])
+        return " ".join([PY, f"'{bashed(self.script('lean_step.py'))}'", "next", name, *words])
 
-    def judge(self, line, folder):
+    def hook(self, script, payload, *args, folder=None):
+        """Give a hook its event; return what it printed."""
+        folder = folder or self.repo
+        code, out, err = run_script(self.script(script), *args, env=self.env, cwd=folder,
+                                    stdin=json.dumps({"cwd": folder, "session_id": SESSION, **payload}))
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def gate(self, line, folder=None):
+        """Return the gate hook's answer to a line the lead is about to run."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line}}
+        return self.hook("loop_gate.py", payload, "hook", folder=folder)
+
+    def judge(self, line, folder=None):
         """Assert the gate's hook lets the lead run a line."""
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
-                   "cwd": folder, "session_id": SESSION}
-        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=self.env,
-                                    cwd=folder, stdin=json.dumps(payload))
-        self.assertEqual(code, 0, err)
-        self.assertNotIn('"deny"', out, line)
+        self.assertNotIn('"deny"', self.gate(line, folder), line)
+
+    def refused(self, line, words, folder=None):
+        """Assert the gate's hook refuses a line, for this reason."""
+        answer = self.gate(line, folder)
+        self.assertIn('"deny"', answer, line)
+        self.assertIn(words, answer, line)
 
     def shell(self, line, code=0, folder=None):
-        """Type one line in sh, in the project; return what it printed."""
+        """Type one line in sh, in the project, past the gate; return what it printed."""
         folder = folder or self.repo
         self.typed.append(line)
-        if "lean_step.py" in line and not line.startswith(("git ", "gh ")):  # NEXT's own lines, not the end's
-            self.judge(line, folder)
+        self.judge(line, folder)
         done = subprocess.run([SH, "-c", line], cwd=folder, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=300, env={**os.environ, **self.env})
+                              errors="replace", check=False, timeout=600, env={**os.environ, **self.env})
         out = done.stdout + done.stderr
         self.assertEqual(done.returncode, code, f"{line}\n{out}")
         self.printed.append(out)
@@ -153,9 +196,16 @@ class LeanWalk(RepoCase):
         """Type a line that prints one step; assert its shape; return it."""
         out = self.shell(line, code, folder)
         next_line(out)
-        own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
-        self.assertLessEqual(count(own), MOST, out)
+        if "The run is over." not in out:  # the last words are the message to the person, however long
+            own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
+            self.assertLessEqual(count(own), MOST, out)
         return out
+
+    def follow(self, out, folder=None):
+        """Run what a step says and its NEXT line; return the next step."""
+        for line in commands(out):
+            self.shell(line, folder=folder)
+        return self.step(next_line(out), folder=folder)
 
     def put(self, path, text):
         """Write a file a step names."""
@@ -174,16 +224,39 @@ class LeanWalk(RepoCase):
         write(folder, "tests/test_slug.py", TEST)
         self.put(named(out, "shown.md"), shown)
 
+    def reply(self, out, text, folder=None):
+        """Do the reader's work: the Agent call a step orders, with this return, seen by the plugin's hooks."""
+        prompt = out[out.index("RUN-LOG: "):].split("\nNEXT: ")[0]
+        call = {"tool_name": "Agent", "tool_use_id": f"u{len(self.wrote)}",
+                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "prompt": prompt}}
+        self.wrote.append(text)
+        self.hook("run_log_hook.py", call, "pre", folder=folder)
+        response = {"content": [{"type": "text", "text": text}], "totalDurationMs": 5}
+        self.hook("run_log_hook.py", {**call, "tool_response": response}, "post", folder=folder)
+
+    def says(self, message, folder=None):
+        """Return the stop hook's answer to the lead's last message: the reason it holds, or ''."""
+        payload = {"hook_event_name": "Stop", "last_assistant_message": message}
+        out = self.hook("project_rules_hook.py", payload, folder=folder)
+        return json.loads(out).get("reason", "") if out.strip() else ""
+
     def walk(self, out, folder=None, limit=8):
-        """Type NEXT lines until the run says it is over; return the last step."""
+        """Run what each step says until the run is over; return the last step."""
         for _ in range(limit):
-            line = next_line(out)
-            if line.startswith("nothing"):
+            if next_line(out).startswith("nothing"):
                 return out
-            out = self.shell(line, folder=folder)
-            if "NEXT: " not in out:
-                self.fail(out)
-        self.fail(f"not over after {limit} lines:\n{out}")
+            out = self.follow(out, folder)
+        self.fail(f"not over after {limit} steps:\n{out}")
+
+    def spec(self, name="slug"):
+        """Return the spec folder of a run."""
+        (found,) = [os.path.join(top, name) for top, folders, _ in os.walk(self.project) if name in folders]
+        return found
+
+    def record(self, name="slug"):
+        """Return what the record of the run holds."""
+        with mock.patch.dict(os.environ, self.env):
+            return close_witness.held().get("lean", {}).get(os.path.realpath(self.spec(name)), {})
 
     def small_task(self):
         """Walk a small task from the first line to its end; return the last step."""
@@ -194,9 +267,8 @@ class LeanWalk(RepoCase):
         return self.walk(self.step(next_line(out)))
 
 
-def report(parts=None):
+def report():
     """Walk a small task and print what the lead typed and read."""
-    LeanWalk.parts = parts
     case = LeanWalk("small_task")
     case.setUp()
     try:
@@ -210,4 +282,4 @@ def report(parts=None):
 
 
 if __name__ == "__main__":
-    sys.exit(report(sys.argv[1] if len(sys.argv) > 1 else None))
+    sys.exit(report())

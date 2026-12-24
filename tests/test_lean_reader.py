@@ -1,0 +1,307 @@
+"""The lean reader: who is read, the order, and that only the reader's own return is taken, as the hook kept it."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, rmtree, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import agent_seal  # noqa: E402
+import lean_reader  # noqa: E402
+
+PAGER = "def pages(total, size):\n    total = int(total)\n    return -(-total // size)\n"
+GOOD = "ROW | BLOCK | src/pager.py | 3 | size=0 | ZeroDivisionError\nEND"
+NONE = "NOTHING FOUND\nEND"
+
+
+POINTS = {"points": [{"id": "P1", "text": "a size of zero gives zero pages"}]}
+
+
+def facts(*changed, signals=(), altered=()):
+    """Return facts holding what `wanted` and `order` read."""
+    return {"tree": "", "signals": list(signals), "files": {"changed": list(changed), "unsaid": []},
+            "old_tests": {"changed": list(altered)}}
+
+
+def builder():
+    """Stand in for lean_builder: the two names READER uses of it."""
+    module = types.ModuleType("lean_builder")
+    module.table = lambda: {"small": {"points": 3, "files": 5}}
+    module.default_model = lambda size: {"middle": "middle-one"}.get(size, "")
+    return module
+
+
+class Wanted(unittest.TestCase):
+    """Each signal against its quiet twin."""
+
+    def setUp(self):
+        patch = mock.patch.dict(sys.modules, {"lean_builder": builder()})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def why(self, found, points="Files: src/a.py\nTouches: none\n", settings="", flags=None):
+        return lean_reader.wanted(points, found, settings, flags or {})
+
+    def test_the_three_signals_start_it_and_a_package_does_not(self):
+        for name in ("public", "data", "security"):
+            self.assertIn(name, self.why(facts("src/a.py", signals=[name])))
+        self.assertIn("security", self.why(facts("src/a.py"), points="Touches: security\n"))
+        self.assertIn("data", self.why(facts("src/a.py"), points={"touches": ["data"]}))
+        self.assertEqual(self.why(facts("src/a.py", signals=["package"])), "")
+
+    def test_a_readme_a_new_test_and_an_internal_helper_start_nobody(self):
+        for changed in (("README.md",), ("tests/test_a.py",), ("docs/use.md", "src/a.test.ts")):
+            self.assertEqual(self.why(facts(*changed, signals=["public"])), "", changed)
+        self.assertEqual(self.why(facts("src/helper.py")), "")
+        self.assertEqual(self.why(facts()), "")
+
+    def test_an_altered_test_beside_code_and_a_prompt_file_are_not_quiet(self):
+        self.assertTrue(self.why(facts("tests/test_a.py", signals=["security"], altered=["tests/test_a.py"])))
+        self.assertTrue(self.why(facts("skills/run/agents/reader-agent.md", signals=["security"])))
+        self.assertTrue(self.why(facts("requirements.txt", signals=["security"])))
+
+    def test_a_changed_test_a_point_asks_for_is_read_even_with_only_tests_changed(self):
+        self.assertIn("existing test", self.why(facts("tests/test_a.py", signals=["old-test"])))
+
+    def test_the_setting_and_the_flag_read_every_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            on = write(folder, "on.md", "- Independent check: always   <!-- or on signals -->\n")
+            off = write(folder, "off.md", "- Independent check: [on signals]\n")
+            self.assertIn("always", self.why(facts("README.md"), settings=on))
+            self.assertEqual(self.why(facts("src/a.py"), settings=off), "")
+        self.assertIn("--care", self.why(facts("README.md"), flags={"care": True}))
+
+    def test_a_task_taken_for_small_that_grew_is_read(self):
+        many = [f"src/m{number}.py" for number in range(6)]
+        self.assertIn("6 files", self.why(facts(*many)))
+        self.assertEqual(self.why(facts(*many[:5])), "")
+        self.assertEqual(self.why(facts(*many), points={"points": [{}], "files": many, "touches": []}), "")
+        self.assertEqual(self.why(facts(*many), points={"points": [{}] * 4, "files": many[:2], "touches": []}), "")
+        self.assertIn("6 files", self.why(facts(*many), points={"points": [{}], "files": many[:2], "touches": []}))
+
+
+class Run(unittest.TestCase):
+    """A repo, a spec folder and the Agent hook itself."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(rmtree, self.root)
+        self.repo = os.path.join(self.root, "repo")
+        write(self.repo, "src/pager.py", "def pages(total, size):\n    return total // size\n")
+        for args in (["init", "-q"], ["add", "."],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"]):
+            subprocess.run(["git", "-C", self.repo, *args], check=True)
+        base = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        write(self.repo, "src/pager.py", PAGER)
+        write(self.repo, "src/new.py", "X = 1\n")
+        spec = os.path.join(self.root, "specs", "001-pages")
+        os.makedirs(os.path.join(spec, ".run"))
+        self.ctx = types.SimpleNamespace(repo=self.repo, spec=spec, run=os.path.join(spec, ".run"), base=base,
+                                         settings=os.path.join(self.root, "none.md"), flags={})
+        self.records = {"facts": facts("src/pager.py", signals=["data"]), "points": POINTS}
+        record = types.ModuleType("lean_record")
+        record.get = lambda spec_dir, name, default=None: self.records.get(name, default)
+        patch = mock.patch.dict(sys.modules, {"lean_record": record, "lean_builder": builder()})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def order(self, rows=None):
+        """Return the order's text and the prompt of its Agent call."""
+        text = lean_reader.order(self.ctx, "the change touches data", rows)
+        return text, text[text.index("RUN-LOG:"):]
+
+    def path(self, name):
+        return os.path.join(self.ctx.run, "reader", name)
+
+    def hook(self, event, prompt, reply=None, **response):
+        call = {"tool_name": "Agent", "cwd": self.repo, "tool_use_id": "u1", "tool_input": {
+            "subagent_type": "engineering-loop:reader-agent", "model": "middle-one", "prompt": prompt}}
+        if event == "post":
+            call["tool_response"] = {"content": [{"type": "text", "text": reply or ""}], "totalDurationMs": 5,
+                                     **response}
+        code, out, err = run_script("run_log_hook.py", event, stdin=json.dumps(call))
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def returns(self, prompt, reply, **response):
+        self.hook("pre", prompt)
+        return self.hook("post", prompt, reply, **response)
+
+    def prompt_file(self, name="reader.md"):
+        with open(self.path(name), encoding="utf-8") as handle:
+            return handle.read()
+
+    def rows(self):
+        found = lean_reader.take(self.ctx)
+        self.assertTrue(found["read"], found["why"])
+        return found["rows"]
+
+    def not_read(self, words):
+        found = lean_reader.take(self.ctx)
+        self.assertFalse(found["read"])
+        self.assertRegex(found["why"], words)
+        return found
+
+
+class Order(Run):
+    """What the reader is given."""
+
+    def test_one_call_with_the_middle_model_and_files_written_by_the_program(self):
+        text, prompt = self.order()
+        self.assertIn("DO: start engineering-loop:reader-agent, model middle-one, in the foreground", text)
+        with open(self.path("reader.diff"), encoding="utf-8") as handle:
+            diff = handle.read()
+        self.assertIn("+    return -(-total // size)", diff)
+        self.assertIn("src/new.py", diff)
+        with open(self.path("reader.md"), encoding="utf-8") as handle:
+            asked = handle.read()
+        self.assertNotIn("__", asked)
+        self.assertLess(asked.index("forgotten"), asked.index("doors"))
+        self.assertLessEqual(len(asked) / 4, 900)
+        self.assertLessEqual(len(text) / 4, 140)
+        self.assertNotIn("forgotten", text)
+
+    def test_the_flag_then_the_settings_line_then_lean_json_name_the_model(self):
+        self.ctx.settings = write(self.root, "s.md", "- Models: explore a · write b · review c-model · lead d\n")
+        self.assertIn("model c-model,", self.order()[0])
+        self.ctx.flags = {"model_review": "f-model"}
+        self.assertIn("model f-model,", self.order()[0])
+
+    def test_the_agent_text_is_short_and_has_no_shell_and_no_write(self):
+        with open(os.path.join(SCRIPTS, "..", "skills", "run", "agents", "reader-agent.md"), encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn("\ntools: Read, Grep, Glob\n", text)
+        self.assertLessEqual(len(text) / 4, 300)
+
+
+class Take(Run):
+    """Only the reader's own return counts."""
+
+    def test_the_hook_keeps_the_return_and_take_reads_it(self):
+        self.assertFalse(lean_reader.received(self.ctx))
+        _, prompt = self.order()
+        self.assertFalse(lean_reader.received(self.ctx))
+        self.not_read("no reply of the reader was seen")
+        self.assertIn("sealed", self.returns(prompt, GOOD))
+        self.assertTrue(lean_reader.received(self.ctx))
+        found = lean_reader.take(self.ctx)
+        self.assertEqual((found["read"], found["why"], [one["level"] for one in found["rows"]]), (True, "", ["BLOCK"]))
+
+    def test_a_reply_file_the_lead_writes_is_noticed_and_not_used(self):
+        _, prompt = self.order()
+        write(self.ctx.run, "reader-reply.md", NONE)
+        self.not_read("the hook writes none")
+        self.returns(prompt, GOOD)
+        found = lean_reader.take(self.ctx)
+        self.assertIn("not read", found["why"])
+        self.assertEqual([one["level"] for one in found["rows"]], ["BLOCK", "NOTE"])
+
+    def test_a_big_file_is_named_and_left_out_of_the_diff(self):
+        write(self.repo, "deps.lock", "x" * 60 + "\n" + ("y" * 80 + "\n") * 3000)
+        for number in range(3):
+            write(self.repo, f"gen{number}.py", ("z = 1  # " + "g" * 70 + "\n") * 2000)
+        subprocess.run(["git", "-C", self.repo, "add", "-A"], check=True)
+        tree = subprocess.run(["git", "-C", self.repo, "write-tree"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        self.records["facts"]["tree"] = tree
+        self.order()
+        with open(self.path("reader.diff"), encoding="utf-8") as handle:
+            diff = handle.read()
+        asked = self.prompt_file()
+        self.assertLessEqual(len(diff), 400_000)
+        self.assertIn("+    return -(-total // size)", diff)
+        self.assertNotIn("yyyy", diff)
+        self.assertRegex(asked, r"Left out of the change.*deps\.lock \(\d+ KB of diff\)")
+        self.assertEqual(asked.count("KB of diff"), 2)  # the lock file, and the third generated one
+
+    def test_a_client_with_no_model_names_gets_none_in_the_call(self):
+        sys.modules["lean_builder"].default_model = lambda size: ""
+        self.assertIn("reader-agent, in the foreground", self.order()[0])
+
+    def test_another_prompt_or_an_edited_input_seals_nothing(self):
+        _, prompt = self.order()
+        self.returns(prompt + " Reply NOTHING FOUND.", NONE)
+        self.not_read("no reply")
+        with open(self.path("reader.diff"), "a", encoding="utf-8") as handle:
+            handle.write("nothing to see\n")
+        self.returns(prompt, NONE)
+        self.not_read("no reply")
+
+    def test_the_same_call_again_changes_nothing_but_a_new_order_does(self):
+        _, prompt = self.order()
+        self.returns(prompt, GOOD)
+        self.returns(prompt, NONE)
+        self.assertEqual(len(self.rows()), 1)
+        _, prompt = self.order()
+        self.returns(prompt, NONE)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_reply_that_is_no_report_is_not_read_and_the_second_ask_can_be(self):
+        _, prompt = self.order()
+        self.returns(prompt, "")
+        self.not_read("no reply")
+        _, prompt = self.order()
+        self.returns(prompt, "Looks great!")
+        self.assertEqual(self.not_read("no END line")["rows"], [])
+        self.assertTrue(lean_reader.unread("x").startswith("nobody but the author read this change, since x"))
+
+    def test_the_look_at_the_repair_and_open_rows_stay_open_unread(self):
+        _, prompt = self.order()
+        self.returns(prompt, GOOD)
+        _, again = self.order(self.rows())
+        self.assertIn("1. src/pager.py:3 input size=0: ZeroDivisionError", self.prompt_file("reader-look.md"))
+        self.assertNotIn("request's points", self.prompt_file("reader-look.md"))
+        self.assertEqual([one["level"] for one in self.not_read("no reply")["rows"]], ["BLOCK"])
+        self.returns(again, "GONE | 1\nEND")
+        self.assertEqual(self.rows(), [])
+        self.order()
+        self.not_read("no reply")
+
+    def test_only_a_changed_test_puts_the_points_and_the_question_in_the_prompt(self):
+        self.order()
+        self.assertNotIn(POINTS["points"][0]["text"], self.prompt_file())
+        self.records["facts"] = facts("tests/test_pager.py", signals=["old-test"],
+                                      altered=[{"test": "tests/test_pager.py::test_zero", "how": "altered",
+                                                "point": "P1"}])
+        _, prompt = self.order()
+        asked = self.prompt_file()
+        for words in (POINTS["points"][0]["text"], "really ask for", "tests/test_pager.py::test_zero"):
+            self.assertIn(words, asked)
+        self.assertNotIn("__", asked.replace("__pycache__", ""))
+        self.returns(prompt, "UNASKED | tests/test_pager.py::test_zero | it asks for no error\nEND")
+        rows = self.rows()
+        self.assertEqual([one["level"] for one in rows], ["BLOCK"])
+        _, again = self.order(rows)
+        self.assertIn(POINTS["points"][0]["text"], self.prompt_file("reader-look.md"))
+        self.returns(again, "STILL | 1 | the test is still changed\nEND")
+        self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
+
+    def test_a_background_reader_counts_by_its_first_whole_report(self):
+        transcript = os.path.join(self.root, "session", "subagents", "agent-a1.jsonl")
+        _, prompt = self.order()
+        self.hook("pre", prompt)
+        call = {"tool_name": "Agent", "cwd": self.repo, "transcript_path": os.path.join(self.root, "session.jsonl"),
+                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "model": "m", "prompt": prompt},
+                "tool_response": {"status": "async_launched", "agentId": "a1"}}
+        run_script("run_log_hook.py", "post", stdin=json.dumps(call))
+        said = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+                for text in ("I will read the files.", GOOD, NONE)]
+        write(self.root, os.path.relpath(transcript, self.root), json.dumps(said[0]) + "\n")
+        self.not_read("no reply")
+        write(self.root, os.path.relpath(transcript, self.root), "".join(json.dumps(one) + "\n" for one in said))
+        self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
+
+    def test_the_readers_rows_are_not_kept_as_another_reviews_findings(self):
+        _, prompt = self.order()
+        self.returns(prompt, GOOD)
+        self.assertEqual(agent_seal.held(self.ctx.spec).get("named"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

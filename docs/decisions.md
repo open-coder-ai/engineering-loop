@@ -27,6 +27,7 @@ a later entry can supersede an earlier one.
 | 2026-12-10 | Keep the name engineering-loop | The maintainer's decision (G-16) | [README](../README.md) |
 | 2026-12-23 | The README's cover says "Agents build it. You merge it." and the README leads with one small task; "From idea to one governed pull request" stays the line for bigger work. The page speaks of coding agents in general; which agents were tried is said in the Quick start | The maintainer's choice | [README](../README.md) |
 | 2026-12-24 | The gate's hook matcher also names a code host's MCP write tools, and a second hook asks about the repository's own written rules | A merge or push made through an MCP tool did not reach the gate. The rules hook answers nothing on any doubt and does not stand in for the gate | `hooks/claude-hooks.json`, [Changelog](../CHANGELOG.md) |
+| 2026-12-24 | The gate's hook matcher also names `create_pull_request`, `update_pull_request`, `create_merge_request` and `update_merge_request` | A pull request or merge request opened or edited through an MCP tool did not reach the gate, so its text was not judged | `hooks/claude-hooks.json`, [Changelog](../CHANGELOG.md) |
 
 ## What a decision here is not
 
