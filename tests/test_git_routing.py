@@ -23,8 +23,6 @@ ALLOWED = {
                               "git in the copy is never run, and the command runs only inside the box it builds",
     ("attack_box_inner.py", "first_process"): "the test command itself, after every wall of the box is up and with a "
                                               "cleaned environment; it cannot reach the person's repository",
-    ("attack_state.py", "select"): "runs this plugin's own card picker with this python; it reads the diff through "
-                                   "its own routed git calls",
     ("loop_paths.py", "<module>"): "binds RAW_RUN to the process runner; each call of it is listed below by function",
     ("loop_paths.py", "parsed_config"): "git config --file <path> --list reads one file with a cleaned environment; "
                                          "it is how the specs config is checked before any command runs there",

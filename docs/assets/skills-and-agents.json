@@ -2,20 +2,20 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
  "layout": "catalog",
  "width": 838,
- "height": 1334,
+ "height": 1370,
  "eyebrow": "Skills and agents",
  "headline": [
   {
    "t": "15 skills. "
   },
   {
-   "t": "18 agents.",
+   "t": "19 agents.",
    "accent": true
   }
  ],
  "counts": {
   "skills": 15,
-  "agents": 18
+  "agents": 19
  },
  "groups": {
   "explore": "explore_sign",
@@ -25,7 +25,7 @@
  },
  "key": {
   "x": 669,
-  "y": 868,
+  "y": 904,
   "w": 159,
   "h": 170
  },
@@ -40,7 +40,7 @@
    "checks": 8
   },
   "x": 9,
-  "y": 1206,
+  "y": 1242,
   "w": 820,
   "h": 36
  },
@@ -58,12 +58,12 @@
   {
    "label": "around the loop",
    "x": 9,
-   "y": 854
+   "y": 890
   },
   {
    "label": "harden code you have",
    "x": 9,
-   "y": 1056
+   "y": 1092
   }
  ],
  "skills": [
@@ -216,7 +216,7 @@
     "sandbox"
    ],
    "x": 9,
-   "y": 868,
+   "y": 904,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -231,7 +231,7 @@
     "to tune"
    ],
    "x": 174,
-   "y": 868,
+   "y": 904,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -245,7 +245,7 @@
     "spec"
    ],
    "x": 339,
-   "y": 868,
+   "y": 904,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -257,7 +257,7 @@
     "Shared rules"
    ],
    "x": 504,
-   "y": 868,
+   "y": 904,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -271,7 +271,7 @@
     "copy, then fix"
    ],
    "x": 9,
-   "y": 1070,
+   "y": 1106,
    "w": 159,
    "h": 112,
    "fill": "shared"
@@ -427,6 +427,18 @@
    "h": 30
   },
   {
+   "name": "free-reader-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "free-reader"
+   ],
+   "x": 349,
+   "y": 676,
+   "w": 149,
+   "h": 30
+  },
+  {
    "name": "implementer-agent",
    "skill": "build",
    "group": "write",
@@ -434,7 +446,7 @@
     "implementer"
    ],
    "x": 349,
-   "y": 676,
+   "y": 712,
    "w": 149,
    "h": 30
   },
@@ -446,7 +458,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 712,
+   "y": 748,
    "w": 149,
    "h": 30
   },
@@ -459,7 +471,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 748,
+   "y": 784,
    "w": 149,
    "h": 46
   },
@@ -471,7 +483,7 @@
     "test-author"
    ],
    "x": 349,
-   "y": 800,
+   "y": 836,
    "w": 149,
    "h": 30
   },

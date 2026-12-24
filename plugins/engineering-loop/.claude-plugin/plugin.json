@@ -17,6 +17,7 @@
   "agents": [
     "./skills/build/agents/attacker-agent.md",
     "./skills/build/agents/builder-agent.md",
+    "./skills/build/agents/free-reader-agent.md",
     "./skills/build/agents/implementer-agent.md",
     "./skills/build/agents/reviewer-agent.md",
     "./skills/build/agents/security-reviewer-agent.md",

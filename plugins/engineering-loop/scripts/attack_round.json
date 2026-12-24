@@ -6,7 +6,7 @@
     "file_bytes": 268435456,
     "output_bytes": 65536,
     "copy_bytes": 536870912,
-    "cards": 5,
+    "attack_seconds": 1800,
     "rounds": 2,
     "tries": 3,
     "test_bytes": 16384,

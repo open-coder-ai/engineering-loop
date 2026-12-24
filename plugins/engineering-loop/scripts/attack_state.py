@@ -1,35 +1,50 @@
-"""What an attack round keeps: the card picker's answer, the record in git's folder, and the one next step."""
+"""What an attack round keeps: the suspicions in their order, the record in git's folder, and the one next step."""
 import json
 import os
-import subprocess
-import sys
+import re
+import time
 
 import attack_box
 import attack_proof
+from verify_box_scan import load_policy
 
 LIMITS = attack_proof.LIMITS
-SELECTOR = os.path.join(attack_box.HERE, "select_attacks.py")
 RECORD = "engineering-loop-harden"
 OPEN = ("new", "unclear")
+MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+LOOKS_LIKE = re.compile(r"\||[\w./-]+\.\w+:\d+")
 
 
 class Stop(Exception):
     """The step is refused: the message says why."""
 
 
-def select(top, base, reader):
-    """Return the selector's cards for one reader: [(id, its line)]."""
-    if not os.path.isfile(SELECTOR):
-        raise Stop("no card picker (select_attacks.py) here, so no card is picked and nothing is attacked")
-    done = subprocess.run([sys.executable, SELECTOR, "diff", "--base", base, "--for", reader, "--json"], cwd=top,
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+def read_lines(path):
+    """Return the reply's lines as (suspicions, lines not read), list markers off; "none" alone is neither."""
     try:
-        found = json.loads(done.stdout)
-        cards = found["cards"] if isinstance(found, dict) else found
-        return [(str(card["id"]), " | ".join(value for key, value in card.items()
-                                             if key != "id" and isinstance(value, str))) for card in cards]
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise Stop(f"the card picker did not answer (exit {done.returncode}): {done.stderr[:200]}") from error
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = [MARKER.sub("", line).strip() for line in handle]
+    except OSError as error:
+        raise Stop(f"cannot read {path}: {error.strerror}") from error
+    lines = [line for line in lines if line and line.lower().rstrip(".") != "none" and not line.startswith("```")]
+    taken = [line for line in lines if LOOKS_LIKE.search(line)]
+    return taken, [line for line in lines if line not in taken]
+
+
+def change_of(top, base, folder):
+    """Return (changed paths, the diff of those the copy may hold), within folder when one is named."""
+    found = attack_box.git(top, "diff", "--name-only", "-z", base).split("\0")
+    found += attack_box.git(top, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
+    policy = load_policy()
+    names = [name for name in dict.fromkeys(found) if name and not attack_box.left_out(name)
+             and not attack_box.secret_name(name, policy) and (folder == "." or name.startswith(folder + "/"))]
+    return names, attack_box.git(top, "--literal-pathspecs", "diff", base, "--", *names) if names else ""
+
+
+def item(number, line, kind):
+    """Return a new entry of the queue."""
+    return {"n": number, "line": line[:500], "kind": kind, "status": "new", "tries": 0, "test": "", "sha": "",
+            "note": "", "output": ""}
 
 
 def record_folder(top):
@@ -57,26 +72,40 @@ def save(top, record):
         json.dump(record, handle, indent=1)
 
 
-def card_of(now, name):
-    """Return the round's card of that id."""
-    for card in now["cards"]:
-        if card["id"] == name:
-            return card
-    raise Stop(f"{name} is not a card of this round ({', '.join(card['id'] for card in now['cards'])})")
+def expire(now):
+    """Mark what the time budget no longer reaches as not tried; return how many."""
+    if now["queue"] is None or time.time() - now["since"] <= LIMITS["attack_seconds"]:
+        return 0
+    left = [entry for entry in now["queue"] if entry["status"] in OPEN]
+    for entry in left:
+        entry.update(status="not tried", note=f"the {LIMITS['attack_seconds'] // 60} minutes for attacking were up")
+    return len(left)
+
+
+def reply_file(now):
+    """Return where the reader's reply is saved."""
+    return os.path.join(os.path.dirname(now["work"]), "suspicions.txt")
 
 
 def next_step(now):
     """Return the one thing to do now."""
-    for card in now["cards"]:
-        if card["status"] in OPEN:
-            return (f"start a fresh attacker-agent for card `{card['id']}`. Give it the copy {now['work']}, the "
-                    f"changed files ({', '.join(now['files'][:20]) or 'none'}) and this card: {card['tester']}. "
-                    f"Then run: record {card['id']} [the test file's path inside the copy]")
-    broken = [card for card in now["cards"] if card["status"] == "proven"]
+    if now["queue"] is None:
+        return (f"start a fresh `engineering-loop:free-reader-agent`: find security faults in this change. Give it "
+                f"the change {os.path.join(os.path.dirname(now['work']), 'change.diff')} and the copy {now['work']} "
+                f"(changed files: {', '.join(now['files'][:40]) or 'none'}). Save its reply, unchanged, to "
+                f"{reply_file(now)}. Then run: suspects")
+    for entry in now["queue"]:
+        if entry["status"] in OPEN:
+            what = "a protection the plan promises; try the case it must refuse" if entry["kind"] == "promised" else \
+                "a suspicion"
+            return (f"start a fresh `engineering-loop:attacker-agent` for number {entry['n']}, {what}: "
+                    f"{entry['line']!r}. Give it the copy {now['work']}. Then run: record {entry['n']} "
+                    "[the test file's path inside the copy]")
+    broken = [entry for entry in now["queue"] if entry["status"] == "proven"]
     if broken and now["rounds"] < LIMITS["rounds"]:
-        rows = "; ".join(f"`{card['id']}` test {card['test']}, build so: {card['coder']}" for card in broken)
-        return (f"start a fresh coder session, give it only: {rows}. It changes product code, never a test. "
-                "Then run: prove")
+        rows = "; ".join(f"number {entry['n']} {entry['line']!r}, test {entry['test']}" for entry in broken)
+        return ("start a fresh `engineering-loop:implementer-agent`, give it only: close these holes: "
+                f"{rows}. It changes product code, never a test. Then run: prove")
     return "run: finish"
 
 
