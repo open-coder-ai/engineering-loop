@@ -9,7 +9,6 @@ import os
 import tempfile
 
 import agent_seal_review
-import approved_commands
 import quick_context as context
 import quick_correct
 import quick_prompt
@@ -142,7 +141,7 @@ def fix_message(ctx, name, text):
 def check(args):
     """Run the tests, lint and every check of the task's diff; on a pass, ask for the reviewers."""
     ctx = context.load(args.repo)
-    approved_commands.require(ctx)
+    context.require_commands(ctx)
     results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS + quick_runs.LINT)
     ran, red = quick_runs.judge_runs(results, os.path.join(ctx.spec, ".run", "handoff", "baseline.md"))
     if not ran and not args.tests:

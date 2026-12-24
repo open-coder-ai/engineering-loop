@@ -11,6 +11,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import approved_commands
 import interpreter
 import loop_paths
 import loop_run_ended
@@ -69,6 +70,21 @@ def command(script, *words):
 def stage_command(*words):
     """Return the next stage command."""
     return command("quick_step.py", *words)
+
+
+def require_commands(ctx):
+    """Stop when the commands a stage would run are not the ones the person approved (approved_commands)."""
+    current, approved = approved_commands.now(ctx.settings), approved_commands.held(ctx.spec).get("approved", {})
+    if current == approved:
+        return
+    approved_commands.note(ctx.spec, settings=ctx.settings, shown=current)
+    quoted = approved_commands.quoted
+    changed = [f"- {label}: approved {quoted(approved.get(label, []))}; now {quoted(current.get(label, []))}"
+               for label in approved_commands.LABELS if approved.get(label) != current.get(label)]
+    approve = command("check_backlog.py", "approve", path_word(ctx.spec), "--by", "[name]")
+    stop("REFUSED: the settings file's command lines are not ones the person approved, so none was run.\n"
+         + "\n".join(changed) + "\nShow the person both. To take the new ones, run on its own (their Allow is the "
+         f"approval):\n{approve}\nElse put the approved lines back in {shown_path(ctx.settings)}.")
 
 
 def head(repo):

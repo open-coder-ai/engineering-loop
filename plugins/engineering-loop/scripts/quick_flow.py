@@ -154,7 +154,7 @@ def build(args):
     refused = quick_record.approval_findings(ctx.spec)
     if refused:
         stop("REFUSED: " + "; ".join(refused))
-    approved_commands.require(ctx)
+    context.require_commands(ctx)
     write_atomic(os.path.join(ctx.spec, ".run", "task-T01.md"),
                  f"T01 is the only task: its entry, approach and coverage are in {context.shown_path(ctx.plan)}\n")
     context.progress(ctx, "build")
@@ -180,7 +180,7 @@ def build(args):
 def red(args):
     """Run the tests and record a red run for each named test; with --output, record that one line as given."""
     ctx = context.load(args.repo)
-    approved_commands.require(ctx)
+    context.require_commands(ctx)
     stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
     tests = args.test or quick_runs.new_tests(ctx)
     if not args.test:

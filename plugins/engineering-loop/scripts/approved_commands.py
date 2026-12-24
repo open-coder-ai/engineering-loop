@@ -1,14 +1,14 @@
 """The settings file's command lines are part of what the person approves with a quick brief.
 
 `brief` shows them and notes what it showed; the person's `approve` records that in the loop's home; a stage that
-runs commands stops when the file's lines are no longer those, showing old and new, until the person approves again.
+runs commands stops when the file's lines are no longer those (quick_context.require_commands), showing old and new,
+until the person approves again. No quick stage module is imported here: check_backlog.py imports this one.
 """
 import os
 
 import agent_seal
-import quick_context as context
 import quick_record
-from loop_md import clean_text, stop
+from loop_md import clean_text
 from onboard_rules import settings_commands
 
 KEY = "commands"
@@ -68,17 +68,3 @@ def approve_brief(path, who, words=None, names=None):
     if not code:
         note(path, settings=settings, shown=current, approved=current)
     return code
-
-
-def require(ctx):
-    """Stop when the commands a stage would run are not the approved ones."""
-    current, approved = now(ctx.settings), held(ctx.spec).get("approved", {})
-    if current == approved:
-        return
-    note(ctx.spec, settings=ctx.settings, shown=current)
-    changed = [f"- {label}: approved {quoted(approved.get(label, []))}; now {quoted(current.get(label, []))}"
-               for label in LABELS if approved.get(label) != current.get(label)]
-    approve = context.command("check_backlog.py", "approve", context.path_word(ctx.spec), "--by", "[name]")
-    stop("REFUSED: the settings file's command lines are not ones the person approved, so none was run.\n"
-         + "\n".join(changed) + "\nShow the person both. To take the new ones, run on its own (their Allow is the "
-         f"approval):\n{approve}\nElse put the approved lines back in {context.shown_path(ctx.settings)}.")
