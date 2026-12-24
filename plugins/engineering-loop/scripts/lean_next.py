@@ -13,7 +13,6 @@ TRIES = 3
 
 Changed = type("Changed", (Exception,), {"__doc__": "points.md was edited after the builder was chosen."})
 
-
 def recorded(ctx):
     """Return the recorded points, after checking that points.md is still what they were read from."""
     import lean_record
@@ -51,6 +50,9 @@ def on_points(ctx):
     if lacking:
         named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
         return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
+    hers = lean_kept.plain(set(held["files"]) & set(lean_kept.record(ctx.spec).get("changed", {})))
+    if hers and ctx.flags.get("no_questions"):
+        return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
     write_atomic(show.at(ctx, "points.kept.md"), body)
     lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
     return choose(ctx, held)
@@ -89,7 +91,6 @@ def send_back(ctx, rows):
 
 def judge(ctx):
     """Have the facts taken and go where they lead; say "still checking" while the check is at work."""
-    lean_kept.unstage(ctx.spec, ctx.run, ctx.repo)
     facts, state, note, seconds, said = lean_check.check(ctx)
     if facts is None:
         name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
@@ -114,7 +115,18 @@ def follow(ctx, facts):
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
-    return end(ctx) if rows else read_or_end(ctx, facts)  # rows left without tries: no pull request, nothing to read
+    said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
+    return said or (end(ctx) if rows else read_or_end(ctx, facts))
+
+
+def unnamed(ctx, facts):
+    """Return the step that says, once for these files, which are left out because nobody named them, else None."""
+    left = facts.get("left_as_is") or []
+    said = show.at(ctx, "left.said")
+    if not left or show.read(said) == "\n".join(left):
+        return None
+    write_atomic(said, "\n".join(left))
+    return show.step("left", show.again_line(ctx), files=lean_kept.some(left))
 
 
 def order_reader(ctx, reader, rows):
@@ -203,9 +215,7 @@ def ship(ctx):
     except lean_ship.CannotShip as why:
         return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
     if not next_line:  # the run is over
-        import lean_record
-        committed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
-        said = said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
+        lean_kept.forget(ctx.spec)
     return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
 
 

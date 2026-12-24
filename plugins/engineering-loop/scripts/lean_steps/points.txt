@@ -1,9 +1,9 @@
 Run open on __BRANCH__.__REMOTE____BEGUN__
 __REQUEST__
-DO: write __RUN__/points.md in exactly this form:
+DO: write __RUN__/points.md:
 Request:
 <the person's words, unchanged>
-P1: <the sentence itself, word for word; one line each, none left out>
+P1: <each sentence or demand word for word, one a line, none left out>
 Files: <expected files, comma-separated>
-Touches: <none, or any of: public, data, security, package>
-Assumed: <each own choice, or none>__QUIET__
+Touches: <none, or: public, data, security, package>
+Assumed: <own choices, or none>__QUIET__

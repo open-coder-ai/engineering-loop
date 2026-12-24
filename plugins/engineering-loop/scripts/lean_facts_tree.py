@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import shutil
 import tempfile
 
 import loop_paths
@@ -15,6 +14,7 @@ from gate_base import git, names, secret_paths
 from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
+CHANGED_AT_OPEN = "changed-at-open"  # in the run folder: {name: HEAD's object} of the tracked files changed by then
 RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspace)\..*|\.mocharc.*|karma\.conf\..*)$")
 SIDE_FOLDERS = {"__snapshots__", "testdata", "__fixtures__", "fixtures"}
 SECTIONS = {"pyproject.toml": re.compile(r"^\[\[?\s*tool\.pytest\b"), "setup.cfg": re.compile(r"^\[tool:pytest\]"),
@@ -46,17 +46,44 @@ def there_at_open(run):
     return set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
 
 
-def left_alone(repo, run):
-    """Return the untracked files that are not the run's: build output, what was there when it opened and the points
-    do not name, and a
-    secret-named file nobody added (it is the run's once `git add` took it)."""
-    before, tracked = there_at_open(run), tracked_at(repo)
-    points = os.path.join(run, "points.md") if run else ""
-    if before and os.path.isfile(points):  # one the points name is the run's to finish
-        before -= lean_points.named_files(read_text(points))
-    found = untracked(repo, build_output=True)
-    return set(secret_paths(found)) | {name for name in found
-                                       if name in before or is_build_output(name, tracked=tracked)}
+def somebody_named(run):
+    """Return (the files the points name, those the builder names in shown.md: `Also:` lines and test files)."""
+    points, shown = os.path.join(run, "points.md"), os.path.join(run, "shown.md")
+    said = lean_points.named_files(read_text(points)) if run and os.path.isfile(points) else set()
+    built = lean_points.shown_files(read_text(shown)) if run and os.path.isfile(shown) else set()
+    return said, built
+
+
+def changed_before(repo, run):
+    """Return the tracked files that were changed and not committed at the open and whose HEAD is still that one."""
+    path = os.path.join(run, CHANGED_AT_OPEN) if run else ""
+    held = json.loads(read_text(path)) if path and os.path.isfile(path) else {}
+    return {name for name, blob in held.items() if head_blob(repo, name) == blob}
+
+
+def head_blob(repo, name):
+    """Return the object HEAD holds for a path, '' when it holds none."""
+    out = git(repo, "ls-tree", "-z", "HEAD", "--", f":(top,literal){name}")
+    return out.split("\t")[0] if out else ""
+
+
+def differing(repo):
+    """Return the files that differ from HEAD (work tree or index) and the untracked ones, build output left out."""
+    found = set(names(git(repo, "diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")))
+    tracked = tracked_at(repo)
+    return found | {name for name in untracked(repo, build_output=True) if not is_build_output(name, tracked=tracked)}
+
+
+def taken(repo, run):
+    """Return (the files that are the change's, those left as they are): the change is what somebody named. What was
+    there before the run is the person's unless the points name it; an untracked secret-named file never counts."""
+    said, built = somebody_named(run)
+    opened = there_at_open(run)
+    theirs = opened | changed_before(repo, run)
+    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(opened)]))  # staged since or not
+    found = differing(repo) - secret
+    mine = {name for name in found if name in said or name in built and name not in theirs}
+    return mine, sorted(found - mine)
 
 
 def left_out(repo, run):
@@ -66,17 +93,15 @@ def left_out(repo, run):
 
 
 def tree_id(repo, run=""):
-    """Return the tree id of the working tree: tracked files as they are, and the run's new files."""
+    """Return the tree id of the change: HEAD, with the files that are the change's as they are on disk. The
+    person's index is not read, so what they had staged is no part of it."""
     with tempfile.TemporaryDirectory(prefix="lean-index-") as folder:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-        real = loop_paths.git_dirs(repo, contained=False)[0]  # the person's checkout may be a linked worktree
-        if os.path.isfile(os.path.join(real, "index")):
-            shutil.copy2(os.path.join(real, "index"), env["GIT_INDEX_FILE"])
-        written(repo, env, "add", "-u", "--", ":/")
-        skip = left_alone(repo, run)
-        new = [name for name in untracked(repo, build_output=True) if name not in skip]
-        for start in range(0, len(new), 100):
-            written(repo, env, "add", "--", *(f":(top,literal){name}" for name in new[start:start + 100]))
+        written(repo, env, "read-tree", "HEAD")
+        mine = sorted(name for name in taken(repo, run)[0]
+                      if os.path.lexists(os.path.join(repo, name)) or head_blob(repo, name))
+        for start in range(0, len(mine), 100):
+            written(repo, env, "add", "-A", "--", *(f":(top,literal){name}" for name in mine[start:start + 100]))
         return written(repo, env, "write-tree").strip()
 
 

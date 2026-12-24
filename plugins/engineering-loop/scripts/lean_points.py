@@ -28,6 +28,19 @@ def named_files(text):
     return {name[2:] if name.startswith("./") else name for name in found} - {""}
 
 
+def shown_files(text):
+    """Return the files shown.md names: its `Also:` lines, and the files of the tests under its points."""
+    found = set()
+    for line in (line.strip() for line in text.lstrip("\ufeff").splitlines()):
+        if line.lower().startswith("also:"):
+            found.update(listed(line[5:]))
+        elif re.match(r"P\d+:", line) and not re.match(r"P\d+:\s*(not done|no test)", line):
+            for part in line.split(":", 1)[1].split(";"):
+                part = re.sub(r"^\s*(changes|removes):", "", part)
+                found.update(name.split("::")[0] for name in split_tests(part) if "::" in name)
+    return {name.replace("\\", "/").removeprefix("./") for name in found} - {""}
+
+
 class Wrong(Exception):
     """A file the lead or the builder wrote does not read as it must."""
 
@@ -191,7 +204,7 @@ def parse_shown(text, points):
     found = {}
     ids = [point["id"] for point in points]
     for line in (line.strip() for line in text.lstrip("﻿").splitlines()):
-        if not line:
+        if not line or line.lower().startswith("also:") and listed(line[5:]):
             continue
         match = re.match(r"^(P\d+):\s*(.+)$", line)
         if not match or match.group(1) not in ids or match.group(1) in found:

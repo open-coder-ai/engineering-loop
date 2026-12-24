@@ -30,6 +30,13 @@ def at_open(project, *names):
     write(project.run, {"untracked-at-open": "\0".join(names)})
 
 
+def also(project, *names):
+    """Name files the builder changed besides the points' own, as shown.md's `Also:` line does."""
+    with open(os.path.join(project.run, "shown.md"), encoding="utf-8") as handle:
+        text = handle.read()
+    write(project.run, {"shown.md": f"{text}Also: {', '.join(names)}\n"})
+
+
 def linked(case, project):
     """Set the sample up as a lean run's repository is: linked in the loop's home, on its loop branch."""
     home = tempfile.TemporaryDirectory()
@@ -67,6 +74,8 @@ class Untracked(unittest.TestCase):
         project = Project(self)
         write(project.repo, {".env": ENV})
         git(project.repo, "add", ".env")
+        self.assertEqual(project.take()["secrets"], [], "what the commit does not take refuses nothing")
+        also(project, ".env")
         self.assertTrue(project.take()["secrets"])
 
     def test_a_file_new_since_the_run_began_is_named_and_not_refused(self):
@@ -74,6 +83,7 @@ class Untracked(unittest.TestCase):
         write(project.repo, {"older-note.txt": "mine\n"})
         at_open(project, "older-note.txt")
         write(project.repo, {"helper.py": "x = 1\n"})
+        also(project, "helper.py")
         facts = project.take()
         self.assertEqual(facts["files"]["unsaid"], ["helper.py"], facts)
         self.assertEqual(lean_facts.blocking(facts), [])
@@ -85,6 +95,7 @@ class Untracked(unittest.TestCase):
         trees.note_untracked(project.run, project.repo)
         write(project.repo, {"helper.py": "x = 1\n"})
         trees.note_untracked(project.run, project.repo)  # once: a later call adds nothing
+        also(project, "helper.py")
         self.assertEqual(project.take()["files"]["unsaid"], ["helper.py"])
 
     def test_an_untracked_tool_config_is_still_named(self):

@@ -1,11 +1,9 @@
-"""What the small path's tests protected at a run's start, held on the lean path: the person's own files, the
+"""What the small path's tests protected at a run's start, held on the lean path: a person's own files, the
 settings' commands, and every stop before anything is made."""
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -58,6 +56,10 @@ class Kept(LeanWalk):
         self.points(out)
         return self.step(next_line(out))
 
+    def left(self, out):
+        """Go past the one step that says which files are left out."""
+        return self.step(next_line(out)) if "Left out, because nobody named them" in out else out
+
     def committed(self):
         """Return the files the run committed."""
         return sorted(self.git("diff", "--name-only", "main..HEAD").split())
@@ -70,33 +72,36 @@ class TheirFiles(Kept):
         self.theirs()
         out = self.to_build()
         self.build(out)
-        out = self.finish(self.step(next_line(out)))
+        out = self.finish(self.left(self.step(next_line(out))))
         self.assertIn("The run is over.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
         self.assertNotIn("Also tell the person", out)
         hint = "There before the run and not in git: my-notes.txt. Name one under Files: if the request is about it."
-        texts = self.run_texts().replace(hint, "")  # the one place that names it: the person is asked there
+        said = ("Left out, because nobody named them: my-notes.txt.", "files were left as they were: my-notes.txt",
+                "Left as it is: my-notes.txt")
+        texts = self.run_texts().replace(hint, "")  # named where the person is asked or told, and nowhere else
         for name, text in THEIRS.items():
-            self.assertNotIn(name, texts)
+            if name != "my-notes.txt":
+                self.assertNotIn(name, texts)
             self.assertNotIn(text.strip(), texts)
 
-    def test_one_that_changed_during_the_run_is_said_and_still_not_committed(self):
+    def test_one_that_changed_during_the_run_is_still_not_committed(self):
         self.theirs()
         out = self.to_build()
         self.build(out)
         write(self.repo, "my-notes.txt", "call the bank today\n")
-        out = self.finish(self.step(next_line(out)))
-        self.assertIn("1 file(s) that were there before the run changed during it", out)
-        self.assertNotIn("my-notes", out)
+        out = self.finish(self.left(self.step(next_line(out))))
+        self.assertIn("1 files were left as they were: my-notes.txt.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
 
-    def test_one_the_builder_staged_is_taken_out_again(self):
+    def test_one_that_somebody_staged_stays_staged_and_out(self):
         self.theirs()
         out = self.to_build()
         self.build(out)
-        self.git("add", "-A")
-        self.finish(self.step(next_line(out)))
+        self.git("add", "my-notes.txt")
+        self.finish(self.left(self.step(next_line(out))))
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
+        self.assertIn("A  my-notes.txt", self.git("status", "--porcelain"))
 
     def test_the_list_is_the_first_opens_and_a_written_over_copy_does_not_count(self):
         self.theirs()
@@ -156,7 +161,7 @@ class Begun(Kept):
         self.assertEqual([point["state"] for point in facts["points"]], ["shown"], "the tests ran with the file")
         out = self.finish(out)
         self.assertEqual(self.committed(), ["notes.py", "slug.py", "tests/test_slug.py"])
-        self.assertIn("`notes.py` was there before the run and is in the commit, because the points name it.", out)
+        self.assertIn("notes.py held changes from before the run and is in the commit", out)
         self.assertEqual(self.step(self.first()), out, "the last step is said again as it was")
 
     def test_not_named_it_stays_the_persons(self):
@@ -175,8 +180,7 @@ class Begun(Kept):
         self.put(named(out, "points.md"), NAMED.format(request=REQUEST, files="slug.py, .env.local, ./my-notes.txt"))
         out = self.step(next_line(out))
         self.build(out)
-        self.git("add", "-A")
-        out = self.finish(self.step(next_line(out)))
+        out = self.finish(self.left(self.step(next_line(out))))
         self.assertEqual(self.committed(), ["my-notes.txt", "slug.py", "tests/test_slug.py"])
         self.assertNotIn(".env", out)
 
@@ -214,29 +218,6 @@ class TheList(Kept):
         (path,) = self.own()
         write(os.path.dirname(path), os.path.basename(path), "{}")
         self.assertIn("is not the file written when the run opened", self.shell(next_line(out), code=2))
-
-    def test_above_the_limit_names_only_and_said_once(self):
-        copy = tempfile.TemporaryDirectory()  # the limit is lowered in a copy, never in the plugin itself
-        self.addCleanup(copy.cleanup)
-        plugin = shutil.copytree(os.path.dirname(SCRIPTS), os.path.join(copy.name, "engineering-loop"),
-                                 ignore=shutil.ignore_patterns("__pycache__"))
-        self.scripts = os.path.join(plugin, "scripts")
-        with open(self.script("lean_kept.py"), encoding="utf-8") as handle:
-            text = handle.read()
-        lowered = text.replace("MOST_FILES, MOST_BYTES = 5_000,", "MOST_FILES, MOST_BYTES = 1,")
-        self.assertNotEqual(lowered, text)
-        write(self.scripts, "lean_kept.py", lowered)
-        self.theirs()
-        out = self.step(self.first())
-        self.assertIn("2 files were there before the run; a change to them is not watched.", out)
-        self.assertNotIn("not watched", self.step(self.first()))
-        self.points(out)
-        out = self.step(next_line(out))
-        self.build(out)
-        write(self.repo, "my-notes.txt", "call the bank today\n")
-        out = self.finish(self.step(next_line(out)))
-        self.assertNotIn("changed during it", out)
-        self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
 
 
 class Commands(Kept):
@@ -428,7 +409,8 @@ class NoSetup(Kept):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases only, not the fixtures they stand on."""
-    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in (TheirFiles, Begun, TheList, Commands, Starts, NoRemote, NoSetup)])
+    cases = (TheirFiles, Begun, TheList, Commands, Starts, NoRemote, NoSetup)
+    return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in cases])
 
 
 if __name__ == "__main__":
