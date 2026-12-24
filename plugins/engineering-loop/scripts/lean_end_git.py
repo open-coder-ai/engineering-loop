@@ -1,0 +1,96 @@
+"""What the end of a lean run asks git and gh, each started hardened and with a time limit."""
+import json
+import subprocess
+
+import interpreter
+import loop_paths
+import loop_run_ended
+
+
+class CannotAsk(Exception):
+    """git or gh did not answer: what it would say is unknown, never taken as no."""
+
+
+def process(ctx, argv, seconds=120):
+    """Run a program in the production repo and return the finished process."""
+    argv, env = loop_paths.harden(argv, ctx.repo, None)
+    try:
+        return loop_run_ended.run_ended(argv, executable=interpreter.started(argv), cwd=ctx.repo, env=env,
+                                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                        check=False, timeout=seconds)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CannotAsk(f"{argv[0]} did not run ({type(error).__name__})") from error
+
+
+def git(ctx, *args):
+    """Return what a git command prints."""
+    done = process(ctx, ["git", "-C", ctx.repo, *args])
+    if done.returncode:
+        raise CannotAsk(f"git {args[0]} failed")
+    return done.stdout
+
+
+def remote(ctx):
+    """Say whether the production repo has a remote."""
+    return bool(git(ctx, "remote").strip())
+
+
+def head(ctx):
+    """Return the commit the branch is at."""
+    return git(ctx, "rev-parse", "HEAD").strip()
+
+
+def uncommitted(ctx, facts):
+    """Return the files of the change, as the facts list them, that are not committed."""
+    changed = set((facts.get("files") or {}).get("changed") or [])
+    out = git(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    return [name for name in (entry[3:] for entry in out.split("\0") if entry) if name in changed]
+
+
+def behind(ctx):
+    """Return by how many commits origin's default branch is ahead, or 0 when origin cannot be asked."""
+    if process(ctx, ["git", "-C", ctx.repo, "fetch", "-q", "origin", ctx.default]).returncode:
+        return 0
+    done = process(ctx, ["git", "-C", ctx.repo, "rev-list", "--count", f"HEAD..origin/{ctx.default}"])
+    return int(done.stdout.strip() or 0) if done.returncode == 0 else 0
+
+
+def pushed(ctx):
+    """Say whether origin holds HEAD on the run's branch."""
+    done = process(ctx, ["git", "-C", ctx.repo, "rev-parse", "-q", "--verify", f"origin/{ctx.branch}"])
+    return done.returncode == 0 and done.stdout.strip() == head(ctx)
+
+
+def listed(done):
+    """Return the JSON list a gh command printed, or None."""
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        return None
+    return found if isinstance(found, list) else None
+
+
+def open_pull(ctx):
+    """Return this repository's open pull request for the branch (number, url, body), or None."""
+    done = process(ctx, ["gh", "pr", "list", "--head", ctx.branch, "--state", "open", "--json",
+                         "number,url,body,isCrossRepository"], 60)
+    found = listed(done)
+    if done.returncode or found is None:
+        raise CannotAsk("gh could not list the pull requests")
+    return next((row for row in found if not row.get("isCrossRepository")), None)
+
+
+def checks(ctx, number):
+    """Return passed, failed, pending or none for the pull request's checks."""
+    done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket"], 60)
+    found = listed(done)
+    if found is None:
+        if "no checks reported" in done.stderr:
+            return "none"
+        raise CannotAsk("gh could not read the checks")
+    buckets = {row.get("bucket") for row in found}
+    if buckets & {"fail", "cancel"}:
+        return "failed"
+    if not buckets:
+        return "none"
+    return "passed" if buckets <= {"pass", "skipping"} else "pending"
