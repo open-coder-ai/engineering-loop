@@ -1,7 +1,4 @@
-"""Ordinary days of the lean loop, area 2: the kind of work and the tests. Only the days that hold are tests.
-
-The list of 30 days and what was printed: org-plan discovery/2026-12-24-lean-days-2.md (walked at 080eaaef).
-"""
+"""Ordinary days of the lean loop, area 2: the kind of work and the tests. Only the days that hold are tests."""
 # Days that show a gap, not tested here (none is skipped or marked as an expected failure):
 # D07  only a test is asked for and it passes: "The one point is not shown by a test".
 # D08  only a test is asked for and it shows a bug: the pull request opens with the red test. A new failing test that
