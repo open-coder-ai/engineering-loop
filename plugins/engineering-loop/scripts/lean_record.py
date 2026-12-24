@@ -20,7 +20,7 @@ from gate_base import git
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
-NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")
+NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")  # `wishes`: reopen writes it
 BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
 END = "end"  # the only step of a push and a pull request
 NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}
@@ -110,6 +110,25 @@ def put(spec_dir, name, value):
         record[name] = value
         if name == "choice" and "points_sha256" not in record:
             record["points_sha256"] = points_digest(spec_dir)
+    change(spec_dir, edit)
+
+
+def reopen(spec_dir):
+    """Open the points again for a new wish: the ones that stood are kept with their time, and what they sealed goes.
+
+    A reader's blocking rows stay open and are looked at again, so that a new wish never clears one.
+    """
+    def edit(record):
+        held = record["points"]
+        record.setdefault("wishes", []).append(
+            {"points": held["points"], "request": held["request"], "at": time.time()})
+        reader = record.get("reader") or {}
+        rows = [row for row in reader.get("rows", []) if str(row.get("level")).upper() != "NOTE"]
+        for name in ("points_sha256", "choice", "facts", "reader", "tries"):
+            record.pop(name, None)
+        if rows:
+            record["reader"] = {"state": "read", "why": reader.get("why", ""), "rows": rows, "looks": 1, "tree": ""}
+        record["step"] = "points"
     change(spec_dir, edit)
 
 

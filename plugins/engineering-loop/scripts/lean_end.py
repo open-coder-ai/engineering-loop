@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_end_claims
+import lean_end_title
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, no_pull_request, old_state, safe,
                             scrub, timed_out, words)
@@ -59,12 +60,18 @@ def point_lines(facts):
 
 
 def changed_lines(facts):
-    """Return the line that stands right after the first: the old tests the request asked to change."""
+    """Return the lines right after the first: points a new wish changed, old tests changed to fit, and new files
+    left out of the change."""
     rows = changed_tests(facts)
     said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
                  point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
-    return [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
+           for row in facts.get("rewished") or []]
+    out += [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    if left := facts.get("left_out"):
+        out.append(fill("left_one" if len(left) == 1 else "left_many", names=listed(left)))
+    return out
 
 
 def old_lines(facts):
@@ -87,6 +94,10 @@ def old_lines(facts):
 def change_lines(facts):
     """Return what else the facts hold that the person must know."""
     out = []
+    if background := facts.get("background"):
+        more = f" and {len(background) - NAMES} more" if len(background) > NAMES else ""
+        out.append(fill("background", sentences=", ".join(f'"{safe(one, POINT)}"' for one in background[:NAMES]),
+                        more=more))
     if secrets := facts.get("secrets"):
         places = [":".join(str(line).split(":")[:2]) for line in secrets]  # file and line, never the rest
         out.append(fill("secret", names=listed(places)))
@@ -169,12 +180,15 @@ def own_paths(ctx, text):
 
 
 def title(ctx):
-    """Return the pull request's title: the request's first line, fit for a quoted shell word."""
-    request = points_file(ctx)[0].splitlines()
-    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, request[0] if request else "")).split())
-    if not found or refused(found, held(ctx, "facts") or {}):
+    """Return the pull request's title: the request's first line, fit for a quoted shell word, with its type when the
+    settings ask for conventional subjects."""
+    request = points_file(ctx)[0]
+    lines, facts = request.splitlines(), held(ctx, "facts") or {}
+    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, lines[0] if lines else "")).split())
+    if not found or refused(found, facts):
         found = ctx.feature
-    return cut(found, 68)
+    kind = lean_end_title.kind(ctx, request, found, facts)
+    return cut(f"{kind}: {found}" if kind else found, 65)  # 68 with the dots of a cut
 
 
 def body(ctx):
