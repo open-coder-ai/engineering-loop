@@ -5,6 +5,9 @@ import shlex
 import gate_readings
 import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
+from gate_once import split_once
+from gate_readings import drive_path
+from gate_shell_quotes import comment_at, flat, quote_end
 
 
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
@@ -80,42 +83,27 @@ def split_words(text, windows=None):
     On Windows (or with windows set) a backslash that is part of a path stays in the word.
     """
     windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
-    lexer = shlex.shlex(TickingText(keep_backslashes(text) if windows else text), posix=True)
+    lexer = shlex.shlex(TickingText(flat(keep_backslashes(text) if windows else text)), posix=True)
     lexer.whitespace_split, lexer.commenters = True, ""  # what shlex.split sets
     return list(lexer)
 
 
 def words(text, windows=None):
     """Return a shell fragment split into words; whitespace-split when its quoting cannot be read."""
-    try:
-        return split_words(text, windows)
-    except ValueError:
-        return text.split()
-
-
-def comment_at(text, index):
-    """Say whether the # at index starts a shell comment: it begins a word (after a space, ; & | or a parenthesis)."""
-    if text[index] != "#":
-        return False
-    if index == 0:
-        return True
-    slashes = len(text[:index - 1]) - len(text[:index - 1].rstrip("\\"))
-    return text[index - 1] in " \t\n;&|()" and slashes % 2 == 0
+    windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
+    return split_once(split_words, text, windows)
 
 
 def uncommented(line):
     """Return a line without its trailing shell comment; a # inside quotes or in the middle of a word is no comment."""
-    quote, index = None, 0
+    index = 0
     while index < len(line):
         tick()
-        char = line[index]
-        if char == "\\" and quote != "'":
-            index += 1
-        elif quote:
-            quote = None if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif comment_at(line, index):
+        end = index + 1 if line[index] == "\\" else quote_end(line, index)
+        if end is not None:
+            index = end + 1
+            continue
+        if comment_at(line, index):
             return line[:index]
         index += 1
     return line
@@ -197,12 +185,6 @@ def option_pairs(options):
             if value is not None:
                 pairs.append((flag, value))
     return pairs
-
-
-def drive_path(value):
-    """Return a Git Bash drive path /c/x as C:/x on Windows; any other value, and any value elsewhere, unchanged."""
-    found = re.match(r"/([A-Za-z])(?:/(.*))?$", value, re.DOTALL) if os.name == "nt" else None
-    return f"{found.group(1).upper()}:/{found.group(2) or ''}" if found else value
 
 
 def git_folder(cwd, tokens):

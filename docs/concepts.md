@@ -62,7 +62,7 @@ too; at `resume` a missing record, a lower total or another approval in `status.
 the loop home, which your own programs (an item's tests included) can write: one that rewrites the files, the record
 and its anchors together between two steps is not caught.
 
-The gate's known limits are in `plugins/engineering-loop/skills/rules/gate-layers.md`. Read them before relying on a
+The gate's known limits are in [`gate-layers.md`](gate-layers.md). Read them before relying on a
 rule. A person merging the pull request is the final control.
 
 ## Check packs

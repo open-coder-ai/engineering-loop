@@ -1,6 +1,6 @@
 ---
 name: backlog-challenger-agent
-description: "Attacks a split folder before a person approves it: feature size, provable \"Must\" lines, order, goal coverage, that every quality goal has a number, rule or decision and every milestone has an end-to-end item, that every rule names its enforcement, the format of the documents and feature files, and, for an amended split, the amendment's record. Used by the engineering-loop idea-to-pr skill."
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

@@ -126,7 +126,7 @@ class Text(unittest.TestCase):
             self.assertIn(heading, template)
 
     def test_intake_asks_for_only_what_two_features_share(self):
-        text = read("idea-to-pr", "SKILL.md")
+        text = read("idea-to-pr", "references", "shared-contracts.md")
         self.assertIn("only what two or more features share goes in", text)
 
 

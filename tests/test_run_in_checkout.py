@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 import test_headless_rules as headless
-from helpers import MODELS, PY, RepoCase, SCRIPTS, run_script, write
+from helpers import MODELS, PY, RepoCase, SCRIPTS, run_script, skill_text, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -59,7 +59,7 @@ class StrictRules(unittest.TestCase):
 
     def test_the_skill_and_the_verifier_say_to_use_it_and_not_cd_or_env(self):
         for parts in (("skills", "verify", "SKILL.md"), ("skills", "verify", "agents", "verifier-agent.md")):
-            text = " ".join(headless.read(*parts).split())
+            text = " ".join((skill_text("verify") if parts[-1] == "SKILL.md" else headless.read(*parts)).split())
             self.assertIn("run_in_checkout.py", text, parts)
             self.assertIn("never `cd` or `env`", text, parts)
 

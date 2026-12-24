@@ -9,6 +9,27 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.152.
+
+- The skills are shorter where an agent reads them. Each keeps what every run needs in `SKILL.md`, and opens a file in
+  `references/` at the step that needs it. The descriptions that stand in every session are far shorter.
+- A refusal by the gate now sends the agent to a short index and one file on that refusal. The long text for people is
+  `docs/gate-layers.md`.
+- The gate reads values a command makes itself: assignments built on earlier ones, a function's arguments and plain
+  substitutions. Loops, `if`, `case`, `read` and `eval` are read as before.
+- The gate no longer takes a read for harmless when the line gives the reader's name another meaning, when `awk` hands
+  a path on, or when `git` is given a program to run.
+- A person's step no longer fails when Windows holds its grant file for a moment.
+- Setup: the budget question and `status` name the cap a first run writes. With `--no-questions` and no specs
+  repository, setup stops and never makes a local one by itself.
+- The project lead may check the branch tip while a feature is running.
+- The gate judges a large sourced script many times faster: within one hook call it reads each text and resolves each
+  path once. Its verdicts are the same, so a script it could not finish before may now be refused.
+- Nested quotes, `awk`'s `~` and start-up scripts such as nvm are no longer refused where the loop does not judge.
+- When the gate cannot finish judging a command, a person's step still goes to the prompt, and git or gh on an unlinked
+  `loop/` branch is still refused. A pattern that matches too many names, or takes too long to list, is judged as the
+  folder in front of its first star. After 50 s the hook answers with a refusal itself, before the client stops it.
+
 Version 0.3.151.
 
 - A small change that the request asks for no longer takes the full path: a public interface now means that something

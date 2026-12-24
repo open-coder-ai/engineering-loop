@@ -605,7 +605,8 @@ class Classification(unittest.TestCase):
             self.assertNotIn("import_spec", json.dumps(json.load(handle)["claude"]["scripts"]))
 
     def test_the_idea_to_pr_skill_names_the_import_skill_and_leaves_review_to_the_person(self):
-        with open(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"), encoding="utf-8") as handle:
+        with open(os.path.join(PLUGIN, "skills", "idea-to-pr", "references", "existing-documents.md"),
+                  encoding="utf-8") as handle:
             text = " ".join(handle.read().split())
         self.assertIn("import-spec", text)
         for name in ("Spec Kit", "OpenSpec", "BMAD"):

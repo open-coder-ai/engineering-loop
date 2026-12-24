@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Review how the engineering loop itself is performing across recent runs from the run-summary.md files, count what repeats across every run log, and propose changes to agents, triggers and limits only from a repeated row. With --run or --item, diagnose one run from its transcripts. Use when the user asks how the loop is doing, why a run went wrong, or wants to tune it.
+description: How the loop is doing, why a run went wrong, what to tune.
 argument-hint: "[number of recent runs for the table, default 10] | --run [nnn] | --item [id]"
 ---
 

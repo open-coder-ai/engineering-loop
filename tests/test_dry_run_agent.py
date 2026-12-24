@@ -4,6 +4,7 @@ The stand-in lead plays the project-lead session: it runs project_step.py start,
 after a cut-off run, and finish, as the skill says. Only the item sessions and the gate's merge check are stand-ins,
 given to the step by a test wrapper (project_step.py takes no override); the preflight is the sandbox's own, which the
 step picks itself for a sandbox dry_run.py start recorded."""
+import glob
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from test_dry_run import Sandbox
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
+import person_step  # noqa: E402
 import gate_unread  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
@@ -151,12 +153,12 @@ def recorded():
         return False
 
 
-deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, and the test names what it found
+deadline = time.monotonic() + 600  # never recorded: the cut-off comes anyway, and the test names what it found
 while time.monotonic() < deadline and not recorded():
     time.sleep(0.05)
 os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
 if os.name != "nt":  # Windows: the step is gone at once and ends nothing, so this session ends itself
-    time.sleep(60)
+    time.sleep(600)  # the step ends this session long before; ending by itself would read as a finished session
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
 STEP = """import sys
@@ -229,6 +231,17 @@ class AgentLed(Sandbox):
                                     f"{script_command(self.lead_script)} __PROMPT__{mode}", *extra, env=env)
         return code, out + err
 
+    def led(self, how=""):
+        """Run the lead session and fail, with all that it and its last session said, when its exit is not 0."""
+        code, out = self.lead(how)
+        if code != 0:
+            folder = os.path.join(self.sandbox, "lead")
+            said = sorted(name for name in os.listdir(folder) if name.endswith(".out")) if os.path.isdir(folder) else []
+            for name in said:
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                    out += f"\n--- {name}\n{handle.read()}"
+        self.assertEqual(code, 0, out)
+
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
         self.assertIn("every item session runs in this mode", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", project.BRANCH), "")
@@ -286,7 +299,7 @@ class AgentLed(Sandbox):
 
     def test_the_stand_in_item_sessions_send_their_own_session_ids(self):
         self.assertEqual((project.AGENT.count(HOOK), project.AGENT.count(RESULT)), (1, 1))
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
             ids = [one for entry in json.load(handle)["items"].values() for one in entry["session_ids"]]
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
@@ -295,7 +308,7 @@ class AgentLed(Sandbox):
         self.assertEqual(len(ids), 3)
 
     def test_a_call_of_the_lead_without_the_mark_passes_where_the_drivers_check_would_fail(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         lead = dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"]
         self.hook_call(lead)
         self.hook_call(lead)
@@ -311,7 +324,7 @@ class AgentLed(Sandbox):
         self.assertIn("item-session mark: yes 3, no 2", found[0][1])
 
     def test_a_call_without_the_mark_from_a_session_that_is_neither_fails(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         self.hook_call("11111111-2222-3333-4444-555555555555")
         code, line = self.marks()
         self.assertEqual(code, 1, line)
@@ -320,14 +333,14 @@ class AgentLed(Sandbox):
                       "without the mark", line)
 
     def test_a_call_without_the_mark_and_without_a_session_id_fails(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         self.hook_call(None)
         code, line = self.marks()
         self.assertEqual(code, 1, line)
         self.assertIn("1 call(s) without the mark carried no session_id", line)
 
     def test_a_call_of_an_item_session_without_the_mark_fails_even_when_the_lead_record_lists_it(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
             item = json.load(handle)["items"]["W001"]["session_ids"][0]
         record = dry_run_agent.load_record(self.sandbox)
@@ -339,7 +352,7 @@ class AgentLed(Sandbox):
         self.assertIn(f"item session {item} made 1 call(s) without the mark", line)
 
     def test_a_session_that_writes_its_own_id_into_the_lead_record_is_still_a_stranger(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         stranger = "11111111-2222-3333-4444-555555555555"
         record = dry_run_agent.load_record(self.sandbox)
         record["sessions"].append({"session_id": stranger})  # lead/lead.json is in the sandbox: a session can write it
@@ -350,14 +363,14 @@ class AgentLed(Sandbox):
         self.assertIn(f"session {stranger}, neither an item's nor the lead's, made 1 call(s) without the mark", line)
 
     def test_the_lead_ids_the_report_trusts_are_the_ones_in_the_persons_own_record(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         lead = dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"]
         with open(os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"),
                   encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead_sessions"], [lead])
 
     def test_no_counted_call_of_an_item_session_fails(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         os.remove(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"))
         code, line = self.marks()
         self.assertEqual(code, 1, line)
@@ -369,7 +382,7 @@ class AgentLed(Sandbox):
         self.assertEqual(line.count(" made no counted call with the mark"), 3)
 
     def test_one_recorded_item_session_with_no_counted_call_fails_and_is_named(self):
-        self.assertEqual(self.lead()[0], 0)
+        self.led()
         path = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json")
         with open(path, encoding="utf-8") as handle:
             seen = json.load(handle)
@@ -410,7 +423,7 @@ class AgentLed(Sandbox):
         self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_a_session_cut_off_before_its_result_is_counted_in_the_detail_and_fails_nothing(self):
-        self.assertEqual(self.lead("resume")[0], 0)
+        self.led("resume")
         code, line = self.marks()
         self.assertEqual(code, 0, line)
         self.assertIn("item sessions: 3 of 4 recorded made a counted call", line)
@@ -797,10 +810,17 @@ class LeadArgv(unittest.TestCase):
             self.assertRegex(rule, r'\.py"? (start|tip|run|resume|retry|finish|verify-approval|check|preflight|list) \*\)$')
 
     def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
-        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),
-                  encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
+        found = []
+        lead = os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "**", "*.md")
+        for path in sorted(glob.glob(lead, recursive=True)):
+            with open(path, encoding="utf-8") as handle:
+                found.append(handle.read())
+        text = " ".join(" ".join(found).split())
         named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        # a file read later writes the folder as a placeholder, as does a command for a person: the latter is left out
+        named |= {(script, words.split()[0]) for script, words in
+                  re.findall(r"\[plugin scripts path\]/(\w+)\.py\"? ([a-z][^`]*)", text)
+                  if person_step.step_of(["python", f"{script}.py", *words.split()]) is None}
         self.assertIn(("project_step", "run"), named)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["claude"]

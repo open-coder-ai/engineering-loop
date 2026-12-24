@@ -51,6 +51,8 @@ class Onboard(unittest.TestCase):
         self.assertIn("setup needed", out)
         self.assertIn("proj-specs", out)
         self.assertIn("ask together, once", out)
+        self.assertIn("80 agent runs, a cap of 5000000 tokens)", out)  # what `run --first-run` writes
+        self.assertNotIn("no token limit", out)
         self.assertEqual(os.listdir(self.top).count("proj-specs"), 0)
 
     def test_an_empty_folder_gets_a_repo_a_sibling_specs_repo_a_complete_settings_file_and_a_first_commit(self):

@@ -28,6 +28,7 @@ test_folder_mode_start
 test_folder_scripts
 test_folder_specs
 test_gate_bootstrap
+test_gate_clock
 test_gate_confirm_refs
 test_gate_deny_count
 test_gate_folder_mode
@@ -46,6 +47,7 @@ test_gate_reason_texts
 test_gate_registry
 test_gate_session
 test_gate_snapshot
+test_gate_speed
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
@@ -123,6 +125,7 @@ test_safe_git_honest
 test_session_environment
 test_skill_commands
 test_skill_eval
+test_skill_layout
 test_special_git_files
 test_specs_hooks
 test_specs_round7

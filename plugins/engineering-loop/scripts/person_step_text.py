@@ -119,3 +119,15 @@ def mode_refusal(mode, agent=None, command=None):
     return ("Engineering loop: refused. This is a person's step, approved only at the app's permission prompt, and "
             f"in permission mode {mode or 'unknown'} no prompt is assured. Switch to default, acceptEdits, auto or "
             "plan mode and run it again, or run it yourself in your own terminal.")
+
+
+def signal_phrase(signal):
+    """Return how a refusal says what showed an agent's shell: a marker is set, or a phrase (process_ancestry)."""
+    return signal if " " in signal.strip() else f"{signal} is set"
+
+
+def refusal(word, signal, why):
+    """Return the refusal a step prints in an agent's shell without a usable grant."""
+    return (f"{word} is for a person's own terminal, or the app's permission prompt; this shell is an agent's "
+            f"({signal_phrase(signal)}) and {why}. Run the step with the agent's Bash tool and choose Allow at the "
+            "prompt, or run it yourself in your own terminal")

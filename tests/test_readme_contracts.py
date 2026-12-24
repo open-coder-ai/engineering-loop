@@ -6,7 +6,7 @@ import re
 import sys
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, skill_text
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -45,7 +45,7 @@ class PermissionAndMatcherClaims(unittest.TestCase):
     and the gate support."""
 
     DOCS = [os.path.join(ROOT, "SECURITY.md"), os.path.join(ROOT, "docs", "STANDARDS.md"), READMES[1],
-            os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md")]
+            os.path.join(ROOT, "docs", "gate-layers.md")]
 
     def test_strict_mode_is_not_described_as_the_only_grant(self):
         basis = read(os.path.join(SCRIPTS, "headless.json"))
@@ -86,7 +86,7 @@ class CarbonReview3(unittest.TestCase):
     def test_the_verifier_is_given_a_runnable_mutation_command_and_the_fixed_command_limit(self):
         for path in (os.path.join(self.SKILLS, "verify", "SKILL.md"),
                      os.path.join(self.SKILLS, "verify", "agents", "verifier-agent.md")):
-            text = re.sub(r"\s+", " ", read(path))
+            text = re.sub(r"\s+", " ", skill_text("verify") if path.endswith("SKILL.md") else read(path))
             command = "[checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch"
             self.assertIn(command, text, path)
             self.assertIn("(npm's test script, an exact entry point)", text, path)

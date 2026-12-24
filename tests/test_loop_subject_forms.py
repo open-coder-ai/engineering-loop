@@ -22,10 +22,10 @@ class SkillText(unittest.TestCase):
     """The skills spell each subject once, in the new form."""
 
     def test_each_skill_spells_its_subject_in_the_new_form(self):
-        build, ship, rules = skill("build", "SKILL.md"), skill("ship", "SKILL.md"), skill("rules", "SKILL.md")
-        self.assertIn('"test: [nnn] T[nn] tests: title"', build)
+        build, ship, rules = skill("build", "SKILL.md"), skill("ship", "SKILL.md"), skill("rules", "references", "specs-repo.md")
+        self.assertIn('"test: [nnn] T[nn] tests: title"', skill("build", "references", "tests-first.md"))
         self.assertIn('"[type]: [nnn] T[nn] title"', build)
-        self.assertIn('title "[type]: [nnn] [title]"', ship)
+        self.assertIn('title "[type]: [nnn] [title]"', skill("ship", "references", "pull-request.md"))
         self.assertIn('commit -m "chore: notes [project] [nnn] [stage word]"', rules)
 
     def test_the_old_subject_forms_are_gone_from_the_skills(self):
@@ -36,7 +36,7 @@ class SkillText(unittest.TestCase):
                 self.assertNotIn(old, text, f"{name}: {old}")
 
     def test_the_rules_skill_lists_every_type_and_every_stage_word(self):
-        rules = skill("rules", "SKILL.md")
+        rules = skill("rules", "references", "specs-repo.md")
         self.assertIn(" ".join(TYPES), rules)
         for word in STAGE_WORDS:
             self.assertIn(f"`{word}`" if word != "T05 tests locked" else "`T[nn] tests locked`", rules)

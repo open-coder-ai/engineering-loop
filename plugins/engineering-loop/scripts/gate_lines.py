@@ -2,11 +2,18 @@
 import re
 
 from gate_heredoc import heredocs
+from gate_once import once
+from gate_shell_quotes import nested_end
 
 COMMENT = re.compile(r"(?:^|[ \t;&|()])#")
 
 
 def joined(command, broken=False):
+    """Return rejoined(command, broken), read once in one hook call."""
+    return once(("joined", command, broken), lambda: rejoined(command, broken))
+
+
+def rejoined(command, broken):
     """Return the command with each backslash-newline removed, except in single quotes, $'...' and comments.
 
     With broken, a backslash-newline on a line that holds a # starting a word stays a newline: a comment may end there.
@@ -35,6 +42,11 @@ def joined(command, broken=False):
             elif broken and COMMENT.search(command[command.rfind("\n", 0, index) + 1:index]):
                 out.append("\n")
             index += 2
+            continue
+        elif quote == '"' and (end := nested_end(command, index)) is not None:  # a level with its own quotes
+            opened = 1 if char == "`" else 2
+            out += [command[index:index + opened], rejoined(command[index + opened:end], broken), command[end:end + 1]]
+            index = end + 1
             continue
         elif quote == '"':
             quote = None if char == '"' else quote

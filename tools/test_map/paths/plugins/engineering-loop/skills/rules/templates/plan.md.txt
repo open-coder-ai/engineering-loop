@@ -24,11 +24,13 @@ test_first_use
 test_folder_mode_e2e
 test_folder_scripts
 test_gate_a4
+test_gate_drive_words
 test_gate_fix_l1
 test_gate_folders
 test_gate_layout2
 test_gate_own_specs
 test_gate_spec_lock
+test_gate_values
 test_interpreter
 test_loop_gate
 test_loop_gate_blind_spots

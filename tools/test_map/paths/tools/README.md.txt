@@ -21,6 +21,7 @@ test_gate_c_g3b_options
 test_gate_confirm_wrappers
 test_gate_confread
 test_gate_core_bare
+test_gate_drive_words
 test_gate_fix2_g1_g4
 test_gate_folders
 test_gate_git_options

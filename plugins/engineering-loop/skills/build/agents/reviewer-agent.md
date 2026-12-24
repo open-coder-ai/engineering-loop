@@ -1,6 +1,6 @@
 ---
 name: reviewer-agent
-description: "Reviews one task's diff (or the whole branch) against the plan: does it do what the plan says, do the tests really test the requirements, and, when switched on, is it safe. Reports only. Used by the engineering-loop build stage."
+description: For loop skills only.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

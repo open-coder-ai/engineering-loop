@@ -3,6 +3,8 @@ import os
 import re
 import unittest
 
+from helpers import skill_text
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 
@@ -34,8 +36,8 @@ class RootCauseBeforeAFix(unittest.TestCase):
                       "write in `impl-notes.md` a " + LINES + ". Then change only what the cause needs.", text)
 
     def test_build_refuses_a_fix_round_return_with_no_cause(self):
-        step = read("build", "SKILL.md")
-        step = step[step.index("7. **Fix rounds**"):step.index("8. Run `git status`")]
+        step = read("build", "references", "fix-round.md")
+        step = step[step.index("7. **Fix rounds**"):step.index("## When a task keeps failing")]
         self.assertIn("A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it "
                       "cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never "
                       "accept a report); it does not count toward the two wrong reports that send a task's path to "
@@ -43,8 +45,8 @@ class RootCauseBeforeAFix(unittest.TestCase):
         self.assertIn("A `Cause:` line is text you read; it proves nothing by itself.", step)
 
     def test_build_names_the_diagnosis_template(self):
-        text = read("build", "SKILL.md")
-        keeps = text[text.index("## When a task keeps failing"):text.index("## A PLAN GAP")]
+        text = read("build", "references", "fix-round.md")
+        keeps = text[text.index("## When a task keeps failing"):text.index("## A SPEC GAP")]
         self.assertIn("Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the shape of "
                       "`templates/diagnosis.md`, then route once:", keeps)
 
@@ -58,7 +60,7 @@ class RootCauseBeforeAFix(unittest.TestCase):
         self.assertIn("## Routes to [the row of the table in build, \"When a task keeps failing\", and why]", text)
 
     def test_verify_hands_the_planner_the_failing_output(self):
-        text = read("verify", "SKILL.md")
+        text = re.sub(r"\s+", " ", skill_text("verify"))
         self.assertIn("the planner agent is also given each failed requirement's failing output and the line it "
                       "cites, so the fix task's approach names the cause;", text)
 

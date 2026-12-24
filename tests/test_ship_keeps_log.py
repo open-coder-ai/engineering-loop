@@ -33,14 +33,14 @@ class ShipText(unittest.TestCase):
     def setUp(self):
         """Read the ship skill and cut out its step 7."""
         self.ship = read("ship", "SKILL.md")
-        self.step7 = self.ship.split("8. **End of the run**")[1].split("9. Report")[0]
+        self.step7 = read("ship", "references", "end-of-run.md")
 
     def test_step_one_no_longer_says_the_log_is_never_committed(self):
         self.assertNotIn("it is never committed", self.ship)
         self.assertIn("step 8 commits a copy of its log", self.ship.split("2. **Push**")[0])
 
     def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
-        call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
+        call = self.step7.index("keep_run_log.py\" [spec-folder]")
         commit = self.step7.index("commit the specs repo with the kept log")
         delete = self.step7.index("delete `.run/` with `python")
         push = self.step7.index("and push")
@@ -72,7 +72,7 @@ class ShipText(unittest.TestCase):
 
     def test_a_run_that_stopped_early_keeps_run_for_resume(self):
         self.assertIn("If the run stopped for any other reason, keep `.run/` on this machine so the run can resume here",
-                      self.step7)
+                      self.ship)
 
     def test_ship_points_at_the_rule_and_does_not_restate_the_fields_or_the_path(self):
         self.assertIn("(`run-log-ship.md`, Kept log)", self.step7)
@@ -115,10 +115,11 @@ class Rule(unittest.TestCase):
         self.assertIn("Folder mode has no ship step and keeps none", self.rule)
 
     def test_the_rules_skill_no_longer_says_working_files_are_never_committed(self):
-        rules = read("rules", "SKILL.md")
-        self.assertNotIn("which are never committed", rules)
-        self.assertNotIn("Never committed: git-ignore it", rules)
-        self.assertIn("except the kept log", rules)
+        rules = read("rules", "references", "specs-repo.md")
+        for text in (rules, read("rules", "SKILL.md"), read("rules", "references", "loop-rules.md")):
+            self.assertNotIn("which are never committed", text)
+            self.assertNotIn("Never committed: git-ignore it", text)
+        self.assertIn("except the kept log", read("rules", "references", "loop-rules.md"))
         self.assertIn("and the kept log (`run-log-ship.md`)", rules)
 
 

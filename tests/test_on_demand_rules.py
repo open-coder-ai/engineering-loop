@@ -52,7 +52,7 @@ class OnDemand(unittest.TestCase):
             self.assertLess(len(line), 700, f"{stage}: the Folder mode line is the check and a pointer, no more")
             self.assertIn(f"## {stage}", read("rules", "folder-mode.md"))
         for kept in ("Step 5a (guard scan) is skipped with the line", "Step 5b (guard scan) is skipped with the line",
-                     "check_tests_locked.py\" record --folder [project folder]", "never through `loop_git.py` or `git`",
+                     "check_tests_locked.py\" record --folder [project folder]","never through `loop_git.py` or `git`",
                      "Never run `check_coverage.py --stage verify` here"):
             self.assertIn(kept, body)
 
@@ -67,7 +67,7 @@ class OnDemand(unittest.TestCase):
             self.assertNotIn(kept, core)
         for kept in ("**Agent calls.**", "**Record kinds.**", "**Saving a reply.**", "**Before `write`.**"):
             self.assertIn(kept, core)
-        self.assertIn("`run-log-build.md`", flat("build", "SKILL.md").split("beside it.")[0])
+        self.assertIn("`run-log-build.md`", flat("build", "SKILL.md").split("from its folder.")[0])
         self.assertIn("`run-log-ship.md`", flat("ship", "SKILL.md").split("beside it;")[0])
         for stage in ("spec", "plan", "verify"):
             self.assertNotIn("run-log-build.md", read(stage, "SKILL.md"))
@@ -86,16 +86,16 @@ class OnDemand(unittest.TestCase):
 
     def test_the_layout_one_migration_steps_are_in_migration_md_with_one_pointer_in_the_core(self):
         core = flat("rules", "SKILL.md")
-        self.assertIn("`migration.md`, read only then", core)
+        self.assertIn("`migration.md`, read only then", flat("rules", "references", "specs-repo.md"))
         self.assertNotIn("Showing the migration plan", core)
         self.assertIn("Showing the migration plan", flat("rules", "migration.md"))
         self.assertIn("Naming a layout-1 project's items", flat("rules", "migration.md"))
 
-    def test_a_refusal_points_at_one_entry_of_the_gate_file_never_the_whole_of_it(self):
+    def test_a_refusal_opens_the_short_gate_index_before_anything_else(self):
         for stage in ("build", "ship"):
             text = flat(stage, "SKILL.md")
-            self.assertIn("never read it whole", text, stage)
-        self.assertIn("never the whole file", flat("rules", "SKILL.md"))
+            self.assertIn("If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else", text, stage)
+        self.assertIn("open `gate-layers.md` before you try anything else", flat("rules", "references", "loop-rules.md"))
 
 
 if __name__ == "__main__":

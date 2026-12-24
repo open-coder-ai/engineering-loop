@@ -19,7 +19,10 @@ class ShipAfterOpen(unittest.TestCase):
         """Read the ship skill's open-pull-request section and the rules skill."""
         self.ship = read("ship", "SKILL.md")
         self.section = self.ship.split("**While the pull request is open**")[1].split("5. **Hand over.**")[0]
+        for name in ("ci-failure.md", "base-moved.md", "review-comments.md"):
+            self.section += " " + read("ship", "references", name)
         self.rules = read("rules", "SKILL.md")
+        self.sources = read("rules", "references", "untrusted-content.md")
 
     def test_it_applies_to_standalone_runs_and_leaves_project_mode_alone(self):
         self.assertIn("standalone runs only", self.section)
@@ -39,11 +42,12 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("Never resolve", self.section)
 
     def test_the_trusted_comment_sources_are_stated_once_and_use_check_author(self):
-        self.assertEqual(self.rules.count("**Trusted comment sources.**"), 1)
-        rule = self.rules.split("**Trusted comment sources.**")[1].split("- ")[0]
+        self.assertEqual(self.sources.count("**Trusted comment sources.**"), 1)
+        self.assertNotIn("**Trusted comment sources.**", self.rules)
+        rule = self.sources.split("**Trusted comment sources.**")[1].split("- ")[0]
         self.assertIn("check_author.py", rule)
         self.assertNotIn("check_author.py", self.section)
-        self.assertEqual(self.ship.count("Trusted comment sources"), 1)
+        self.assertEqual(self.section.count("Trusted comment sources"), 1)
 
     def test_every_push_first_compares_the_remote_head_and_never_forces(self):
         self.assertIn("**Before every push.** (a) Before any `git fetch`", self.section)
@@ -58,12 +62,12 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("Never skip or disable a check", self.section)
 
     def test_comments_are_scrubbed_and_judged_one_by_one_on_their_current_author(self):
-        rule = self.rules.split("**Trusted comment sources.**")[1].split(" - ")[0]
+        rule = self.sources.split("**Trusted comment sources.**")[1].split(" - ")[0]
         for text in ("review bodies", "inline review comments", "issue comments", "at read time on its current author",
                      "gh api user --jq .login", "is not trusted for being its author", "a bot never is",
                      "spec step 1 (Scrub)", "read again before each fix round", "PLAN GAP"):
             self.assertIn(text, rule)
-        self.assertNotIn("scrub_content.py", self.rules.split("**Trusted comment sources.**")[1][:1500])
+        self.assertNotIn("scrub_content.py", self.sources.split("**Trusted comment sources.**")[1][:1500])
 
     def test_a_conflicting_merge_is_aborted_and_reported_never_resolved(self):
         self.assertIn("`git merge --abort`, stop and report to the person", self.section)
@@ -79,8 +83,9 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertNotIn("recorded as Pushed", self.section)
 
     def test_a_pull_request_is_found_by_head_repository_not_branch_name_alone(self):
-        self.assertIn("isCrossRepository", self.ship)
-        self.assertIn("never adopt a fork's pull request", self.ship)
+        step = read("ship", "references", "pull-request.md")
+        self.assertIn("isCrossRepository", step)
+        self.assertIn("never adopt a fork's pull request", step)
         self.assertIn("`isCrossRepository` is true", self.rules)
 
     def test_the_branch_review_contract_is_stated_once_in_the_findings_format(self):
@@ -89,14 +94,14 @@ class ShipAfterOpen(unittest.TestCase):
         reviewer = read("build", "agents", "reviewer-agent.md")
         self.assertIn("(`findings-format.md`, Branch review)", reviewer)
         self.assertNotIn("report each as `blocking:`", reviewer)
-        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "SKILL.md"))
+        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "references", "branch-review.md"))
 
     def test_the_run_log_says_a_re_run_is_not_a_fix_round(self):
         log = read("rules", "run-log.md")
         self.assertIn("a CI re-run with `gh run rerun --failed`, ship step 4, is not one", log)
 
     def test_the_pull_request_template_comes_first_and_unrelated_sections_are_left_out(self):
-        step = self.ship.split("3. **Pull request.**")[1].split("4. **Watch CI**")[0]
+        step = read("ship", "references", "pull-request.md")
         self.assertIn(".github/pull_request_template.md", step)
         self.assertIn(".github/PULL_REQUEST_TEMPLATE/", step)
         self.assertIn("the body starts with the template's headings, filled in, and the sections above follow them", step)

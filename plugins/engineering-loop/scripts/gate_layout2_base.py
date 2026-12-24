@@ -6,6 +6,7 @@ import gate_folders
 import gate_trust
 import loop_paths
 import person_step
+from gate_once import resolved  # gate_layout2 takes it from here
 
 
 WORK = "work"  # <loop home>/work/<project>/<feature>/: a feature session's own checkout
@@ -34,7 +35,7 @@ def inside(path, folder):
 
 def grant_folder():
     """Return the resolved path of the folder of per-line grants, where the steps read them (person_step.home)."""
-    return os.path.realpath(os.path.join(person_step.home(), person_step.GRANT_DIR))
+    return resolved(os.path.join(person_step.home(), person_step.GRANT_DIR))
 
 
 def in_grants(path):
@@ -105,7 +106,7 @@ def own_root(start=None):
 
 def work_folder():
     """Return the resolved folder the loop keeps its feature checkouts in."""
-    return os.path.realpath(os.path.join(loop_paths.home(), WORK))
+    return resolved(os.path.join(loop_paths.home(), WORK))
 
 
 SAFE_HOME_PROGRAMS = frozenset({"cd", "pushd", "popd", "ls", "pwd", "echo", "printf", "stat", "test", "[", "[[",
@@ -117,4 +118,4 @@ LAUNCHERS = frozenset({"chroot", "unshare", "nsenter", "env", "strace", "ltrace"
 
 def homes():
     """Return the resolved folders the loop's home may be: where the steps read grants, and the settings' own."""
-    return {os.path.realpath(person_step.home()), os.path.realpath(loop_paths.home())}
+    return {resolved(person_step.home()), resolved(loop_paths.home())}

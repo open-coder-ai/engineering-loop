@@ -78,10 +78,10 @@ class Words(unittest.TestCase):
 
     def test_the_cut_keeps_the_object_the_first_sentence_gives(self):
         said = {box["name"]: " ".join(box["lines"]) for box in picture()["skills"]}
-        self.assertEqual(said["spec"], "Turn an idea or issue into a short, testable spec.md")
-        self.assertEqual(said["project-lead"], "Lead an approved split from this session")
-        self.assertEqual(said["run"], "Run the whole engineering loop end to end")
-        self.assertEqual(said["retro"], "Review how the engineering loop itself is performing")
+        self.assertEqual(said["spec"], "Write or repair a testable spec.md")
+        self.assertEqual(said["project-lead"], "Lead or resume an approved split's run")
+        self.assertEqual(said["run"], "Deliver a feature, fix or issue end to end, to a pull request")
+        self.assertEqual(said["retro"], "How the loop is doing, why a run went wrong, what to tune")
 
     def test_the_rule_cuts_before_a_comma_then_before_a_joining_word_and_never_mid_phrase(self):
         text = "Do a very long thing with the first part, then a second part that is far too long to ever fit here"

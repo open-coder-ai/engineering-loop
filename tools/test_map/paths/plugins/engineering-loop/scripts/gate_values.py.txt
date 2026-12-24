@@ -1,0 +1,3 @@
+test_figure
+test_gate_values_bash
+test_skill_commands

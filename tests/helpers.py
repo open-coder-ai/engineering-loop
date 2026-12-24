@@ -380,6 +380,22 @@ MODELS = {"explore": "sonnet", "write": "sonnet", "review": "sonnet", "lead": "s
 MODEL_FLAGS = ["--model-agents", "sonnet", "--model-lead", "sonnet"]  # the person's answer a test driver passes: no run starts without one
 
 
+def skill_text(name):
+    """Return a skill's SKILL.md with each references/ file of its own folder put after the line that first names it."""
+    folder = os.path.join(os.path.dirname(SCRIPTS), "skills", name)
+    lines, seen = [], set()
+    with open(os.path.join(folder, "SKILL.md"), encoding="utf-8") as handle:
+        for line in handle.read().splitlines():
+            lines.append(line)
+            for found in re.findall(r"`(references/[a-z-]+\.md)`", line):
+                path = os.path.join(folder, *found.split("/"))
+                if found not in seen and os.path.isfile(path):
+                    seen.add(found)
+                    with open(path, encoding="utf-8") as reference:
+                        lines += reference.read().splitlines()
+    return "\n".join(lines) + "\n"
+
+
 def write(root, name, text):
     """Write a file under root, creating its folders; a name Windows cannot hold skips the test there."""
     if os.name == "nt" and (any(ord(char) < 32 for char in f"{root}{name}") or any(char in '<>"|?*' for char in name)):

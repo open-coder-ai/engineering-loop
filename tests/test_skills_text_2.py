@@ -33,19 +33,19 @@ class RulesAgree(unittest.TestCase):
     """L3-n7: a planner choice is a question only before the plan stage; the line it leaves is written the allowed way."""
 
     def test_the_planner_choice_is_not_called_a_question_to_ask_from_the_plan_stage_on(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "autonomy.md")
         self.assertIn("is a question, and from the plan stage on it is answered by the next rule", text)
         self.assertIn("A decision already made is never a question.", text)
 
     def test_the_assumed_line_is_written_by_reading_the_file_first_not_by_a_plain_write(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "autonomy.md")
         self.assertNotIn("with a plain write", text)
         self.assertIn("read the file first when it exists", text)
         self.assertIn("`[stage]: [question] -> [recommendation taken]`", text)  # the form of the line is unchanged
 
     def test_plan_names_the_file_the_rule_names_and_ship_still_reads_it(self):
         self.assertIn("[spec-folder]/.run/assumed.md", read("plan", "SKILL.md"))
-        self.assertIn("[spec-folder]/.run/assumed.md", read("ship", "SKILL.md"))
+        self.assertIn("[spec-folder]/.run/assumed.md", read("ship", "references", "pull-request.md"))
 
 
 class ModelsAreAnInstruction(unittest.TestCase):
@@ -97,7 +97,7 @@ class NoTypedCommandsForThePerson(unittest.TestCase):
         self.assertIn("`snapshot` is a person's step", read("rules", "folder-mode.md"))
 
     def test_migrate_is_run_by_the_agent_with_apply_only_after_the_person_agrees(self):
-        text = read("rules", "SKILL.md")
+        text = read("rules", "references", "specs-repo.md")
         self.assertNotIn("tell the person to run `loop_migrate.py", text)
         self.assertIn("run `loop_migrate.py --repo [production repo]` yourself", text)
         self.assertIn("you add only when the person agrees to the plan: an instruction, not something the plugin "
@@ -146,7 +146,7 @@ class SkeletonAgrees(unittest.TestCase):
         self.assertIn("skeleton of a repo with no working test command", text)
 
     def test_the_intake_skill_still_says_the_same(self):
-        text = read("idea-to-pr", "SKILL.md")
+        text = read("idea-to-pr", "references", "new-repository.md")
         self.assertIn("no skeleton feature (only a repo with no working test command needs one)", text)
 
 
@@ -156,15 +156,16 @@ class LeadTextMatchesTheCode(unittest.TestCase):
     def test_the_overlap_fetch_is_the_named_exception_to_run_nothing_else(self):
         text = read("project-lead", "SKILL.md")
         self.assertIn("run `git fetch origin` in the production repo", text)
-        self.assertIn("run nothing else in the production or specs repo while a `run` is going, except the overlap "
-                      "check's `git fetch origin` below", text)
+        self.assertIn("run nothing else in the production or specs repo while a `run` is going, except "
+                      "`project_step.py tip` (step 2; it takes the project lock) and the overlap check's "
+                      "`git fetch origin` below", text)
         self.assertIn("is unmeasured", text)  # whether two fetches collide was not measured, and the text says so
 
     def test_a_deleted_status_file_is_a_refusal_and_the_skill_calls_it_one(self):
         with self.assertRaisesRegex(Refused, "no status file"):
             project_run.load_status({"status": os.path.join(tempfile.gettempdir(), "no-such-folder", "status.json")},
                                     guard=False)
-        text = read("project-lead", "SKILL.md")
+        text = read("project-lead", "references", "resume.md")
         self.assertIn('the refusal ("no status file") names `project_run.py accept`', text)
         self.assertNotIn("the stop names `project_run.py accept`", text)
         self.assertIn("It is a refusal, not a recorded stop.", text)
@@ -228,12 +229,12 @@ class BuildNamesTheLayout(unittest.TestCase):
         code, out, err = run_script("run_in_worktree.py", "echo", "hi", env={ITEM: "1", "CLAUDE_PROJECT_DIR": ""})
         self.assertNotEqual(code, 0)
         self.assertIn("no work checkout for this session (layout 1", out + err)
-        text = read("build", "SKILL.md")
+        text = read("build", "references", "before-first-task.md")
         self.assertIn("It works only in layout 2: in layout 1, or with no feature on the session, it stops with "
                       '"no work checkout for this session"', text)
 
     def test_the_session_that_is_not_an_item_session_is_still_named_as_refused(self):
-        self.assertIn("any session that is not an item session", read("build", "SKILL.md"))
+        self.assertIn("any session that is not an item session", read("build", "references", "before-first-task.md"))
 
 
 class ItemSessionsAreJudgedOnEveryBranch(base.Blind):

@@ -9,6 +9,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SKILL = os.path.join(PLUGIN, "skills", "project-lead", "SKILL.md")
+START, RESUME, FINISH, STOPS = (os.path.join(os.path.dirname(SKILL), "references", name)
+                                for name in ("start.md", "resume.md", "finish.md", "stops.md"))
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
 import dry_run_agent  # noqa: E402
 import person_step  # noqa: E402
@@ -27,12 +29,17 @@ def flat(path):
     return " ".join(read(path).split())
 
 
+def whole():
+    """Return the skill and its references, each folded, in the order of a run, the stops last."""
+    return " ".join(flat(path) for path in (START, SKILL, RESUME, FINISH, STOPS))
+
+
 class ProjectLead(unittest.TestCase):
     """The skill that leads a project from the person's session."""
 
     def setUp(self):
         """Read the skill once."""
-        self.text = flat(SKILL)
+        self.text = whole()
 
     def test_its_name_is_its_folder(self):
         self.assertIn("name: project-lead", read(SKILL).split("---\n", 2)[1].splitlines())
@@ -136,9 +143,10 @@ class ProjectLead(unittest.TestCase):
         self.assertIn("run --item [R00N]", self.text)
 
     def test_it_never_moves_a_branch_runs_an_item_or_opens_the_final_pull_request(self):
-        self.assertIn("never move the project branch yourself", self.text)
-        self.assertIn("never run an item's work", self.text)
-        self.assertIn("Only a person opens and merges the final pull request; you run neither", self.text)
+        musts = flat(SKILL)  # a must stands in SKILL.md itself; the commands below are looked for in every file
+        self.assertIn("never move the project branch yourself", musts)
+        self.assertIn("never run an item's work", musts)
+        self.assertIn("Only a person opens and merges the final pull request; you run neither", musts)
         for command in ("git merge", "git push", "gh pr create", "gh pr merge", "claude -p",
                         "project_run.py\" start", "project_run.py\" resume"):
             self.assertNotIn(command, self.text)
@@ -148,7 +156,7 @@ class ProjectLead(unittest.TestCase):
     def test_it_ends_with_the_four_never_rules_of_the_split_runs(self):
         """EL-DRIFT: dry run 003 started a feature from a desktop task, merged three items into one spec, ran past
         its approved 2 h and let an output style write TODO(human) into a spec."""
-        self.assertTrue(self.text.endswith(
+        self.assertTrue(flat(SKILL).endswith(
             "## Never - Never start a feature through a desktop task, `start_session` or any session other than the "
             "driver's `project_step.py run`. - Never merge several items into one spec. - Never run past an approved "
             "time limit without a new approval from the person. - Never let an output style write `TODO(human)` or a "
@@ -161,8 +169,8 @@ class AfterTheMerge(unittest.TestCase):
 
     def setUp(self):
         """Read the lead skill and the intake skill once."""
-        self.text = flat(SKILL)
-        self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"))
+        self.text = whole()
+        self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "references", "approval.md"))
 
     def test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean(self):
         self.assertIn("After the final pull request merged into the production repo's main (step 5 saw `MERGED`, "
@@ -224,7 +232,7 @@ class ParallelFeatures(unittest.TestCase):
 
     def setUp(self):
         """Read the lead skill, the build skill and the step script once."""
-        self.text = flat(SKILL)
+        self.text = whole()
         self.build = flat(os.path.join(PLUGIN, "skills", "build", "SKILL.md"))
         self.step = read(os.path.join(PLUGIN, "scripts", "project_step.py"))
 
@@ -262,7 +270,8 @@ class ParallelFeatures(unittest.TestCase):
         self.assertIn("Only a person opens and merges the final pull request; you run neither.", self.text)
 
     def test_the_two_reviews_of_a_task_start_together_and_the_fix_round_waits_for_both(self):
-        self.assertIn("start both in one message, before either returns", self.build)
-        self.assertIn("The fix round starts only after both have returned and both replies are saved", self.build)
-        self.assertIn("Give neither reviewer the other's findings.", self.build)
+        security = flat(os.path.join(PLUGIN, "skills", "build", "references", "security-review.md"))
+        self.assertIn("start both in one message, before either returns", security)
+        self.assertIn("The fix round starts only after both have returned and both replies are saved", security)
+        self.assertIn("Give neither reviewer the other's findings.", security)
         self.assertIn("Both are read-only", self.build)

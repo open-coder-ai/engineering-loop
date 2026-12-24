@@ -5,7 +5,7 @@ deliberately does not use. It describes the code at the commit you are reading. 
 file or test that shows it, and says what the row does not cover. If a row has no basis, it is not listed there.
 
 None of this is a certification. Using a standard's format is not a claim of conformance to it, unless a row says so.
-The gate's own limits are in [`plugins/engineering-loop/skills/rules/gate-layers.md`](../plugins/engineering-loop/skills/rules/gate-layers.md);
+The gate's own limits are in [`gate-layers.md`](gate-layers.md);
 read them before relying on any row about enforcement.
 
 ## In use today
@@ -41,7 +41,7 @@ read them before relying on any row about enforcement.
 | Least privilege | In strict mode (experimental: in live dry run 8 its list did not carry an item session to completion) an unattended session may run the listed tools and commands (some rules use `*`) and any the person's own Claude Code settings already allow. In auto mode, the recommended mode, a classifier decides and other commands can run. | `plugins/engineering-loop/scripts/headless.json` |
 | Fail closed | Where the loop judges commits, a gate that cannot judge a command refuses it. A gate process crash refuses on every branch; elsewhere an error the gate catches while judging lets the command through. | `plugins/engineering-loop/hooks/claude-hooks.json` |
 | Immutable approval by content hash | Locked tests and an approved project folder are held by sha256, and a change is refused or needs a new approval. | `plugins/engineering-loop/scripts/check_tests_locked.py`, `plugins/engineering-loop/scripts/check_backlog.py` |
-| Defence in depth | Three layers: the hook, optional git hooks and the direct `check` calls. Each has a stated limit. | `plugins/engineering-loop/skills/rules/gate-layers.md` |
+| Defence in depth | Three layers: the hook, optional git hooks and the direct `check` calls. Each has a stated limit. | `docs/gate-layers.md` |
 
 ## Planned
 

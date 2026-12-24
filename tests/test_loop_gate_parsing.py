@@ -815,6 +815,15 @@ class DrivePaths(base.Blind):
             with mock.patch.object(os, "name", "nt"):
                 self.assertEqual(loop_gate.drive_path(text), text, text)
 
+    def test_a_drive_reached_through_dot_parts_is_read_as_that_drive_on_windows_only(self):
+        read = (("/tmp/../d/x", "D:/x"), ("/tmp/x/../../d/x", "D:/x"), ("/./d/x", "D:/x"), ("/tmp/../d/x/", "D:/x/"))
+        kept = ("//server/share", "/tmp/x", "/dev/null", "/tmp/x/../y", "tmp/../d/x")
+        for text, want in read + tuple((text, text) for text in kept):
+            with mock.patch.object(os, "name", "nt"):
+                self.assertEqual(loop_gate.drive_path(text), want, text)
+            with mock.patch.object(os, "name", "posix"):
+                self.assertEqual(loop_gate.drive_path(text), text, text)
+
     def test_the_gate_resolves_a_dash_c_drive_path_through_drive_path_and_judges_commit_names_as_commits(self):
         """The run 5 command: a -C folder in /c/ form, two shas, no path, stays silent; a path outside is refused."""
         real = self.repo

@@ -54,5 +54,6 @@ test_record_placeholders
 test_run_trace
 test_runlog_fix
 test_skill_commands
+test_skills_text_2
 test_tip_box
 test_typed2

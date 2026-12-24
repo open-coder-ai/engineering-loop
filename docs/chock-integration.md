@@ -10,7 +10,7 @@ Reviewed against Chock 1.2.0 and the `chock-catalog` at the same tag.
 - The plugin ships one hook, which runs `scripts/loop_gate.py`. Five of its rules exist only because of the loop
   (tests locked once committed, no loop files in the production repo, no code without a spec, verified before merge,
   no secret-named files). They are checked on `loop/` branches and need no Chock. The gate also refuses git and `gh`
-  commands such as a push to the default branch and an agent's approval of a pull request (`gate-layers.md`). Every other rule that must hold every time belongs
+  commands such as a push to the default branch and an agent's approval of a pull request ([`gate-layers.md`](gate-layers.md)). Every other rule that must hold every time belongs
   in a Chock policy, where it is compiled for every agent and replayed against evals.
 
 ## What an agent may and may not do with Chock

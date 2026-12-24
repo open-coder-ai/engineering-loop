@@ -1,6 +1,6 @@
 ---
 name: explorer-agent
-description: Describes how the parts of the codebase touched by a spec work today. Mechanical, read-only. Used by the engineering-loop plan stage.
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

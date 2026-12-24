@@ -149,7 +149,8 @@ class StatusIsTrue(Base):
 
     def test_the_setup_skill_gives_the_exits_the_scripts_give_in_folder_mode(self):
         code, out, err = run_script("loop_paths.py", "show", cwd=self.project, env=self.env)
-        text = skill("setup")
+        with open(os.path.join(SKILLS, "setup", "references", "folder-mode-setup.md"), encoding="utf-8") as handle:
+            text = re.sub(r"\s+", " ", handle.read())
         self.assertNotIn("each stop with exit 2", text)
         self.assertIn("exit 0, \"not applicable in folder mode\"", text)
 
@@ -223,7 +224,9 @@ class RemotesAtOnce(Project):
     def test_the_intake_skill_runs_it_first(self):
         text = skill("idea-to-pr")
         self.assertIn("preflight.py\" remotes", text)
-        self.assertLess(text.index("preflight.py\" remotes"), text.index("preflight.py\" repo"))
+        self.assertLess(text.index("preflight.py\" remotes"), text.index("1. **The idea.**"))
+        with open(os.path.join(SKILLS, "idea-to-pr", "references", "repository-features.md"), encoding="utf-8") as handle:
+            self.assertIn("preflight.py repo", handle.read())
 
 
 class CheckAndDraftSayIt(Folder):

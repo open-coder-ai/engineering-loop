@@ -5,7 +5,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-BUILD = os.path.join(SKILLS, "build", "SKILL.md")
+BUILD = os.path.join(SKILLS, "build", "references", "fix-round.md")
 REVIEWER = os.path.join(SKILLS, "build", "agents", "reviewer-agent.md")
 FORMAT = os.path.join(SKILLS, "rules", "findings-format.md")
 
@@ -31,7 +31,7 @@ def read(path):
 
 def step7(text):
     """Return step 7 of the build skill."""
-    return text.split("7. **Fix rounds**", 1)[1].split(" 8. Run `git status`", 1)[0]
+    return text.split("7. **Fix rounds**", 1)[1].split(" ## When a task keeps failing", 1)[0]
 
 
 class BypassRereview(unittest.TestCase):

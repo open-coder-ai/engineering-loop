@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unittest
 import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+from helpers import skill_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -17,6 +18,7 @@ HELPERS = {
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "gate_last_net.py",  # the hook's time: imported by loop_gate_hook.py, never run on its own
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
@@ -94,6 +96,7 @@ HELPERS = {
     "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
     "interpreter.py",  # F-EL-PY: the interpreter name for messages; imported by preflight, no CLI
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
+    "gate_once.py",  # a library of the gate
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
@@ -166,14 +169,17 @@ HELPERS = {
     "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
-    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "verify_sweep.py",
+    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_values.py", "gate_values_line.py", "gate_values_run.py",
+"gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py", "dry_run_agent.py", "dry_run_repeat.py",
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_braces.py", "gate_pr_text.py", "run_log_reply.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_trust_positional.py", "gate_names.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_braces.py", "gate_pr_text.py", "run_log_reply.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
+    "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI
+    "gate_awk_regex.py",  # where an awk regular expression ends: a library of the gate, no CLI
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
@@ -223,10 +229,16 @@ def relative(path):
 
 
 def instruction_files():
-    """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
-    files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
-    return sorted(set(files))
+    """Return every Markdown file under skills/: any of them may tell an agent what to run or start."""
+    return sorted(glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
+
+
+def stage_text(stage):
+    """Return the text of a skill's SKILL.md and every file under its folder but the agent files."""
+    paths = sorted(glob.glob(os.path.join(SKILLS, stage, "**", "*.md"), recursive=True),
+                   key=lambda path: (os.path.basename(path) != "SKILL.md", path))
+    agents = os.path.join(SKILLS, stage, "agents") + os.sep
+    return "\n".join(read(path) for path in paths if not path.startswith(agents))
 
 
 def shipped_scripts():
@@ -412,7 +424,7 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_no_shipped_text_tells_a_session_to_run_a_denied_git_c_form(self):
         denied = re.compile(r"git\s+-C\s+\S+(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+(?:status|diff|ls-tree)\b")
-        explained = (("SKILL.md", "denies `git -C [folder] status` and `git -C [folder] diff`"),)
+        explained = (("project-case.md", "denies `git -C [folder] status` and `git -C [folder] diff`"),)
         found = []
         for folder, _, names in os.walk(PLUGIN):
             for name in names:
@@ -428,9 +440,9 @@ class ScriptInvocations(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_the_dry_run_skill_gives_the_judge_the_loop_git_forms(self):
-        with open(os.path.join(SKILLS, "dry-run", "SKILL.md"), encoding="utf-8") as handle:
+        with open(os.path.join(SKILLS, "dry-run", "references", "project-case.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("loop_git.py\" status [folder]", text)
+        self.assertIn("loop_git.py status [folder]", text)
         self.assertIn("diff-stat [folder] [base] [head]", text)
 
     def test_every_runnable_script_answers_help(self):
@@ -453,11 +465,11 @@ class ScriptInvocations(unittest.TestCase):
     def test_every_skill_that_tells_the_orchestrator_to_record_a_run_log_kind_names_run_log_md(self):
         records = re.compile(r"collect_run_summary\.py\"? record|--wrong-report|`fix-round`|\brecord\w*\b[^.]{0,60}\brefusal")
         for path in sorted(glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))):
-            if os.path.basename(os.path.dirname(path)) == "rules":
+            stage = os.path.basename(os.path.dirname(path))
+            if stage == "rules":
                 continue
-            text = read(path)
-            if records.search(text):
-                self.assertIn("run-log.md", text, relative(path))
+            if records.search(stage_text(stage)):
+                self.assertIn("run-log.md", read(path), relative(path))
 
 
 class FindingsFiles(unittest.TestCase):
@@ -496,7 +508,8 @@ class FindingsFiles(unittest.TestCase):
         self.assertIn("Write it with the Write tool to a file of its own in `.run`", build)
         self.assertIn("never retyped", build)
         self.assertIn("the count, not the wording", build)
-        self.assertIn("after a `## Verdicts` line", build)
+        self.assertIn("after a `## Verdicts` line",
+                      " ".join(read(os.path.join(SKILLS, "build", "references", "branch-review.md")).split()))
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
         shared = " ".join(read(os.path.join(SKILLS, "rules", "findings-format.md")).split())
@@ -521,26 +534,31 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def text(self, stage):
         """Return a skill's text with its whitespace collapsed."""
-        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+        return " ".join(skill_text(stage).split())
+
+    def reference(self, name):
+        """Return a rules reference's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, "rules", "references", name)).split())
 
     def test_the_specs_repo_is_staged_by_file_never_as_a_project_or_everything(self):
-        rules = self.text("rules")
+        rules = self.reference("specs-repo.md")
         self.assertIn("add -- [spec-folder]/spec.md [spec-folder]/plan.md", rules)
         self.assertIn("Never `add [project]` or `add -A`, and never stage `.run/`", rules)
         self.assertNotIn("add [project]`,", rules)
 
     def test_working_files_are_never_committed_and_are_deleted_at_the_end(self):
         for stage in os.listdir(SKILLS):
-            text = self.text(stage)
+            text = " ".join(stage_text(stage).split())
             self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
-        self.assertIn("except the kept log, are deleted", self.text("rules"))
-        self.assertIn("Git-ignore it in the specs", self.text("rules"))
-        self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
+        self.assertIn("except the kept log, are deleted", self.reference("loop-rules.md"))
+        self.assertIn("Git-ignore it in the specs", self.reference("specs-repo.md"))
+        self.assertIn("Resuming a run on another machine is not supported", self.reference("specs-repo.md"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` with `python", self.text("ship"))
+        end_of_run = " ".join(read(os.path.join(SKILLS, "ship", "references", "end-of-run.md")).split())
+        self.assertIn("delete `.run/` with `python", end_of_run)
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
-        rules = self.text("rules")
+        rules = self.reference("agent-runs.md")
         self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget, a call with no `model`, or an unreadable run log refuses it: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
@@ -552,11 +570,12 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("(a RUN-LOG line, `stage=verify", " ".join(verify.split()))
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
-        rules = " ".join(self.text("rules").split())
+        rules = self.text("rules")  # the skill and the references it names, loop-rules.md among them, each once
+        self.assertIn(self.reference("loop-rules.md")[:80], rules)
         self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
         self.assertEqual(rules.count("A changed locked test needs a person at merge only where "
                                      "`verify_record.py ci --merge` runs"), 1)
-        build = " ".join(self.text("build").split())
+        build = " ".join(read(os.path.join(SKILLS, "build", "references", "tests-first.md")).split())
         self.assertIn("when a changed locked test needs a person at merge is in the rules, rule 1", build)
         for text in (rules, build, self.text("ship")):
             self.assertNotIn("always needs a person at merge", text)
@@ -580,7 +599,8 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
 
     def setUp(self):
         """Read the skills, the agent files and the manifest."""
-        self.skills = {relative(path): read(path) for path in glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))}
+        self.skills = {relative(path): read(path) for path in instruction_files()
+                       if os.path.basename(os.path.dirname(path)) != "agents"}
         self.instructions = {relative(path): read(path) for path in instruction_files()}
         manifest = json.loads(read(os.path.join(PLUGIN, ".claude-plugin", "plugin.json")))
         self.listed = {os.path.basename(path)[: -len(".md")] for path in manifest["agents"]}
@@ -621,7 +641,8 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
         self.assertEqual({name: path for name, path in named.items() if name not in packs}, {})
         lists = 0
         for path, text in sorted(self.instructions.items()):
-            for listed in re.findall(r"\b[a-z]+(?:, [a-z]+){3,}\b", " ".join(text.replace("*", "").split())):
+            flat = re.sub(r", (a pack in checks/, )?or none\b", "", " ".join(text.replace("*", "").split()))  # not areas
+            for listed in re.findall(r"\b[a-z]+(?:, [a-z]+){3,}\b", flat):
                 areas = listed.split(", ")
                 if len(packs & set(areas)) >= 3:
                     lists += 1
@@ -687,10 +708,10 @@ class StepOneFixes(unittest.TestCase):
 
     def text(self, stage):
         """Return a stage's SKILL.md with its whitespace collapsed."""
-        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+        return " ".join(skill_text(stage).split())
 
     def test_setup_tests_github_with_an_api_call_and_never_with_auth_status(self):
-        text = self.text("setup")
+        text = " ".join(read(os.path.join(SKILLS, "setup", "references", "current-repo.md")).split())
         self.assertIn("gh api \"repos/[owner]/[repo]\" --jq .full_name", text)
         self.assertIn("never `gh auth status`", text)
         self.assertEqual(text.count("gh auth status"), 1)
@@ -703,7 +724,7 @@ class StepOneFixes(unittest.TestCase):
 
     def test_build_and_verify_record_the_model_of_every_agent_and_the_small_path_too(self):
         build = self.text("build")
-        rules = self.text("rules")
+        rules = " ".join(read(os.path.join(SKILLS, "rules", "references", "agent-runs.md")).split())
         by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
         self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
         self.assertIn("the small path and quick work included", rules)
@@ -752,7 +773,7 @@ class StepOneFixes(unittest.TestCase):
         self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", ship)
         self.assertIn("never in one foreground call", ship)
         self.assertNotIn("timeout 1800", ship)  # no 30-minute foreground command: the tool's own ceiling is shorter
-        self.assertIn("abort", ship)
+        self.assertIn("abort", " ".join(read(os.path.join(SKILLS, "ship", "references", "base-moved.md")).split()))
         modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
         self.assertIn("Base branch:", modes)
         self.assertIn("project branch, `project-mode.md`", verify)
@@ -765,8 +786,7 @@ class ApproverText(unittest.TestCase):
     """What the skills and READMEs say about who approves a lock correction."""
 
     def test_nothing_tells_anyone_to_approve_as_the_test_author(self):
-        paths = glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + [
-            os.path.join(PLUGIN, "README.md"), os.path.join(ROOT, "README.md")]
+        paths = instruction_files() + [os.path.join(PLUGIN, "README.md"), os.path.join(ROOT, "README.md")]
         for path in paths:
             text = " ".join(read(path).split())
             for sentence in re.split(r"(?<=[.;])\s", text):
@@ -796,7 +816,7 @@ class SpecScope(unittest.TestCase):
         shared = self.flat("rules", "findings-format.md")
         self.assertIn("cannot be met as written, on this platform or at all, is `blocking:`. Never mark it `non-blocking:`", shared)
         self.assertIn("it goes back to the spec, not to a fix round", shared)
-        build = self.flat("build", "SKILL.md")
+        build = self.flat("build", "references", "fix-round.md")
         self.assertIn("cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP (below)", build)
         self.assertIn("never send it to the implementer", build)
 
@@ -809,14 +829,14 @@ class SpecGap(unittest.TestCase):
         return " ".join(read(os.path.join(SKILLS, *parts)).split())
 
     def test_build_routes_it_through_a_spec_gap_with_a_record_and_one_respec(self):
-        text = self.flat("build", "SKILL.md")
+        text = self.flat("build", "references", "fix-round.md")
         self.assertIn("## A SPEC GAP", text)
         self.assertIn("record [spec-folder] spec-gap --task T[nn] --why", text)
         self.assertIn("run spec step 6 once for that requirement", text)
         self.assertIn("do not re-spec: end the item `parked`", text)
 
     def test_the_bound_and_the_log_kind_and_the_item_rule_are_stated_once_where_they_live(self):
-        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "SKILL.md"))
+        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "references", "fix-rounds.md"))
         self.assertIn("`spec-gap` for a SPEC GAP", self.flat("rules", "run-log.md"))
         text = self.flat("rules", "project-mode.md")
         self.assertIn("Never re-spec unattended", text)
@@ -859,7 +879,7 @@ class SaveFromFileText(unittest.TestCase):
         self.assertNotIn("the reply as a whole on stdin", rule)
 
     def test_verify_step_5a_saves_the_evidence_through_a_written_file(self):
-        text = " ".join(read(os.path.join(SKILLS, "verify", "SKILL.md")).split())
+        text = " ".join(skill_text("verify").split())
         step = text[text.index("5a. **Diff evidence.**"):text.index("With `0 items listed`")]
         self.assertIn("with the Write tool", step)
         self.assertIn("save-evidence [spec-folder] --file", step)

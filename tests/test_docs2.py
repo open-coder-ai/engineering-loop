@@ -89,7 +89,7 @@ class StopsThatWait(unittest.TestCase):
             self.assertIn(stop, shown)
 
     def test_each_named_stop_is_one_the_lead_skill_and_the_code_hold(self):
-        lead = read("plugins/engineering-loop/skills/project-lead/SKILL.md")
+        lead = read("plugins/engineering-loop/skills/project-lead/references/stops.md")
         for stop in ("budget, a stop request, a red branch after a repair", "Stop after"):
             self.assertIn(stop, lead)
         run = read("plugins/engineering-loop/scripts/project_run.py")
@@ -197,7 +197,8 @@ class GhStatusAndDoctor(unittest.TestCase):
     def test_the_setup_skill_tells_the_session_to_say_so(self):
         text = read("plugins/engineering-loop/skills/setup/SKILL.md")
         self.assertIn("gh's own sign-in report and `doctor` disagree", text)
-        self.assertEqual(text.count("gh auth status"), 1)
+        self.assertEqual(text.count("gh auth status"), 0)
+        self.assertEqual(read("plugins/engineering-loop/skills/setup/references/current-repo.md").count("gh auth status"), 1)
 
 
 class DoctorFixPromptHasOneMeaning(unittest.TestCase):

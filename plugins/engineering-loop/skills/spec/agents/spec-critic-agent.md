@@ -1,6 +1,6 @@
 ---
 name: spec-critic-agent
-description: Checks a draft spec.md for testability, hidden design, gaps and ambiguity, reading it cold. Used by the engineering-loop spec stage.
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

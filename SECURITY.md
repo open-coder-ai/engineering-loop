@@ -40,7 +40,7 @@ with your credentials. A vulnerability here can reach every project the loop is 
 ### Out of scope
 
 - A bypass already listed under "Limits" in
-  [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md) or below: it is a known limit of a guard
+  [`docs/gate-layers.md`](docs/gate-layers.md) or below: it is a known limit of a guard
   against mistakes, not a vulnerability.
 - Claude Code and the other agents themselves, their permission prompts and sandboxes; report those to their
   vendors.
@@ -69,7 +69,7 @@ tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path
 matched. A way to evade the gate on purpose is recorded as a limit, not closed shape by shape. A narrow strict allow
 list, or an OS sandbox, is the path to a stronger guarantee; that is a design change. Each class of evasion still open,
 with the layers that hold against it, is listed once under "Limits" in
-[`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
+[`docs/gate-layers.md`](docs/gate-layers.md).
 
 **What an item session inherits.** The driver launches each item session with an allowlisted environment, not its own:
 the names in `session_env.json` next to `project_run.py` (each with its reason), plus the ones preflight's
@@ -78,7 +78,7 @@ session. `ENGINEERING_LOOP_HOME` does (a path: the session must see the driver's
 names are on the list, because the session must log in, so the session sees them: for `claude` its API-key, token,
 Bedrock and Vertex names. The lists for the other agents are unmeasured; an agent with no entry, or an
 `--agent-command`, gets one note naming the preflight line. Files are not covered: the session runs as the person and
-can read their credential files. See `gate-layers.md`.
+can read their credential files. See `docs/gate-layers.md`.
 Whether the loop's own files are writable by the identity preflight runs as is reported, not enforced, by the
 `state` and `separation:` lines of `preflight.py check`; they say nothing about an item session's identity. The `state probe from session launch` lines measure from a small probe child started as a session is, not from the session.
 
@@ -109,13 +109,13 @@ started so that no agent is among its parents (a process the agent detaches, whi
 with the markers cleared: `tmux new-session -d`, `screen -dm`, `setsid`, `nohup`, `systemd-run`), or an agent that
 builds a fake process environment (root bind-mounting over `/proc`, `unshare -pf --mount-proc`) or loads code into the
 step's own Python (`PYTHONPATH` with a `sitecustomize` module, `PYTHONSTARTUP`, `LD_PRELOAD`) defeats it; a grant the
-person denied stays on disk until it expires or the session asks for its next step. The limit is listed once in `gate-layers.md`.
+person denied stays on disk until it expires or the session asks for its next step. The limit is listed once in `docs/gate-layers.md`.
 
 ![Where the loop's guardrails connect, and what each one protects. An agent's calls, the lead's in your session or an item's in its own fresh session (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry), pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a project branch moved by an agent's call, a push to the default branch, a force push or delete, a pull request for a project item, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The run step, project_step.py run, checks, launches and merges one item, and sets the item session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The run step itself checks the approval hash, the tests lock, a hash record of the status files (a change between steps stops the project), a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. Your steps are four: you approve at the permission prompt, lift a tests-lock park at the prompt, Allow a new project's first push at the prompt, and open and merge the final pull request; you also accept a status change and see fixture markers. Each run step check protects one thing: the approved plan, the tests, the loop's records, the project branch (verified items only, moved by the run step only), secrets and the supply chain, the default branch, and a line on each protected card says that the gate guards it. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.svg)
 
 The gate (`loop_gate.py`) is a guard against mistakes, not a security boundary. Its limits are properties of the
 design and are written down in
-[`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md),
+[`docs/gate-layers.md`](docs/gate-layers.md),
 which is the list to read before you decide a refusal that did not happen is a vulnerability. In short:
 
 - **It reads a command's text before the command runs.** A program or subcommand built at run time, a script it
@@ -124,7 +124,7 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **It refuses unread what runs a command it does not see.** In a known production repo or a dry-run sandbox (every
   branch), and in every folder of an item session, a command is refused whole, whatever the program, when it has an
   unquoted `<(...)` or `>(...)`, or a `$(...)` or backtick (unquoted, in double quotes, or in a heredoc whose
-  delimiter is not quoted) that is not one command or pipeline of the plain readers `gate-layers.md` lists (`cat`,
+  delimiter is not quoted) that is not one command or pipeline of the plain readers `docs/gate-layers.md` lists (`cat`,
   `pwd`, `git rev-parse`, `git log` and the like, no redirect, no nesting). A reader whose value the gate computes
   (`pwd`, `nproc`, `git branch --show-current`, `git rev-parse --show-toplevel` and the others listed) is written in
   and the command judged as written; any other reader's output may land only as a whole `echo` or `printf` argument
@@ -334,7 +334,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   the results seal the loop wrote into the stamp line (an edited, added or deleted row is a finding, #391), and no
   test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes, except on a
   quick run: its seal is kept in the loop's home, and where the hook sees the Agent calls only the verifier's return
-  seals, once for each `verify` (`gate-layers.md`, "The quick run's results seal", names what it cannot see). The
+  seals, once for each `verify` (`docs/gate-layers.md`, "The quick run's results seal", names what it cannot see). The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
   (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
   project's record unless an adopter adds the example workflow; an adopter must add it and protect
@@ -363,7 +363,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   `script -c`, `flock -c`, `watch`) and `parallel ::: '...'` are read as whole shell commands; a push the command's own settings send to another
   address (`-c remote.origin.url`, `url.*.insteadOf`, an earlier `git config` or `git remote set-url`) and
   `git send-pack` are refused in a known production repo; see
-  `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
+  `docs/gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
   the default branch is the backstop, and preflight check 4 reports what GitHub enforces there.
 - **The GitHub rules that backstop it are yours to set.** [`docs/installation.md`](docs/installation.md#repository-rulesets-for-the-default-and-project-branches) gives the rulesets as `gh api` JSON, each setting tagged with its basis.
 - **It is checked against what bash and git actually do.** `tests/gate_differential/` runs about 5,000 commands

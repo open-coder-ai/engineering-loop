@@ -28,6 +28,7 @@ import loop_paths
 import person_step_lock
 from person_step_lead import LEADING, lead_words  # noqa: F401
 from person_step_lock import LOCK_NAME, LOCK_STALE, LOCK_TRIES, LOCK_WAIT, GrantError, stale, take_over  # noqa: F401
+from person_step_lock import Held, waiting
 from person_step_script import (  # noqa: F401
     LIVE,
     PYTHON,
@@ -37,7 +38,7 @@ from person_step_script import (  # noqa: F401
     script_call,
     script_word,
 )
-from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
+from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, refusal, signal_phrase, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config",),
@@ -110,10 +111,10 @@ def write_file(path, record, prefix):
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(record, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        os.replace(temporary, path)
+        waiting(os.replace, temporary, path)
     except BaseException:
         try:
-            os.remove(temporary)
+            waiting(os.remove, temporary)
         except OSError:
             pass
         raise
@@ -121,21 +122,26 @@ def write_file(path, record, prefix):
 
 def drop_session_grants(session_id, keep):
     """Delete the unused per-line grants of one session except the file `keep`: a session is stopped at one prompt, so
-    an earlier one is a grant the person denied or never answered."""
+    an earlier one is a grant the person denied or never answered. One that stays held raises Held, so no second grant
+    is written beside it."""
     try:
-        names = os.listdir(line_dir())
+        names = waiting(os.listdir, line_dir())
+    except Held:
+        raise
     except OSError:
         return
     for name in names:
         path = os.path.join(line_dir(), name)
         if not name.endswith(".json") or name.endswith(".used.json") or path == keep:
             continue
-        record = read_grant(path)[1]
-        if record is not None and record.get("session_id") == session_id:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        try:
+            record = load_grant(path)[1]
+            if record is not None and record.get("session_id") == session_id:
+                waiting(os.remove, path)
+        except Held:
+            raise
+        except (OSError, ValueError):
+            pass
 
 
 def grants_locked():
@@ -167,15 +173,34 @@ def write_grant(script, words, folder, command, tool_use_id, session_id, line=No
     return record
 
 
+def read_bytes(path):
+    """Return the first 64 KiB of a file, all a grant can be."""
+    with open(path, "rb") as handle:
+        return handle.read(1 << 16)
+
+
+def load_grant(path):
+    """Return (the grant file's bytes, its record), (None, None) when it is no record; OSError or ValueError when it
+    cannot be read."""
+    raw = waiting(read_bytes, path)
+    record = json.loads(raw)
+    return (raw, record) if isinstance(record, dict) else (None, None)
+
+
 def read_grant(path):
     """Return (the grant file's bytes, its record) or (None, None) when it is missing or not a grant."""
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read(1 << 16)
-        record = json.loads(raw)
+        return load_grant(path)
     except (OSError, ValueError):
         return None, None
-    return (raw, record) if isinstance(record, dict) else (None, None)
+
+
+def expired(granted, now):
+    """Say why a grant given at `granted` is too old (or dated ahead) to use, else None."""
+    age = (now or time.time()) - granted if isinstance(granted, (int, float)) else None
+    if age is None or not -5 <= age <= GRANT_SECONDS:
+        return f"the waiting grant is not from the last {GRANT_SECONDS // 60} minutes"
+    return None
 
 
 def use_grant(script, words, folder=None, now=None, environ=None):
@@ -191,36 +216,27 @@ def use_grant(script, words, folder=None, now=None, environ=None):
     digest = line_digest(script, words, folder or os.getcwd())
     line = LINE_GRANTS
     path = line_path(digest) if line else grant_path()
-    raw, record = read_grant(path)
+    try:
+        raw, record = load_grant(path)
+    except Held as error:
+        return f"the waiting grant could not be read ({error})"
+    except (OSError, ValueError):
+        record = None
     if record is None:
         return "no grant from the app's permission prompt is waiting"
     if record.get("line_sha256") != digest:
         return "the waiting grant is for another command line"
-    granted = record.get("granted_at")
-    age = (now or time.time()) - granted if isinstance(granted, (int, float)) else None
-    if age is None or not -5 <= age <= GRANT_SECONDS:
-        return f"the waiting grant is not from the last {GRANT_SECONDS // 60} minutes"
+    too_old = expired(record.get("granted_at"), now)
+    if too_old:
+        return too_old
     asked, mine = record.get("session_id"), (os.environ if environ is None else environ).get(SESSION_ENV)
     if line and (not asked or not mine) or asked and mine and asked != mine:
         return "the waiting grant was asked for by another session, or this shell's session is not known"
     used = line_path(digest, used=True) if line else grant_path(USED_NAME)
     try:
-        os.replace(path, used)
-        with open(used, "rb") as handle:
-            if handle.read(1 << 16) != raw:
-                return "the grant changed while it was read"
+        waiting(os.replace, path, used)
+        if waiting(read_bytes, used) != raw:
+            return "the grant changed while it was read"
     except OSError as error:
         return f"the grant could not be marked used ({error})"
-    return None
-
-
-def signal_phrase(signal):
-    """Return how a refusal says what showed an agent's shell: a marker is set, or a phrase (process_ancestry)."""
-    return signal if " " in signal.strip() else f"{signal} is set"
-
-
-def refusal(word, signal, why):
-    """Return the refusal a step prints in an agent's shell without a usable grant."""
-    return (f"{word} is for a person's own terminal, or the app's permission prompt; this shell is an agent's "
-            f"({signal_phrase(signal)}) and {why}. Run the step with the agent's Bash tool and choose Allow at the "
-            "prompt, or run it yourself in your own terminal")
+    return expired(record.get("granted_at"), now)  # the waits above give a grant no longer life

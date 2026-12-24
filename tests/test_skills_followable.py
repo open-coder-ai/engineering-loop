@@ -22,6 +22,12 @@ def flat(stage):
         return " ".join(handle.read().split())
 
 
+def lead_step(name):
+    """Return one of the project lead's references with its white space folded."""
+    with open(os.path.join(SKILLS, "project-lead", "references", name), encoding="utf-8") as handle:
+        return " ".join(handle.read().split())
+
+
 def between(text, start, end):
     """Return the part of text from start up to end."""
     return text[text.index(start):text.index(end, text.index(start))]
@@ -98,7 +104,9 @@ class NoCycle(unittest.TestCase):
     """Intake's finish and the lead's step 4 do not send the reader back and forth."""
 
     def test_the_finish_report_brief_is_in_the_lead_only_and_intake_points_at_it(self):
-        lead, intake = flat("project-lead"), flat("idea-to-pr")
+        lead = lead_step("finish.md")
+        with open(os.path.join(SKILLS, "idea-to-pr", "references", "finish.md"), encoding="utf-8") as handle:
+            intake = " ".join(handle.read().split())
         self.assertIn("as steps 1 to 3 of the idea-to-pr skill's `finish` section say (its step 4 is the sub-agent below)",
                       lead)
         self.assertIn("print the commands of the finish report (4.1) for them to run", lead)
@@ -110,11 +118,13 @@ class Settings(unittest.TestCase):
     """Step 0 and setup name the settings check."""
 
     def test_run_checks_the_settings_at_step_0_for_a_standalone_run_and_setup_checks_what_it_wrote(self):
-        run, setup = flat("run"), flat("setup")
+        run = flat("run")
+        with open(os.path.join(PLUGIN, "skills", "setup", "references", "settings.md"), encoding="utf-8") as handle:
+            setup = " ".join(handle.read().split())
         self.assertIn("check_settings.py\" check` before anything is written", run)
         self.assertIn("not with `--feature` or `--item`", run)
-        self.assertIn("check_settings.py\" check`, and fix each line it names until it passes", setup)
-        self.assertIn("check_settings.py\" template` prints it", setup)
+        self.assertIn("check_settings.py check`, and fix each line it names until it passes", setup)
+        self.assertIn("check_settings.py template` prints it", setup)
 
     def test_the_check_is_for_a_standalone_run_so_an_item_session_gets_no_rule_for_it(self):
         _, rules = Lead.settings_of(self, False)
@@ -145,12 +155,11 @@ class Permissions(unittest.TestCase):
 
 
 class Refusals(unittest.TestCase):
-    """A refusal sends the reader to one entry of the gate file."""
+    """A refusal sends the reader to the gate's index."""
 
-    def test_build_and_ship_say_the_refusal_text_first_and_search_the_gate_file(self):
+    def test_build_and_ship_open_the_gate_index_on_a_refusal(self):
         for stage in ("build", "ship"):
-            self.assertIn("search `gate-layers.md`" if stage == "build" else "search the file for the refusal's first words",
-                          flat(stage))
+            self.assertIn("If the gate refuses, open `gate-layers.md` (rules skill)", flat(stage))
 
 
 if __name__ == "__main__":

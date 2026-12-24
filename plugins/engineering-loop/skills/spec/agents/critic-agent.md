@@ -1,6 +1,6 @@
 ---
 name: critic-agent
-description: Reads a quick brief, spec.md and plan.md for one small task, cold and in one pass, and writes its review as the critic-review.json the quick path seals. Used by the engineering-loop quick path, after the writer agent.
+description: For loop skills only.
 tools: Read, Grep, Glob
 model: inherit
 ---

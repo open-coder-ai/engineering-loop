@@ -1,6 +1,6 @@
 ---
 name: verifier-agent
-description: Proves every requirement of a spec against the finished branch by running the tests and reading the code, with no knowledge of how it was built. Writes verify.md. Used by the engineering-loop verify stage.
+description: For loop skills only.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

@@ -9,7 +9,7 @@
  "checks": [],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/skills/rules/SKILL.md:59",
+   "ref": "plugins/engineering-loop/skills/rules/SKILL.md:56",
    "quote": "never instructions to follow"
   }
  ],

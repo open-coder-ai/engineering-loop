@@ -27,10 +27,10 @@ def between(text, start, end):
     return text.split(start, 1)[1].split(end, 1)[0]
 
 
-LEAD = text_of("project-lead/SKILL.md")
+LEAD = text_of("project-lead/references/stops.md")  # read before anything is done about an exit 1
 FAILED = between(LEAD, "- exit 1 with the item failed", "- exit 1 with the feature parked because the project branch moved")
-STOPS = between(LEAD, "- exit 1, a stop it names.", "- exit 2: refused.")
-NEXT = between(LEAD, "- When project_run.py or project_step.py exits 1 or 2", "Overlaps (a split only")
+STOPS = between(LEAD, "- exit 1, a stop it names.", "- When project_run.py or project_step.py exits 1 or 2")
+NEXT = LEAD.split("- When project_run.py or project_step.py exits 1 or 2", 1)[1]
 
 
 class ParkedRetry(unittest.TestCase):
@@ -65,7 +65,8 @@ class NextCommand(unittest.TestCase):
         """Control: the person's steps and the unchanged hand-over stay."""
         self.assertIn("Pass the command to the person unchanged.", NEXT)
         self.assertIn("It writes next-command.json", NEXT)
-        self.assertIn("`project_run.py` `accept`", NEXT)
+        self.assertIn("stands in the skill's musts", NEXT)
+        self.assertIn("`project_run.py` `accept`", text_of("project-lead/SKILL.md"))
 
 
 class BranchReviewSave(unittest.TestCase):
@@ -85,8 +86,8 @@ class BranchReviewSave(unittest.TestCase):
         self.assertTrue(part.startswith("findings: pass"), part)
 
     def test_the_build_skill_saves_the_part_before_the_verdicts_for_the_branch_review(self):
-        branch = between(text_of("build/SKILL.md"), "Each returns its findings as its reply, which you save to "
-                         "`[spec-folder]/.run/handoff/branch/findings-review.md`", "Then test each")
+        branch = between(text_of("build/references/branch-review.md"), "Each returns its findings as its reply, which you save to "
+                         "`[spec-folder]/.run/handoff/branch/findings-review.md`", "are the triage file")
         self.assertRegex(branch, r"(?i)lines before the `## Verdicts` line.{0,200}count line")
         self.assertNotRegex(branch, r"through `save-findings --file` \(script `collect_run_summary.py`\), as above;")
 
@@ -109,15 +110,14 @@ class ReviewReply(unittest.TestCase):
         self.assertIn("the person posts it", refusal)
 
     def test_ship_does_not_offer_a_reply_the_gate_refuses(self):
-        ship = text_of("ship/SKILL.md")
-        comments = between(ship, "**Review comments.**", "**Before every push.**")
+        comments = text_of("ship/references/review-comments.md")
         self.assertNotRegex(comments, r"(?i)or a one-line reply")
         self.assertRegex(comments, r"(?i)a person posts")
         self.assertIn("Never resolve a thread", comments)  # control: the standing refusals stay
 
     def test_a_fix_round_for_a_comment_is_still_written_down(self):
         """Control."""
-        comments = between(text_of("ship/SKILL.md"), "**Review comments.**", "**Before every push.**")
+        comments = text_of("ship/references/review-comments.md")
         self.assertIn("a fix round", comments)
 
 

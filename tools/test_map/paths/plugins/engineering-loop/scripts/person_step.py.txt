@@ -15,6 +15,7 @@ test_gate_trial_refusals
 test_intake_fix
 test_onboard_fix
 test_person_step
+test_person_step_held
 test_project_amend_cancel_layout2
 test_project_amend_layout2
 test_project_lead
@@ -29,6 +30,7 @@ test_quick_run
 test_quick_start
 test_run_trace
 test_skill_commands
+test_skill_layout
 test_skills_es8
 test_skills_text_2
 test_specs_remote

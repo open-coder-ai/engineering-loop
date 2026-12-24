@@ -16,7 +16,9 @@ test_gate_positional_writes
 test_gate_review_round2
 test_gate_run3
 test_gate_script_words
+test_gate_speed
 test_gate_trial_refusals
+test_gate_values
 test_gate_windows_forms
 test_safe_git_honest
 test_skill_commands

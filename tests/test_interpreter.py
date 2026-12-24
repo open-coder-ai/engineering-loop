@@ -64,10 +64,18 @@ class Resolution(unittest.TestCase):
             self.assertIn(word, section)
 
     def test_every_skill_that_runs_python_loads_the_rules_that_name_the_interpreter(self):
-        for path in glob.glob(os.path.join(PLUGIN, "skills", "*", "SKILL.md")):
+        runs = re.compile(r"`python[3]? (\"\$\{CLAUDE_(SKILL_DIR|PLUGIN_ROOT)|\[plugin scripts path\])")
+        skills = os.path.join(PLUGIN, "skills")
+        for path in glob.glob(os.path.join(skills, "*", "SKILL.md")):
+            if os.path.basename(os.path.dirname(path)) == "rules":
+                continue
+            texts = []
+            for name in glob.glob(os.path.join(os.path.dirname(path), "**", "*.md"), recursive=True):
+                with open(name, encoding="utf-8") as handle:
+                    texts.append(handle.read())
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
-            if re.search(r"`python[3]? \"\$\{CLAUDE_(SKILL_DIR|PLUGIN_ROOT)", text) and "/rules/" not in path:
+            if runs.search("\n".join(texts)):
                 self.assertTrue("engineering-loop:rules" in text or "py -3" in text, path)
 
 

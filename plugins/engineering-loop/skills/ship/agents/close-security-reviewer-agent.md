@@ -1,6 +1,6 @@
 ---
 name: close-security-reviewer-agent
-description: Reviews the whole change, base to head, for security faults only, in its own session, at close, whatever the diff touches. Reports only. Used by the engineering-loop ship stage.
+description: For loop skills only.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

@@ -20,9 +20,17 @@ from helpers import person_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-IN_SCOPE = ("dry-run/SKILL.md", "run/SKILL.md", "project-lead/SKILL.md", "rules/SKILL.md", "rules/project-split.md",
-            "rules/project-mode.md", "rules/folder-mode.md")  # setup/SKILL.md keeps the Chock block typed, on purpose
+IN_SCOPE = tuple(sorted(  # setup/SKILL.md keeps the Chock block typed, on purpose
+    os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in
+    ("dry-run/**/*.md", "run/**/*.md", "project-lead/**/*.md", "rules/SKILL.md", "rules/project-split.md",
+     "rules/project-mode.md", "rules/folder-mode.md", "rules/references/*.md")
+    for path in glob.glob(os.path.join(SKILLS, pattern), recursive=True)))
 ALLOWED_TYPED = "setup/SKILL.md"  # the Chock repo block, typed on purpose (ES-8)
+# These two sentences, and no other: each is read after a refusal where the app's prompt cannot carry the step (it was
+# refused again, or the permission mode assures no prompt), so the person's terminal is what is left.
+NO_PROMPT_LEFT = {"rules/references/gate-person.md": (
+    "If it is refused again, ask the person to run it in their own terminal.",
+    'call to one": the person switches to default, acceptEdits, auto or plan mode, or runs it in their own terminal.')}
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
 AGENT = {"CLAUDECODE": "1", person_step.SESSION_ENV: "s-1"}
@@ -33,6 +41,11 @@ def text_of(name):
     """Return a skill file's text, line breaks folded to spaces."""
     with open(os.path.join(SKILLS, *name.split("/")), encoding="utf-8") as handle:
         return re.sub(r"\s+", " ", handle.read())
+
+
+def beyond_the_exception(name):
+    """Return the terminal sentences of a skill file that the exception for a refused prompt does not name."""
+    return [sentence for sentence in terminal_sentences(text_of(name)) if sentence not in NO_PROMPT_LEFT.get(name, ())]
 
 
 def terminal_sentences(text):
@@ -68,15 +81,19 @@ class TheScan(unittest.TestCase):
 
     def test_no_in_scope_skill_file_sends_a_person_to_a_terminal(self):
         for name in IN_SCOPE:
-            self.assertEqual(terminal_sentences(text_of(name)), [], name)
+            self.assertEqual(beyond_the_exception(name), [], name)
+
+    def test_each_sentence_of_the_exception_still_stands_and_nothing_else_passes_by_it(self):
+        for name, sentences in NO_PROMPT_LEFT.items():
+            self.assertEqual(tuple(terminal_sentences(text_of(name))), sentences, name)
 
     def test_no_skill_and_no_rules_file_sends_a_person_to_a_terminal_but_the_chock_block_of_setup(self):
-        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/") for pattern in ("*/SKILL.md", "rules/*.md")
-                       for path in glob.glob(os.path.join(SKILLS, pattern)))
+        names = sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/")
+                       for path in glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
         self.assertIn("rules/folder-mode.md", names)
         self.assertIn("setup/SKILL.md", names)
         for name in names:
-            found = terminal_sentences(text_of(name))
+            found = beyond_the_exception(name)
             if name == ALLOWED_TYPED:
                 self.assertTrue(found, "the one allowed block is gone: drop the exception")
             else:
@@ -104,7 +121,7 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
     """What the skills now tell the agent to run itself, and the snapshot command they print."""
 
     def test_dry_run_runs_the_driver_itself_after_the_person_says_go(self):
-        text = text_of("dry-run/SKILL.md")
+        text = text_of("dry-run/references/project-case.md")
         self.assertNotIn("do not run it yourself", text)
         self.assertNotIn("Then tell them to run `dry_run.py report`", text)
         self.assertIn("then, when the person says to go ahead, run the command yourself as a background command", text)
@@ -114,15 +131,16 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
         text = text_of("run/SKILL.md")
         self.assertNotRegex(text, r"a person runs `[^`]*preflight\.py")
         self.assertRegex(text, r"Project mode: run `[^`]*preflight\.py\" check \[project folder\]` yourself")
-        self.assertRegex(text_of("project-lead/SKILL.md"),
+        self.assertRegex(text_of("project-lead/references/start.md"),
                          r"`python \"[^`]*preflight\.py\" check \[specs repo\]/\[project\]/\[split\]`; report each `fail`")
 
     def test_every_stop_and_reopen_a_lead_meets_is_run_at_the_prompt(self):
         lead = text_of("project-lead/SKILL.md")
-        self.assertIn("until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop", lead)
+        self.assertIn("until they have allowed `python [plugin scripts path]/project_run.py resume --lift-stop",
+                      text_of("project-lead/references/stops.md"))
         self.assertIn("`onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.", lead)
-        self.assertIn("`project_step.py reopen`, run at the permission prompt", lead)
-        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/SKILL.md"))
+        self.assertIn("`project_step.py reopen`, run at the permission prompt", text_of("project-lead/references/finish.md"))
+        self.assertIn("allows the agent's call to `project_run.py unpark", text_of("rules/references/loop-rules.md"))
 
     def test_the_split_and_project_mode_files_name_no_terminal_step(self):
         split, mode = text_of("rules/project-split.md"), text_of("rules/project-mode.md")
@@ -139,9 +157,9 @@ class TheCommandsTheSkillsGive(unittest.TestCase):
 
     def test_the_snapshot_command_the_skill_prints_is_the_step_the_hook_reads(self):
         text = text_of("rules/folder-mode.md")
-        shown = re.search(r"Run `(python \"\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/folder_backend\.py\"[^`]*)`", text)
-        line = shown.group(1).replace("${CLAUDE_SKILL_DIR}", "/p/skills/rules").replace("[state folder]", "/s").replace(
-            "[project folder]", "/r")
+        shown = re.search(r"Run `(python \"\[plugin scripts path\]/folder_backend\.py\"[^`]*)`", text)
+        line = shown.group(1).replace("[plugin scripts path]", "/p/skills/rules/../../scripts").replace(
+            "[state folder]", "/s").replace("[project folder]", "/r")
         step = person_step.step_of(shlex.split(line))
         self.assertEqual(step[0], "folder_backend.py")
         self.assertEqual(step[1][0], "snapshot")

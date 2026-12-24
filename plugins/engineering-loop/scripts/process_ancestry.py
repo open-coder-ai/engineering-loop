@@ -25,6 +25,8 @@ AGENT_PROGRAMS = ("claude", "codex", "copilot", "cursor-agent", "droid", "gemini
 RUNTIMES = ("node", "nodejs", "bun", "deno", "python", "python3", "py", "pythonw")  # run an agent's script
 SUFFIXES = (".exe", ".js", ".mjs", ".cjs", ".py")
 MAX_HOPS = 64
+CIRCLE = ("the line of parent processes runs in a circle: the system gave a finished program's number to a new one; "
+          "run the step again")
 
 
 def program(word):
@@ -177,6 +179,8 @@ def walk(read, start, hides=None, why=None):
         if pid <= 0:
             return ended(pid)
         if pid in seen:
+            if why is not None:
+                why.append(CIRCLE)
             return "unreadable", pid
         seen.add(pid)
         try:
@@ -191,6 +195,8 @@ def walk(read, start, hides=None, why=None):
         agent = next((name for name in names if name in AGENT_PROGRAMS), None)
         if agent:
             return "agent", agent
+    if why is not None:
+        why.append(f"the line of parent processes is longer than {MAX_HOPS}")
     return "unreadable", pid
 
 

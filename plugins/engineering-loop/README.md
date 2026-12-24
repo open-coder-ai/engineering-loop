@@ -134,7 +134,7 @@ skills/
   run/      SKILL.md                      the outer loop: runs the stages in order
   rules/    SKILL.md  *.md  templates/  checks/ the core rules every stage loads, section files read on demand
             (models, check-packs, merge-policy, project-mode, guardrails, gate-layers, run-log, findings-format,
-            evidence), file
+            evidence; references/ gate-*.md, read after a refusal), file
             templates and check packs
   setup/    SKILL.md
   spec/     SKILL.md  agents/ spec-critic-agent.md
@@ -271,7 +271,7 @@ unmeasured; two such cases are unit-tested, no more. There are no language-speci
 Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
 on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the gate,
 when python runs it, still refuses on every branch a PowerShell call (unread), a push to the default branch and a
-push that forces or deletes; with no python, the hook refuses only on a loop branch (`skills/rules/gate-layers.md`).
+push that forces or deletes; with no python, the hook refuses only on a loop branch (`docs/gate-layers.md`).
 
 | Rule | Refused |
 | --- | --- |
@@ -496,7 +496,7 @@ With no Chock the loop still runs on its own rules. See `docs/chock-integration.
 
 ## What it keeps from the work loop
 - Maker and checker are never the same session; agents pass files, not conversation.
-- Tests first; the gate refuses the agent's change to the locked tests that it reads (limits: `gate-layers.md`).
+- Tests first; the gate refuses the agent's change to the locked tests that it reads (limits: `docs/gate-layers.md`).
 - The orchestrator agent never accepts a report: it runs the tests and reads the diff itself.
 - Agents decide and log every decision; you are asked only about ambiguous intent or architectural impact, once.
 - Small tasks use fewer agents, chosen from a sizing block of facts; escalation is upward only.
@@ -516,8 +516,8 @@ it finds in the production repo (test commands, default branch, CI).
 security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
 folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
 refused the folder and must be given its own with `loop_paths.py set --specs <folder> --name <name>`.
-`Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
-agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
+`Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; setup's first run writes 80
+agent runs and a cap of 5000000 tokens (edit the line to change either; `none` sets no limit). When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
 `Models` there is the model each group of agents is started with. It is `unset` until you name a model for each of
 four groups at intake (no default), and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
@@ -558,7 +558,7 @@ per feature, after you approve the split and its features at the app's permissio
 never pushes to the default branch, and in the project folder it edits only `status.json` and `status.md`, commits
 the project's `tests-lock.json` as items merge, and writes the final record `project-verify.md` at `finish`. The gate
 refuses the other ways to merge, push or open a pull request for a project branch that it can read, so a step is the
-way it allows (its limits are in `SECURITY.md` and `gate-layers.md`).
+way it allows (its limits are in `SECURITY.md` and `docs/gate-layers.md`).
 
 **The older way.** `project_run.py start` is the driver's own loop: one long process that makes the same per-item
 checks, starts every item itself and needs no lead agent. It stays in the code, and `status`, `stop`, `unpark`,

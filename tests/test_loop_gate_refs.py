@@ -3,7 +3,7 @@ import os
 import unittest
 
 import test_loop_gate_blind_spots as base
-from helpers import write
+from helpers import skill_text, write
 
 JUDGE = "cannot judge"
 REWRITE = "rewrites"
@@ -84,8 +84,7 @@ class Refs(base.Blind):
         said = {"ship": ("git fetch", "git merge --abort", "git ls-remote origin loop/"),
                 "verify": ("git fetch", "git merge-base HEAD")}
         for skill, words in said.items():
-            with open(os.path.join(skills, skill, "SKILL.md"), encoding="utf-8") as handle:
-                text = handle.read()
+            text = skill_text(skill)
             for word in words:
                 self.assertIn(word, text, (skill, word))
         on_loop_branch = (
