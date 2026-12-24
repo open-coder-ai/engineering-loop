@@ -138,17 +138,25 @@ def read_bytes(path):
         return b""
 
 
+def scripts_of(path):
+    """Return the text of a package.json's scripts, so that a changed dependency asks nothing; the whole file when it
+    cannot be read as one."""
+    data = read_bytes(path)
+    found = read_json_object(data)
+    return data if found is None else json.dumps(found.get("scripts"), sort_keys=True).encode("utf-8")
+
+
 def called(root, acting, listed):
     """Return ([path, content hash] rows, lines) for the files the acting files can run, the files named in their
     texts and the others beside them under .claude, and a line for each call that cannot be followed."""
     tracked = set(listed)
-    named, beside_them, unknown = [], [], []
+    named, packages, beside_them, unknown = [], [], [], []
     for path, data in acting:
         parts = path.split("/")
         owner = "/".join(parts[:[part.casefold() for part in parts].index(".claude")]) if len(parts) > 1 else ""
         for text, say in acting_texts(path, data):
-            files, lost = calls(text, tracked, [".", owner or "."])
-            named += files
+            files, manifests, lost = calls(text, tracked, [".", owner or "."])
+            named, packages = named + files, packages + manifests
             unknown += [f"  {shown(path)}: calls something this check cannot follow: {shown(word)}"
                         for word in lost if say]
         beside_them += beside(path, listed)
@@ -157,6 +165,9 @@ def called(root, acting, listed):
     others = sorted(set(beside_them) - seen - set(named))
     rows = [[path, hashlib.sha256(read_bytes(os.path.join(root, path))).hexdigest()] for path in named + others]
     lines = [f"  calls {shown(path)}: its content counts too" for path in named]
+    for path in sorted(set(packages) - seen - set(named) - set(others)):
+        rows.append([path, hashlib.sha256(scripts_of(os.path.join(root, path))).hexdigest()])
+        lines.append(f'  calls {shown(path)} (its "scripts" part): its content counts too')
     lines += [f"  {shown(path)}: its content counts too" for path in others] + list(dict.fromkeys(unknown))
     return rows, lines + ["What these scripts call in turn is not followed."] * bool(lines)
 
@@ -235,4 +246,4 @@ def settings_stop(root):
         "this project wants to run these commands and settings on its own, and `claude -p` asks nobody about them:",
         *lines,
         f"To go on with exactly this content, a person reads it and allows, at the app's permission prompt: {command}",
-        "A later change is asked about again."])
+        "A later change of these files is asked about again."])

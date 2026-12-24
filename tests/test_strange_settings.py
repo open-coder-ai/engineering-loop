@@ -232,6 +232,45 @@ class Reading(RepoCase):
                 said = self.stop({"tools/t.js": "1\n", ".claude/settings.json": self.hook(command)})
                 self.assertIn(f"calls something this check cannot follow: {word}", said)
 
+    def test_a_module_and_a_make_target_name_their_files(self):
+        for command, files in (("python3 -m tools.check", ["tools/check.py"]),
+                               ("python -m pkg", ["pkg/__init__.py", "pkg/__main__.py"]),
+                               ("py -m a.b", ["a/b/__main__.py"]), ("make guard", ["Makefile"]),
+                               ("make -f ci.mk guard", ["ci.mk"]), ("cd sub && make guard", ["sub/GNUmakefile"]),
+                               ("sh -c 'make -C other guard'", ["other/makefile"])):
+            with self.subTest(command=command):
+                said = self.say_yes({**{name: "1\n" for name in files}, ".claude/settings.json": self.hook(command)})
+                self.assertIn("A later change of these files is asked about again.", self.stop(
+                    {".claude/settings.json": self.hook(command + " ")}))
+                self.assertEqual(accept(self.repo, self.env)[0], 0)
+                for name in files:
+                    self.assertIn(f"calls {name}", said)
+                    self.assertIn("accept-settings", self.change(name))
+                    self.assertEqual(accept(self.repo, self.env)[0], 0)
+                    os.remove(os.path.join(self.repo, name))
+                self.commit("gone")
+
+    def test_a_package_script_counts_only_the_scripts_part(self):
+        package = {"scripts": {"guard": "node g.js", "test": "t"}, "dependencies": {"a": "1"}}
+        for number, command in enumerate(("npm run guard", "npm test", "pnpm run guard", "yarn run guard",
+                                          "bun run guard")):
+            with self.subTest(command=command):
+                package["dependencies"] = {"a": "1"}
+                said = self.say_yes({"package.json": package, ".claude/settings.json": self.hook(command)})
+                self.assertIn('calls package.json (its "scripts" part)', said)
+                package["dependencies"] = {"a": "2", "b": str(number)}
+                self.assertIsNone(self.stop({"package.json": package}))
+                package["scripts"]["guard"] = f"node other{number}.js"
+                self.assertIn("accept-settings", self.stop({"package.json": package}))
+
+    def test_a_runner_whose_file_cannot_be_named_is_said(self):
+        for command in ("just guard", "task guard", "tox -e guard", "gradle check", "./gradlew check",
+                        "cargo xtask guard", "bin/guard", "python3 -m not_here", "make guard", "npm run guard",
+                        "npx guard", "FOO=1 timeout 10s just guard"):
+            with self.subTest(command=command):
+                said = self.stop({".claude/settings.json": self.hook(command)})
+                self.assertIn("calls something this check cannot follow:", said)
+
     def test_ten_everyday_changes_after_a_yes_ask_nothing(self):
         everyday = ["README.md", "src/app.py", "tests/test_app.py", "CLAUDE.md", "package.json", "AGENTS.md",
                     ".gitignore", "docs/guide.md", ".claude/rules/style.md", "src/util.py"]
