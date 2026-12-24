@@ -18,6 +18,7 @@ import gate_records
 import loop_paths
 import person_step
 from gate_base import git
+from loop_paths_records import sandbox_held
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
@@ -47,6 +48,8 @@ def entry(spec_dir):
     """Return the folder's record, or None; stop (exit 2) when the record is unreadable."""
     try:
         found = close_witness.held().get(KEY, {}).get(os.path.realpath(spec_dir))
+        if found is None and loop_paths.SANDBOX_LINKS:  # a dry run driven by hand records in its own loop home
+            found = sandbox_held(loop_paths.home(), gate_records.ACCEPT_RECORD, KEY, spec_dir)
     except (ValueError, TypeError, AttributeError) as error:
         stop(f"cannot read the lean run's record in the loop's home ({error}); a person fixes or removes it")
     if found is not None and not (isinstance(found, dict) and isinstance(found.get("base"), str)):

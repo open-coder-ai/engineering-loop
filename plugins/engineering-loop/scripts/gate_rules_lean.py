@@ -1,4 +1,5 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
+import os
 import re
 
 import lean_record
@@ -68,10 +69,18 @@ def changed_row(name, old, new):
     return ChangedFile(name, text[0], text[1], kind, extra=((stripped(old), stripped(new)),) if wide else ())
 
 
-def pending_leaks(repo, files, staged):
-    """Return the leaks of what this commit takes: tracked and staged changes, and what its git add stages; a person's
-    other untracked files are not read."""
-    own = set(ADDING)
+def named_files(folder):
+    """Return the files the run's points name as its own."""
+    with open(lean_record.points_path(folder), encoding="utf-8", errors="replace") as handle:
+        said = re.findall(r"(?mi)^Files:(.*)$", handle.read())
+    names = (name.strip(" `[]").replace("\\", "/") for line in said for name in line.split(","))
+    return {name[2:] if name.startswith("./") else name for name in names} - {""}
+
+
+def pending_leaks(repo, folder, files, staged):
+    """Return the leaks of what this commit takes: tracked and staged changes, what its git add stages, and the files
+    the points name; a person's other untracked files are not read."""
+    own = set(ADDING) | (named_files(folder) if os.path.isfile(lean_record.points_path(folder)) else set())
     for cached in ((), ("--cached",)):
         out = git(repo, "diff", *cached, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")
         own.update(name for name in out.split("\0") if name)
@@ -87,7 +96,7 @@ def rule_lean_commit(repo, folder, files, merge, staged):
         found = points_findings(folder)
         if lean_record.get(folder, "step") not in lean_record.BUILDING:
             found = found or ["lean: nothing is committed before the build step; run `lean_step.py next`"]
-        return found + ([] if merge else pending_leaks(repo, files, staged))
+        return found + ([] if merge else pending_leaks(repo, folder, files, staged))
     return asked(check)
 
 
