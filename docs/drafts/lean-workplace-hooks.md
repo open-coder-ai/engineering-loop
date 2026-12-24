@@ -2,6 +2,8 @@
 
 ## If your workplace has strict hooks
 
+<!-- The second sentence goes in only when the join's marks test for neutral helper lines is green. -->
+
 A helper gets two lines: names and a path. Nothing of your request, your code or your file names stands in a
 message between agents. It is not hidden: your request and what was found stand in the run's files, under `.run/` in
 your specs repository. Your filter can look there.
