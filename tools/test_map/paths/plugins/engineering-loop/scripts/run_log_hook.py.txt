@@ -17,4 +17,3 @@ test_runlog_fix
 test_seal_review
 test_skill_commands
 test_windows_small_path
-test_zz_mine
