@@ -222,7 +222,7 @@ def parse_shown(text, points):
     found = {}
     ids = [point["id"] for point in points]
     for line in (line.strip() for line in text.lstrip("﻿").splitlines()):
-        if not line:
+        if not line or line.lower().startswith("also:") and listed(line[5:]):
             continue
         match = re.match(r"^(P\d+):\s*(.+)$", line)
         if not match or match.group(1) not in ids or match.group(1) in found:

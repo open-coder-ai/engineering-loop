@@ -112,6 +112,12 @@ class Run(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def fixed(self, text):
+        """Return a prompt without the random folder's name, which may hold "__"."""
+        fixed = text.replace(self.root.replace("\\", "/"), "")
+        self.assertNotEqual(fixed, text)
+        return fixed
+
     def order(self, rows=None):
         """Return the order's text and the prompt of its Agent call."""
         text = lean_reader.order(self.ctx, "the change touches data", rows)
@@ -164,7 +170,7 @@ class Order(Run):
         self.assertIn("src/new.py", diff)
         with open(self.path("reader.md"), encoding="utf-8") as handle:
             asked = handle.read()
-        self.assertNotIn("__", asked)
+        self.assertNotIn("__", self.fixed(asked))
         self.assertLess(asked.index("forgotten"), asked.index("doors"))
         self.assertLessEqual(len(asked) / 4, 900)
         self.assertLessEqual(len(text) / 4, 140)
@@ -276,7 +282,7 @@ class Take(Run):
         asked = self.prompt_file()
         for words in (POINTS["points"][0]["text"], "really ask for", "tests/test_pager.py::test_zero"):
             self.assertIn(words, asked)
-        self.assertNotIn("__", asked.replace("__pycache__", ""))
+        self.assertNotIn("__", self.fixed(asked).replace("__pycache__", ""))
         self.returns(prompt, "UNASKED | tests/test_pager.py::test_zero | it asks for no error\nEND")
         rows = self.rows()
         self.assertEqual([one["level"] for one in rows], ["BLOCK"])

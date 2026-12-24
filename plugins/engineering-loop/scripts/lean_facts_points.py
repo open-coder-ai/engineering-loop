@@ -2,7 +2,9 @@
 import os
 import re
 
+import lean_facts_hollow as hollow
 import lean_facts_red as red
+import lean_kinds as kinds
 from loop_md import read_text
 
 POINT = re.compile(r"(?m)^(P\d+):[ \t]*(.*)$")
@@ -84,16 +86,24 @@ class Evidence:
         self.now, self.before, self.texts, self.old_texts = now, before, texts, old_texts
         self.names, self.added, self.green = names, added, green
         self.stopped = {}  # file -> why its named run says nothing
+        self.changed, self.side, self.only = set(), None, False  # set by the taker; `asks`: the point names a test
+        self.asks, self.notes = False, {}
 
     def found(self, suite, name):
         """Return the results of one named test."""
         return [result for result in suite.tests.values() if matches(name, result)]
 
     def little(self, name):
-        """Say whether the named test surely asserts nothing about a result."""
+        """Return what is surely little about the named test, as the point says it, or ""."""
         file, chain = parts(name)
         body = red.text_of(file, self.texts(file), chain)
-        return bool(body) and red.checks_little(file, body)
+        if not body:
+            return ""
+        if red.checks_little(file, body):
+            return LITTLE
+        said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
+                                                                self.old_texts)
+        return f"shown, but {said}" if said else ""
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
@@ -114,6 +124,13 @@ class Evidence:
             return f"{name}: no such test ran"
         if any(result["status"] != "pass" for result in results):
             return f"{name}: it does not pass now ({results[0]['status']})"
+        if self.only and self.asks and not (old and red.text_of(file, old, chain) is not None):
+            self.notes[name] = kinds.ASKED
+            return ""
+        if file in self.changed and not self.side(file):
+            files = kinds.sources(self.changed, self.side, file, self.texts, self.old_texts)
+            why, self.notes[name] = kinds.in_file(name, files, old, body, chain)
+            return why
         return self.was_red(name, file, source, body)
 
     def was_red(self, name, file, source, body):
@@ -167,10 +184,13 @@ def judged(points, shown, evidence, silent):
             elif not evidence.stopped and evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
                 whole(row, value, evidence)
             else:
+                evidence.asks = bool(kinds.ASKS_TEST.search(text))
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))
                 row["state"] = "not-shown" if row["why"] else "shown"
-                if row["state"] == "shown" and all(map(evidence.little, value)):
-                    row["why"] = LITTLE
+                if row["state"] == "shown":
+                    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, value))))
+                    little = list(map(evidence.little, value))  # said when every named test has some
+                    row["why"] = "; ".join(notes + little[:1] if all(little) else notes)
         found.append(row)
     return found
 

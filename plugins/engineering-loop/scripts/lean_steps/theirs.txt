@@ -1,0 +1,2 @@
+The points name __FILES__, changed before the run and not committed; with --no-questions nobody can be asked.
+DO: stop. Tell the person to commit or stash those changes, then run NEXT.

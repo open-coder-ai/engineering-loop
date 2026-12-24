@@ -22,6 +22,7 @@ except ImportError:
 
 SESSION = "s-lead"
 MOST = 220  # tokens a printed step may have, the person's own words left out
+ASKING = 300  # the points step alone: the program reads the file it asks for strictly
 SETTINGS = """# engineering-loop.md
 
 - Production repo: {key}
@@ -187,7 +188,7 @@ class LeanWalk(RepoCase):
         next_line(out)
         if "The run is over." not in out:  # the last words are the message to the person, however long
             own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
-            self.assertLessEqual(count(own), MOST, out)
+            self.assertLessEqual(count(own), ASKING if "in exactly this form" in out else MOST, out)
         return out
 
     def follow(self, out, folder=None):
