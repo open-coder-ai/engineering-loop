@@ -719,7 +719,7 @@ def read_below(parent, name, shown):
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise NotSet(f"{shown} is not a regular file; no git runs on it.")
-        data = os.read(descriptor, COPY_LIMIT + 1)
+        data = below.read_up_to(descriptor, COPY_LIMIT)
         if len(data) > COPY_LIMIT:
             raise NotSet(f"{shown} is larger than {COPY_LIMIT} bytes; no git runs on it.")
         return data

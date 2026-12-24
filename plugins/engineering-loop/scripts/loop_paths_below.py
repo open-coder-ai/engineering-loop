@@ -18,6 +18,22 @@ READ_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOFOLLOW if DIR_FD else 0)
 CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | NO_FOLLOW
 
 
+def read_up_to(descriptor, limit):
+    """Return the open file's bytes to its end, or limit + 1 of them, asking in pieces no larger than the file needs.
+
+    os.read sets aside all it is asked for, so asking for a large limit costs milliseconds a file on Windows.
+    """
+    piece = min(max(os.fstat(descriptor).st_size + 1, 4096), 1 << 20)
+    chunks, held = [], 0
+    while held <= limit:
+        chunk = os.read(descriptor, min(piece, limit + 1 - held))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        held += len(chunk)
+    return b"".join(chunks)
+
+
 class Posix:
     """The descriptor calls, as the snapshot has always made them."""
 
