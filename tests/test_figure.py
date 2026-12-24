@@ -222,6 +222,9 @@ LIBRARIES = (
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
+    "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
+    "agent_seal.py", "agent_seal_review.py", "agent_identity.py", "approved_commands.py",  # read by the Agent hook and the quick path: no CLI
+    "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
