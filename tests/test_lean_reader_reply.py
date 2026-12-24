@@ -79,6 +79,30 @@ class Reports(Case):
         self.assertIn("11 more rows", rows[-1]["says"])
 
 
+class ChangedTests(Case):
+    """The one question more, about an existing test the change altered or removed."""
+
+    TESTS = [{"test": "tests/test_pager.py::test_zero", "point": "P2"}]
+
+    def test_a_no_blocks_and_names_the_test_and_the_point(self):
+        rows = replies.report("UNASKED | tests/test_pager.py::test_zero | it asks for rounding only\nEND",
+                              self.repo, self.TESTS)
+        self.assertEqual([(one["level"], one["file"], one["input"]) for one in rows],
+                         [("BLOCK", "tests/test_pager.py", "tests/test_pager.py::test_zero")])
+        self.assertIn("P2 does not ask", rows[0]["says"])
+
+    def test_a_yes_is_no_row(self):
+        for text in ("ASKED | tests/test_pager.py::test_zero\nNOTHING FOUND\nEND",
+                     "| ASKED | `tests/test_pager.py::test_zero` |\nEND"):
+            self.assertEqual(replies.report(text, self.repo, self.TESTS), [], text)
+
+    def test_the_question_left_open_is_not_read(self):
+        for text in ("NOTHING FOUND\nEND", "ASKED | tests/test_other.py::test_a\nNOTHING FOUND\nEND",
+                     "ASKED | <test>\nEND"):
+            with self.subTest(text=text), self.assertRaises(replies.NotRead):
+                replies.report(text, self.repo, self.TESTS)
+
+
 class Look(Case):
     """The one look at the repair: its own BLOCK rows only."""
 
@@ -93,10 +117,9 @@ class Look(Case):
         rows = replies.look("GONE | 1\nEND", self.repo, self.asked())
         self.assertIn("not answered", rows[0]["says"])
 
-    def test_a_new_row_at_the_look_does_not_block(self):
-        rows = replies.look("GONE | 1\nGONE | 2\nROW | BLOCK | src/pager.py | 2 | total='x' | ValueError\nEND",
-                            self.repo, self.asked())
-        self.assertEqual([one["level"] for one in rows], ["NOTE"])
+    def test_a_new_row_at_the_look_is_not_taken(self):
+        self.assertEqual(replies.look("GONE | 1\nGONE | 2\nROW | BLOCK | src/pager.py | 2 | total='x' | ValueError\nEND",
+                                      self.repo, self.asked()), [])
 
     def test_a_look_that_answers_nothing_is_not_read(self):
         for text in ("All good now.\nEND", "GONE | 1\nGONE | 2", ""):

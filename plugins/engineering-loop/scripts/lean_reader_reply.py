@@ -6,6 +6,7 @@ MOST_ROWS = 30
 MOST_TEXT = 300  # characters of one field of a row
 FORM = re.compile(r"^(?:ROW\s*\||(?:BLOCK|NOTE)\s*\|)", re.IGNORECASE)
 LOOK = re.compile(r"^(GONE|STILL)\s*\|\s*#?(\d+)\s*(?:\|\s*(.*))?$", re.IGNORECASE)
+TEST = re.compile(r"^(ASKED|UNASKED)\s*\|([^|]*)(?:\|(.*))?$", re.IGNORECASE)
 NOTHING = re.compile(r"(?i)nothing found[.!]*")
 NO_INPUT = ("", "-", "?", "n/a", "na", "none", "any", "anything", "various", "unknown", "some input", "any input")
 
@@ -107,17 +108,38 @@ def rows_in(lines, repo):
     return [row(*cells(line), repo) for line in lines if FORM.match(line) and "<file>" not in line]
 
 
-def report(reply, repo):
+def answers(lines, tests):
+    """Return the BLOCK rows of the changed tests the request is said not to ask for; each test needs an answer."""
+    said = {}
+    for line in lines:
+        answer = TEST.match(line)
+        if answer and "<test>" not in line:
+            name = answer.group(2).strip().strip("`")
+            if said.get(name, ("", ""))[0] != "UNASKED":
+                said[name] = (answer.group(1).upper(), clean(answer.group(3) or ""))
+    found = []
+    for one in tests:
+        word, why = said.get(one["test"], ("", ""))
+        if not word:
+            raise NotRead(f"it did not say whether the request asks for the change of {one['test']}")
+        if word == "UNASKED":
+            says = f"{one['point']} does not ask for this changed expectation" + (f": {why}" if why else "")
+            found.append({"level": "BLOCK", "file": clean(one["test"].split("::")[0]), "line": 0,
+                          "says": clean(says), "input": clean(one["test"])})
+    return found
+
+
+def report(reply, repo, tests=None):
     """Return the rows of a first report; [] only for a reply that says nothing was found and has no row."""
     lines = lines_of(reply)
-    found = rows_in(lines, repo)
-    if not found and not any(NOTHING.fullmatch(line) for line in lines):
+    found = answers(lines, tests or []) + rows_in(lines, repo)
+    if not found and not tests and not any(NOTHING.fullmatch(line) for line in lines):
         raise NotRead("its reply has no row and does not say NOTHING FOUND")
     return capped(found)
 
 
 def look(reply, repo, asked):
-    """Return the asked BLOCK rows the second look did not call gone, plus any other row as a NOTE."""
+    """Return the asked BLOCK rows the second look did not call gone; it looks for nothing else."""
     lines = lines_of(reply)
     said = {}
     for line in lines:
@@ -135,6 +157,4 @@ def look(reply, repo, asked):
             continue
         remark = f"; at the second look: {now}" if now else "" if word else " (not answered at the second look)"
         open_rows.append({**held, "says": held["says"] + remark})
-    others = [{**one, "level": "NOTE", "says": one["says"] + " (not asked at the second look)"}
-              for one in rows_in(lines, repo)]
-    return capped(open_rows + others)
+    return open_rows

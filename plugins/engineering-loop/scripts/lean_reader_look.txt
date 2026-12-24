@@ -10,7 +10,8 @@ The rows:
 __ROWS__
 
 For each row, follow the code with its input and say whether it still goes wrong. Look for nothing else.
-
+A row on a changed test still stands while the test is changed or removed and no point asks for it.
+__TESTS__
 Reply with one line a row, and nothing else:
 GONE | <number>
 STILL | <number> | <what happens now>

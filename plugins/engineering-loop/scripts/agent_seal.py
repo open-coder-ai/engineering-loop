@@ -17,12 +17,14 @@ import loop_paths
 import person_step
 import run_log_background
 import run_log_reply
+from loop_md import write_atomic
 from run_log_notice import blocks
 from verify_record_base import text_sha256
 
 KEY = "agent_seals"  # a key of the record in the loop's home
 CORRECTION, CRITIC = "correction", "critic"
 FIRST_ONLY = ("reader", "reader-look")  # the lean reader: the first return of the asked call counts, never a later one
+REPLY = "reader-reply.md"  # where the lean reader's return is written for the run, in .run
 VERDICT = re.compile(r"(?mi)^[ \t>*_#-]*(?:verdict:[ \t]*)?(APPROVE|REFUSE)[*_]*(?=[ \t]*(?:$|[.:,;(—-]))")
 APPROVED = re.compile(r"(?i)approve(?:\s*[.:\-—–].*)?")
 CONDITION = re.compile(r"(?i)\b(?:once|if|when|after|provided|unless|only|but)\b")
@@ -118,9 +120,12 @@ def keep(spec_dir, role, text, transcript, background=False):
         entry["about"] = check_coverage_quick.hashes(spec_dir)
     rows = [[role, row] for row in findings_of(role, text)]
 
+    wrote = []
+
     def change(record):
         if role in FIRST_ONLY and record.get("returned", {}).get(role):
             return  # the same call started again: what the first one said stands
+        wrote.append(text if role in FIRST_ONLY else "")
         record.setdefault("returned", {})[role] = entry
         named = record.setdefault("named", [])
         named.extend(row for row in rows if row not in named)
@@ -129,6 +134,17 @@ def keep(spec_dir, role, text, transcript, background=False):
             judge_correction(record, asked, text, f"{transcript}:{entry['taken']}" if transcript else uuid.uuid4().hex)
 
     update(spec_dir, change)
+    if wrote and wrote[0]:
+        write_reply(spec_dir, wrote[0])
+
+
+def write_reply(spec_dir, text):
+    """Write the lean reader's return beside the run; the sealed one stays what counts."""
+    path = os.path.join(spec_dir, ".run", REPLY)
+    if os.path.islink(path):
+        os.remove(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, text.encode("utf-8", "replace").decode("utf-8") + "\n")
 
 
 def findings_of(role, text):

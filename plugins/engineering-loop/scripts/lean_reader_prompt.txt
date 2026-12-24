@@ -13,7 +13,7 @@ thought of. Then ask what doors the change opens: who can now reach, read or cha
 A row needs a file and a line of the project as it is now, one concrete input or order of events, and what happens
 then. BLOCK: you followed the code and it goes wrong. NOTE: it may. Do not judge whether the request was
 understood, and say nothing on style. Finding nothing is a good answer.
-
+__TESTS__
 Reply with rows in this form, one a line, and nothing else:
 ROW | BLOCK or NOTE | <file> | <line> | <input> | <what happens>
 or, with no row, the line:
