@@ -20,6 +20,9 @@ def take(ctx, said=None):
     """Count the call, wait or die as asked, then take the real facts."""
     with open(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "taken"), "a", encoding="utf-8") as handle:
         handle.write("x")
+    until = time.monotonic() + 60
+    while _setting("facts-quiet") and time.monotonic() < until:  # at work, and nothing to report yet
+        time.sleep(0.05)
     if said:
         said("the named tests ran")
     time.sleep(_setting("facts-sleep"))
