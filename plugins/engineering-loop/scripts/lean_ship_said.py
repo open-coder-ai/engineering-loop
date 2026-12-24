@@ -3,7 +3,7 @@ and a pull request a person merged or closed or added words to."""
 import re
 import lean_end
 import lean_end_git as ask
-from lean_end_facts import fill
+from lean_end_facts import fill, unrun_words
 
 TRIES = 3
 BLOCK = re.compile(r"(?ms)^<!-- checked result (\w*) -->\n.*?^<!-- end of checked result \1 -->")
@@ -42,7 +42,7 @@ def unmade(ctx, facts, names, ordered):
     tries = held["tries"] + 1
     put(ctx, commit={**held, "tries": tries % TRIES})
     if tries >= TRIES:
-        return fill("step_unmade_stop"), f"nothing until the person has answered; after that: {following}"
+        return fill("step_unmade_stop", unrun=unrun_words(facts)), f"nothing until the person has answered; after that: {following}"
     return fill("step_unmade", line=said.split("DO: ", 1)[1]), following
 
 

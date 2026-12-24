@@ -93,6 +93,18 @@ def lint_red(facts):
     return lint.get("state") == "fail" and lint.get("why") != RED_BEFORE
 
 
+def lint_unrun(facts):
+    """Say why the project's lint command did not run; "" when it ran, or when there is none."""
+    lint = facts.get("lint") or {}
+    return safe(lint.get("why") or "", 200) if lint.get("unrun") else ""
+
+
+def unrun_words(facts):
+    """Return a step's sentence for a lint that did not run, so "checked" is never read of it; else ""."""
+    why = lint_unrun(facts)
+    return fill("step_unrun", why=why.rstrip(".")) if why else ""
+
+
 def new_red(facts):
     """Return what the change brings that is red: each new or changed test, and each command that ends red."""
     found = facts.get("new_tests") or {}
