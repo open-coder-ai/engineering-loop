@@ -63,10 +63,10 @@ def old_tests(copies, base, changed, now_tree, endless):
         state, why, broken, red_before = old.compare(before, after, texts)
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
-             "slow_before": slow_before, "reasons": kinds.red_reasons(before, old.label),
-             "missing": None}
+             "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
+             "reasons": kinds.red_reasons(before, old.label), "package": None}
     if broken or state != "pass":
-        facts["missing"] = kinds.missing_package(before, after, reader(probe), probe)
+        facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
     return facts, broken
 
 
@@ -180,9 +180,9 @@ def tested(copies, ctx, changed, listed):
         found, broken = old_tests(copies, ctx.base, changed, now_tree, endless)
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
-                         "settings": [], "files": []}, []
+                         "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
-    missing = found.pop("missing", None)
+    missing = found.pop("package", None)
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
@@ -201,9 +201,7 @@ def tested(copies, ctx, changed, listed):
     found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
-    reasons = found.pop("reasons", {})
-    found["reasons"] = {clean_text(name)[:300]: clean_text(said)[:100] for name, said in reasons.items()}
-    more = {"missing_package": {key: clean_text(value)[:200] for key, value in missing.items()}} if missing else {}
+    found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
 
 

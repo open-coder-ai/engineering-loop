@@ -150,7 +150,8 @@ def refused(text, facts, own=()):
     if tests_bad:
         reason = ("old tests are broken" if broken else "a test is red on the change" if red
                   else "not every test run ended" if timed_out(facts) is not None
-                  else "tests were failing before this change" if old.get("red_before") and not old_bad
+                  else "tests were " + ("red in a clean copy" if old.get("missing") else "failing before this change")
+                  if old.get("red_before") and not old_bad
                   else "the old tests were not seen to pass")
         say(claim(sentences, TESTS, NOT_NEW), reason)
     elif lint_bad:

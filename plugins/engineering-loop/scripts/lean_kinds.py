@@ -140,6 +140,12 @@ def missing_package(before, after, read, tree):
     return None
 
 
+def cleaned(reasons, missing, clean):
+    """Return (the reasons, the facts' missing_package entry or none) with every text cleaned by `clean`."""
+    said = {clean(name)[:300]: clean(why)[:100] for name, why in reasons.items()}
+    return said, {"missing_package": {key: clean(value)[:200] for key, value in missing.items()}} if missing else {}
+
+
 def worth_sending(facts, rows):
     """Return the rows a fix can answer: tests that did not end without the change either are not the builder's."""
     slow = (facts.get("old_tests") or {}).get("slow_before")

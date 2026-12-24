@@ -96,7 +96,7 @@ class Evidence:
         """Say whether the named test surely asserts nothing about a result."""
         file, chain = parts(name)
         body = red.text_of(file, self.texts(file), chain)
-        return bool(body) and red.checks_little(file, body, self.names)
+        return bool(body) and red.checks_little(file, body)
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
