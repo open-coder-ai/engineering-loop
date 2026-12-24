@@ -1,12 +1,14 @@
 """What a fresh reader and the first runs with a real model found: a heading and an open fence in a request, the
-title, the commit step's words and a commit with a message of its own."""
+title, the commit step's words, a commit with a message of its own, a person's words in the pull request, and what
+is said or checked again after the end."""
+import json
 import os
 import shlex
 import unittest
 
-from helpers import SCRIPTS  # noqa: F401  (puts the plugin's scripts on the path)
+from helpers import SCRIPTS, write  # noqa: F401  (SCRIPTS puts the plugin's scripts on the path)
 from lean_end_case import LeanCase
-from lean_walk import LeanWalk, commands, next_line
+from lean_walk import BROKEN_OLD, CODE, LeanWalk, commands, named, next_line
 
 import lean_end
 import lean_points
@@ -84,6 +86,111 @@ class Titled(LeanCase):
         self.assertEqual(self.title(f"{story} Add a date filter.", [story]), "Add a date filter")
 
 
+class AfterTheEnd(LeanWalk):
+    """A pull request that is open, and calls made after the end."""
+
+    def built(self, **how):
+        """Walk to the step that orders the commit, then run each printed line until one is left or none."""
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out, **how)
+        out = self.step(next_line(out))
+        for _ in range(6):
+            if "A check failed" in out or next_line(out).startswith("nothing") or not commands(out):
+                break
+            out = self.follow(out)
+        return out
+
+    def with_ci(self):
+        write(self.repo, ".github/workflows/ci.yml", "on: push\n")
+        self.commit("ci")
+        self.git("push", "-q", "origin", "main")
+        self.checks("fail")
+        out = self.built()
+        self.assertIn("A check failed (repair 1 of 3)", out)
+        return out
+
+    def checks(self, bucket):
+        write(self.env["ENGINEERING_LOOP_HOME"], "checks", json.dumps([{"name": "t", "bucket": bucket}]))
+
+    def held(self):
+        return os.path.join(self.env["ENGINEERING_LOOP_HOME"], f"pr-{os.path.basename(self.repo)}.json")
+
+    def body(self):
+        with open(self.held(), encoding="utf-8") as handle:
+            return json.load(handle)["body"]
+
+    def add_words(self, words):
+        with open(self.held(), encoding="utf-8") as handle:
+            pull = json.load(handle)
+        pull["body"] += words
+        write(self.env["ENGINEERING_LOOP_HOME"], os.path.basename(self.held()), json.dumps(pull))
+
+    def repaired(self, out, code):
+        """Do the repair and walk to the run's end."""
+        write(self.repo, "slug.py", code)
+        for _ in range(12):
+            out = self.step(next_line(out))
+            if next_line(out).startswith("nothing"):
+                return out
+            if "shown.md" in out:
+                self.put(named(out, "shown.md") or os.path.join(self.spec(), ".run", "shown.md"),
+                         "P1: tests/test_slug.py::test_words\n" + "\n" * len(self.wrote))
+            for line in commands(out):
+                self.shell(line)
+        self.fail(out)
+
+    def test_a_persons_words_in_the_pull_request_stay(self):
+        out = self.with_ci()
+        before = self.body()
+        self.add_words("\nREVIEWER NOTE: needs a database migration first.\n")
+        self.checks("pass")
+        self.repaired(out, CODE + "# repaired\n")
+        self.assertIn("REVIEWER NOTE: needs a database migration first.", self.body())
+        self.assertEqual(self.body().count("<!-- checked result "), 1)
+        self.assertNotEqual(self.body().split("\n", 1)[0], before.split("\n", 1)[0], "the block is the new one")
+
+    def test_an_open_pull_request_is_not_said_to_be_none(self):
+        last = self.repaired(self.with_ci(), BROKEN_OLD)
+        self.assertNotIn("No pull request was opened", last)
+        self.assertIn("pull/7 is still open and was not updated", last)
+
+    def test_asking_again_after_an_install_checks_again(self):
+        write(self.repo, "requirements.txt", "leanrepairdep\n")
+        self.commit("declare a dependency")
+        self.git("push", "-q", "origin", "main")
+        last = self.built(code="import leanrepairdep\n" + CODE)
+        self.assertIn("leanrepairdep is not installed", last)
+        deps = self.env["ENGINEERING_LOOP_HOME"] + "-deps"
+        write(deps, "leanrepairdep.py", "")  # the person installs it
+        self.addCleanup(os.remove, os.path.join(deps, "leanrepairdep.py"))
+        self.env["PYTHONPATH"] = deps
+        out = self.step(self.first())
+        self.assertNotIn("not installed", out)
+
+    def test_asking_again_with_nothing_installed_says_it_again_and_ends(self):
+        write(self.repo, "requirements.txt", "leanrepairdep\n")
+        self.commit("declare a dependency")
+        self.git("push", "-q", "origin", "main")
+        self.built(code="import leanrepairdep\n" + CODE)
+        for _ in range(2):
+            out = self.step(self.first())
+            for _ in range(4):
+                if next_line(out).startswith("nothing"):
+                    break
+                out = self.follow(out)
+            self.assertIn("leanrepairdep is not installed", out)
+
+    def test_a_repair_that_changes_nothing_ends_for_the_person(self):
+        first = self.with_ci()
+        out = self.step(next_line(first))
+        self.assertEqual(out, first, "a call before the repair says the same step")
+        out = self.step(next_line(out))
+        self.assertIn("The run is over", out)
+        self.assertIn("still fail", out)
+
+
 class Committing(LeanWalk):
     """The commit step."""
 
@@ -121,7 +228,7 @@ class Committing(LeanWalk):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases, not the fixtures they stand on."""
-    return unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in (Asked, Titled, Committing))
+    return unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in (Asked, Titled, AfterTheEnd, Committing))
 
 
 if __name__ == "__main__":

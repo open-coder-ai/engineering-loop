@@ -7,6 +7,7 @@ import lean_kept
 import lean_next_points
 import lean_points
 import lean_show as show
+from lean_end_facts import timed_out
 from loop_md import write_atomic
 
 TRIES = 3
@@ -72,9 +73,11 @@ def follow(ctx, facts):
     import lean_record
     mark = show.repair(ctx)
     if mark:  # after the end, the rounds are the CI repairs' own
-        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, mark["sent"] < TRIES))
-        write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + bool(rows), "pending": False}))
-        if rows and mark["sent"] < TRIES:
+        sent = TRIES if lean_kinds.hopeless(facts) else mark["sent"]
+        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, sent < TRIES))
+        again = bool(rows and sent < TRIES)
+        write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + again, "pending": False}))
+        if again:
             return send_back(ctx, rows)
         return end(ctx) if rows else read_or_end(ctx, facts)
     tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
@@ -190,7 +193,11 @@ def on_end(ctx):
     mark = show.repair(ctx)
     facts = lean_record.get(ctx.spec, "facts")
     if not mark.get("pending") and lean_facts_tree.tree_id(ctx.repo, ctx.run) == facts["tree"]:
-        return ship(ctx)
+        over = (lean_record.get(ctx.spec, "pr") or {}).get("over") == facts["tree"]
+        outside = facts.get("missing_package") or timed_out(facts) is not None  # what the person can set right
+        if not (over and outside and os.path.isfile(show.at(ctx, "shown.md"))):
+            return ship(ctx)
+        os.utime(show.at(ctx, "shown.md"))  # asked again: a new check of the same tree
     write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark.get("sent", 0), "pending": True}))
     return judge(ctx)
 

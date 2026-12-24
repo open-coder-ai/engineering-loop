@@ -215,6 +215,9 @@ def where(ctx, facts, ci):
     import lean_end_git
     if no_pull_request(facts):
         dirty = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
+        opened = held(ctx, "pr", {})
+        if number := opened.get("number"):
+            return [fill("no_pr_open", url=opened.get("url") or f"#{number}", branch=ctx.branch, uncommitted=dirty)]
         return [fill("no_pr_bad", branch=ctx.branch, uncommitted=dirty)]
     limited = lean_limits.where(ctx, facts, title(ctx))
     if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):

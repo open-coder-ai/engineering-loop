@@ -1,10 +1,21 @@
 """What the end of a lean run says beside its own steps: a commit that did not happen, commits no printed line made,
-and a pull request a person merged or closed."""
+and a pull request a person merged or closed or added words to."""
+import re
 import lean_end
 import lean_end_git as ask
 from lean_end_facts import fill
 
 TRIES = 3
+BLOCK = re.compile(r"(?ms)^<!-- checked result (\w*) -->\n.*?^<!-- end of checked result \1 -->")
+
+
+def with_theirs(theirs, written):
+    """Return a pull request's text with the program's own block made new and every other word of it as it was."""
+    theirs, written = theirs.replace("\r\n", "\n"), written.rstrip("\n")
+    if not BLOCK.search(theirs):
+        return f"{written}\n\n{theirs}"
+    first = BLOCK.sub(lambda found: "\0", theirs, count=1)
+    return BLOCK.sub("", first).replace("\0", written)
 
 
 def put(ctx, **values):
