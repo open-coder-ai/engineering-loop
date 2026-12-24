@@ -3,8 +3,7 @@ __REQUEST__
 DO: write __RUN__/points.md in exactly this form:
 Request:
 <the person's words, unchanged>
-P1: <one sentence or demand of the request, in its own words>
-P2: <the next; one line each, none left out>
+P1: <the sentence itself, word for word; one line each, none left out>
 Files: <expected files, comma-separated>
 Touches: <none, or any of: public, data, security, package>
 Assumed: <each own choice, or none>__QUIET__

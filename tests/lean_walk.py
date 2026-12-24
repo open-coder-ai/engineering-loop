@@ -42,8 +42,9 @@ def count(text):
     return estimate(text, "claude-code") if estimate else int(len(text.split()) * 1.4 + 0.999)
 
 
-def plugin_copy(case):
-    """Return the scripts folder of a copy of the plugin with the stand-ins in the helpers' places."""
+def plugin_copy(case, parts=None):
+    """Return the scripts folder of a copy of the plugin with the stand-ins in the helpers' places, and over them the
+    real parts a folder holds (lean_builder.py, lean.json and such)."""
     home = tempfile.TemporaryDirectory()
     case.addCleanup(home.cleanup)
     plugin = os.path.join(home.name, "engineering-loop")
@@ -52,6 +53,8 @@ def plugin_copy(case):
     for name in os.listdir(STAND_INS):
         if name.endswith(".py"):
             shutil.copy(os.path.join(STAND_INS, name), os.path.join(scripts, name))
+    for name in [name for name in os.listdir(parts) if name.endswith((".py", ".json"))] if parts else []:
+        shutil.copy(os.path.join(parts, name), os.path.join(scripts, name))
     return scripts
 
 
@@ -64,16 +67,25 @@ def next_line(out):
 
 def named(out, name):
     """Return the path a step names for a file, or None."""
-    found = re.search(rf"(\S+/\.run/{re.escape(name)})", out)
-    return found.group(1) if found else None
+    found = re.search(rf"([^\s\"']+/\.run/{re.escape(name)})", out)
+    if found:
+        return found.group(1)
+    for prompt in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):  # a real builder's order names its file
+        with open(prompt, encoding="utf-8") as handle:
+            path = named(handle.read(), name)
+        if path:
+            return path
+    return None
 
 
 class LeanWalk(RepoCase):
     """A project set up for the loop, and the lead that walks it."""
 
+    parts = None  # a folder of real helper parts, over the stand-ins
+
     def setUp(self):
         super().setUp()
-        self.scripts = plugin_copy(self)
+        self.scripts = plugin_copy(self, self.parts)
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         write(self.repo, "tests/__init__.py", "")
         write(self.repo, ".gitignore", "__pycache__/\n")
@@ -173,8 +185,9 @@ class LeanWalk(RepoCase):
         return self.walk(self.step(next_line(out)))
 
 
-def report():
+def report(parts=None):
     """Walk a small task and print what the lead typed and read."""
+    LeanWalk.parts = parts
     case = LeanWalk("small_task")
     case.setUp()
     try:
@@ -188,4 +201,4 @@ def report():
 
 
 if __name__ == "__main__":
-    sys.exit(report())
+    sys.exit(report(sys.argv[1] if len(sys.argv) > 1 else None))

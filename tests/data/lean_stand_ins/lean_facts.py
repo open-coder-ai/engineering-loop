@@ -2,6 +2,7 @@
 import hashlib
 import os
 import subprocess
+import time
 
 import lean_record
 
@@ -15,8 +16,24 @@ def _bytes(repo, name):
         return handle.read()
 
 
-def take(ctx):
+def _setting(name):
+    """Return the number a test put in the loop's home, else 0."""
+    path = os.path.join(os.environ["ENGINEERING_LOOP_HOME"], name)
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as handle:
+        return float(handle.read())
+
+
+def take(ctx, said=None):
     """Return the facts of the tree as it stands."""
+    with open(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "taken"), "a", encoding="utf-8") as handle:
+        handle.write("x")
+    if said:
+        said("the named tests ran")
+    time.sleep(_setting("facts-sleep"))
+    if _setting("facts-die"):
+        raise SystemExit("the stand-in ended without a result")
     names = sorted(_git(ctx.repo, "ls-files", "-co", "--exclude-standard").splitlines())
     seen, bugs = hashlib.sha256(), []
     for name in names:

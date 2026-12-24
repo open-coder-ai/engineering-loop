@@ -1,6 +1,7 @@
 """Which step of a lean run is next: one function a state, chosen by a table from what the record holds."""
 import os
 
+import lean_check
 import lean_points
 import lean_show as show
 from loop_md import write_atomic
@@ -73,8 +74,8 @@ def fix_step(ctx, rows):
     """Return the fix step: the same words whether the rows are sent now or said again."""
     import lean_record
     tries = lean_record.get(ctx.spec, "tries") or 0
-    what = f"{len(rows)} to fix (tries used: {tries} of {TRIES})"
-    return show.fix(ctx, rows, what, lean_record.get(ctx.spec, "choice"))
+    what = f"{len(rows)} to fix (tries used: {min(tries, TRIES)} of {TRIES})"
+    return show.fix(ctx, rows, what, lean_record.get(ctx.spec, "choice"), min(tries, TRIES))
 
 
 def send_back(ctx, rows):
@@ -86,11 +87,19 @@ def send_back(ctx, rows):
 
 
 def judge(ctx):
-    """Take the facts and go where they lead: a fix while tries are left, else the reader or the end."""
+    """Have the facts taken and go where they lead; say "still checking" while the check is at work."""
+    facts, state, note, seconds, said = lean_check.check(ctx)
+    if facts is None:
+        name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
+        return show.step(name, show.again_line(ctx), code, note=note, seconds=seconds, said=said, run=ctx.run)
+    code, text = follow(ctx, facts)
+    return code, f"{note}\n{text}" if note else text
+
+
+def follow(ctx, facts):
+    """Go where the facts lead: a fix while tries are left, else the reader or the end."""
     import lean_facts
     import lean_record
-    facts = lean_facts.take(ctx)
-    lean_record.put(ctx.spec, "facts", facts)
     tries = lean_record.get(ctx.spec, "tries") or 0
     rows = lean_facts.blocking(facts, tries < TRIES)
     if rows and tries < TRIES:

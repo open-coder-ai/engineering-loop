@@ -1,3 +1,3 @@
 Not set up for the loop; nothing was started.
-DO: ask once: "Set up? [model] writes and reviews; 80 agent runs a run; tests: __TESTS__; git hooks here; specs in __SPECS__."
-DO: on yes, run NEXT with [model] as your session's model. --no-questions: stop.
+DO: ask once: "Set up? Up to 80 agent runs a run; tests: __TESTS__; git hooks here; specs in __SPECS__."
+DO: on yes, run NEXT. --no-questions: stop.

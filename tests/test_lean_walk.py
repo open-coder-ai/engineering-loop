@@ -2,6 +2,7 @@
 import concurrent.futures
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -15,6 +16,14 @@ BROKEN = CODE + "# BUG\n"
 TWO = "Make slugify join the words with a hyphen. Refuse an empty text with ValueError."
 LARGE = ("Request:\n" + TWO + "\nP1: slugify joins the words with a hyphen\nP2: slugify refuses an empty text with "
          "ValueError\nFiles: slug.py, tests/test_slug.py\nTouches: public\nAssumed: none\n")
+
+
+def with_prompts(out):
+    """Return a step and the prompt files it names: a real builder's order keeps its rows there."""
+    for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
+        with open(path, encoding="utf-8") as handle:
+            out += handle.read()
+    return out
 
 
 class Walks(LeanWalk):
@@ -44,8 +53,7 @@ class Walks(LeanWalk):
         self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD").strip(), "loop/slug")
 
     def test_the_build_step_says_who_builds_in_one_line(self):
-        said = 'tell the person: "Small: the small model builds (2 files). One word'
-        self.assertIn(said, self.to_build())
+        self.assertIn('DO: tell the person: "Small: the small model builds.', self.to_build())
 
     def test_a_large_task_has_one_reader_and_the_end(self):
         out = self.step(self.first())
@@ -93,7 +101,7 @@ class Walks(LeanWalk):
         row = "BLOCK slug.py:2 an empty text is not handled | ''"
         self.put(named(out, "reader-reply.md"), row)
         out = self.step(next_line(out))
-        self.assertIn("slug.py:2: an empty text is not handled (input: '')", out)
+        self.assertIn("slug.py:2: an empty text is not handled (input: '')", with_prompts(out))
         self.build(out, code=CODE + "# handled\n")
         out = self.step(next_line(out))
         self.assertIn("Reader: ", out)

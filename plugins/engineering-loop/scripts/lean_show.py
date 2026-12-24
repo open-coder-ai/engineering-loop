@@ -71,17 +71,15 @@ def changed(ctx):
 def build(ctx, held, choice):
     """Return the step that has the builder build."""
     import lean_builder
-    size = "Small: the small model builds" if choice["small"] else "The middle model builds"
-    line = f"{size} ({choice['why']})" if choice.get("why") else size
-    return step("build", again_line(ctx), count=len(held["points"]), line=line,
+    return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
                 order=ordered(lean_builder.order(ctx, choice)))
 
 
-def fix(ctx, rows, what, choice):
+def fix(ctx, rows, what, choice, tries):
     """Return the step that sends rows to the same builder."""
     import lean_builder
     return step("fix", again_line(ctx), what=what,
-                order=ordered(lean_builder.again(ctx, choice, rows)))
+                order=ordered(lean_builder.again(ctx, choice, rows, tries)))
 
 
 def reader(ctx, why):
@@ -98,6 +96,6 @@ def said_by(row):
 def setup(repo, name, words):
     """Return the step for a project with no setup: one question for the person and one command."""
     specs, tests, command = lean_open.setup_offer(repo)
-    said = f"`{tests}`, run once and saved" if tests else "which command runs them?"
+    said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")

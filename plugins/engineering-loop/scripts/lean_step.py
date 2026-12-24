@@ -97,7 +97,7 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         code, said = status(args) if args.command == "status" else next_step(args)
-    except lean_open.Refused as why:
+    except (lean_open.Refused, model_choice.Refused) as why:
         code, said = refusal(why, args.name or NEW)
     except (CannotCheck, loop_paths.NotSet, loop_paths.Ambiguous, OSError) as error:
         print(f"error: could not check: {error}", file=sys.stderr)

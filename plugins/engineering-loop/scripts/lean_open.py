@@ -174,7 +174,7 @@ def setup_offer(repo):
     except (onboard_quick.onboard_make.StepFailed, loop_paths.NotSet) as error:
         raise Refused(f"setup cannot start: {error}") from error
     found = onboard_quick.candidates(plan["root"])
-    return plan["specs"], found[0]["command"] if found else "", onboard_quick.setup_command(plan["root"])
+    return plan["specs"], found[0]["command"] if found else "", onboard_quick.setup_command(plan["root"], models=False)
 
 
 def check_settings_lines(path):
