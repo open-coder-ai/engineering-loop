@@ -74,7 +74,7 @@ class Popen(Popen):
 def _write():
     import json
     found = {"pid": os.getpid(), "ppid": os.getppid(), "argv": sys.argv, "born": _BORN, "died": time.time(),
-             "started": _STARTED, "slept": _SLEPT, "spent": {}, "top": [], "cum": []}
+             "started": _STARTED, "slept": _SLEPT, "spent": {}, "top": [], "cum": [], "cpu": time.process_time()}
     if _PROFILE:
         _profiler.disable()
         import pstats
@@ -183,8 +183,17 @@ def summary(records):
             row[0] += calls
             row[1] += seconds
     drivers = [one for one in records if one["argv"][0].endswith("project_run.py") and one["cum"]]
-    inclusive = sorted(max(drivers, key=lambda one: one["died"] - one["born"])["cum"],
-                       key=lambda item: -item[2]) if drivers else []
+    inner = max(drivers, key=lambda one: len(one["started"])) if drivers else None
+    if inner:
+        lasted = inner["died"] - inner["born"]
+        children = sum(row.get("t1", inner["died"]) - row["t0"] for row in inner["started"])
+        print(f"driver process: {lasted:.1f} s wall, {inner['cpu']:.1f} s CPU, {children:.1f} s in its "
+              f"{len(inner['started'])} children, {lasted - children:.1f} s of its own")
+        print("driver process, functions by own time:")
+        for name, calls, seconds in inner["top"][:45]:
+            print(f"     {seconds:8.2f} s {calls:7d}  {name}")
+    inclusive = sorted(inner["cum"],
+                       key=lambda item: -item[2]) if inner else []
     functions = {}
     for one in records:
         table = functions.setdefault(kind_of([sys.executable, *one["argv"]]), {})
