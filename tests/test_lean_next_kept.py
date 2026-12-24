@@ -74,7 +74,8 @@ class TheirFiles(Kept):
         self.assertIn("The run is over.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
         self.assertNotIn("Also tell the person", out)
-        texts = self.run_texts()
+        hint = "There before the run and not in git: my-notes.txt. Name one under Files: if the request is about it."
+        texts = self.run_texts().replace(hint, "")  # the one place that names it: the person is asked there
         for name, text in THEIRS.items():
             self.assertNotIn(name, texts)
             self.assertNotIn(text.strip(), texts)
@@ -136,6 +137,17 @@ class Begun(Kept):
         """Return the recorded facts."""
         with mock.patch.dict(os.environ, self.env):
             return close_witness.held()["lean"][os.path.realpath(self.spec())]["facts"]
+
+    def test_the_points_step_names_the_files_that_are_not_in_git(self):
+        self.theirs()
+        said = "There before the run and not in git: my-notes.txt. Name one under Files: if the request is about it."
+        out = self.step(self.first())
+        self.assertIn(said, out)
+        self.assertNotIn(".env", out)
+
+    def test_the_fix_step_says_that_a_left_out_file_is_asked_for(self):
+        out = self.begun("slug.py, tests/test_slug.py")
+        self.assertIn("`notes.py` was there before the run, isn't in git and isn't named", out)
 
     def test_named_it_is_judged_run_committed_and_said(self):
         out = self.begun()

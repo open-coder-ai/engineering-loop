@@ -22,6 +22,10 @@ def load(*parts):
         return json.load(handle)
 
 
+# the light loop's agents: these figures draw the full path, as they leave out the lean scripts below
+LEAN_AGENTS = {"skills/run/agents/coder-agent.md", "skills/run/agents/reader-agent.md"}
+
+
 LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_builder.py", "lean_check.py",
@@ -282,7 +286,7 @@ class Figure(unittest.TestCase):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
         drawn |= {agent["file"] for card in figures()[1] for agent in card.get("agents", [])}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
-        self.assertEqual(drawn, listed)
+        self.assertEqual(drawn, listed - LEAN_AGENTS)
 
     def test_each_agent_is_labelled_with_its_own_name(self):
         agents = [agent for stage in self.stages for group in stage["groups"] for agent in group["agents"]]
