@@ -1,6 +1,7 @@
 """The second reading of a command on Windows: as Git Bash runs it, with a backslash as an escape and ~ as $HOME."""
 import contextlib
 import os
+import posixpath
 import re
 
 READING = {"git_bash": False}
@@ -29,6 +30,28 @@ def as_git_bash():
                 os.environ.pop("USERPROFILE", None)
             else:
                 os.environ["USERPROFILE"] = saved
+
+
+def drive_path(value):
+    """Return a Git Bash drive path /c/x as C:/x on Windows; any other value, and any value elsewhere, unchanged.
+
+    A path from / with a . or .. part is folded as text first: /tmp/../d/x names the drive path /d/x."""
+    path = value
+    if os.name == "nt" and value.startswith("/") and {".", ".."} & set(value.split("/")):
+        path = posixpath.normpath(value) + ("/" if value.endswith("/") else "")
+    found = re.match(r"/([A-Za-z])(?:/(.*))?$", path, re.DOTALL) if os.name == "nt" else None
+    return f"{found.group(1).upper()}:/{found.group(2) or ''}" if found else value
+
+
+def git_bash_word(word):
+    """Return a word as Git Bash hands it to a program, in that reading: a drive path, alone or after the = of an option
+    or an assignment, as C:/x. Asked once variables are filled in, so a path built from pieces is read whole."""
+    if not READING["git_bash"]:
+        return word
+    head, equals, value = word.partition("=")
+    if equals and re.match(r"-|[A-Za-z_]\w*$", head):
+        return head + equals + drive_path(value)
+    return drive_path(word)
 
 
 def keeps_backslashes(windows):

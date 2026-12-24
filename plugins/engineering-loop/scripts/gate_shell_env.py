@@ -6,6 +6,7 @@ import shlex
 import gate_layout2
 import gate_wrappers
 from gate_base import GIT_VALUE_FLAGS, WRAPPED
+from gate_readings import git_bash_word
 from gate_shell_words import ASSIGN, program_name, words, expand, subcommand, drive_path
 
 
@@ -77,7 +78,25 @@ def settled(tokens, variables, env=None):
         if "$" in value:
             break
         tokens = words(value) + tokens[1:]
-    return [expand(token, variables) for token in tokens]
+    return git_bash_words([expand(token, variables) for token in tokens])
+
+
+def git_bash_words(tokens):
+    """Return a command's words as git_bash_word reads each, but an awk or sed program stays as written: the /d/ of
+    awk '/d/' is a pattern, no path."""
+    patterned = tokens and program_name(tokens[0]) in ("awk", "gawk", "mawk", "nawk", "sed")
+    text = script_word(tokens) if patterned else None
+    return [token if at == text else git_bash_word(token) for at, token in enumerate(tokens)]
+
+
+def script_word(tokens):
+    """Return the index of the program an awk or sed command is given as a word, or None when a file or -e holds it."""
+    at = 1
+    while at < len(tokens) and tokens[at].startswith("-") and tokens[at] != "--":
+        if tokens[at].startswith(("-f", "-e", "--file", "--expression")):
+            return at + 1 if tokens[at] in ("-e", "--expression") else None
+        at += 2 if tokens[at] in ("-v", "-F") else 1
+    return at + 1 if tokens[at:at + 1] == ["--"] else at
 
 
 def carried(tokens):
