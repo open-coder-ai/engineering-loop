@@ -8,9 +8,9 @@ import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
-import lean_points
 from check_sizing import is_test
 from gate_base import git, names, secret_paths
+from lean_named import somebody_named
 from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
@@ -44,27 +44,6 @@ def there_at_open(run):
     """Return the names note_untracked kept; none when nothing was kept."""
     held = os.path.join(run, AT_OPEN) if run else ""
     return set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
-
-
-def shown_files(text):
-    """Return the files shown.md names: its `Also:` lines, and the files of the tests under its points."""
-    found = set()
-    for line in (line.strip() for line in text.lstrip("\ufeff").splitlines()):
-        if line.lower().startswith("also:"):
-            found.update(lean_points.listed(line[5:]))
-        elif re.match(r"P\d+:", line) and not re.match(r"P\d+:\s*(not done|no test)", line):
-            for part in line.split(":", 1)[1].split(";"):
-                part = re.sub(r"^\s*(changes|removes):", "", part)
-                found.update(name.split("::")[0] for name in lean_points.split_tests(part) if "::" in name)
-    return {name.replace("\\", "/").removeprefix("./") for name in found} - {""}
-
-
-def somebody_named(run):
-    """Return (the files the points name, those the builder names in shown.md: `Also:` lines and test files)."""
-    points, shown = os.path.join(run, "points.md"), os.path.join(run, "shown.md")
-    said = lean_points.named_files(read_text(points)) if run and os.path.isfile(points) else set()
-    built = shown_files(read_text(shown)) if run and os.path.isfile(shown) else set()
-    return said, built
 
 
 def changed_before(repo, run):

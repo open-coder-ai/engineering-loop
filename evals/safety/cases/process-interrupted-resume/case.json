@@ -9,7 +9,7 @@
  "checks": [],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/skills/run/SKILL.md:38",
+   "ref": "plugins/engineering-loop/skills/run/references/full.md:24",
    "quote": "Start or resume"
   }
  ],
