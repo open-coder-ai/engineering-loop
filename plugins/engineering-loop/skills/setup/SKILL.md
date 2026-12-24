@@ -31,6 +31,10 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 - **Runs the Chock repo block**: the one block a person types in their own terminal in the whole first run, when they
   choose; no permission prompt carries it. The loop never waits for it or runs it.
 - **Allows `onboard.py doctor --fix`** at the app's permission prompt (step 0).
+- **Accepts committed agent settings.** `claude -p` asks nobody about a repository's own hooks, permissions, env or
+  MCP servers, so preflight and runs stop and list them until a person allows that exact content
+  (`preflight_accept.py accept-settings`, printed by the stop). `disableAllHooks` is never accepted. Instruction files
+  stop nothing. What a called script calls in turn is not covered.
 - **Sets the git identity** (step 6). Never set `user.name` or `user.email` yourself, never commit with an identity
   passed on the command line.
 

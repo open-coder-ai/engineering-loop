@@ -14,7 +14,7 @@ Why: it is the person's decision, taken at the app's permission prompt.
   home: run the step without it. Never try to get around the prompt.
 
 The steps: `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`, `project_step.py` `reopen` and `resume --lift-stop`,
-`loop_gate.py accept-config`, `close_review.py accept-finding`, `preflight_accept.py accept-check`,
+`loop_gate.py accept-config`, `close_review.py accept-finding`, `preflight_accept.py` `accept-check` and `accept-settings`,
 `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add`, and
 `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and
 `resume --approval HASH`.

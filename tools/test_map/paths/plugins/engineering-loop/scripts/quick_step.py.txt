@@ -9,3 +9,4 @@ test_quick_record
 test_quick_runs
 test_safe_git
 test_skill_commands
+test_strange_settings

@@ -243,9 +243,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
 
 ### A person's step taken without the person
 
+- **A repository's own agent settings.** A `claude -p` session asks nobody about them, so preflight, a project run and a
+  quick run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
+  until a person accepts that exact content, the committed files those settings call included; `disableAllHooks` in the
+  project's or local settings is refused. Limits: what a called script calls in turn is not followed, and commands are
+  split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
+  gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
+  other agents load from a repository is not read.
 - **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
-  `close_review.py accept-finding`, `preflight_accept.py accept-check`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
+  `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A step is the plugin's own script, by its real path: another file with a

@@ -7,4 +7,5 @@ test_onboard_es3
 test_onboard_fix
 test_quick_start
 test_skill_commands
+test_strange_settings
 test_windows_small_path
