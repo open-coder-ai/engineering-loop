@@ -17,7 +17,8 @@ COMMENT = re.compile(r"\s*(?:#(?:\s|$)|//|/\*|\*(?:\s|$))")
 UNSAFE_NAME = re.compile(r"[^\w./@+\[\]-]")
 # words are not looked for in prose or in tests: a card there asks about code that does not run for a user
 DOCS = ("*.md", "*.rst", "*.adoc", "docs/*", "README*", "CHANGELOG*", "LICENSE*")
-TESTS = ("tests/*", "test/*", "__tests__/*", "spec/*", "testdata/*", "fixtures/*", "evals/*", "*.md.*", "test_*.py", "*_test.py",
+TESTS = ("tests/*", "test/*", "__tests__/*", "spec/*", "testdata/*", "fixtures/*", "evals/*", "*.md.*",
+         "test_*.py", "*_test.py",
          "*_test.go", "*.test.ts", "*.test.tsx", "*.test.js", "*.test.jsx", "*.spec.ts", "*.spec.js", "*Test.java",
          "*Tests.java", "*Test.cs", "*Tests.cs", "*_spec.rb", "*_test.rb", "*Test.php", "conftest.py")
 
