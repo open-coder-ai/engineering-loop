@@ -26,13 +26,23 @@ from gate_lean_taken import rule_taken_names, taken_by
 from gate_rules_lean import (
     lean_run, rule_lean_commit, rule_lean_limit, rule_lean_mixed, rule_lean_pr, rule_lean_push,
 )
+from gate_rules_lean_carried import rule_lean_carried
 from gate_rules_quick import (
     quick_rule, rule_quick_approved, rule_quick_build, rule_quick_seal, rule_quick_trigger,
 )
 from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 
 
-def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
+def check(repo, event, command="", **how):
+    """Return the findings for an event: the branch's own, and for a push or pull request those of every lean run
+    whose commits it holds (of_branch says what the other arguments mean)."""
+    found = of_branch(repo, event, command, **how)
+    if event in ("push", "pr"):
+        found += rule_lean_carried(repo, event, how.get("head", "HEAD"), how.get("branch"), how.get("agent", False))
+    return found
+
+
+def of_branch(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
           target=None, agent=False, staged=False, only=None):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
 

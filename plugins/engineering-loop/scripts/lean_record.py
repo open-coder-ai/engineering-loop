@@ -147,6 +147,15 @@ def reopen(spec_dir):
     change(spec_dir, edit)
 
 
+def runs():
+    """Return {run folder: record} of every lean run; stop when the record cannot be read."""
+    try:
+        found = dict(close_witness.held().get(KEY, {}))
+    except (ValueError, TypeError, AttributeError) as error:
+        stop(f"cannot read the lean run's record in the loop's home ({error}); a person fixes or removes it")
+    return {folder: record for folder, record in found.items() if isinstance(record, dict) and "base" in record}
+
+
 def row_id(row):
     """Return the short id that names one reader row."""
     if row == NOT_READ:
