@@ -56,11 +56,12 @@ def keep_own(ctx):
 def push(ctx, facts):
     """Return the push step; before it, once and by itself, the question about commits no printed line made.
 
-    A commit that changes exactly the change's files is the run's own, as a builder's is."""
+    A commit that changes exactly the change's files is the run's own, as a builder's is; one that changes no
+    file brings nothing to ask about."""
     held = lean_end.held(ctx, "pr") or {}
     ours, changed = held.get("ours") or [], sorted((facts.get("files") or {}).get("changed") or [])
     other = [(made, subject) for made, subject in ask.unpushed_commits(ctx)
-             if made not in ours and ask.files_of(ctx, made) != changed]
+             if made not in ours and ask.files_of(ctx, made) not in ([], changed)]
     if not other or held.get("asked") == [made for made, _ in other]:
         return fill("step_push", line=f"git push -u origin {ctx.branch}")
     put(ctx, asked=[made for made, _ in other])
