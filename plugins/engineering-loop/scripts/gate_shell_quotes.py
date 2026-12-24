@@ -57,6 +57,14 @@ def opens(text, index, sign):
     return not (index - before - slashes % 2) % 2
 
 
+def is_sum(text, index):
+    """Say whether the $(( or (( at index is arithmetic: the two ) that close it stand together. Otherwise it is a
+    substitution (or a subshell) that starts with a subshell, and runs commands."""
+    opened = 3 if text[index] == "$" else 2
+    end = closing(text, index + opened)
+    return text[end + 1:end + 2] == ")"
+
+
 def nested_end(text, index):
     """Return where the $(...), ${...} or backtick that starts at index ends, or None when none starts there."""
     if opens(text, index, "$("):

@@ -5,6 +5,7 @@ import re
 import gate_reads
 import gate_reads_uses
 from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutions
+from gate_shell_quotes import is_sum
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
@@ -55,7 +56,7 @@ def substitution(text, index):
         raw = re.sub(r"\\([`$\\])", r"\1", text[index + 1:stop])
         nested, plain, _ = scan(raw)
         return "`", plain, raw, nested, stop + 1
-    kind = "$((" if text.startswith("$((", index) else text[index:index + 2]
+    kind = "$((" if text.startswith("$((", index) and is_sum(text, index) else text[index:index + 2]
     nested, plain, stop = scan(text, index + 2, closing=True)
     if stop is None:
         return kind, None, "", nested, len(text)

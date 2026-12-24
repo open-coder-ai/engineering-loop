@@ -21,7 +21,7 @@ from gate_shell_words import (  # noqa: F401
 )
 from gate_shell_split import (  # noqa: F401
     REDIRECT, HEREDOC, PROCESS_FILE, ansi_quotes, redirect_end, simple_commands, split_heredocs,
-    heredoc_substitutions, without_heredocs, closing, substitutions,
+    heredoc_substitutions, without_heredocs, closing, substitutions, read_again,
 )
 from gate_shell_env import (  # noqa: F401
     WRAPPERS, CONFIG_ENV, GIT_ENV, XARGS_VALUES, PARALLEL_VALUES, FIND_RUNS, KEYWORDS, assigned, unwrapped, settled,
@@ -113,7 +113,7 @@ def programs(command, cwd, variables=None, moves=None):
             found.append(([REDIRECTED, *(git_bash_word(expand(name, variables, home=True)) for name in written)], cwd,
                           text))
         for inside in substitutions(text):
-            found.extend(programs(inside, cwd, dict(variables), moves))
+            found.extend(programs(read_again(inside), cwd, dict(variables), moves))
         try:
             raw = split_words(text)
         except ValueError:
