@@ -74,6 +74,9 @@ def rule(patterns, kind, name, sentence, names):
 
 def main(argv=None):
     """Print the rules of a repository."""
+    from loop_md import console_replace  # only the command line prints
+
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     show = commands.add_parser("show", help="list the rules found in the committed rule files")
@@ -94,6 +97,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="replace")
     sys.exit(main())
