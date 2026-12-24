@@ -1,6 +1,7 @@
 """Ordinary days of the lean loop, area 2: the kind of work and the tests. Only the days that hold are tests.
 
-The list of 30 days and what was printed: org-plan discovery/2026-12-24-lean-days-2.md (walked at 080eaaef, gap and unclear days again at 66061a88).
+The list of 30 days and what was printed: org-plan discovery/2026-12-24-lean-days-2.md
+(walked at 080eaaef; the gap and unclear days again at 66061a88).
 """
 # Still open at 66061a88, not tested here (none is skipped or marked as an expected failure):
 # D08  only a test is asked for and it shows a bug: the builder is told to fix the red test. One that changes the
