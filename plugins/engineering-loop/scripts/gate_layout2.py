@@ -17,7 +17,7 @@ import person_step
 from gate_layout2_base import (  # noqa: F401
     WORK, STATE, FEATURE_STATE, SPLIT_SETTINGS, OTHER_FILES, GRANT_REFUSAL, REACH_REFUSAL, BUILT, same, inside,
     grant_folder, in_grants, grant_refusal, grant_ids, quoted, anchors, spelled, names_only, program_of, own_root,
-    work_folder, SAFE_HOME_PROGRAMS, LAUNCHERS, homes)
+    work_folder, SAFE_HOME_PROGRAMS, LAUNCHERS, homes, resolved)
 from gate_layout2_state import (  # noqa: F401
     is_layout2, parts_of, state_file, split_settings, names_of_project, name_in_use, own_folder, state_names,
     split_names, project_files, split_records, ITEM_KEYS, parse_item, content_of, lock_untouched, loop_names)
@@ -62,7 +62,7 @@ def names_of(word, folder, over=None):
     part) is added to `over` when that list is given, for the caller to judge.
     """
     path = os.path.join(folder, os.path.expanduser(word))
-    found = [os.path.realpath(path)]
+    found = [resolved(path)]
     if GLOB.search(word):
         matches = []
         for match in glob.iglob(path):
