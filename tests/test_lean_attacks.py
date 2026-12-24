@@ -1,11 +1,18 @@
 """Ways a lean run could publish or hand on what nobody asked for, and a lint the setup must not forget."""
 import os
 import re
+import sys
+import tempfile
 import unittest
+from types import SimpleNamespace
 
-from helpers import write
+from helpers import SCRIPTS, write
 from lean_walk import REQUEST, LeanWalk, named, next_line
 from test_lean_next_kept import NoSetup
+
+sys.path.insert(0, str(SCRIPTS))
+import lean_facts  # noqa: E402
+import lean_kept  # noqa: E402
 
 POINTS = ("Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: slug.py, tests/test_slug.py{more}\n"
           "Touches: none\nAssumed: none\n")
@@ -98,6 +105,16 @@ class LinkedRules(Attacked):
 class BrokenNames(Attacked):
     """No printed step carries a control character of a name."""
 
+    def test_a_name_with_a_space_and_a_quote_is_committed_as_it_is(self):
+        write(self.repo, "keep.py", "K = 1\n")
+        self.commit("keep")
+        self.git("push", "-q", "origin", "main")
+        name = "it's a note.py"
+        _, out = self.points(more=", " + name)
+        write(self.repo, name, "N = 1\n")
+        self.ended(out)
+        self.assertIn(name, self.git("diff", "--name-only", "main..HEAD").splitlines())
+
     def test_a_line_break_in_a_name_stops_the_step_with_the_name_escaped(self):
         _, out = self.points(more="")
         self.build(out)
@@ -118,6 +135,31 @@ class BrokenNames(Attacked):
         self.assertNotIn("\nNEXT: rm", out)
 
 
+class Twins(unittest.TestCase):
+    """The pure parts, each with its honest twin."""
+
+    def test_an_issues_text_is_not_the_persons_request(self):
+        with tempfile.TemporaryDirectory() as run:
+            write(run, "points.md", f"Request:\nAdd {PRIVATE}.\nP1: x\n")
+            self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE}), set(), "the person's words hold it")
+            write(run, "request.md", f"Issue #1\n\nPlease add {PRIVATE}.\n")
+            self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE}), {PRIVATE})
+
+    def lint(self, line):
+        with tempfile.TemporaryDirectory() as folder:
+            write(folder, "s.md", line + "\n")
+            return lean_facts.lint(None, SimpleNamespace(settings=os.path.join(folder, "s.md")))["why"]
+
+    def test_a_lint_that_failed_at_setup_is_not_called_missing(self):
+        said = self.lint("- Lint / format / type check: `none`   <!-- default: x: `ruff check .` failed (exit 1) -->")
+        self.assertIn("`ruff check .` failed at the setup", said)
+        self.assertNotIn("has no lint command", said)
+
+    def test_where_none_was_found_it_says_so(self):
+        self.assertEqual(self.lint("- Lint / format / type check: `none`   <!-- default: x -->"),
+                         "the project has no lint command")
+
+
 class RedLint(NoSetup):
     """A lint command that exists and fails today is kept."""
 
@@ -132,7 +174,7 @@ class RedLint(NoSetup):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases only, not the fixtures they stand on."""
-    cases = (APrivateFile, LinkedRules, BrokenNames)
+    cases = (APrivateFile, LinkedRules, BrokenNames, Twins)
     suite = unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in cases])
     suite.addTest(RedLint("test_it_is_kept_and_said_once"))
     return suite

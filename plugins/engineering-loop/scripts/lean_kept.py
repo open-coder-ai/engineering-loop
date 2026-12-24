@@ -191,12 +191,12 @@ def names(spec, repo):
 
 
 def request_of(run):
-    """Return the run's request: the issue's text, else what stands in points.md before the first point."""
-    for name in ("request.md", "points.md"):
-        path = os.path.join(run, name)
-        if os.path.isfile(path):
-            return re.split(r"(?m)^P\d+:", read_text(path))[0]
-    return ""
+    """Return the person's own request: what stands in points.md before the first point. A run of an issue has none:
+    its text and comments are not the person's words."""
+    path = os.path.join(run, "points.md")
+    if os.path.isfile(os.path.join(run, "request.md")) or not os.path.isfile(path):
+        return ""
+    return re.split(r"(?m)^P\d+:", read_text(path))[0]
 
 
 def unsaid_of(run, found):
