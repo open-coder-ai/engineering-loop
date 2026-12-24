@@ -115,11 +115,8 @@ def plan_text(folder):
     return (read(os.path.join(spec, "plan.md")) if spec else None) or ""
 
 
-def refusal(program, args, folder):
-    """Return the refusal for an install of a package nothing names, else []."""
-    names = named_packages(program, args, folder)
-    if not names:
-        return []
+def refusal(names, folder):
+    """Return the refusal for the first of these packages that nothing names, else []."""
     import check_new_dependencies  # here: its readers are not needed until something is installed by name
     top = (git(folder, "rev-parse", "--show-toplevel", check=False) or "").strip() or folder
     try:

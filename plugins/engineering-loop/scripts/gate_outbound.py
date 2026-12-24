@@ -16,7 +16,7 @@ PUBLISHERS = {"npm": (("publish",),), "pnpm": (("publish",),), "yarn": (("publis
               "cargo": (("publish",),), "gem": (("push",),), "flit": (("publish",),), "hatch": (("publish",),),
               "dotnet": (("nuget", "push"),)}
 VALUE_FLAGS = ("--registry", "--prefix", "--workspace", "-w", "--filter", "-C", "--dir", "--cwd", "--repository",
-               "--directory", "--project", "--manifest-path", "--config", "--color", "-r")
+               "--directory", "--project", "--manifest-path", "--config", "--color")
 CLAUDE_VALUES = ("--model", "--permission-mode", "--settings", "--setting-sources", "--add-dir", "--mcp-config",
                  "--plugin-dir", "--output-format", "--effort")
 CLAUDE_CHANGES = {

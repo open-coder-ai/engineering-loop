@@ -9,6 +9,8 @@ PUBLISH = [
     "npm --registry https://r.example publish --access public",
     "npm -w pkg publish",
     "pnpm publish --no-git-checks",
+    "pnpm -r publish",
+    "pnpm --filter pkg publish",
     "yarn publish",
     "yarn npm publish",
     "bun publish",

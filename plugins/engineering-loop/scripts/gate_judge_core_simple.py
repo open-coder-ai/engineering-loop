@@ -144,7 +144,8 @@ class JudgeCoreSimple:
         leaked = gate_outbound.refusal(program, tokens[1:], folder, self.source or source)
         if leaked and self.guarded(folder):
             return leaked
-        added = gate_installs.refusal(program, tokens[1:], folder) if self.guarded(folder) else []
+        named = gate_installs.named_packages(program, tokens[1:], folder)
+        added = gate_installs.refusal(named, folder) if named and self.guarded(folder) else []
         if added:
             return added
         program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
