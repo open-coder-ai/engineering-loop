@@ -19,7 +19,6 @@ except ImportError:
 PLUGIN = os.path.dirname(SCRIPTS)
 STAND_INS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lean_stand_ins")
 SESSION = "s-lead"
-AGENT = {"CLAUDE" + "CODE": "1", "CLAUDE" + "_CODE_SESSION_ID": SESSION}
 MOST = 220  # tokens a printed step may have, the person's own words left out
 SETTINGS = """# engineering-loop.md
 
@@ -111,7 +110,7 @@ class LeanWalk(RepoCase):
         """Assert the gate's hook lets the lead run a line."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
                    "cwd": folder, "session_id": SESSION}
-        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env={**self.env, **AGENT},
+        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env=self.env,
                                     cwd=folder, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         self.assertNotIn('"deny"', out, line)
@@ -123,7 +122,7 @@ class LeanWalk(RepoCase):
         if "lean_step.py" in line and not line.startswith(("git ", "gh ")):  # NEXT's own lines, not the end's
             self.judge(line, folder)
         done = subprocess.run([SH, "-c", line], cwd=folder, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=300, env={**os.environ, **self.env, **AGENT})
+                              errors="replace", check=False, timeout=300, env={**os.environ, **self.env})
         out = done.stdout + done.stderr
         self.assertEqual(done.returncode, code, f"{line}\n{out}")
         self.printed.append(out)
