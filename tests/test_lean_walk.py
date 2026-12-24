@@ -91,7 +91,7 @@ class Walks(Walking):
         out = self.step(next_line(out))
         self.assertIn("Reader: the change touches public", out)
         self.reply(out, CLEAN)
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertEqual(self.record()["reader"]["state"], "read")
         self.assertIn("1 of 2 done and shown; not shown: P2", out)
         self.assertIn(PULL, out)
@@ -106,7 +106,7 @@ class Walks(Walking):
         out = self.step(next_line(out))
         self.assertIn(COMMIT, out)
         self.assertEqual((self.record()["tries"], self.record()["step"]), (3, "end"))
-        self.assertIn("The lint check fails", self.walk(out))
+        self.assertIn("The lint check fails", self.finish(out))
 
     def test_an_old_test_still_broken_after_the_tries_opens_no_pull_request(self):
         out = self.to_build("public")
@@ -115,7 +115,7 @@ class Walks(Walking):
             out = self.step(next_line(out))
         self.assertNotIn("reader", self.record())
         self.assertEqual(self.record()["step"], "end")
-        out = self.walk(out)
+        out = self.finish(out)
         self.assertIn("No pull request was opened", out)
         self.assertIn("test_a_word_stays", out)
         self.refused("git push -u origin loop/slug", "an old test is broken")
@@ -125,7 +125,7 @@ class Walks(Walking):
         for _ in range(4):
             self.build(out, shown="P1: not done: no time\n")
             out = self.step(next_line(out))
-        self.assertIn("not done: P1", self.walk(out))
+        self.assertIn("not done: P1", self.finish(out))
         self.assertEqual(self.says("Shall I try once more?"), "")
         self.assertEqual(self.says("P1 is not done; the pull request is open."), "")
         self.assertIn("P1", self.says("The work is finished as far as I can take it."))
@@ -142,7 +142,7 @@ class Walks(Walking):
         self.reply(out, "STILL | 1\nEND\n")
         out = self.step(next_line(out))
         self.assertIn(COMMIT, out, "a row still open ends the run; it is not sent back twice")
-        out = self.walk(out)
+        out = self.finish(out)
         self.assertIn("No pull request was opened: a second reader's finding is still open", out)
         self.assertFalse([line for line in self.typed if line.startswith("gh pr create")])
 
@@ -153,7 +153,7 @@ class Walks(Walking):
         self.build(out, code=CODE + "# handled\n")
         out = self.step(next_line(out))
         self.reply(out, "GONE | 1\nEND\n")
-        self.assertIn(PULL, self.walk(self.step(next_line(out))))
+        self.assertIn(PULL, self.finish(self.step(next_line(out))))
 
     def test_no_reply_is_said_once_then_the_run_goes_on(self):
         out = self.reader_step()
@@ -188,7 +188,7 @@ class Walks(Walking):
         out = self.follow(self.follow(out))
         self.assertIn("gh pr edit 7 ", out)
         self.checks("pass")
-        out = self.walk(out)
+        out = self.finish(out)
         self.assertIn("The checks on the pull request pass.", out)
 
     def test_a_tree_changed_after_the_end_is_checked_before_anything_ships(self):
@@ -312,7 +312,7 @@ class Walks(Walking):
         self.judge(line)
         self.refused(opening, "lean: ")
         self.refused(line.replace("--body-file", "--body 'All done' --title x --body-file"), "lean: ")
-        self.assertIn(OVER, self.walk(out))
+        self.assertIn(OVER, self.finish(out))
 
     def test_two_runs_at_once_in_two_folders(self):
         other = self.repo + "-two"
@@ -324,7 +324,7 @@ class Walks(Walking):
             self.points(out)
             out = self.step(next_line(out), folder=folder)
             self.build(out, folder=folder, code=CODE + f"# {name}\n")
-            return self.walk(self.step(next_line(out), folder=folder), folder=folder)
+            return self.finish(self.step(next_line(out), folder=folder), folder=folder)
 
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             ends = list(pool.map(run, (self.repo, other), ("first-one", "second-one")))
@@ -392,7 +392,7 @@ class Walks(Walking):
         self.assertEqual(facts["old_tests"]["broken"], [])
         self.assertEqual([one["how"] for one in facts["old_tests"]["changed"]], ["altered"])
         self.reply(out, "ASKED | tests/test_old.py::test_a_word_stays | the request asks for it\nEND\n")
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertIn("1 old test was changed to fit", out)
         self.assertIn(PULL, out)
 
@@ -409,7 +409,7 @@ class Walks(Walking):
             self.git("worktree", "remove", "--force", other)
         out = self.follow(out)  # commit
         self.assertIn("merged in, never rebased", out)
-        out = self.walk(out)
+        out = self.finish(out)
         self.assertIn(PULL, out)
         self.assertEqual(self.record()["facts"]["base"], base)
 
@@ -427,7 +427,7 @@ class NoRemote(Walking):
     remote = False
 
     def test_it_is_checked_committed_and_said_to_be_nowhere_else(self):
-        out = self.walk(self.to_end())
+        out = self.finish(self.to_end())
         self.assertIn("Nothing was published: the project has no remote.", out)
 
 

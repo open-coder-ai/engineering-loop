@@ -4,10 +4,11 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 import unittest
 
-from helpers import SH, run_script, write
+from helpers import SCRIPTS, SH, run_script, write
 from lean_walk import CODE, LeanWalk, named, next_line
 
 
@@ -19,6 +20,11 @@ class Check(LeanWalk):
 
     def setUp(self):
         super().setUp()
+        copy = tempfile.TemporaryDirectory()
+        self.addCleanup(copy.cleanup)
+        plugin = shutil.copytree(os.path.dirname(SCRIPTS), os.path.join(copy.name, "engineering-loop"),
+                                 ignore=shutil.ignore_patterns("__pycache__", "skills"))
+        self.scripts = os.path.join(plugin, "scripts")
         facts = os.path.join(self.scripts, "lean_facts.py")
         os.rename(facts, os.path.join(self.scripts, "lean_facts_real.py"))
         shutil.copy(SLOW, facts)

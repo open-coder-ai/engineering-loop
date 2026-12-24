@@ -1,0 +1,4 @@
+test_figure
+test_lean_gate
+test_lean_ship
+test_skill_commands
