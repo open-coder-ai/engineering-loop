@@ -8,7 +8,7 @@ import re
 
 import project_rules_state as state
 
-LOOP_HEAD = re.compile(r"^ref: refs/heads/loop/([a-z0-9]+(?:-[a-z0-9]+)*)\s*\Z")
+HEAD = re.compile(r"ref: refs/heads/(\S+)\s*\Z")
 
 
 def on_loop_branch(cwd):
@@ -23,7 +23,11 @@ def on_loop_branch(cwd):
         with open(git, encoding="utf-8") as handle:
             git = os.path.join(folder, handle.read().partition("gitdir:")[2].strip())
     with open(os.path.join(git, "HEAD"), encoding="utf-8") as handle:
-        found = LOOP_HEAD.match(handle.read())
+        head = HEAD.match(handle.read())
+    if not head:
+        return None
+    import loop_paths  # here: only a session on a branch pays for it
+    found = loop_paths.FEATURE_BRANCH.match(head[1])
     return (folder, found[1]) if found else None
 
 

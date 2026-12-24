@@ -56,6 +56,19 @@ def show(ctx):
     note(ctx.spec, settings=ctx.settings, shown=current)
 
 
+def approver(path, full):
+    """Return what `approve` runs on this folder: nothing for a lean run, else the brief's or the spec's approval."""
+    import lean_record  # here: the record loads the gate's own modules
+
+    def lean(*_):
+        print("REFUSED: this is a lean run: it has no brief to approve; `lean_step.py next` carries it on")
+        return 1
+
+    if lean_record.is_lean(path):
+        return lean
+    return approve_brief if quick_record.is_brief(path) else full
+
+
 def approve_brief(path, who, words=None, names=None):
     """The person's approval of a quick brief, with the command lines as they were shown; return the exit code."""
     record = held(path)

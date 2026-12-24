@@ -42,6 +42,10 @@ MERGES_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/merges(?:\?\S*)?$")
 
 CHECKS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:statuses/|check-runs(?:[/?]|$)|check-suites(?:[/?]|$))")
 
+# the REST paths through which the default branch or a pull request is written
+WRITE_ENDPOINTS = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
+                   REVIEW_ENDPOINT)
+
 
 GRAPHQL_CHECKS = re.compile(r"\b(?:(?:un)?resolveReviewThread|resolvePullRequestReviewThread|createCheckRun|"
                             r"updateCheckRun|createCheckSuite|updateCheckSuitePreferences|rerequestCheckSuite)\b")
