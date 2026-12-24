@@ -2,6 +2,7 @@
 
 The call reaches the hook only where its matcher names these tools.
 """
+import gate_ghwrites
 import gate_judge_lean as judge
 import gate_pr_text
 import lean_record
@@ -65,6 +66,11 @@ def edited(repo, given):
     if bodies or title and lean_record.get(run, "facts"):
         found += judge.text_findings(repo, run, branch, title, bodies)
     return found
+
+
+def refusals(tool, given, repo):
+    """Return the hook's refusal of an MCP call: a write no agent makes, else a lean run's pull request rules."""
+    return gate_ghwrites.mcp_refusal(tool, given) or refusal(tool, given, repo)
 
 
 def refusal(tool, given, repo):

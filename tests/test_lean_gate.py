@@ -1,9 +1,7 @@
 """The gate on a lean run: the attacks it refuses and the honest work it lets through."""
-import inspect
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -458,7 +456,7 @@ class Connector(LeanBase):
 
     def test_opening_it_is_judged_as_gh_pr_create_is(self):
         found = self.built()
-        good = block(found, None, None)
+        good = self.block(found)
         for tool in (self.OPEN, "mcp__gitlab__create_merge_request"):
             self.assertEqual(self.call(tool, title="slugs", body=good, head=f"loop/{self.NAME}", base="main"), "")
             for body in ("mine", "", good.replace("shown", "done"), "<!--\n" + good):
@@ -468,7 +466,7 @@ class Connector(LeanBase):
 
     def test_editing_it_is_title_and_text_only_and_the_number_finds_the_run(self):
         found = self.built()
-        good = block(found, None, None)
+        good = self.block(found)
         lean_record.put(self.spec, "pr", "https://github.com/o/r/pull/7")
         for branch in (f"loop/{self.NAME}", "main"):
             self.git("checkout", "-q", branch)
@@ -490,22 +488,12 @@ class Connector(LeanBase):
         self.assertEqual(self.call("mcp__github__list_pull_requests"), "")
 
     def hook(self, tool, cwd=None, **given):
-        """Send the call to the hook's own program, with this file's stand-ins for the parts others write."""
-        parts = "".join(inspect.getsource(part) for part in (blocking, block, refused))
-        wrapper = (f"import runpy, sys, types\nEND = {END!r}\n{parts}\n"
-                   "for name, held in (('lean_facts', (blocking,)), ('lean_end', (block, refused))):\n"
-                   "    sys.modules[name] = types.ModuleType(name)\n"
-                   "    vars(sys.modules[name]).update({part.__name__: part for part in held})\n"
-                   f"sys.path.insert(0, {SCRIPTS!r})\nsys.argv = ['loop_gate.py', 'hook']\n"
-                   f"runpy.run_path({os.path.join(SCRIPTS, 'loop_gate.py')!r}, run_name='__main__')\n")
-        write(self.home, "wrapper.py", wrapper)
+        """Send the call to the hook's own program."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or self.repo,
                    "tool_input": {"owner": "o", "repo": "r", **given}}
-        done = subprocess.run([sys.executable, os.path.join(self.home, "wrapper.py")], input=json.dumps(payload),
-                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, **self.env},
-                              check=False, timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return json.loads(done.stdout)["permissionDecisionReason"] if done.stdout.strip() else ""
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
 
     TOOLS = ("mcp__github__create_pull_request", "mcp__github__update_pull_request",
              "mcp__gitlab__create_merge_request", "mcp__gitlab__update_merge_request")
@@ -521,7 +509,7 @@ class Connector(LeanBase):
 
     def test_hook_a_lean_run_is_held_to_the_rule_of_gh_pr(self):
         found = self.built()
-        good, head = block(found, None, None), f"loop/{self.NAME}"
+        good, head = self.block(found), f"loop/{self.NAME}"
         lean_record.put(self.spec, "pr", {"number": 7})
         create, update, merge, change = self.TOOLS
         self.assertEqual(self.hook(create, title="t", body=good, head=head, base="main"), "")

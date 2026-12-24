@@ -411,7 +411,10 @@ class Walks(Walking):
         self.assertIn("merged in, never rebased", out)
         out = self.finish(out)
         self.assertIn(PULL, out)
-        self.assertEqual(self.record()["facts"]["base"], base)
+        facts = self.record()["facts"]
+        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "what main holds leaves the change")
+        self.assertNotIn("other.py", facts["files"]["changed"])
+        self.assertNotEqual(facts["base"], base)
 
     def test_status_changes_nothing(self):
         self.to_build()

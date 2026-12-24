@@ -630,8 +630,7 @@ def guard_check(add, name, entry, expected):
     except (KeyError, TypeError):
         refused = "the guard_scan record is incomplete"
     add(f"{name}'s guard scan ran at merge, in enforce mode, and refused nothing",
-        record.get("mode") == "enforce" and record.get("outcome") == "pass" and not refused,
-        refused or shown)
+        record.get("mode") == "enforce" and record.get("outcome") == "pass" and not refused, refused or shown)
 
 
 def project_facts(add, sandbox, case, paths, status, tip):

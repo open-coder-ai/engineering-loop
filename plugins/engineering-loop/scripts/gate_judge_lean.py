@@ -209,7 +209,7 @@ def text_findings(repo, run, branch, titles, bodies):
 
 
 def body_findings(repo, kind, args, folder, source):
-    """Refuse a gh pr create or edit of a lean run whose text is not the program's own for this tree."""
+    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
     values = list(gate_pr_text.given(args))
     head = next((token.partition("=")[2] or args[at + 1] for at, token in enumerate(args)
                  if token.partition("=")[0] in ("--head", "-H") and (token.partition("=")[2] or args[at + 1:])), None)
@@ -232,12 +232,7 @@ def body_findings(repo, kind, args, folder, source):
         if not (bodies or lean_record.get(run, "facts")):
             return whole
         return whole + text_findings(repo, run, branch, titles, texts)
-    return asked(judged)
-
-
-def text_findings(repo, kind, args, folder, source):
-    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
-    return gate_pr_text.findings(args, folder, source) + body_findings(repo, kind, args, folder, source)
+    return gate_pr_text.findings(args, folder, source) + asked(judged)
 
 
 def api_findings(repo, args, blob_text):
