@@ -22,9 +22,9 @@ UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "
 MOST_NAMES = 5
 
 
-def before_the_run(spec):
+def before_the_run(spec, repo):
     """Return the files that were changed or untracked when the run opened."""
-    return set(came(spec).get("changed", [])) | lean_kept.names(spec)
+    return set(came(spec).get("changed", [])) | lean_kept.names(spec, repo)
 
 
 def split_files(repo, spec):
@@ -32,15 +32,15 @@ def split_files(repo, spec):
     answer, lean_facts_tree.taken; what was there before the run is the person's, named or not."""
     run = os.path.join(spec, ".run")
     lean_kept.restore(spec, run)  # the lists taken() reads, as the record holds them
-    ours = lean_facts_tree.taken(repo, run)[0] - before_the_run(spec)
+    ours = lean_facts_tree.taken(repo, run)[0] - before_the_run(spec, repo)
     changed = status_paths(repo)
     return [name for name in changed if name in ours], [name for name in changed if name not in ours]
 
 
-def left_lines(spec, left):
+def left_lines(repo, spec, left):
     """Say which files stay as they are, and why, in words that are true of each."""
     said, built = lean_facts_tree.somebody_named(os.path.join(spec, ".run"))
-    earlier = before_the_run(spec)
+    earlier = before_the_run(spec, repo)
     groups = {"because they were changed or there before the run": [name for name in left if name in earlier],
               "because their names say they hold secrets": [name for name in left if name not in earlier
                                                             and name in said | built]}
@@ -189,7 +189,7 @@ def drop(repo, name):
         named = ", ".join(clean_text(one) for one in left)
         lines.append(f"Left as they are, because it isn't known which of these were yours before the run: {named}.")
     elif left:
-        lines += left_lines(spec, left)
+        lines += left_lines(repo, spec, left)
     lines.append(f"Its commits, if any, stay on {branch}.")
     if pull:
         lines.append(f"The pull request {pull} is not closed; the person closes it if they don't want it."
