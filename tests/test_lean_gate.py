@@ -18,6 +18,7 @@ import gate_rules  # noqa: E402
 import gate_rules_refs  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
+import lean_facts  # noqa: E402
 import lean_kept  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
@@ -784,6 +785,12 @@ class CarriedCommits(LeanBase):
                 for command in self.LINES if name != "row" else self.LINES[1:]:
                     self.assertIn("commits of the run", self.hooked(command), command)
                 self.assertIn("commits of the run", self.connector())
+
+    def test_lint_that_was_red_before_the_change_holds_nothing(self):
+        self.stacked(lint={"state": "fail", "why": lean_facts.RED_BEFORE})
+        for command in self.LINES:
+            self.assertEqual(self.hooked(command), "", command)
+        self.assertEqual(self.connector(), "")
 
     def test_a_commit_the_finished_run_made_after_its_checked_head_is_still_the_runs(self):
         self.stacked()

@@ -30,9 +30,13 @@ def makers(repo, root, base, head, carried):
 
 
 def failed_step(folder):
-    """Say whether the run ended with a step that failed: CI, lint, or a point not done."""
+    """Say whether the run ended with a step that failed: CI, a lint the change turned red, or a point not done."""
+    import lean_facts  # here: it is read only where a lean run is judged
+
     facts = lean_record.get(folder, "facts") or {}
-    return (lean_record.get(folder, "pr") or {}).get("ci") == "failed" or facts.get("lint", {}).get("state") == "fail" \
+    lint = facts.get("lint", {})
+    red = lint.get("state") == "fail" and lint.get("why") != lean_facts.RED_BEFORE
+    return (lean_record.get(folder, "pr") or {}).get("ci") == "failed" or red \
         or any(point.get("state") == "not-done" for point in facts.get("points", []))
 
 
