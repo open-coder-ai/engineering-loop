@@ -1,7 +1,10 @@
+test_command_census
 test_figure
+test_headless_rules
 test_lean_end_kept
 test_lean_gate
 test_lean_gate_kept
 test_lean_walk
 test_safe_git
 test_skill_commands
+test_strange_settings

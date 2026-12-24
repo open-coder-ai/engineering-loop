@@ -38,6 +38,7 @@ test_loop_gate_blind_spots
 test_loop_gate_refs
 test_loop_md_bounded
 test_loop_subject_forms
+test_new_dependencies
 test_new_dependencies_moves
 test_no_git
 test_plan_pack_lines
@@ -57,6 +58,7 @@ test_readme_contracts
 test_run_log_background
 test_run_render
 test_safe_git_honest
+test_seal_correction
 test_select_checks
 test_ship_folder
 test_skill_commands

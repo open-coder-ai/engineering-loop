@@ -5,6 +5,7 @@ test_dry_run_walk
 test_figure
 test_gate_windows_forms
 test_hook_failure_modes
+test_lean_gate
 test_lean_gate_kept
 test_lean_messages
 test_lean_reader
@@ -18,6 +19,7 @@ test_run_log_background
 test_run_log_hook
 test_run_log_reply
 test_runlog_fix
+test_seal_correction
 test_seal_review
 test_skill_commands
 test_windows_small_path

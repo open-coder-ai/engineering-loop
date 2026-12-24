@@ -1,3 +1,4 @@
 test_figure
 test_headless_rules
+test_lean_gate
 test_seal_correction

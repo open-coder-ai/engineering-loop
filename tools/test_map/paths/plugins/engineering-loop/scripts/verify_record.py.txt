@@ -22,6 +22,7 @@ test_quick_record
 test_quick_seal
 test_repeat_new_tests
 test_repin_gate_layout2
+test_seal_correction
 test_skill_commands
 test_skill_eval_commands
 test_specs_routing
