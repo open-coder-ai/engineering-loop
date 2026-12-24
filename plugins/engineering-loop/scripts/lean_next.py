@@ -101,16 +101,17 @@ def judge(ctx):
 def follow(ctx, facts):
     """Go where the facts lead: a fix while tries are left, else the reader or the end."""
     import lean_facts
+    import lean_kinds
     import lean_record
     mark = show.repair(ctx)
     if mark:  # after the end, the rounds are the CI repairs' own
-        rows = lean_facts.blocking(facts, mark["sent"] < TRIES)
+        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, mark["sent"] < TRIES))
         write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + bool(rows), "pending": False}))
         if rows and mark["sent"] < TRIES:
             return send_back(ctx, rows)
         return end(ctx) if rows else read_or_end(ctx, facts)
-    tries = lean_record.get(ctx.spec, "tries") or 0
-    rows = lean_facts.blocking(facts, tries < TRIES)
+    tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
+    rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, tries < TRIES))
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)

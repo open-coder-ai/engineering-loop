@@ -1,0 +1,151 @@
+"""Kinds of ordinary work the facts must say rightly: tests in source files, only tests, and why nothing ran."""
+import difflib
+import os
+import re
+
+import lean_facts_red as red
+import onboard_detect
+from check_sizing import is_test
+
+ASKS_TEST = re.compile(r"(?i)\b(?:tests?|specs?|coverage|cover)\b")
+ASKED = "the test asked for is there and passes"
+STANDS = "it can't be run without the change, because it stands in the changed file"
+NOTHING = "and it names nothing the change adds or changes"
+NO_TESTS = "There were no tests before"
+SLOW = "the tests did not end"
+DEFINED = re.compile(r"^\s*(?:export\s+(?:default\s+)?)?(?:pub(?:\([\w:\s]+\))?\s+)?(?:(?:async|static|unsafe)\s+)*"
+                     r"(?:(?:fn|def|class|function|const|let|var|static|type|struct|enum|trait)\s+(?:mut\s+)?(\w+)"
+                     r"|func\s+(?:\([^)]*\)\s*)?(\w+))")
+ASSIGNED = re.compile(r"^(\w+)\s*(?::[^=]+)?=(?!=)")
+IN_FILE_TESTS = re.compile(r"(?m)^[ \t]*#\[cfg\(test\)\]")
+COMMENT = ("#", "//", "/*", "*", '"""', "'''")
+MISSING = (r"No module named '([\w]+)", r"Cannot find (?:module|package) '((?:@[\w.-]+/)?[\w-]+)",
+           r"no required module provides package ([\w./-]+)", r"can't find crate for `(\w+)`")
+REASONS = ((r"ECONNREFUSED|ConnectionRefusedError|Connection refused", "connection refused"),
+           (r"No module named '([\w.]+)'|Cannot find (?:module|package) '([^']+)'", "module not found: {}"),
+           (r"ENOTFOUND|getaddrinfo failed|Name or service not known", "a host name is not found"),
+           (r"command not found|executable file not found", "a command is not found"))
+MANIFESTS = ("requirements.txt", "pyproject.toml", "setup.py", "package.json", "go.mod", "Cargo.toml")
+
+
+def outside_tests(source):
+    """Return a source file's text before its own test module, when it has one."""
+    found = IN_FILE_TESTS.search(source)
+    return source[:found.start()] if found else source
+
+
+def changed_definitions(source, old, test):
+    """Return the names of the functions and values whose lines differ, the test's own text left out."""
+    new, was = outside_tests(source).replace(test, "").splitlines(), outside_tests(old).splitlines()
+    found = set()
+    for tag, _, _, start, end in difflib.SequenceMatcher(None, was, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        for at in range(start, max(end, start + 1)):
+            if at >= len(new) or not new[at].strip() or new[at].lstrip().startswith(COMMENT):
+                continue
+            indent = len(new[at]) - len(new[at].lstrip())
+            for above in range(at, -1, -1):
+                line = new[above]
+                if len(line) - len(line.lstrip()) > indent:
+                    continue
+                if named := DEFINED.match(line) or ASSIGNED.match(line):
+                    found.add(next(filter(None, named.groups())))
+                    break
+    return found
+
+
+def in_file(name, files, old, body, chain):
+    """Judge a test that passes and stands in a changed source file: ("", note) shown, else (why, "").
+
+    `old`: that file's text before; `files`: (text now, text before) of each changed file that is no test's."""
+    how = "changed" if old and red.text_of(name.partition("::")[0], old, chain) is not None else "new"
+    said = f"{how}, and it passes; {STANDS}"
+    used = set(red.WORD.findall("\n".join(body.splitlines()[1:]))) - set(chain)
+    if used & set().union(*(changed_definitions(now, was, body) for now, was in files)):
+        return "", said
+    return f"{name}: {said}, {NOTHING}", ""
+
+
+def text_at(read, path):
+    """Return a source file's text, "" when it is not text."""
+    try:
+        return read(path)
+    except UnicodeDecodeError:
+        return ""
+
+
+def sources(changed, side, file, new_text, old_text):
+    """Return (text now, text before) of each changed file of the test file's language that is no test's."""
+    kind = os.path.splitext(file)[1]
+    return [(text_at(new_text, path), text_at(old_text, path)) for path in sorted(changed)
+            if not side(path) and path.endswith(kind)]
+
+
+def only_tests(changed, side, old_text, new_text):
+    """Say whether the change holds only tests: test-side files, and source files changed in their tests only."""
+    def tests_only(path):
+        now = text_at(new_text, path) if path.endswith(".rs") else ""  # only Rust keeps its tests in the source
+        return bool(IN_FILE_TESTS.search(now)) and (
+            outside_tests(now).strip() == outside_tests(text_at(old_text, path)).strip())
+
+    return bool(changed) and all(side(path) or tests_only(path) for path in changed)
+
+
+def before_words(why, texts):
+    """Return why the old tests were not run: that there were none, when the runner found nothing and none stood."""
+    there = any(is_test(path) and not path.endswith(("__init__.py", "conftest.py")) and text.strip()
+                for path, text in texts.items())
+    return NO_TESTS if not there and ("reported no result" in why or "no tests ran" in why) else why
+
+
+def reason(err):
+    """Return why a test failed in one line, where the text says it plainly, else ""."""
+    for pattern, said in REASONS:
+        if found := re.search(pattern, err):
+            return said.format(next(filter(None, found.groups()), "")) if "{}" in said else said
+    return ""
+
+
+def red_reasons(suite, label):
+    """Return {test: reason} for the tests red without the change whose reason is plain."""
+    found = {label(suite, key): reason(one["err"]) for key, one in suite.tests.items() if one["status"] == "fail"}
+    return {name: said for name, said in found.items() if said}
+
+
+def declared(name, texts):
+    """Say whether a project file declares a package of this name."""
+    spelled = re.escape(name).replace("_", "[-_]").replace(r"\-", "[-_]")
+    return any(re.search(rf"""(?mi)(?:^|["'\s]){spelled}(?=$|["'\s\[=<>~!;:])""", text) for text in texts)
+
+
+def errors_of(suite):
+    """Return the texts of a suite's failed tests and files that did not load."""
+    errors = [one["err"] for one in suite.tests.values() if one["status"] == "fail"]
+    return errors + [err for run in suite.runs for err in run["loads"].values()]
+
+
+def missing_package(before, after, read, tree):
+    """Return {"name", "install"} for a declared package only the change's run could not find, else None.
+
+    `read(path)`: a file's text in the copy."""
+    errors, already = errors_of(after), "\n".join(errors_of(before))
+    texts = [read(path) for path in MANIFESTS]
+    for err in errors:
+        for pattern in MISSING:
+            for name in re.findall(pattern, err):
+                if declared(name, texts) and name not in already:
+                    install = onboard_detect.commands(tree).get("install") or {}
+                    return {"name": name, "install": install.get("command", "")}
+    return None
+
+
+def worth_sending(facts, rows):
+    """Return the rows a fix can answer: tests that did not end without the change either are not the builder's."""
+    slow = (facts.get("old_tests") or {}).get("slow_before")
+    return [row for row in rows if not (slow and row.startswith(SLOW))]
+
+
+def hopeless(facts):
+    """Say whether no fix by the builder can help: a declared package is not installed on this computer."""
+    return bool(facts.get("missing_package"))
