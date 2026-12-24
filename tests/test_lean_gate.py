@@ -773,7 +773,7 @@ class CarriedCommits(LeanBase):
     def test_an_edit_or_create_that_names_the_runs_branch_is_the_runs_wherever_the_shell_stands(self):
         found = self.built()
         lean_record.put(self.spec, "pr", 7)
-        good = self.body(self.block(found))
+        good = self.body(self.block(found)).replace("\\", "/")  # an unquoted backslash is an escape in a shell
         for branch in ("main", "other"):
             self.git("checkout", "-q", "-B", branch, "main")
             for named in (f"loop/{self.NAME}", f"me:loop/{self.NAME}", "7", "https://github.com/o/r/pull/7"):

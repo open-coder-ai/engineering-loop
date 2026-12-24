@@ -3,7 +3,7 @@ after the end prints."""
 import os
 import unittest
 
-from helpers import write
+from helpers import bashed, write
 from lean_walk import CODE, LeanWalk, named, next_line
 
 BUILT = "built at run time"
@@ -24,7 +24,7 @@ class Dollar(LeanWalk):
         self.assertEqual(self.git("show", f"origin/loop/slug:{NAME}"), "x = 1")
 
     def test_a_dollar_in_single_quotes_is_a_letter_and_nowhere_else(self):
-        top = f"git -C {self.repo}"
+        top = f"git -C {bashed(self.repo)}"
         for line in (f"{top} add -- 'a$HOME' && {top} commit -s -m 'price in $' -- 'a$HOME'",
                      f"{top} add -- 'über $x '\"'\"'q'\"'\"'.py' && {top} commit -s -m 'x' -- 'a`b'"):
             with self.subTest(line):
