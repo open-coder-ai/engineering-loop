@@ -36,7 +36,8 @@ LIBRARIES = (
     "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_kept.py",
     "lean_limits.py", "lean_next.py", "lean_next_points.py", "lean_open.py", "lean_place.py", "lean_points.py",
     "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py", "lean_record.py", "lean_runs.py",
-    "lean_setup.py", "lean_ship.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",
+    "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py",
+    "lean_wish.py",
     # RULES-FINDER: the written rules of a repository, read by project_rules.py for project_rules_hook.py; not drawn
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest

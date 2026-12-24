@@ -66,6 +66,129 @@ class Beside(LeanWalk):
         self.assertIn("Run open on loop/other", self.step(self.first(name="other")))
 
 
+class Taken(Beside):
+    """A branch of the run's name that is there already."""
+
+    def theirs(self, name="loop/slug", push=False):
+        """Make a commit of somebody else's on a branch of that name, and go back to main."""
+        self.git("checkout", "-q", "-b", name)
+        write(self.repo, "rate.py", "RATE = 2\n")
+        self.commit("wip: my own rate experiment")
+        if push:
+            self.git("push", "-q", "origin", name)
+        self.git("checkout", "-q", "main")
+        if push:
+            self.git("branch", "-q", "-D", name)
+
+    def test_a_branch_with_somebodys_commits_is_not_taken(self):
+        self.theirs()
+        out = self.step(self.first(), code=1)
+        self.assertIn("Branch loop/slug is there already, with 1 commit that is not on origin/main", out)
+        self.assertIn("wip: my own rate experiment", out)
+        self.assertEqual((self.branch(), self.record_of("slug")), ("main", False))
+
+    def test_one_that_is_only_on_the_remote_is_not_taken_either(self):
+        self.theirs(push=True)
+        self.assertIn("is there already", self.step(self.first(), code=1))
+        self.assertEqual(self.git("branch", "--list", "loop/slug"), "")
+
+    def test_one_without_commits_of_its_own_is_cut_anew(self):
+        self.git("branch", "loop/slug")
+        write(self.repo, "news.py", "NEWS = 1\n")
+        self.commit("main went on")
+        self.git("push", "-q", "origin", "main")
+        self.assertIn("Run open on loop/slug, cut from", self.step(self.first()))
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
+
+    def test_a_finished_run_called_again_from_main_is_said_to_be_over(self):
+        self.small_task()
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--squash", "loop/slug")  # as a pull request is often merged
+        self.git("commit", "-q", "-m", "squashed")
+        self.git("push", "-q", "origin", "main")
+        out = self.step(self.first())
+        self.assertIn("Run slug is over", out)
+        self.assertIn("https://github.com/acme/tool/pull/7", out)
+        self.assertNotIn("is there already", out)
+        self.assertEqual((self.branch(), next_line(out).split(":")[0]), ("main", "nothing"))
+
+    def test_a_branch_that_only_ends_in_the_name_is_somebody_elses_business(self):
+        self.theirs("me/loop/slug", push=True)
+        self.assertIn("Run open on loop/slug", self.step(self.first()))
+
+    def record_of(self, name):
+        return any(name in folders for _, folders, _ in os.walk(self.project))
+
+
+class CutFrom(LeanWalk):
+    """The opening says where the branch is cut from, and what the person has that is not in it."""
+
+    def test_from_the_default_branch_and_nothing_more(self):
+        out = self.step(self.first())
+        self.assertIn("Run open on loop/slug, cut from origin/main.", out)
+        self.assertNotIn("not in it", out)
+
+    def test_the_persons_commits_on_another_branch_are_said(self):
+        self.git("checkout", "-q", "-b", "feature/x")
+        for number in (1, 2):
+            write(self.repo, f"f{number}.py", "F = 1\n")
+            self.commit(f"feature {number}")
+        out = self.step(self.first())
+        self.assertIn("Your 2 commits on feature/x are not in it.", out)
+        self.assertIn("ask the person", out)
+        self.assertIn(self.step(self.first()), out)  # the same call twice says the same step
+
+    def test_at_a_commit_and_no_branch(self):
+        write(self.repo, "f.py", "F = 1\n")
+        self.commit("ahead")
+        self.git("checkout", "-q", "--detach")
+        self.assertIn("Your 1 commit on the commit you stood on is not in it.", self.step(self.first()))
+
+
+class Unfinished(LeanWalk):
+    """A merge, rebase or cherry-pick that is not finished is said first, at every step."""
+
+    def conflict(self):
+        """Leave a conflict in slug.py on the branch the repo is on."""
+        here = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.git("checkout", "-q", "-b", "other-work")
+        write(self.repo, "slug.py", "def slugify(text):\n    return 'theirs'\n")
+        self.git("commit", "-q", "-am", "theirs")
+        self.git("checkout", "-q", here)
+        write(self.repo, "slug.py", "def slugify(text):\n    return 'mine'\n")
+        self.git("commit", "-q", "-am", "mine")
+        with self.assertRaises(Exception):
+            self.git("merge", "other-work")
+
+    def test_the_opening_stops_before_anything_is_made(self):
+        self.conflict()
+        out = self.step(self.first(), code=1)
+        self.assertIn("A merge is not finished in this project, with 1 file in conflict: slug.py.", out)
+        self.assertEqual(self.git("branch", "--list", "loop/slug"), "")
+
+    def test_status_says_it_too_in_one_line(self):
+        self.step(self.first())
+        self.git("add", "-A")
+        self.conflict()
+        out = self.shell(self.first().replace(" next slug", " status"))
+        self.assertIn("A merge is not finished in this project, with 1 file in conflict: slug.py.", out)
+        self.assertIn("Run slug on loop/slug: step points", out)
+
+    def test_a_later_step_says_it_first_and_calls_nothing_broken(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "work")
+        self.conflict()
+        again = self.step(next_line(out), code=1)
+        self.assertIn("A merge is not finished", again)
+        self.assertNotIn("old test", again)
+        self.git("merge", "--abort")
+        self.assertIn("DO:", self.step(next_line(again)))
+
+
 class Words(unittest.TestCase):
     """What a request forbids, and what only speaks of commits in the product."""
 

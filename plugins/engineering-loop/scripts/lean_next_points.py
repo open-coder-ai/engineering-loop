@@ -1,4 +1,5 @@
 """The points step of a lean run: read points.md, ask once what needs asking, record it and choose who builds."""
+import lean_kept
 import lean_points
 import lean_show as show
 import lean_wish
@@ -19,8 +20,11 @@ def choose(ctx, held):
 
 def asked(ctx, held):
     """Return the step that asks once more, else None: a background sentence that reads like a wish, or a limit the
-    request says and the points do not."""
-    if asks := lean_points.unasked(show.at(ctx, "background.asked"), held["background"]):
+    request says and the points do not; with --no-questions, stop where a file changed before the run is named."""
+    hers = lean_kept.plain(set(held["files"]) & set(lean_kept.record(ctx.spec).get("changed", {})))
+    if hers and ctx.flags.get("no_questions"):
+        return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
+    if asks := show.unasked(show.at(ctx, "background.asked"), held["background"]):
         named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
         return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
     return show.unsaid_limits(ctx, held)

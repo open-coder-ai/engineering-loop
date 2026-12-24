@@ -1,5 +1,4 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
-import os
 import re
 import lean_limits
 from loop_md import read_text, write_atomic
@@ -32,6 +31,19 @@ def named_files(text):
     said = re.findall(r"(?mi)^Files:(.*)$", text)
     found = (name.strip(" `[]").replace("\\", "/") for line in said for name in line.split(","))
     return {name[2:] if name.startswith("./") else name for name in found} - {""}
+
+
+def shown_files(text):
+    """Return the files shown.md names: its `Also:` lines, and the files of the tests under its points."""
+    found = set()
+    for line in (line.strip() for line in text.lstrip("\ufeff").splitlines()):
+        if line.lower().startswith("also:"):
+            found.update(listed(line[5:]))
+        elif re.match(r"P\d+:", line) and not re.match(r"P\d+:\s*(not done|no test)", line):
+            for part in line.split(":", 1)[1].split(";"):
+                part = re.sub(r"^\s*(changes|removes):", "", part)
+                found.update(name.split("::")[0] for name in split_tests(part) if "::" in name)
+    return {name.replace("\\", "/").removeprefix("./") for name in found} - {""}
 
 
 class Wrong(Exception):
@@ -134,16 +146,6 @@ def wishful(background):
     return [one for one in background if WISHFUL.search(one)]
 
 
-def unasked(path, background):
-    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
-    were."""
-    before = read_text(path).split("\n") if os.path.isfile(path) else []
-    asks = [one for one in wishful(background) if one not in before]
-    if asks:
-        write_atomic(path, "\n".join([*before, *asks]))
-    return asks
-
-
 def listed(value):
     """Return the names of a comma-separated line."""
     return [name.strip().strip("`") for name in value.split(",") if name.strip().strip("`")]
@@ -233,7 +235,7 @@ def parse_shown(text, points):
     found = {}
     ids = [point["id"] for point in points]
     for line in (line.strip() for line in text.lstrip("﻿").splitlines()):
-        if not line:
+        if not line or line.lower().startswith("also:") and listed(line[5:]):
             continue
         match = re.match(r"^(P\d+):\s*(.+)$", line)
         if not match or match.group(1) not in ids or match.group(1) in found:
