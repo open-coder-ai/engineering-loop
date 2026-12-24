@@ -1,19 +1,21 @@
 """The gate on a lean run: the attacks it refuses and the honest work it lets through."""
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, allow_remote, fake_gh, rmtree, run_script, write
 from test_gate_source_checkout import make_source
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog_scope  # noqa: E402
 import gate_mcp_lean  # noqa: E402
 import gate_rules  # noqa: E402
+import gate_rules_refs  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
 import lean_kept  # noqa: E402
@@ -632,6 +634,14 @@ class NamedPaths(LeanBase):
         self.assertEqual(self.said(line, os.path.join(self.repo, "sub")), "")
         self.assertIn("secret", self.said("git commit -s -m x", os.path.join(self.repo, "sub")))
 
+    def test_a_named_path_that_is_not_there_yet_is_judged_by_its_name(self):
+        os.makedirs(os.path.join(self.repo, "sub"), exist_ok=True)
+        self.begun(("sub/notes.py",))
+        line = "cp x .env && git add .env && git commit -s -m m -- .env"
+        self.assertIn("secret files: .env", self.said(line))
+        self.assertIn("the person's before", self.said("git commit -s -m m -- notes.py", os.path.join(self.repo, "sub")))
+        self.assertEqual(self.said("cp slug.py new.py && git add new.py && git commit -s -m m -- new.py"), "")
+
     def test_what_the_request_forbade_is_refused_to_the_agent_and_left_to_the_person(self):
         found = self.built()
         path = self.body(self.block(found))
@@ -648,6 +658,77 @@ class NamedPaths(LeanBase):
                 self.assertEqual("the request says" in text, name in refused, (limits, name, text))
         lean_record.put(self.spec, "points", {"limits": ["no push", "no pull request"]})
         self.assertEqual(self.check("push"), [])  # the person's own push, past the git hook
+
+
+class SingleBranch(LeanBase):
+    """A clone of one branch never gets a remote-tracking ref for the run's branch: origin is asked instead."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("config", "--replace-all", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+        self.build()
+        self.facts()
+        self.end()
+
+    def asked(self):
+        with mock.patch.object(loop_paths, "run_in", wraps=loop_paths.run_in) as run:
+            found = "\n".join(self.check("pr", agent=True))
+        return found, sum("ls-remote" in call.args[1] for call in run.call_args_list)
+
+    def test_pushed_passes_and_anything_else_is_refused(self):
+        self.assertIn("no upstream", self.asked()[0])
+        self.push()
+        self.assertFalse(self.git("for-each-ref", f"refs/remotes/origin/loop/{self.NAME}"))
+        self.assertEqual(self.asked(), ("", 1))
+        self.build("x = 2\n")
+        self.facts()
+        self.assertIn("local and remote differ", self.asked()[0])
+        self.push()
+        shutil.rmtree(self.origin)
+        self.assertIn("no upstream", self.asked()[0])
+
+    def test_a_normal_clone_asks_no_network(self):
+        self.git("config", "--replace-all", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+        found, asked = self.asked()
+        self.assertIn("no upstream", found)
+        self.assertEqual(asked, 0)
+        self.push()
+        self.assertEqual(self.asked(), ("", 0))
+
+
+class ShallowClone(RepoCase):
+    """The same in a real `--depth 1` clone of a bare origin, the usual start of a cloud session."""
+
+    def test_pushed_not_pushed_one_commit_more_and_origin_gone(self):
+        folders = [tempfile.TemporaryDirectory() for _ in range(2)]
+        for folder in folders:
+            self.addCleanup(folder.cleanup)
+        origin, clone = (os.path.realpath(folder.name) for folder in folders)
+        self.git("init", "-q", "--bare", "-b", "main", repo=origin)
+        self.git("push", "-q", origin, "main")
+        self.git("clone", "-q", "--depth", "1", pathlib.Path(origin).as_uri(), clone)
+        self.git("remote", "set-url", "origin", origin, repo=clone)
+        allow_remote(origin)
+        self.git("checkout", "-q", "-b", "loop/x", repo=clone)
+
+        def pushed():
+            return "\n".join(gate_rules_refs.rule_pushed(clone, ["a"], "HEAD", "loop/x"))
+
+        def commit(name):
+            write(clone, name, "x\n")
+            self.git("add", "-A", repo=clone)
+            self.git("commit", "-q", "-m", name, repo=clone)
+
+        commit("a.txt")
+        self.assertIn("no upstream", pushed())
+        self.git("push", "-q", "-u", "origin", "loop/x", repo=clone)
+        self.assertFalse(self.git("for-each-ref", "refs/remotes/origin/loop/x", repo=clone))
+        self.assertEqual(pushed(), "")
+        self.assertEqual("\n".join(gate_rules_refs.rule_pushed(clone, ["a"])), "")  # by the branch checked out
+        commit("b.txt")
+        self.assertIn("local and remote differ", pushed())
+        rmtree(origin)
+        self.assertIn("no upstream", pushed())
 
 
 class Twins(LeanBase):
