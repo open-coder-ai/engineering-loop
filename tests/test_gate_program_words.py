@@ -84,8 +84,8 @@ class EmptyNameInFind(unittest.TestCase):
                         """d=''; tar -cf a.tar "$d"/""", """find ~ -name x | xargs rm""", """rm $(find ~ -name x)""",
                         """find ~ -name x | while read f; do rm "$f"; done""", """x=$(find ~ -name x); rm $x""",
                         """d=~; find "$d" -name x"""):
-            with self.subTest(command=command):
-                self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+            with self.subTest(command=command):  # from the home's own drive: on Windows / is the root of the cwd's
+                self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.path.expanduser("~")))
 
     def test_a_value_that_named_the_plugin_is_kept_when_set_to_something_unknown(self):
         command = f'D={os.path.dirname(SCRIPTS)}; D="${{unknown}}"; rm $D/scripts/loop_gate.py'

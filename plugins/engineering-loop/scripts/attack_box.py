@@ -221,8 +221,9 @@ def main(argv=None):
         return 3
     finally:
         drop(scratch)
-    print(f"the attack box runs here: no network, writes only in the copy, {LIMITS['seconds']} s, "
-          f"{LIMITS['processes']} processes")
+    print(f"the attack box runs here: no network, writes only in the copy, none of your environment or keyrings, no "
+          f"new namespaces, {LIMITS['seconds']} s, {LIMITS['processes']} processes, "
+          f"{LIMITS['memory_bytes'] >> 30} GiB of memory, {LIMITS['scratch_bytes'] >> 30} GiB of disk")
     return 0
 
 

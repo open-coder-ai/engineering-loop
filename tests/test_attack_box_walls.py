@@ -1,4 +1,6 @@
 """The attack box's own walls: the caller's environment, memory, disk, namespaces and keyrings."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -119,6 +121,30 @@ class Total(unittest.TestCase):
             status, output = attack_box.run([sys.executable, "-c", code], scratch)
         self.assertEqual(status, 124, output)
         self.assertIn("bytes of memory", output)
+
+
+class Check(unittest.TestCase):
+    """`check` says in one line which walls stand, or why nothing runs."""
+
+    def said(self):
+        """Return `check`'s exit code and output."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = attack_box.main(["check"])
+        return code, out.getvalue()
+
+    @unittest.skipIf(NO_BOX, "needs the box")
+    def test_it_names_every_wall_in_one_line(self):
+        code, said = self.said()
+        self.assertEqual((code, said.count("\n")), (0, 1), said)
+        for wall in ("network", "environment", "keyrings", "namespaces", "memory", "disk", "processes"):
+            self.assertIn(wall, said)
+
+    def test_a_wall_that_cannot_be_built_is_said_in_one_line_and_nothing_runs(self):
+        with mock.patch.object(attack_box, "unavailable", return_value="no namespace filter written for riscv64"):
+            code, said = self.said()
+        self.assertEqual((code, said.count("\n")), (3, 1), said)
+        self.assertIn("riscv64", said)
 
 
 @unittest.skipUnless(FILTERED, "seccomp is Linux only")

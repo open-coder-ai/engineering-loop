@@ -52,7 +52,7 @@ class Listing(unittest.TestCase):
                             ("big/*/../../x", ""), ("big/sub/*/../../../x", "")):
             self.assertEqual(os.path.normpath(gate_folders.folder_in_front(word, "/w")),
                              os.path.normpath(os.path.join("/w", front)), word)
-        self.assertEqual(gate_folders.folder_in_front("/*/*/x", "/w"), os.sep)
+        self.assertEqual(os.path.normpath(gate_folders.folder_in_front("/*/*/x", "/w")), os.sep)
 
     def test_a_word_past_its_own_time_counts_as_the_folder_in_front(self):
         folder = made(self, ["a/x.md"])
