@@ -419,10 +419,12 @@ class CatchUp(Stepper):
 hold = world.get("hold")
 if hold and feature == world["held"]:
     open(hold + ".started", "w").close()
-    for _ in range(600):
+    for _ in range(3000):  # as long as a step may take: a slow machine never lets this one go on by itself
         if os.path.exists(hold + ".go"):
             break
         import time; time.sleep(0.1)
+    else:
+        sys.exit("the hold was never let go")
 '''
     CATCH_UP = '''
 second = os.path.exists(os.path.join(world["dir"], feature + ".attempt"))

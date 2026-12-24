@@ -28,7 +28,7 @@ import interpreter
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
-    plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types,
+    plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types, Moved, answered,
 )
 from loop_paths_notice import (
     REPORTED, CREDENTIAL_ROUTE, NOTICE_HOURS, NOT_PASSED, notice_stamp, printed_lately, report_dropped, need_dir_fd,
@@ -857,7 +857,7 @@ class Snapshot:
         copy has none, so git would not see it)."""
         lock = os.path.join(self.real, "index.lock")
         if self.writes and os.path.lexists(lock):
-            raise NotSet(f"fatal: Unable to create '{lock}': File exists.\n\nAnother git process seems to be "
+            raise Moved(f"fatal: Unable to create '{lock}': File exists.\n\nAnother git process seems to be "
                          "running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all "
                          "processes\nare terminated then try again. If it still fails, a git process\nmay have crashed "
                          "in this repository earlier:\nremove the file manually to continue.")
@@ -1099,7 +1099,7 @@ class Snapshot:
             current = None
         if current != before:
             where = os.path.join(self.base(rel), rel)
-            raise NotSet(f"{where} changed while git ran in {self.top}, so what the command did to it is not applied; "
+            raise Moved(f"{where} changed while git ran in {self.top}, so what the command did to it is not applied; "
                          "run the step again.")
         why = keep.refusal(rel, new, self.head_ok)
         if why:
@@ -1834,12 +1834,12 @@ INDEX_LOCK_TRIES, INDEX_LOCK_PAUSE = 100, 0.05  # a git step waits up to ~5 s fo
 def waiting_out_index_lock(attempt):
     """Call attempt() -> (exit code, what git said) until it succeeds or git's error stops naming index.lock.
 
-    Another run committing to the same repo holds index.lock for a moment; that is waited out, any other failure
-    (and a lock still held after INDEX_LOCK_TRIES tries) is returned as it is, for the caller to refuse.
+    Another commit to this repo holds index.lock, or changes the index under this one: both are waited out, any other
+    failure (and either still there after INDEX_LOCK_TRIES tries) is returned as it is, for the caller to refuse.
     """
     for tried in range(1, INDEX_LOCK_TRIES + 1):
-        code, said = attempt()
-        if code == 0 or "index.lock" not in said or tried == INDEX_LOCK_TRIES:
+        code, said = answered(attempt)
+        if code == 0 or ("index.lock" not in said and "changed while git ran" not in said) or tried == INDEX_LOCK_TRIES:
             break
         time.sleep(INDEX_LOCK_PAUSE)
     return code, said

@@ -12,6 +12,7 @@ import unicodedata
 
 # ruff: noqa: F401
 # every name the scripts and tests took from loop_md before its split still comes from here
+from gate_base_files import replace_waiting
 from loop_md_base import (GIT_SECONDS, MISSING_SIGNS, NO_GIT, GitMissing, _say_git_missing, git_failed,
                           missing_object, shown, stop)
 from loop_md_git import (BUILD_OUTPUT_FILE, LAZY_MISSING, MAX_GIT_BYTES, PLAIN_REVISION,
@@ -169,7 +170,7 @@ def write_atomic(path, text):
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write(text)
         os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644)
-        os.replace(temporary, path)
+        replace_waiting(temporary, path)  # another run may be reading it
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(temporary)
