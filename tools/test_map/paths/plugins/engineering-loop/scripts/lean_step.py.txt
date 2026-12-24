@@ -3,4 +3,5 @@ test_lean_end_kept
 test_lean_gate
 test_lean_gate_kept
 test_lean_walk
+test_safe_git
 test_skill_commands

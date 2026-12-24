@@ -1,2 +1,3 @@
 test_figure
+test_safe_git
 test_skill_commands
