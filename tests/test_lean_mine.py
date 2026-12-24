@@ -44,11 +44,11 @@ class Mine(LeanWalk):
         """Return the files the run's commits touch."""
         return sorted(self.git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split())
 
-    def to_build(self, files=NAMED, *flags):
+    def to_build(self, files=NAMED, *flags, asks=False):
         """Open a run and give points naming these files; return the step that follows."""
         out = self.step(self.first(*flags))
         self.put(named(out, "points.md"), POINTS.format(request=REQUEST, files=files))
-        return self.step(next_line(out))
+        return self.yes(named(out, "points.md"), next_line(out)) if asks else self.step(next_line(out))
 
     def built(self, out, shown="P1: tests/test_slug.py::test_words\n", code=CODE):
         """Do the builder's work and have it checked; return the step that follows the check."""
@@ -85,7 +85,7 @@ class TheirWork(Mine):
 
     def test_one_the_points_name_is_in_the_commit_and_said(self):
         write(self.repo, "other.py", OWN.replace("X = 1", "X = 10"))
-        out = self.to_build(NAMED + ", other.py")
+        out = self.to_build(NAMED + ", other.py", asks=True)
         out = self.built(out)
         out = self.finish(out)
         self.assertEqual(self.committed(), ["other.py", "slug.py", "tests/test_slug.py"])

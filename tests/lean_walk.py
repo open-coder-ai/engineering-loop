@@ -203,6 +203,14 @@ class LeanWalk(RepoCase):
         self.wrote.append(text)
         write(os.path.dirname(path), os.path.basename(path), text)
 
+    def yes(self, path, line):
+        """Type a line that asks about a file from before the run, and answer yes: points.md written again."""
+        out = self.step(line, code=1)
+        self.assertIn("ask the person once", out)
+        with open(path, encoding="utf-8") as handle:
+            self.put(path, handle.read())
+        return self.step(next_line(out))
+
     def points(self, out, request=REQUEST, touches="none"):
         """Write points.md where the step says."""
         self.put(named(out, "points.md"), POINTS.format(request=request, touches=touches))

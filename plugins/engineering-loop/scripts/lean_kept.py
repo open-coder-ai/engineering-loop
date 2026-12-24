@@ -16,6 +16,7 @@ from gate_base import git, names as parted, secret_paths
 from loop_md import clean_text, read_text, stop, write_atomic
 
 BEFORE = "lean_untracked"  # the accept record's key: the hash of the run's own file, no more
+AGREED = "lean_agreed"  # its key for the files from before the run that the person agreed to
 MOST_SHOWN, WHOLE = 5, 1_000_000  # names a line lists; bytes of a changed file that are searched
 
 
@@ -82,6 +83,7 @@ def first(spec, run, changed):
 def forget(spec):
     """Remove the run's file once the run is over."""
     keep(BEFORE, os.path.realpath(spec), None)
+    keep(AGREED, os.path.realpath(spec), None)
     with contextlib.suppress(FileNotFoundError):
         os.remove(store(spec))
 
@@ -188,9 +190,39 @@ def names(spec, repo):
     return untracked_then(spec) | changed_still(spec, repo)
 
 
+def request_of(run):
+    """Return the run's request: the issue's text, else what stands in points.md before the first point."""
+    for name in ("request.md", "points.md"):
+        path = os.path.join(run, name)
+        if os.path.isfile(path):
+            return re.split(r"(?m)^P\d+:", read_text(path))[0]
+    return ""
+
+
+def unsaid_of(run, found):
+    """Return the names, of those found, that the request itself does not hold."""
+    request = request_of(run)
+    words = {word.strip(".") for word in re.findall(r"[\w.\-]+", request)}
+    return {name for name in found if name not in request and os.path.basename(name) not in words}
+
+
+def counted(run, said, before):
+    """Return the named files that count as named: one that was there before the run only when the request holds its
+    name, or the person was asked and agreed."""
+    agreed = held(AGREED, os.path.realpath(os.path.dirname(run))) if run else None
+    return said - (unsaid_of(run, said & before) - set(agreed or ()))
+
+
+def agree(spec, found):
+    """Keep what the person agreed to, beside what they agreed to before."""
+    real = os.path.realpath(spec)
+    keep(AGREED, real, sorted(set(held(AGREED, real) or ()) | set(found)))
+
+
 def theirs(spec, run, repo):
-    """Return what was there at the open and is not this run's: without what the points name."""
-    return names(spec, repo) - named(run)
+    """Return what was there at the open and is not this run's: without what counts as named."""
+    before = names(spec, repo)
+    return before - counted(run, named(run), before)
 
 
 def held_before(spec, repo, committed):

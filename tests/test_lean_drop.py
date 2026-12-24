@@ -33,13 +33,13 @@ class Dropping(LeanWalk):
     def command(self, *words):
         return " ".join([*self.first().split()[:-2], *words])
 
-    def to_build(self, name="slug", request=REQUEST):
+    def to_build(self, name="slug", request=REQUEST, asks=False):
         out = self.step(self.first(name=name))
         points = POINTS.format(request=request, touches="none")
         if request != REQUEST:
             points = points.replace("slugify joins the words with a hyphen", "slugify drops every digit")
         self.put(named(out, "points.md"), points)
-        return self.step(next_line(out))
+        return self.yes(named(out, "points.md"), next_line(out)) if asks else self.step(next_line(out))
 
     def patch(self, name="slug", file="dropped.patch"):
         return os.path.join(self.spec(name), ".run", file)
@@ -90,7 +90,7 @@ class Dropping(LeanWalk):
 
     def test_a_file_changed_before_the_run_is_left_as_it_is_even_when_the_points_name_it(self):
         write(self.repo, "slug.py", AT_HEAD + "# theirs\n")
-        self.to_build()
+        self.to_build(asks=True)
         self.shell(self.command("drop", "slug"))
         self.assertEqual(self.read("slug.py"), AT_HEAD + "# theirs\n")
         self.assertFalse(os.path.exists(self.patch()))
@@ -151,7 +151,7 @@ class Dropping(LeanWalk):
     def drop_without_the_opening(self, spoil, which=lean_runs.from_file, next_says=""):
         """Build a little, spoil a file of the run's opening, drop: nothing is touched and the run is dropped."""
         write(self.repo, "slug.py", AT_HEAD + "# theirs\n")
-        self.to_build()
+        self.to_build(asks=True)
         write(self.repo, "tests/test_slug.py", "new\n")
         with mock.patch.dict(os.environ, self.env):
             spoil(which(self.spec()))
