@@ -100,7 +100,7 @@
   "step_fix": "A check failed (repair __ROUND__ of __ROUNDS__).\nDO: read it: gh pr checks __N__ ; gh run view [run id] --log-failed\nDO: have the same builder fix only that and run the tests it names; change no test to make it pass.",
   "running": "The checks of pull request #__N__ are running.",
   "unreported": "No check has reported yet; wait a minute before the next call.",
-  "step_done": "The run is over. Never merge.\n__NOTES__DO: tell the person this, whole and as it is, and add nothing of your own:\n\n__WORDS__",
+  "step_done": "The run is over. Never merge.\n__NOTES__DO: add nothing of your own; tell the person this, whole and as it is:\n\n__WORDS__",
   "specs_commit": "The specs repo refused the run summary's commit.\n",
   "specs_push": "The specs repo refused the push; pull there with --no-rebase and push again.\n",
   "broke_one": "1 old test broke",
