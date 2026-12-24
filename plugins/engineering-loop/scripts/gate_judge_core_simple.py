@@ -4,6 +4,7 @@ import gate_gitargs
 import gate_launchers
 import gate_names
 import gate_options
+import gate_outbound
 import gate_programtext
 import gate_push
 import gate_script_words
@@ -139,6 +140,9 @@ class JudgeCoreSimple:
         if link and "set" in link[1] and self.linked_project(link[1], folder):
             return [LINK_REFUSAL]
         program = program_name(tokens[0])
+        leaked = gate_outbound.refusal(program, tokens[1:], folder, self.source or source)
+        if leaked and self.guarded(folder):
+            return leaked
         program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())

@@ -1212,6 +1212,18 @@ rule here is: it reads the command as written.
   and the dispatch endpoints; `auth token` and `auth status --show-token`; and a pull request body, API field or API
   body read from a secret-named file (`secret_files.json`). `create release` under `Allowed without asking` in the
   settings file lets `create`, `edit` and `upload` pass; a delete stays a person's.
+- **Publishing a package.** `npm`, `pnpm`, `yarn` (also `yarn npm`), `bun`, `poetry`, `uv`, `cargo`, `flit` and `hatch`
+  `publish`, `twine upload`, `gem push` and `dotnet nuget push`, `python -m` before one of them included; `--dry-run`
+  passes, and so does all of it under `publish package` in the settings.
+- **Sending a secret-named file.** `curl` (`-d`, `--data*`, `--json`, `-F`, `-T`), `wget --post-file` and
+  `--body-file`, `scp` and `rsync` to another machine, and HTTPie's `@file`, when the file, or what a pipe or `<` feeds
+  their standard input, has a name in `secret_files.json`. To `localhost`, `127.0.0.1` or `[::1]` it passes.
+
+Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
+can read and a rule on spellings would stop honest work and little else. What is refused is a named way out of the
+machine. Not covered: a secret read into a variable or another file and then sent under that name, an archive of a
+folder that holds one, a program's own upload code, `nc`, `ssh host < file`, `docker push`, `mvn deploy`, and a
+publish behind `npm run` or `make`.
 
 ### Secret files, git hooks and the check calls
 
