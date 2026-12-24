@@ -259,8 +259,9 @@ def shipped_scripts():
 def interface(script, subcommand=None):
     """Return what a script (or one of its subcommands) accepts, read from its own --help."""
     command = [sys.executable, os.path.join(SCRIPTS, script), *([subcommand] if subcommand else []), "--help"]
-    result = subprocess.run(
-        command, capture_output=True, text=True, check=False, env={**os.environ, "COLUMNS": "200"}
+    result = subprocess.run(  # no input: a hook script reads stdin and would wait for ever on an open one
+        command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        env={**os.environ, "COLUMNS": "200"}
     )
     flags, positionals, section = {}, [], None
     for line in result.stdout.splitlines():
