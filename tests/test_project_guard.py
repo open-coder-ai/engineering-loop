@@ -232,6 +232,35 @@ class Called(GitCase):
                          [("secrets/credential-pattern", head[:12])])
         self.assertEqual(record["counts"]["error"], 1)
 
+    def scanned(self, base, head):
+        """Return (the record, the span of each scan started) for base..head, with the real scan."""
+        with mock.patch.object(project_guard_run, "call", wraps=project_guard_run.call) as call:
+            record = project_guard.scan(self.repo, base, head)
+        return record, [one.args[2] for one in call.call_args_list]
+
+    def test_one_commit_and_its_range_are_one_scan_and_a_changed_file_is_scanned_again(self):
+        base, head = self.put({"a.py": "x = 1\n"})
+        record, spans = self.scanned(base, head)
+        self.assertEqual((record["outcome"], spans), ("pass", [["--base", f"{head}^", "--head", head]]))
+        self.git("reset", "-q", "--hard", base)
+        changed = self.commit({"a.py": f'aws = "{AWS}"\n'}, "change")
+        record, spans = self.scanned(base, changed)
+        self.assertEqual((record["counts"]["error"], spans), (1, [["--base", f"{changed}^", "--head", changed]]))
+
+    def test_two_commits_and_their_range_are_three_scans(self):
+        base = self.git("rev-parse", "HEAD")
+        self.commit({"a.py": "x = 1\n"}, "one")
+        head = self.commit({"a.py": "x = 2\n"}, "two")
+        self.assertEqual(len(self.scanned(base, head)[1]), 3)
+
+    def test_a_replace_ref_does_not_make_a_range_look_like_its_one_commit(self):
+        base = self.git("rev-parse", "HEAD")
+        first = self.commit({"a.py": f'aws = "{AWS}"\n'}, "one")
+        head = self.commit({"a.py": "x = 2\n"}, "two")
+        self.git("replace", "--graft", head, base)
+        record, spans = self.scanned(base, head)
+        self.assertEqual((len(spans), [item["commit"] for item in record["findings"]]), (3, [first[:12]]))
+
     def test_more_commits_than_the_limit_is_not_run_and_the_reason_says_why(self):
         base = self.git("rev-parse", "HEAD")
         self.commit({"a.py": "x = 1\n"}, "one")

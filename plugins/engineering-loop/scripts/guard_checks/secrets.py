@@ -5,7 +5,7 @@ import fnmatch
 import os
 import re
 
-import loop_gate
+from gate_base import CannotCheck, secret_paths
 from loop_md import stop
 
 from guard_checks.base import compiled, data, finding, lines_of
@@ -15,9 +15,9 @@ def is_test_file(path):
     """Say whether a path is a test file for the fixture marker (never a secret-named file; see fixtures.json)."""
     rules, parts = data("fixtures.json"), path.split("/")
     try:
-        if loop_gate.secret_paths([path]):
+        if secret_paths([path]):
             return False
-    except loop_gate.CannotCheck as error:
+    except CannotCheck as error:
         stop(str(error))
     top = len(parts) > 1 and parts[0] in rules["top_dirs"]
     if os.path.splitext(parts[-1].lower())[1] in rules["never_outside_top_dirs"] and not top:
@@ -165,9 +165,9 @@ def secret_file_name(change):
         if file.kind not in ("added", "renamed"):
             continue
         try:
-            named = loop_gate.secret_paths([file.path]) and not (
-                file.old_path and loop_gate.secret_paths([file.old_path]))
-        except loop_gate.CannotCheck as error:
+            named = secret_paths([file.path]) and not (
+                file.old_path and secret_paths([file.old_path]))
+        except CannotCheck as error:
             stop(str(error))
         if named:
             found.append(finding("secrets/secret-file-name", file, 0, "a file with a secret-like name is added: a "
