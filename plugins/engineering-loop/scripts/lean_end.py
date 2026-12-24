@@ -6,7 +6,7 @@ import lean_end_claims
 import lean_end_title
 import lean_limits
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, new_red, no_pull_request,
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, new_red, no_pull_request,
                             old_state, safe, scrub, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
@@ -109,6 +109,10 @@ def change_lines(facts):
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
+    if theirs := facts.get("from_before"):
+        out += [fill("from_before", name=listed([name])) for name in theirs[:ROWS]]
+    if left := facts.get("left_as_is"):
+        out.append(fill("left_as_is", n=len(left), names=listed(left[:5])))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
     packages = facts.get("packages") or []
@@ -118,7 +122,7 @@ def change_lines(facts):
         out.append(fill("unchecked", names=listed(unread)))
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
-    return out
+    return out + kind_lines(facts, NAMES)
 
 
 def block(facts, choice, reader):

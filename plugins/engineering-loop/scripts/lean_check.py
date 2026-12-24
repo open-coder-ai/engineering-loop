@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+import lean_facts_tree
 import lean_kept
 import lean_open
 import lean_wish
@@ -58,18 +59,14 @@ def running(ctx):
 def key(ctx):
     """Return what a check is for: the work tree as it stands and this writing of shown.md."""
     seen = hashlib.sha256(git(ctx.repo, "rev-parse", "HEAD").encode())
-    listed = git(ctx.repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
-    theirs = lean_kept.theirs(ctx.spec, ctx.run)  # no part of what is checked
-    for entry in filter(None, listed.split("\0")):
-        if entry.startswith("?? ") and entry[3:] in theirs:
-            continue
-        path = os.path.join(ctx.repo, entry[3:])
-        seen.update(entry.encode("utf-8", "surrogateescape") + b"\0")
+    for name in sorted(lean_facts_tree.taken(ctx.repo, ctx.run)[0]):
+        path = os.path.join(ctx.repo, name)
+        seen.update(name.encode("utf-8", "surrogateescape") + b"\0")
         if os.path.islink(path):
             seen.update(os.readlink(path).encode("utf-8", "surrogateescape"))
         elif os.path.isfile(path):
             with open(path, "rb") as handle:
-                seen.update(hashlib.sha256(handle.read()).digest())
+                seen.update(f"{os.stat(path).st_mode} ".encode() + hashlib.sha256(handle.read()).digest())
     points = os.path.join(ctx.run, "points.md")
     if os.path.isfile(points):  # new points are a new check, whatever the tree
         seen.update(read_text(points).encode("utf-8"))
@@ -186,6 +183,11 @@ def take(ctx, wanted):
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
         return
+    left = lean_kept.plain(lean_facts_tree.taken(ctx.repo, ctx.run)[1])
+    import lean_limits
+    if lean_limits.stop(ctx.spec) != "no commit":  # nothing is in a commit then
+        facts["from_before"] = lean_kept.held_before(ctx.spec, facts["files"]["changed"])
+    facts["left_as_is"] = left
     held = lean_record.get(ctx.spec, "points") or {}
     if background := held.get("background"):  # said at the end, so that no wish hides there
         facts["background"] = background

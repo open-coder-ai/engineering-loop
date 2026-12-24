@@ -44,7 +44,8 @@ class Ship(LeanCase):
         self.origin()
         self.change()
         line = self.do(self.step())[0]
-        self.assertTrue(line.startswith("git add -- export.py tests/test_export.py && git commit -s -m "), line)
+        self.assertRegex(line, r"^git -C \S+ add -- export\.py tests/test_export\.py && git -C \S+ commit -s -m ")
+        self.assertTrue(line.endswith(" -- export.py tests/test_export.py"), line)
         self.assertIn('next since-date', self.following.replace("'", ""))
         env = dict(os.environ, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="T",
                    GIT_COMMITTER_EMAIL="t@example.com")

@@ -100,12 +100,12 @@ def next_step(args):
     spec = loop_paths.feature_dir(paths, name)
     if args.wish and not (spec and lean_record.is_lean(spec)):
         return refusal(f"there is no run named {name} to give a new wish to", name)
-    before, unwatched = None, ""
+    before = None
     if spec and lean_record.is_lean(spec):
         before = lean_open.resume(repo, spec, given)
     else:
         stood = lean_beside.standing(repo)
-        unwatched = lean_open.open_run(repo, name, given)
+        lean_open.open_run(repo, name, given)
         lean_beside.keep_cut(repo, name, stood)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
@@ -113,8 +113,6 @@ def next_step(args):
     if seen:  # remembered only once they are printed
         lean_commands.remember(repo, lean_commands.now(paths["settings"]))
         said = f"{seen}\nDO: show the person these lines, once.\n{said}"
-    if unwatched:
-        said = f"{unwatched}\n{said}"
     return code, said
 
 

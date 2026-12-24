@@ -72,10 +72,13 @@ def done(ctx, ci):
 
 
 def commit(ctx, names):
-    """Return the commit of the change's files."""
-    files = " ".join(shlex.quote(name) for name in names)
-    line = f"git add -- {files} && git commit -s -m '{lean_end.title(ctx)}'"
-    return fill("step_commit", line=line), again(ctx)
+    """Return the commit of the change's files and of nothing else, from whatever folder it is run in."""
+    top = f"git -C {word(ctx.repo)}" + (" --literal-pathspecs" if any(set("*?[") & set(name) for name in names) else "")
+    held = set(ask.git(ctx, "ls-files", "-z").split("\0"))
+    there = [name for name in names if os.path.lexists(os.path.join(ctx.repo, name)) or name in held]
+    add = f"{top} add -- {' '.join(map(shlex.quote, there))} && " if there else ""
+    files = " ".join(map(shlex.quote, names))
+    return fill("step_commit", line=f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}"), again(ctx)
 
 
 def publish(ctx, pull, written):

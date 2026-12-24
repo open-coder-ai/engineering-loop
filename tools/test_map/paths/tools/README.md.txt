@@ -39,6 +39,7 @@ test_gate_verify_checkouts
 test_guard_checks
 test_lean_background
 test_lean_builder
+test_lean_days_2
 test_lean_reader
 test_loop_gate
 test_loop_md_no_lazy_fetch

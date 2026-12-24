@@ -14,7 +14,6 @@ TRIES = 3
 
 Changed = type("Changed", (Exception,), {"__doc__": "points.md was edited after the builder was chosen."})
 
-
 def recorded(ctx):
     """Return the recorded points, after checking that points.md is still what they were read from."""
     import lean_record
@@ -58,7 +57,6 @@ def send_back(ctx, rows):
 
 def judge(ctx):
     """Have the facts taken and go where they lead; say "still checking" while the check is at work."""
-    lean_kept.unstage(ctx.spec, ctx.run, ctx.repo)
     facts, state, note, seconds, said = lean_check.check(ctx)
     if facts is None:
         name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
@@ -70,20 +68,32 @@ def judge(ctx):
 def follow(ctx, facts):
     """Go where the facts lead: a fix while tries are left, else the reader or the end."""
     import lean_facts
+    import lean_kinds
     import lean_record
     mark = show.repair(ctx)
     if mark:  # after the end, the rounds are the CI repairs' own
-        rows = lean_facts.blocking(facts, mark["sent"] < TRIES)
+        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, mark["sent"] < TRIES))
         write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + bool(rows), "pending": False}))
         if rows and mark["sent"] < TRIES:
             return send_back(ctx, rows)
         return end(ctx) if rows else read_or_end(ctx, facts)
-    tries = lean_record.get(ctx.spec, "tries") or 0
-    rows = lean_facts.blocking(facts, tries < TRIES)
+    tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
+    rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, tries < TRIES))
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
-    return end(ctx) if rows else read_or_end(ctx, facts)  # rows left without tries: no pull request, nothing to read
+    said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
+    return said or (end(ctx) if rows else read_or_end(ctx, facts))
+
+
+def unnamed(ctx, facts):
+    """Return the step that says, once for these files, which are left out because nobody named them, else None."""
+    left = facts.get("left_as_is") or []
+    said = show.at(ctx, "left.said")
+    if not left or show.read(said) == "\n".join(left):
+        return None
+    write_atomic(said, "\n".join(left))
+    return show.step("left", show.again_line(ctx), files=lean_kept.some(left))
 
 
 def order_reader(ctx, reader, rows):
