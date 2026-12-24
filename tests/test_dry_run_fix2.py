@@ -475,6 +475,7 @@ if second:
             self.assertTrue(os.path.exists(hold + ".started"),
                             f"line-report's session never started; its run answered: {slow.get('done')}")
             code, out = self.step("run", "--feature", "count-lines")
+            print(f"held run alive after count-lines: {thread.is_alive()}", file=sys.stderr, flush=True)
             self.assertEqual(code, 0, f"run --feature count-lines: {out}")
         finally:
             open(hold + ".go", "w").close()

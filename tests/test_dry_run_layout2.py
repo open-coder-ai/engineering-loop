@@ -100,6 +100,7 @@ def context(args):
         setattr(args, key, value)
     return real(args)
 project_run.context = context
+project_run.HEARTBEAT = 0.1
 sys.exit(project_step.main())
 """
 

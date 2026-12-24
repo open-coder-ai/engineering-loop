@@ -214,7 +214,7 @@ def main(argv):
         if os.name != "nt":
             return 0
         one = "test_dry_run_fix2.CatchUp.test_a_catch_up_session_that_merges_the_branch_in_by_hand_passes_too"
-        passed, seconds = run_parallel([f"{one}#{number}" for number in range(1, 16)], {}, os.cpu_count() or 1)
+        passed, seconds = run_parallel([f"{one}#{number}" for number in range(1, 16)], {}, 6)
         report(seconds)
         print(f"tries: {len(seconds)} of 15, all passed: {passed}", file=sys.stderr)
         return 0 if passed and len(seconds) == 15 else 1
