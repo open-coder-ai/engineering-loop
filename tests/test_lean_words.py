@@ -39,7 +39,7 @@ class Refusing(LeanWalk):
         self.assertNotIn(UNMADE, first)
         once = self.tried(first)
         self.assertIn(UNMADE, once)
-        self.assertIn("Never --no-verify", once)
+        self.assertNotIn("no-verify", once)
         self.assertEqual(commands(once), commands(first))
         twice = self.tried(once)
         self.assertEqual(twice, once)

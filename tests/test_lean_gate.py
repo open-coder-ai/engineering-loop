@@ -173,6 +173,14 @@ class Record(LeanBase):
                         "PYTHONPATH=src python3 lean_check.py proofs/", "PYTHONPATH=src python3 lean_tests.py"):
             self.assertNotIn("own steps", self.said(command), command)
 
+    def test_our_own_file_of_such_a_name_stays_refused_by_its_path(self):
+        for command in ("python3 -c \"import lean_kept\"", "python3 -c \"import lean_commands\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_setup.py').read())\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
+                        f"python3 -c \"import sys; sys.path.insert(0, '{SCRIPTS}'); import lean_tests\""):
+            self.assertIn("own steps", self.said(command), command)
+        self.assertNotIn("own steps", self.said("python3 -c 'import lean_check; lean_check.main()'"))
+
     def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
         make_source(self.repo)
         write(self.repo, "plugins/engineering-loop/scripts/lean_record.py", "\n")
@@ -491,7 +499,7 @@ class Connector(LeanBase):
         """Send the call to the hook's own program."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or self.repo,
                    "tool_input": {"owner": "o", "repo": "r", **given}}
-        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
 
@@ -525,6 +533,48 @@ class Connector(LeanBase):
         self.end()
         self.reader(rows=[{"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}])
         self.assertIn("blocking row", self.hook(update, pullNumber=7, body=good))
+
+    def test_hook_a_call_for_another_repository_is_silent_and_one_for_this_is_judged(self):
+        self.built()
+        lean_record.put(self.spec, "pr", 12)
+        self.git("config", "remote.origin.url", "git@github.com:Acme/Prod.git")
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+        update = self.TOOLS[1]
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            for names in ({"owner": "other", "repo": "prod"}, {"project_id": "group%2Fprod"},
+                          {"owner": "acme", "repo": "prod2"}):
+                self.assertEqual(gate_mcp_lean.refusal(update, {**names, "pullNumber": 12, "body": "mine"},
+                                                       self.repo), "", names)
+            for names in ({"owner": "acme", "repo": "prod"}, {"project_id": "acme/prod"}, {"project_id": 77}, {}):
+                self.assertIn("prints the block", gate_mcp_lean.refusal(
+                    update, {**names, "pullNumber": 12, "body": "mine"}, self.repo), names)
+
+    def linked(self, url, upstream=None):
+        self.git("config", "remote.origin.url", url)
+        if upstream:
+            self.git("config", "remote.upstream.url", upstream)
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+
+    def says(self, tool, **given):
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            return gate_mcp_lean.refusal(tool, given, self.repo)
+
+    def test_hook_a_forks_call_into_the_project_is_judged_with_an_upstream_remote_and_without(self):
+        self.built()
+        lean_record.put(self.spec, "pr", "https://github.com/acme/prod/pull/12")
+        head, create, update = f"loop/{self.NAME}", self.TOOLS[0], self.TOOLS[1]
+        for upstream in (None, "https://github.com/acme/prod.git"):
+            self.linked("git@github.com:me/prod.git", upstream)
+            for mine in (f"me:{head}", head):
+                self.assertIn("prints the block", self.says(create, owner="acme", repo="prod", head=mine, body="x"))
+            self.assertIn("prints the block", self.says(update, owner="acme", repo="prod", pullNumber=12, body="x"))
+            self.assertEqual(self.says(create, owner="acme", repo="other", head="feature", body="x"), "")
+            self.assertEqual(self.says(create, owner="acme", repo="other", head=f"else:{head}", body="x"), "")
+            self.assertEqual(self.says(update, owner="other", repo="prod", pullNumber=12, body="x"), "")
 
     def test_hook_a_head_of_another_branch_is_judged_only_when_a_record_names_it(self):
         self.built()
