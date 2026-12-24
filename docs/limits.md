@@ -11,10 +11,12 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
 - **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored
   data, security or packages, when an old test was changed to fit, when a task taken for small grew, when you ask
   (`--care`) or when the settings say `Independent check: always`. Otherwise nobody but the author reads it.
-- **A test written inside a source file** (a Rust test module, for example) can't be shown: the program can't put it on
-  the old code without putting the change there too. Old tests of that kind run as the change left them.
+- **A test written inside a source file** (a Rust test module, for example) can't be run without the change, because
+  it stands in the changed file. A new one that passes is said so, and counts only when it uses what the change adds or
+  changes. Old tests of that kind run as the change left them.
 - **What your ignored files hold.** Tests run in a clean copy. Installed dependencies and small settings files that git
-  ignores are linked in; other ignored files are not there, and a test that needs one says nothing.
+  ignores are linked in; other ignored files are not there, and a test that needs one says nothing. An old test that is
+  red only in the clean copy is said as that, not as failing before your change.
 - **A project with git submodules** can't have a lean run yet. It is refused at the start and nothing is changed.
 
 ## Saying what it must not do

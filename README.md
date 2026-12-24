@@ -1,4 +1,4 @@
-<picture><source media="(max-width: 600px)" srcset="docs/assets/hero-narrow.svg"><img src="docs/assets/hero.svg" width="100%" alt="Open Coder Engineering Loop, a plugin for coding agents. Agents build it. You merge it. Ask for a change. It is built without stopping. A program checks it, then one pull request. Four labels: You ask, Old tests run, Proof said, You merge. An example card. One small task: Join words with hyphens. YOU ASK: For the change, in your own words. YOU GET: One pull request that says what is proven. Start with /engineering-loop:run"></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/hero-narrow.svg"><img src="docs/assets/hero.svg" width="100%" alt="Open Coder Engineering Loop, a plugin for coding agents. Agents build it. You merge it. Ask for a change. It is built without stopping. A program checks it, then one pull request. Four labels: You ask, Old tests run, Proof shown, You merge. An example card. One small task: Join words with hyphens. YOU ASK: For the change, in your own words. YOU GET: One pull request that says what is proven. Start with /engineering-loop:run"></picture>
 
 # Open Coder Engineering Loop
 

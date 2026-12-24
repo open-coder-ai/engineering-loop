@@ -562,7 +562,7 @@ class CoverFigure(unittest.TestCase):
         self.assertEqual(figure["description"], ["Ask for a change. It is built without stopping.",
                                                  "A program checks it, then one pull request."])
         self.assertEqual([(label["t"], label.get("you", False)) for label in figure["labels"]],
-                         [("You ask", True), ("Old tests run", False), ("Proof said", False), ("You merge", True)])
+                         [("You ask", True), ("Old tests run", False), ("Proof shown", False), ("You merge", True)])
         self.assertEqual((card["tag"], card["title"]), ("One small task", "Join words with hyphens"))
         self.assertEqual((card["approve"]["label"], " ".join(card["approve"]["lines"])),
                          ("YOU ASK", "For the change, in your own words."))

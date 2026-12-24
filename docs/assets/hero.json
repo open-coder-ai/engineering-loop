@@ -15,7 +15,7 @@
  "labels": [
   {"t": "You ask", "you": true},
   {"t": "Old tests run"},
-  {"t": "Proof said"},
+  {"t": "Proof shown"},
   {"t": "You merge", "you": true}
  ],
  "card": {
