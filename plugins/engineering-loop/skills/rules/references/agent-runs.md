@@ -22,7 +22,7 @@ Other files named here are in the rules skill's folder, one level up, unless the
   review agents share this session's. That is why the driver's delivery of an item needs GitHub's own required checks.
 
 ## Run log
-- **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, a hook on
+- **Run log.** Around every agent run, a fix round, a resumed agent, the small path included, a hook on
   the Agent tool (`run_log_hook.py`) writes the agent's `begin` and `end`; you run neither (a second `begin` by hand
   for an agent the hook recorded is refused, so the start is never counted twice).
   Put one line in the agent's prompt, `RUN-LOG: spec=[spec-folder] stage=[stage] agent=[name] [task=T[nn]]

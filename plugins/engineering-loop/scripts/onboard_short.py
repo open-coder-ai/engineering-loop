@@ -1,4 +1,4 @@
-"""Quick-path setup: the message and command `open` prints, the test command and the allow rules; also run --short."""
+"""The short setup (`onboard.py run --short`): the one command a lean run offers, the test command it finds and runs."""
 import glob
 import os
 import re
@@ -8,23 +8,12 @@ import loop_paths
 import onboard_detect
 import onboard_doctor
 import onboard_make
-from onboard_rules import (allow_rules, facts, rules_block, script_line,  # noqa: F401  (allow_rules: read here)
-                           settings_commands)
+from onboard_rules import facts, script_line
 
-MODEL_SLOT = "[model]"  # the lead fills it with its own session's model, after the person's yes
 CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
-ASK_LESS = ("In auto mode, where Claude Code now usually starts, you are asked for the brief's approval and real "
-            'questions, not for each step, and the push and the pull request run without a question. Say "show me the '
-            'rules" to be asked there too, or less often in Manual mode.')
-OTHER_AGENT = "To be asked less, use your tool's own permission settings: the rules I can print are for Claude Code."
-
-
-def ask_less(env=None):
-    """Return the words on being asked less: the rules are offered where the shell is marked as Claude Code's."""
-    return ASK_LESS if (os.environ if env is None else env).get("CLAUDECODE") == "1" else OTHER_AGENT
 
 
 def no_identity(root, specs):
@@ -46,11 +35,6 @@ def say_fixes(results, quick):
     later = [one for one in fixes if quick and one["scope"] == onboard_doctor.GITHUB]
     onboard_doctor.show([one for one in fixes if one not in later])
     return later
-
-
-def done_lines(later):
-    """Return what follows a short setup: how to be asked less, then what GitHub will need."""
-    return "\n".join([ask_less()] + ([SIGN_IN] if later else []))
 
 
 def python_word():
@@ -125,109 +109,13 @@ def detected(plan, args):
     return result
 
 
-def specs_line(folder, known):
-    """Return the one sentence that says where the specs go and what that folder is."""
-    new = f"a new local git repository beside the project, {folder}; nothing is published."
-    return "Specs, plans and records go to " + (f"the specs repository you already use for this project, {folder}."
-                                                if known else new)
-
-
-def other_writer():
-    """Return the words that name another model to write: the mid model's name where the agent in use has one in the
-    facts (its client marks its shell with the variable listed there), else no name."""
-    name = next((name for mark, name in facts()["cheaper_writer"].items() if os.environ.get(mark) == "1"), None)
-    words = f'"yes, but {name} writes"' if name else '"yes, but NAME writes", NAME being that model'
-    return f"To let a cheaper model write, answer: {words}."
-
-
-def message(root, feature, folder, known):
-    """Return the one message to the person: four questions, each with a default a "yes" takes."""
-    found = candidates(root)
-    lint = onboard_detect.commands(root).get("lint")
-    also = f" Lint: `{lint['command']}`, run once too." if lint else ""
-    if not found:
-        tests = f"3. Tests: I found no test command. What command runs them?{also}"
-    elif len(found) == 1:
-        tests = (f"3. Tests: `{found[0]['command']}` (from {found[0]['source']}). I run it once, show the result and "
-                 f"save it.{also}")
-    else:
-        named = " or ".join(f"`{one['command']}` (from {one['source']})" for one in found)
-        tests = f"3. Tests: {named}. \"yes\" takes the first: I run it once, show the result and save it.{also}"
-    cap = onboard_detect.table()["first_run_tokens"]
-    name = [f"First: {NO_IDENTITY}."] if no_identity(root, folder) else []
-    return "\n".join([*name,
-        "Before the first task I need one answer. \"yes\" takes every default.",
-        f"1. Models: {MODEL_SLOT} (the model of this session) writes the spec, tests and code, and {MODEL_SLOT} "
-        f"(the same) reviews and verifies them. On the full path the writing model also explores and this session's "
-        f"model leads. {other_writer()}",
-        f"2. Budget for each run: up to 80 agent runs and {cap // 1_000_000} million tokens (a safety limit).",
-        tests,
-        "4. May I install the loop's git hooks (commit, merge and push checks) in this clone?",
-        f"The task's short name will be `{feature}`. {specs_line(folder, known)}",
-        "",
-        ask_less(),
-    ])
-
-
-def setup_command(root, models=True):
-    """Return the one setup command, with the defaults of the message filled in; without models
-    none is asked and none written."""
-    words = ["run", "--short"] + ([] if models else ["--no-models"])
-    for group in ("write", "review", "lead") if models else ():
-        words += [f"--model-{group}", f"'{MODEL_SLOT}'"]
-    words += ["--runs", "80", "--tokens", str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
+def setup_command(root):
+    """Return the one setup command, with its defaults filled in; no model is asked and none written."""
+    words = ["run", "--short", "--no-models", "--runs", "80", "--tokens",
+             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
     if not candidates(root):
         words += ["--test-command", "'[command]'"]
     return script_line("onboard.py", *words)
-
-
-def offer(repo, feature, issue=None):
-    """Say that the project has no setup, and print the message to send and the command to run; return the code."""
-    import onboard
-    stopped = onboard.platform_stop()
-    if stopped:
-        print(stopped)
-        return 2
-    known = bool(loop_paths.configured(repo))
-    try:
-        specs = loop_paths.locate(repo)["specs"] if known else None
-        plan = onboard.project(repo, specs)
-    except (onboard_make.StepFailed, loop_paths.NotSet) as error:
-        print(f"setup cannot start: {error}")
-        return 1
-    print("This project is not set up for the loop yet, so nothing was started.")
-    print(f"Send the person this one message, each {MODEL_SLOT} replaced by the name of your session's model:\n")
-    print(message(plan["root"], feature, plan["specs"], known))
-    print("\nAfter their answer, run this one line, changing only what the answer changed; it then opens the run:")
-    named = [feature, *(["--issue", str(issue)] if issue else [])]
-    opens = script_line(facts()["stages"], "open", *named)
-    print(f"{setup_command(plan['root'])} && {opens}")
-    print("For another answer: --runs, --tokens, --git-hooks no, or --test-command '<the command>'.")
-    return 1
-
-
-def rules(args):
-    """Print the allow rules a person may add, before or after setup (`quick_step.py rules`); write nothing."""
-    if ask_less() == OTHER_AGENT:
-        print(OTHER_AGENT)
-        return 0
-    import onboard
-    root = loop_paths.git(args.repo, "rev-parse", "--show-toplevel") or args.repo
-    if set_up(root):
-        paths = loop_paths.locate(root)
-        specs, project = paths["specs"], paths["project"]
-        tests = settings_commands(paths["settings"], ("Unit tests", "Lint / format / type check"))
-    else:
-        try:
-            plan = onboard.project(root, loop_paths.locate(root)["specs"] if loop_paths.configured(root) else None)
-        except (onboard_make.StepFailed, loop_paths.NotSet) as error:
-            print(f"the rules cannot be named yet: {error}")
-            return 1
-        lint = onboard_detect.commands(root).get("lint")
-        specs, project = plan["specs"], plan["name"]
-        tests = [one["command"] for one in candidates(root)[:1] + ([lint] if lint else [])]
-    print("\n".join(rules_block(tests, specs, project)))
-    return 0
 
 
 def set_up(repo):

@@ -1,6 +1,6 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Twenty commands are a person's: `check_backlog.py approve`, `lean_record.py accept-row`,
+Nineteen commands are a person's: `check_backlog.py approve`, `lean_record.py accept-row`,
 `lean_commands.py accept-commands`, `loop_features.py ship`,
 `project_step.py` `reopen` and `resume --lift-stop`, `loop_gate.py accept-config`, `project_run.py` `accept`,
 `amend`, `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval`, `close_review.py accept-finding`,

@@ -200,7 +200,10 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print(onboard_short.done_lines(later) if args.short else make.next_line(paths["settings"]))
+    if not args.short:
+        print(make.next_line(paths["settings"]))
+    elif later:
+        print(onboard_short.SIGN_IN)
     if args.short and args.no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands
         commands = lean_commands.now(paths["settings"])

@@ -6,6 +6,10 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
 
 - **What you meant.** A sentence understood the wrong way can be built, tested and shown that way. Read the pull
   request.
+- **Something of your request left out.** The request in the run is the copy the agent wrote down, and the program
+  can't compare it with what you typed. Look at the points in the pull request for something that is missing.
+- **A test result from code made to deceive.** The tests run together with the changed code, so such code can fake a
+  result. For a stranger's code, read the change yourself.
 - **More than the tests show.** A test that passes shows that case, not every case.
 - **Anything without tests.** With no test or no test command, every point says *not shown*.
 - **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored

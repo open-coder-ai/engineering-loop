@@ -2,20 +2,20 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
  "layout": "catalog",
  "width": 838,
- "height": 1148,
+ "height": 1115,
  "eyebrow": "Skills and agents",
  "headline": [
   {
-   "t": "14 skills. "
+   "t": "13 skills. "
   },
   {
-   "t": "19 agents.",
+   "t": "17 agents.",
    "accent": true
   }
  ],
  "counts": {
-  "skills": 14,
-  "agents": 19
+  "skills": 13,
+  "agents": 17
  },
  "groups": {
   "explore": "explore_sign",
@@ -25,7 +25,7 @@
  },
  "key": {
   "x": 669,
-  "y": 832,
+  "y": 142,
   "w": 159,
   "h": 170
  },
@@ -40,7 +40,7 @@
    "checks": 8
   },
   "x": 9,
-  "y": 1020,
+  "y": 987,
   "w": 820,
   "h": 36
  },
@@ -96,8 +96,8 @@
    "lines": [
     "Deliver a",
     "feature, fix or",
-    "issue end to end,",
-    "to a pull request"
+    "issue to a pull",
+    "request"
    ],
    "x": 339,
    "y": 142,
@@ -107,10 +107,10 @@
   },
   {
    "n": 4,
-   "name": "quick",
+   "name": "project-lead",
    "lines": [
-    "Typed by a person",
-    "only; else use",
+    "Lead or resume an",
+    "approved split's",
     "run"
    ],
    "x": 504,
@@ -121,20 +121,6 @@
   },
   {
    "n": 5,
-   "name": "project-lead",
-   "lines": [
-    "Lead or resume an",
-    "approved split's",
-    "run"
-   ],
-   "x": 669,
-   "y": 142,
-   "w": 159,
-   "h": 131,
-   "fill": "agent"
-  },
-  {
-   "n": 6,
    "name": "spec",
    "lines": [
     "Write or repair a",
@@ -147,7 +133,7 @@
    "fill": "spec"
   },
   {
-   "n": 7,
+   "n": 6,
    "name": "plan",
    "lines": [
     "Turn spec.md into",
@@ -161,7 +147,7 @@
    "fill": "plan"
   },
   {
-   "n": 8,
+   "n": 7,
    "name": "build",
    "lines": [
     "Build or resume a",
@@ -175,7 +161,7 @@
    "fill": "build"
   },
   {
-   "n": 9,
+   "n": 8,
    "name": "verify",
    "lines": [
     "Prove a branch",
@@ -188,7 +174,7 @@
    "fill": "verify"
   },
   {
-   "n": 10,
+   "n": 9,
    "name": "ship",
    "lines": [
     "Push a verified",
@@ -203,7 +189,7 @@
    "fill": "ship"
   },
   {
-   "n": 11,
+   "n": 10,
    "name": "dry-run",
    "lines": [
     "Try the loop on a",
@@ -217,7 +203,7 @@
    "fill": "shared"
   },
   {
-   "n": 12,
+   "n": 11,
    "name": "retro",
    "lines": [
     "How the loop is",
@@ -232,7 +218,7 @@
    "fill": "shared"
   },
   {
-   "n": 13,
+   "n": 12,
    "name": "import-spec",
    "lines": [
     "Draft project",
@@ -246,7 +232,7 @@
    "fill": "shared"
   },
   {
-   "n": 14,
+   "n": 13,
    "name": "rules",
    "lines": [
     "Shared rules"
@@ -323,18 +309,6 @@
    "h": 30
   },
   {
-   "name": "critic-agent",
-   "skill": "spec",
-   "group": "review",
-   "lines": [
-    "critic"
-   ],
-   "x": 19,
-   "y": 604,
-   "w": 149,
-   "h": 30
-  },
-  {
    "name": "spec-critic-agent",
    "skill": "spec",
    "group": "review",
@@ -342,19 +316,7 @@
     "spec-critic"
    ],
    "x": 19,
-   "y": 640,
-   "w": 149,
-   "h": 30
-  },
-  {
-   "name": "writer-agent",
-   "skill": "spec",
-   "group": "write",
-   "lines": [
-    "writer"
-   ],
-   "x": 19,
-   "y": 676,
+   "y": 604,
    "w": 149,
    "h": 30
   },

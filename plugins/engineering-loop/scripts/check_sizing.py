@@ -73,10 +73,6 @@ def changed_files(repo, base, head):
                     "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
-        import quick_build  # here, not at the top: it imports this module
-        spec = quick_build.run_spec(repo)
-        if spec:
-            files = quick_build.own_files(repo, base, files, spec)
     return sorted(files)
 
 

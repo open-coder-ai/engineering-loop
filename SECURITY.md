@@ -83,7 +83,7 @@ Whether the loop's own files are writable by the identity preflight runs as is r
 `state` and `separation:` lines of `preflight.py check`; they say nothing about an item session's identity. The `state probe from session launch` lines measure from a small probe child started as a session is, not from the session.
 
 **Agent settings a repository brings.** A headless session asks nobody about the hooks, permissions, environment,
-MCP servers, agents, skills or commands a repository commits. Preflight, a project run, each item session and a quick
+MCP servers, agents, skills or commands a repository commits. Preflight, a project run, each item session and a lean
 run stop on those that act, list them, and go on only for content a person accepted at the app's prompt. The yes
 covers the settings files, the committed files they call and the other non-Markdown files of a `.claude` folder that
 acts; a change to any of them is asked again. A call that cannot be followed (a variable, a glob, a script outside the
@@ -91,10 +91,10 @@ repository) is said and asked about. This is best-effort: what a called script c
 what other agents than Claude Code load from a repository is not read. `disableAllHooks` in the project's or local
 settings is refused.
 
-**A person's step from inside the agent app.** Twenty commands are a person's steps: `check_backlog.py approve`, `quick_record.py full` (leave the quick path: its records are removed and the run is judged as a full one), `lean_record.py accept-row` (accept one blocking row of a lean run's reader), `lean_commands.py accept-commands` (the changed test and lint commands of a lean run),
+**A person's step from inside the agent app.** Nineteen commands are a person's steps: `check_backlog.py approve`, `lean_record.py accept-row` (accept one blocking row of a lean run's reader), `lean_commands.py accept-commands` (the changed test and lint commands of a lean run),
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `preflight_accept.py accept-settings` (the agent settings a repository commits, for exactly that content), `project_step.py reopen`, `project_step.py resume --lift-stop` (a stop only a person lifts), `loop_gate.py accept-config`,
 `close_review.py accept-finding`, `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), `specs_remote.py add FOLDER URL` (gives a specs repo with no remote its `origin`, at the https or ssh address the prompt names; the gate still refuses `git remote add` there, and the step never changes or removes a remote), `folder_backend.py snapshot` (folder mode: the command line's snapshot, and the head it prints, the anchor, is shown to the person; the loop's own snapshots at a lock and at delivery take no prompt), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
-`resume --lift-stop` and `resume --approval`, and `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed). A twenty-first step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
+`resume --lift-stop` and `resume --approval`, and `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed). A twentieth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
 In a person's own terminal (no agent marker set, and no `claude` process or other listed agent among the step's
 parent processes) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, and any process an agent's
@@ -341,9 +341,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   the merge policy asks you to do. Outside project mode the verification record is the
   verifier agent's table: `check pr` and `check merge` check its form, its staleness and that the table still matches
   the results seal the loop wrote into the stamp line (an edited, added or deleted row is a finding, #391), and no
-  test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes, except on a
-  quick run: its seal is kept in the loop's home, and where the hook sees the Agent calls only the verifier's return
-  seals, once for each `verify` (`docs/gate-layers.md`, "The quick run's results seal", names what it cannot see). The
+  test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes. The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
   (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
   project's record unless an adopter adds the example workflow; an adopter must add it and protect

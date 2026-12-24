@@ -29,10 +29,8 @@ import loop_paths_wincalls  # noqa: E402
 import onboard_doctor  # noqa: E402
 import onboard_project  # noqa: E402
 import preflight_agent  # noqa: E402
-import quick_record  # noqa: E402
 import run_log_refusals  # noqa: E402
 
-TEXT = 'findings: 0 blocking, 0 non-blocking\nHe said ”done” — ❌ not yet'
 PY = ["py", "-3"]
 
 
@@ -47,22 +45,6 @@ PYTHON3 = "python3.exe" if os.name == "nt" else "python3"  # Windows finds a pro
 
 class Console(unittest.TestCase):
     """F3: the console code page decides neither what is read nor whether a line can be printed."""
-
-    def test_a_reply_with_a_curly_quote_and_a_cross_mark_is_saved_byte_for_byte_under_cp1252(self):
-        with tempfile.TemporaryDirectory() as folder:
-            spec = os.path.join(folder, "001-export")
-            write(spec, "spec.md", "# Spec\n")
-            write(folder, "engineering-loop.md", "- Budget per run: [none] agent runs · [none] tokens\n")
-            write(os.path.dirname(quick_record.critic.review_path(spec)),
-                  os.path.basename(quick_record.critic.review_path(spec)), "{}")
-            line = f"RUN-LOG: spec={spec.replace(os.sep, '/')} stage=build agent=reviewer-agent task=T01"
-            event = {"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_response": TEXT,
-                     "tool_input": {"prompt": line, "model": "sonnet"}}
-            data = json.dumps(event, ensure_ascii=False).encode("utf-8")
-            code, _out, err = bytes_run("run_log_hook.py", ["post"], data, {"PYTHONIOENCODING": "cp1252"})
-            self.assertEqual(code, 0, err)
-            with open(os.path.join(spec, ".run", "reply-reviewer-agent.md"), "rb") as handle:
-                self.assertEqual(handle.read().replace(b"\r\n", b"\n"), (TEXT + "\n").encode("utf-8"))
 
     def test_the_kept_log_line_prints_for_a_folder_the_code_page_cannot_write(self):
         with tempfile.TemporaryDirectory() as folder:

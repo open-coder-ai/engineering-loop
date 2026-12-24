@@ -226,13 +226,13 @@ Not seen: code in a script file, a web link a person follows.
 ### A person's step taken without the person
 
 - **A repository's own agent settings.** A `claude -p` session asks nobody about them, so preflight, a project run and a
-  quick run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
+  lean run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
   until a person accepts that exact content, the committed files those settings call included; `disableAllHooks` in the
   project's or local settings is refused. Limits: what a called script calls in turn is not followed, and commands are
   split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
-- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
+- **A person's step taken without the person.** `check_backlog.py approve`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
@@ -869,8 +869,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   the checkout `prepare` records is the one the hook and a direct call look up; before any other script, and in
   `report` and `clean`, it copies the sandbox's checkouts from the person's record into the sandbox's (never back:
   a record in the sandbox makes no folder a checkout for the person's home). The gate also reads in a sandbox's own
-  home that a run started on the quick path, or that a close review was begun (both only add a rule), but no approval
-  and no trigger record, so a hand-driven quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  home that a close review was begun (it only adds a rule), but no approval. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
   never made (`loop_gate.py check` is the way to judge a command); `dry_run.py exec` refuses it itself, for an agent
   with no hook. These files, and the files git keeps refs in,

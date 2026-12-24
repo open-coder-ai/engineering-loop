@@ -61,24 +61,6 @@ class Standalone(unittest.TestCase):
         self.assertEqual(reason, self.hook('git commit -s -m "feat: top"', lead))
         self.assertIn("spec first", reason)  # the gate's ordinary rule still applies
 
-    def test_a_run_started_on_the_quick_path_is_held_to_it_by_the_hand_driven_gate(self):
-        for words in (("split", "add", "--name", "single"), ("add", "--name", "top-words", "--split", "single")):
-            code, out, err = run_script("dry_run.py", "exec", "loop_features.py", *words, env=self.env,
-                                        cwd=self.production)
-            self.assertEqual(code, 0, out + err)
-        folder = os.path.join(self.specs, "word-count", "single", "top-words")
-        self.git("checkout", "-q", "-B", "loop/top-words")
-        code, out, err = run_script("dry_run.py", "exec", "quick_record.py", "start", folder, "--repo", ".",
-                                    "--base", "main", env=self.env, cwd=self.production)
-        self.assertEqual(code, 0, out + err)
-        write(folder, "spec.md", "# Spec\n")
-        write(folder, "plan.md", "# Plan\n")
-        write(self.production, "wordcount/top.py", "TOP = 1\n")
-        self.git("add", "-A")
-        reason = self.hook('git commit -s -m "feat: top"')
-        self.assertNotIn(NO_SPECS, reason)
-        self.assertIn("quick path: the person has not approved this brief", reason)
-
     def test_the_persons_specs_variable_does_not_replace_the_sandboxs_specs_repo(self):
         self.build()
         other = os.path.join(os.path.dirname(self.sandbox), "other-specs")

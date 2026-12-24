@@ -165,8 +165,8 @@ def agent(world, **env):
     return world.hook("Agent", {"prompt": "x"}, **env)
 
 
-def quick_open(world, **env):
-    return world.script("quick_step.py", "open", "export-csv", "--model-write", "sonnet", "--model-review", "sonnet",
+def lean_open(world, **env):
+    return world.script("lean_step.py", "next", "export-csv", "--model-write", "sonnet", "--model-review", "sonnet",
                         **env)
 
 
@@ -194,7 +194,7 @@ def view_diff(world, **env):
     return world.script("loop_git.py", "diff", world.repo, "HEAD", "HEAD", **env)
 
 
-ENTRIES = (read, edit, status, commit, pr_merge, agent, quick_open, setup_status, doctor, paths_show, view_status,
+ENTRIES = (read, edit, status, commit, pr_merge, agent, setup_status, doctor, paths_show, view_status,
            view_diff)
 
 
@@ -272,7 +272,7 @@ class Settings(Case):
         world = self.set_up()
         ssh = world.program("set/sshCommand", "exit 1")
         world.config(f'[core]\n\tsshCommand = {ssh}\n[remote "origin"]\n\turl = ssh://example.invalid/x.git\n')
-        quick_open(world)
+        lean_open(world)
         self.assertEqual(world.ran(), ["sshCommand"])
 
     def test_a_signature_program_on_a_commit_the_gate_reads(self):

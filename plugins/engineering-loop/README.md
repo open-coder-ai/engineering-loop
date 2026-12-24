@@ -145,7 +145,6 @@ skills/
   retro/    SKILL.md
   idea-to-pr/ SKILL.md  agents/ backlog-challenger-agent.md  design-reviewer-agent.md  runs-on-reviewer-agent.md
   import-spec/ SKILL.md                   experimental: drafts the project files from a Spec Kit, OpenSpec or BMAD spec
-  quick/    SKILL.md                      the quick path's whole text, for one small task; run takes it by itself
   project-lead/ SKILL.md                  leads an approved project from your session through project_step.py
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
@@ -237,7 +236,6 @@ Each pack has the same five sections, and each section is applied by the agents 
   change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
 - Content signals are not applied to documentation files, so a README that mentions a password does not start a
   security review. Path patterns still apply to every file.
-- On a quick run a security selection the plan did not declare stops nothing: it starts the security reviewer.
 
 One limit: a change that only deletes lines, in a file that is not listed and whose removed lines match no signal,
 still picks nothing.

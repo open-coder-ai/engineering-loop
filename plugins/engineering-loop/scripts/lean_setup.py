@@ -32,5 +32,5 @@ def setup_offer(repo):
         raise lean_open.Refused(f"setup cannot start: {error}") from error
     found = onboard_short.candidates(plan["root"])
     unnamed = onboard_short.NO_IDENTITY if onboard_short.no_identity(plan["root"], plan["specs"]) else ""
-    command = onboard_short.setup_command(plan["root"], models=False)
+    command = onboard_short.setup_command(plan["root"])
     return plan["specs"], found[0]["command"] if found else "", command, unnamed

@@ -774,7 +774,7 @@ class StepOneFixes(unittest.TestCase):
         rules = " ".join(read(os.path.join(SKILLS, "rules", "references", "agent-runs.md")).split())
         by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
         self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
-        self.assertIn("the small path and quick work included", rules)
+        self.assertIn("the small path included", rules)
         self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
         self.assertIn("`stage=build task=T[nn]`", build)
         self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))

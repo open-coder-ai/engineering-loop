@@ -33,7 +33,7 @@ Each pack has five sections, and each agent applies its own:
   an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the rules): the planner
   agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan. An
   UNDECLARED line is always a PLAN GAP back to plan, never logged and passed over (the rule is under Sizing in the
-  rules skill). On a quick run `security` is never listed as undeclared: it only starts the security reviewer.
+  rules skill).
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and

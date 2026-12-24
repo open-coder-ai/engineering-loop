@@ -420,7 +420,7 @@ def reads_only(program, args, git_word=None):
 @functools.lru_cache(maxsize=None)
 def declared(path):
     """Return the subcommand names a script declares: a literal add_parser("name") or add_parser('name'), or a key of
-    a top-level STAGES table, from which quick_step.py makes its own."""
+    a top-level STAGES table, from which a script makes its own."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             text = handle.read()

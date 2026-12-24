@@ -2,10 +2,11 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import agent_identity  # noqa: E402
@@ -17,6 +18,22 @@ TEST_FILE = ("import unittest\nfrom slug import slugify\n\n\nclass T(unittest.Te
 WEAKER = TEST_FILE.replace("self.assertEqual(slugify('A b'), 'a-b')", "self.assertTrue(True)")
 MORE = TEST_FILE + "\n    def test_spaces(self):\n        self.assertEqual(slugify('A  b'), 'a-b')\n"
 NAME = "tests/test_slug.py"
+SPEC = """# Spec 001: Slug
+
+## Requirements
+| ID | Requirement | How it is tested |
+| --- | --- | --- |
+| R1 | When a title has two words, the system joins them with a hyphen | unit |
+"""
+VERIFY = """# Verify 001: Slug
+
+__STAMP__
+
+## Every requirement
+| ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | - | tests/test_slug.py | 2 passed | slug.py | pass | |
+"""
 
 
 def read(*parts):
@@ -208,6 +225,40 @@ class Correction(RepoCase):
         self.locked()
         code, out = self.script("check_tests_locked.py", "verify-lock", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, out)
+
+    def test_an_approved_correction_is_walked_to_the_pull_request(self):
+        """From the reviewer's APPROVE through the lock, the code, the verify record and the push to `check pr`."""
+        self.git("checkout", "-q", "-b", "loop/001-slug")
+        specs = os.path.dirname(os.path.dirname(self.spec))
+        write(self.spec, "spec.md", SPEC)
+        write(self.spec, "plan.md", "# Plan 001: Slug\n")
+        self.git("add", "-A", repo=specs)
+        self.git("commit", "-q", "-m", "001 spec, plan and first lock", repo=specs)
+        self.changed(MORE)
+        self.asked("APPROVE\n")
+        self.locked()
+        self.commit("[001] T01 tests: a second case")
+        write(self.repo, "slug.py", "def slugify(text):\n    return '-'.join(text.lower().split())\n")
+        self.commit("[001] T01: slug")
+        self.git("add", "-A", repo=specs)
+        self.git("commit", "-q", "-m", "001 corrected lock", repo=specs)
+        remote = tempfile.TemporaryDirectory()
+        self.addCleanup(remote.cleanup)
+        bare = os.path.join(remote.name, os.path.basename(self.repo))
+        os.mkdir(bare)
+        self.git("init", "-q", "--bare", repo=bare)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "main")
+        self.git("push", "-q", "-u", "origin", "HEAD")
+        code, stamp = self.script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, stamp)
+        write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()))
+        seal(self.spec)
+        self.git("add", "-A", repo=specs)
+        self.git("commit", "-q", "-m", "001 verify", repo=specs)
+        env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": os.path.join(specs, ".home")}
+        code, out, err = run_script("loop_gate.py", "check", "pr", "--repo", self.repo, env=env, cwd=self.repo)
+        self.assertEqual(code, 0, out + err)
 
 
 if __name__ == "__main__":
