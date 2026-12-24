@@ -2,8 +2,10 @@
 settings' commands, and every stop before anything is made."""
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -233,6 +235,19 @@ class Commands(Kept):
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout
 
+    def under_agent(self, line):
+        """Run a person's step's line as a child of a process named claude, which refuses it; return its words."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        agent = os.path.join(folder, "claude")
+        os.symlink(sys.executable, agent)
+        spawn = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"
+        done = subprocess.run([agent, "-c", spawn, SH, "-c", line], cwd=self.repo, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=60,
+                              env={**os.environ, **self.env})
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        return done.stdout
+
     def change(self, command):
         """Write another unit test command into the settings file."""
         path = os.path.join(self.project, "engineering-loop.md")
@@ -255,7 +270,8 @@ class Commands(Kept):
         self.assertIn("`touch ran-unasked`", out)
         line = next_line(out)
         self.assertIn("accept-commands --hash ", line)
-        self.assertIn("REFUSED", self.allowed(line, 1))  # an agent's session and no grant
+        if os.name != "nt":  # the stand-in agent is a link to the interpreter named claude; POSIX only
+            self.assertIn("REFUSED", self.under_agent(line))  # an agent's session and no grant
         self.assertIn("changed since", self.step(self.first(), code=1))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-unasked")))
 

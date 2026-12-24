@@ -17,6 +17,7 @@ test_gh_fallback
 test_git_hook_py_launcher
 test_git_routing
 test_interpreter
+test_lean_next_kept
 test_loop_gate
 test_onboard
 test_onboard_all_or_nothing
