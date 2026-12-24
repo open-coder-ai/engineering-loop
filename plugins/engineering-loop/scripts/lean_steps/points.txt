@@ -1,4 +1,4 @@
-Run open on __BRANCH__.__REMOTE____BEGUN__
+Run open on __BRANCH____CUT__.__REMOTE____BEGUN__
 __REQUEST__
 DO: write __RUN__/points.md in exactly this form:
 Request:
