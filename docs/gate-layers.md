@@ -19,6 +19,7 @@ the short index, [`gate-layers.md`](../plugins/engineering-loop/skills/rules/gat
   - [State files, git settings and the plugin folder](#state-files-git-settings-and-the-plugin-folder)
   - [gh lookups, branches, pushes and commits](#gh-lookups-branches-pushes-and-commits)
   - [gh writes](#gh-writes)
+  - [What leaves the machine](#what-leaves-the-machine)
   - [Secret files, git hooks and the check calls](#secret-files-git-hooks-and-the-check-calls)
 - [The bar for a new refusal](#the-bar-for-a-new-refusal)
 - [Limit: `check pr` and a close review that was never begun](#limit-check-pr-and-a-close-review-that-was-never-begun)
@@ -1166,11 +1167,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
-  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo` (except `gh repo create --source <specs
-  repo>`, which adds the remote and may push, and is refused as a remote added by hand is), `gh workflow run` and `disable`,
-  `gh secret set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
+  and so not covered: other gh writes such as `gh label`, `gh repo` (except what "What leaves the machine" names and
+  `gh repo create --source <specs repo>`, which adds the remote and may push, and is refused as a remote added by hand
+  is), `gh workflow disable`, `gh variable set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
   (the modern branch-protection control), `code-scanning`, `dependabot` and `secret-scanning` alerts (dismissing one is
-  owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `releases`, `hooks`, `keys`,
+  owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `hooks`, `keys`,
   `collaborators`, `actions/permissions`, `deployments`, `git/tags` and `commits/<sha>/comments`; making a tag and
   pushing one are not refused either. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
   so none has an exception; a test lists the loop's own gh calls and each passes.
@@ -1199,6 +1200,18 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
   (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
   `default_branch`, and `merge-upstream` into the default branch.
+
+### What leaves the machine
+
+Refused where the loop works, because it cannot be taken back; elsewhere nothing changes. Best effort, as every text
+rule here is: it reads the command as written.
+
+- **gh.** Making a repository public (`repo create --public`, `--visibility public` or a visibility it cannot read,
+  the same through the API, and `POST user/repos` or `orgs/O/repos` that does not say private); `gist create` and
+  `edit`; `secret set` and `delete`; `release create`, `edit`, `upload`, `delete` and `delete-asset`; `workflow run`
+  and the dispatch endpoints; `auth token` and `auth status --show-token`; and a pull request body, API field or API
+  body read from a secret-named file (`secret_files.json`). `create release` under `Allowed without asking` in the
+  settings file lets `create`, `edit` and `upload` pass; a delete stays a person's.
 
 ### Secret files, git hooks and the check calls
 

@@ -1,5 +1,6 @@
 """The repository the no-leak tests run the gate in: on a loop branch, with a plan, a manifest and a plain folder."""
 import json
+import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -25,8 +26,10 @@ class NoLeakCase(RepoCase):
         write(self.repo, "pyproject.toml", '[project]\nname = "demo"\nversion = "0"\ndependencies = ["rich>=13"]\n')
         self.commit("manifests")
         self.git("checkout", "-q", "-b", "loop/001-export")
-        self.specs, self.spec_dir = self.specs_repo()
-        write(self.spec_dir, "plan.md", PLAN)
+        self.specs, project = self.specs_repo()
+        write(project, "001-export/plan.md", PLAN)
+        self.settings = os.path.join(project, "engineering-loop.md")
+        write(project, "engineering-loop.md", "# settings\n\n- Allowed without asking: nothing\n")
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
