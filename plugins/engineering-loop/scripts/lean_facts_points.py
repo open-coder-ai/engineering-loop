@@ -101,9 +101,10 @@ class Evidence:
             return ""
         if red.checks_little(file, body):
             return LITTLE
+        asked = self.notes.get(name) == kinds.ASKED  # nothing is new then: what the test imports is what it is about
         said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
-                                                                self.old_texts)
-        return f"shown, but {said}" if said else ""
+                                                                (lambda _: "") if asked else self.old_texts)
+        return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
@@ -189,8 +190,8 @@ def judged(points, shown, evidence, silent):
                 row["state"] = "not-shown" if row["why"] else "shown"
                 if row["state"] == "shown":
                     notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, value))))
-                    little = list(map(evidence.little, value))  # said when every named test has some
-                    row["why"] = "; ".join(notes + little[:1] if all(little) else notes)
+                    little = list(map(evidence.little, value))  # the words why a test tells little, "" for none
+                    row["why"] = "; ".join(notes + (little[:1] if all(little) else []))
         found.append(row)
     return found
 
