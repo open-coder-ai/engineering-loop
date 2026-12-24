@@ -2,15 +2,15 @@
 
 ## If your workplace has strict hooks
 
-A helper is sent two lines: names and a file path. Nothing of your request, your code or your file names stands in a
+A helper gets two lines: names and a path. Nothing of your request, your code or your file names stands in a
 message between agents. It is not hidden: your request and what was found stand in the run's files, under `.run/` in
-the feature's folder of your specs repository. Your filter can look there.
+your specs repository. Your filter can look there.
 
-One answer does hold words of your change: when a second reader is asked, its findings come back as its answer. It
+One answer holds words of your change: when a second reader is asked, findings come back as its answer. That reader
 can write no file, so that nobody else can write its findings either.
 
 What you type, the points file and the code pass your filter as always; a helper writing a filtered word into code is
-stopped like any agent. After a refusal the loop stops, tells you, and never tries another way. Never put real
+stopped like any agent. After a refusal the loop stops, tells you and never tries another way. Never put real
 customer data into a request.
 
 If helpers are refused, ask whoever runs the hooks to allow `engineering-loop:coder-agent` and
