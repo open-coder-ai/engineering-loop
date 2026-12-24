@@ -27,7 +27,7 @@ USE_LINE = "lean: open the pull request with the printed `gh pr create --body-fi
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
-MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end|commands|kept)\b")
+MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end|commands|kept|drop|runs)\b")
 OURS = re.compile(r"\blean_(?:check|tests|setup)\b")  # also a Lean project's names: ours only beside our path
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
