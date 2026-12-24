@@ -22,7 +22,7 @@ from loop_paths_records import sandbox_held
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
-NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr", "seen_red")  # `wishes`: reopen writes it
+NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr", "seen_red")  # `wishes`: reopen's
 BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
 END = "end"  # the only step of a push and a pull request
 NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}

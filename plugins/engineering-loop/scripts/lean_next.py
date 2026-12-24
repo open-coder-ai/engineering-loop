@@ -189,7 +189,8 @@ def ship(ctx):
     except lean_ship.CannotShip as why:
         return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
     said = said if next_line else show.told(ctx, said)  # the run is over
-    return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
+    over = "nothing: the run is over; say the words above to the person, and claim nothing else of the work."
+    return 0, f"{said}\nNEXT: {next_line or over}"
 
 
 def end(ctx):
@@ -212,7 +213,8 @@ def on_end(ctx):
 
 
 on_points = lean_next_points.on_points
-STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "answer": on_answer, "end": on_end}
+STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader,
+          "answer": on_answer, "end": on_end}
 
 
 def rechoose(ctx, before):
