@@ -85,12 +85,16 @@ class JudgeCoreSimple:
                 reach = gate_trust.plugin_words(program, words, folder, source, every=True, sentence=why)
         if given:  # the program runs on the repo's files, named or not
             reach += self.given_tree(tokens[1:], folder)
+        handed = []
         if awk and not silent:
             handed = gate_names.awk_handed(words, source)
             reach += gate_trust.plugin_words(program, handed, folder, source, sentence=gate_names.HANDED)
         if awk and not silent and any(gate_trust.PLUGIN_ROOT in word and gate_programtext.awk_sends(word)
                                       for word in words):  # a program that writes, with the plugin's path in it
             reach += gate_trust.plugin_refusal([gate_trust.PLUGIN_ROOT], folder, program)
+        if words is not None and not (silent or reach) and depth < SCRIPT_DEPTH:  # its text writes as `>` would
+            for target in gate_programtext.write_targets(program, words, source, handed):
+                reach += self.run(f": > {shlex.quote(target)}", folder, depth + 1, hops)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def renamed(self, word, reader, source):

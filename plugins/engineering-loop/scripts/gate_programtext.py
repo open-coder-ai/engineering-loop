@@ -3,6 +3,7 @@ import re
 
 from gate_awk_regex import regex_end
 from gate_layout2_base import quoted
+from gate_shell_split import split_heredocs
 from gate_trust_scripts import held_names
 
 SED = frozenset({"sed", "gsed"})
@@ -189,6 +190,31 @@ def awk_reads(args, source):
 
 
 AWK_STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+
+
+# programs whose text or typed commands write files that the gate's other rules do not read out of them
+EDITORS = frozenset({"ed", "red", "ex", "vi", "vim", "nvim", "gvim", "view", "vimdiff"})
+PHP = frozenset({"php"})
+
+
+def write_targets(program, words, source, handed=()):
+    """Return the words that may name a file a program's text writes: for an awk that sends output or runs a command,
+    the words in its strings and the values handed to it; for php, the words of its arguments; for an editor, the
+    words of the commands it is given, on the line, before a pipe or in a heredoc. Only a word that reads as a path."""
+    if kind(program) == "awk":
+        texts = [literal for word in words if awk_sends(word) for literal in AWK_STRING.findall(word)]
+        texts += list(handed)
+    elif program in PHP:
+        texts = list(words)
+    elif program in EDITORS:
+        texts = list(words) + [part for part in re.split(r"&&|\|\||;|\n", source)
+                               if re.search(rf"(?:^|[|\s/]){re.escape(program)}(?:\s|$)", part)]
+        texts += split_heredocs(source)[1]
+    else:
+        return []
+    parts = (part for text in texts for part in re.split(r"""[\s'"(){},;|&<>=]+|\\n""", text))
+    return list(dict.fromkeys(part for part in parts if part.strip("/.~") and not re.search(r"[*?\[$`]", part)
+                              and ("/" in part or part.startswith("~") or part.endswith((".json", ".lock")))))
 
 
 def data_reaching(word, folder, wanted, contains, names_of):
