@@ -10,6 +10,7 @@ import shlex
 import re
 
 import agent_seal_review
+import approved_commands
 import check_coverage_quick as critic
 import quick_build
 import quick_correct
@@ -33,13 +34,7 @@ def critic_reply(ctx, sealed=None):
         review = json.loads(found.group(0) if found else "")
         critic.parse(review)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        if sealed:
-            agent_seal_review.refused(ctx.spec, sealed)
-            stop("REFUSED: the critic's report is not its JSON review; nothing was saved. Send the same critic agent "
-                 "this line (SendMessage) and run brief again; if it gives no other report, brief asks a new critic")
-        stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
-             "Send the same critic agent this line (SendMessage) and run brief again; only if it is refused "
-             "unchanged, write its new reply to that file first")
+        agent_seal_review.refuse_critic(ctx, sealed, path)
     write_atomic(critic.review_path(ctx.spec), json.dumps(review) + "\n")
     if os.path.exists(path):
         os.remove(path)
@@ -138,6 +133,7 @@ def show(ctx):
         if held:
             print(f"## {title}", *held, sep="\n")
     print("## Files declared", *sorted(quick_build.declared_files(plan_text)), sep="\n")
+    approved_commands.show(ctx)
     said = critic.critic_said(ctx.spec)
     if said:
         print("## The critic's findings (show every one; they do not stop an approval)", *(f"- {x}" for x in said),
@@ -158,6 +154,7 @@ def build(args):
     refused = quick_record.approval_findings(ctx.spec)
     if refused:
         stop("REFUSED: " + "; ".join(refused))
+    approved_commands.require(ctx)
     write_atomic(os.path.join(ctx.spec, ".run", "task-T01.md"),
                  f"T01 is the only task: its entry, approach and coverage are in {context.shown_path(ctx.plan)}\n")
     context.progress(ctx, "build")
@@ -183,6 +180,7 @@ def build(args):
 def red(args):
     """Run the tests and record a red run for each named test; with --output, record that one line as given."""
     ctx = context.load(args.repo)
+    approved_commands.require(ctx)
     stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
     tests = args.test or quick_runs.new_tests(ctx)
     if not args.test:

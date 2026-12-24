@@ -79,6 +79,8 @@ class Review(Walk):
         write(spec, SAVED, CLEAN)  # what an earlier version left: a saved file and no seal
         forget_seals(self.home)
         self.assertIn("not reviewed", self.q("review", code=2))
+        out = self.q("check-task", code=2)  # nor are the commands approved in such a run: asked once
+        self.allow(next(line.strip() for line in out.splitlines() if "check_backlog.py" in line))
         self.assertIn("nothing blocking", self.reviewed())
 
 
@@ -96,6 +98,19 @@ class Resumed(Walk):
         self.assertIn("REFUSED: nothing saved", self.q("review", code=2))
         self.handback(agent, CLEAN)
         self.assertIn("nothing blocking", self.q("review"))
+
+    def test_a_later_message_does_not_replace_a_report_with_a_finding(self):
+        self.approved_and_built()
+        out = self.q("check-task")
+        session = tempfile.TemporaryDirectory()
+        self.addCleanup(session.cleanup)
+        agent = os.path.join(session.name, "session", "subagents", "agent-a1.jsonl")
+        self.handback(agent, BLOCKING)
+        self.agent(out, "reviewer-agent", BLOCKING, path=os.path.join(session.name, "session.jsonl"))
+        self.handback(agent, CLEAN)
+        out = self.q("review", code=1)
+        self.assertIn("two hyphens", out)
+        self.assertNotIn("nothing blocking", out)
 
     def test_an_interrupted_review_is_asked_again_and_the_run_finishes(self):
         spec = self.approved_and_built()

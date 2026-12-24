@@ -12,7 +12,7 @@ sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import check_tests_locked  # noqa: E402
 
-HOLLOW = TEST_FILE.replace("self.assertEqual(slugify('A b'), 'a-b')", "self.assertTrue(True)")
+WEAKER = TEST_FILE.replace("self.assertEqual(slugify('A b'), 'a-b')", "self.assertTrue(True)")
 MORE = TEST_FILE + "\n    def test_spaces(self):\n        self.assertEqual(slugify('A  b'), 'a-b')\n"
 
 
@@ -50,7 +50,7 @@ class Correction(Walk):
         return out
 
     def test_a_name_on_the_command_line_approves_nothing(self):
-        spec = self.changed(HOLLOW)
+        spec = self.changed(WEAKER)
         for by in ("reviewer-agent", "security-reviewer-agent", "verifier-agent"):
             with self.subTest(by):
                 self.refused(spec, by)
@@ -63,12 +63,12 @@ class Correction(Walk):
         self.assertIn("1 changed with approval", out)
 
     def test_a_reviewer_who_refuses_approves_nothing(self):
-        spec = self.changed(HOLLOW)
+        spec = self.changed(WEAKER)
         self.asked("REFUSE\nThe assertion no longer tests anything.\n")
         self.refused(spec)
 
     def test_a_reply_with_both_words_or_neither_approves_nothing(self):
-        spec = self.changed(HOLLOW)
+        spec = self.changed(WEAKER)
         for reply in ("APPROVE\nREFUSE\n", "I cannot APPROVE this.\n", "APPROVE or REFUSE: REFUSE\n"):
             with self.subTest(reply=reply):
                 self.asked(reply)
@@ -77,16 +77,16 @@ class Correction(Walk):
     def test_an_approval_is_of_the_change_that_was_shown_and_no_other(self):
         spec = self.changed(MORE)
         self.asked("APPROVE\n")
-        write(self.repo, "tests/test_slug.py", HOLLOW)
+        write(self.repo, "tests/test_slug.py", WEAKER)
         self.refused(spec)
 
     def test_a_test_changed_while_the_reviewer_reads_is_not_approved(self):
         spec = self.changed(MORE)
-        self.asked("APPROVE\n", lambda _: write(self.repo, "tests/test_slug.py", HOLLOW))
+        self.asked("APPROVE\n", lambda _: write(self.repo, "tests/test_slug.py", WEAKER))
         self.refused(spec)
 
     def test_a_reviewer_asked_in_other_words_approves_nothing(self):
-        spec = self.changed(HOLLOW)
+        spec = self.changed(WEAKER)
         out = self.q("check-task", code=1)
         at = next(i for i, line in enumerate(out.splitlines()) if line.startswith("Start engineering-loop:reviewer"))
         own = out.splitlines()

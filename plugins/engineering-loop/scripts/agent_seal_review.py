@@ -4,6 +4,7 @@ A run where the Agent hook was seen takes a report only from the seal: a missing
 from what was saved from it, is "not reviewed". A run whose agents no hook sees (another agent program) has no seals;
 its reports are taken as written and the pull request says so.
 """
+import json
 import os
 
 import agent_seal
@@ -12,6 +13,7 @@ import quick_context as context
 import quick_prompt
 import quick_seal
 import run_log_reply
+from collect_run_summary_findings import check_findings, tidy_findings
 from loop_md import stop, write_atomic
 from verify_record_base import text_sha256
 
@@ -65,13 +67,31 @@ def changed(spec_dir, role):
     return bool(saved) and (not os.path.isfile(path) or text_sha256(path) != saved)
 
 
+def report(spec_dir, role):
+    """Return the role's sealed return. One that is a whole report is settled: a later answer of the same agent is read
+    only where the first was none (empty or refused), so nothing replaces a finding that was returned."""
+    entry = agent_seal.held(spec_dir).get("returned", {}).get(role)
+    if entry and entry.get("text") and whole(role, entry["text"]):
+        return entry
+    return agent_seal.latest(spec_dir, role)
+
+
+def whole(role, text):
+    """Say whether a text is a report a later stage can take: the critic's JSON, else findings and their count."""
+    if role != agent_seal.CRITIC:
+        return check_findings(tidy_findings(text)[0], f"findings-{role}.md")[0] is not None
+    try:
+        critic_check.parse(json.loads(agent_seal.critic_json(text)))
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
+    return True
+
+
 def sealed_report(ctx, role):
     """Return the role's sealed entry, or None where the run has no seal for it and the reply file is read."""
     if not hooked(ctx.spec):
         return None
-    entry = agent_seal.held(ctx.spec).get("returned", {}).get(role)
-    if not entry or not entry.get("saved"):  # a saved report is settled: a later answer to a send-back is no review
-        entry = agent_seal.latest(ctx.spec, role)
+    entry = report(ctx.spec, role)
     if entry and entry.get("unreadable"):
         return None  # the client delivered no report the hook can read: as in a run with no hook
     if not entry or not entry.get("text"):
@@ -148,7 +168,7 @@ def critic(ctx):
     where this run has no seals."""
     if not hooked(ctx.spec):
         return None
-    entry = agent_seal.latest(ctx.spec, agent_seal.CRITIC)
+    entry = report(ctx.spec, agent_seal.CRITIC)
     if entry and entry.get("unreadable"):
         return None
     if not entry or not entry.get("text") or entry.get("about") != critic_check.hashes(ctx.spec):
@@ -156,10 +176,17 @@ def critic(ctx):
     return "" if entry.get("refused") == run_log_reply.digest(entry["text"]) else entry["text"]
 
 
-def refused(spec_dir, text):
-    """Note a critic report that is not its JSON: unless the agent gives another, a new critic is asked."""
-    agent_seal.update(spec_dir, lambda record: record["returned"][agent_seal.CRITIC].update(
-        refused=run_log_reply.digest(text)))
+def refuse_critic(ctx, sealed, path):
+    """Stop on a critic report that is not its JSON. A sealed one is noted: unless the agent gives another, a new
+    critic is asked."""
+    if sealed:
+        agent_seal.update(ctx.spec, lambda record: record["returned"][agent_seal.CRITIC].update(
+            refused=run_log_reply.digest(sealed)))
+        stop("REFUSED: the critic's report is not its JSON review; nothing was saved. Send the same critic agent "
+             "this line (SendMessage) and run brief again; if it gives no other report, brief asks a new critic")
+    stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
+         "Send the same critic agent this line (SendMessage) and run brief again; only if it is refused "
+         "unchanged, write its new reply to that file first")
 
 
 def named(spec_dir):
