@@ -66,6 +66,7 @@ HELPERS = {
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
     # H5b gate_judge_gh split
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
+    "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py",  # what is sent out or installed: no CLI
     # H5b gate_judge_specs split
     "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
     "gate_judge_specs_shell.py",

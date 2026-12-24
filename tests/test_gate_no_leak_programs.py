@@ -99,4 +99,4 @@ class ProgramLeaks(NoLeakCase):
         self.assert_all_refused(UPLOAD, "a person sends")
 
     def test_switching_plugins_hooks_and_servers_is_refused(self):
-        self.assert_all_refused(SWITCH, "a person changes")
+        self.assert_all_refused(SWITCH, "claude controls")

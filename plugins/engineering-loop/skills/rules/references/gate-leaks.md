@@ -7,7 +7,7 @@ Why: a published repository, package, release or secret cannot be taken back.
 - **"release:"**: a person publishes it, or the person writes `create release` under `Allowed without asking` in the
   loop's settings. You do not edit that line yourself.
 - **"publish:"**: a person publishes, or writes `publish package` under `Allowed without asking`. `--dry-run` passes.
-- **"claude plugin", "claude mcp" and "claude config"**: a person changes which plugins, hooks and servers run. `list`
+- **"claude controls:"**: a person changes which plugins, hooks and servers run. `list`
   passes.
 - **"install:"**: the plan's task names each new package in backticks before it is installed. Check the name's spelling.
   A package the task does not need is not added; anything else a person installs.

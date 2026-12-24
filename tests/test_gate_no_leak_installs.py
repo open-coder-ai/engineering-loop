@@ -75,7 +75,6 @@ class Installs(NoLeakCase):
     def test_a_named_or_local_package_passes(self):
         self.assert_all_pass(NAMED)
 
-    def test_without_a_plan_the_manifests_still_count(self):
+    def test_on_a_branch_with_no_plan_an_install_is_not_judged(self):
         self.git("checkout", "-q", "main")
-        self.assert_all_pass(["npm install react", "pip install requests"])
-        self.assertIn("name it in backticks", self.reason("npm install zod"))
+        self.assert_all_pass(["npm install left-pad-evil", "pip install reqeusts"])

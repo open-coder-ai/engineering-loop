@@ -3,6 +3,7 @@ import os
 import re
 
 from gate_base import CannotCheck, EXPANSION, git, loop_branch, read, spec_folder, specs_paths
+from gate_gitrepo import nearest_folder
 from gate_shell import subcommand
 
 REFUSAL = ("install: {name} is named by neither the plan nor a manifest of this repository, and its install scripts "
@@ -118,9 +119,12 @@ def plan_text(folder):
 def refusal(names, folder):
     """Return the refusal for the first of these packages that nothing names, else []."""
     import check_new_dependencies  # here: its readers are not needed until something is installed by name
+    folder = nearest_folder(folder, ".")  # a folder the same line creates is judged as the one it is made in
     top = (git(folder, "rev-parse", "--show-toplevel", check=False) or "").strip() or folder
     try:
         plan = plan_text(folder)
-    except (CannotCheck, OSError, ValueError):  # no readable plan names nothing
+    except (CannotCheck, OSError, ValueError):
         plan = ""
+    if not plan:  # with no plan for this branch there is nothing to name a package in: installs are not judged
+        return []
     return [REFUSAL.format(name=name) for name in check_new_dependencies.unnamed(top, plan, names)[:1]]

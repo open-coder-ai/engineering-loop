@@ -7,8 +7,8 @@ from gate_shell import subcommand
 
 PUBLISH = ("publish: refused, because a published package cannot be taken back; a person publishes it, or writes "
            "`publish package` under `Allowed without asking` in the loop's settings.")
-SWITCH = ("claude {words}: refused, because it changes which plugins, hooks or servers guard a session; a person "
-          "changes them.")
+SWITCH = ("claude controls: claude {words} is refused, because it changes which plugins, hooks or servers guard a "
+          "session; a person changes them.")
 
 # program: the words that publish, and the options before them that take a value
 PUBLISHERS = {"npm": (("publish",),), "pnpm": (("publish",),), "yarn": (("publish",), ("npm", "publish")),
