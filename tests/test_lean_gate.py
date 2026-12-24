@@ -185,6 +185,43 @@ class Record(LeanBase):
             self.assertIn("own steps", self.said(command), command)
         self.assertNotIn("own steps", self.said("python3 -c 'import lean_check; lean_check.main()'"))
 
+    SEALERS = ("agent_seal", "agent_seal_ask", "close_witness", "run_log_hook", "lean_facts_run", "lean_reader_inputs",
+               "lean_next_points", "lean_ship_said")
+    BESIDE = ("loop_paths", "loop_paths_files", "person_step", "close_review", "lean_asked", "lean_place")
+
+    def imports(self, name):
+        """Return the ways a line imports a module of the plugin: -c and a heredoc with its path, and -m."""
+        call = f"import sys; sys.path.insert(0, '{SCRIPTS}'); import {name}"
+        return (f'python3 -c "{call}"', f"python3 - <<'EOF'\n{call.replace('; ', chr(10))}\nEOF")
+
+    def test_a_module_that_writes_into_the_loops_home_is_not_imported_by_hand(self):
+        forged = f"import agent_seal; agent_seal.keep('{self.spec}', 'reader', 'NOTHING FOUND', '')"
+        self.assertIn("own steps", self.said(f'python3 -c "{forged}"'))
+        for name in self.SEALERS:
+            for command in (*self.imports(name), f'python3 -c "import {name}"', f"python3 -m {name}"):
+                self.assertTrue(self.said(command), command)
+        for name in self.BESIDE:
+            for command in self.imports(name):
+                self.assertIn("own steps", self.said(command), command)
+
+    def test_honest_work_that_names_such_a_module_passes(self):
+        for name in (*self.SEALERS, *self.BESIDE):
+            for command in (f"git commit -s -m 'read {name} once'", f"grep -rn {name} notes.md",
+                            f"echo {name} > notes.md", f"git commit -F - <<'EOF'\nabout {name}\nEOF"):
+                self.assertNotIn("own steps", self.said(command), command)
+        for name in self.BESIDE:
+            command = f'python3 -c "import {name}"'
+            self.assertNotIn("own steps", self.said(command), command)  # a project's own module of that name
+    def test_the_seals_are_left_alone_in_the_plugins_own_source_checkout(self):
+        make_source(self.repo)
+        write(self.repo, "plugins/engineering-loop/scripts/agent_seal.py", "\n")
+        self.commit("plugin source")
+        self.git("checkout", "-q", "-b", "feature")
+        with mock.patch.object(gate_trust, "PLUGIN_ROOT", os.path.join(self.repo, "plugins", "engineering-loop")):
+            for name in ("agent_seal", "close_witness", "lean_facts_run"):
+                command = f'python3 -c "import {name}"'
+                self.assertNotIn("own steps", self.said(command), command)
+
     def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
         make_source(self.repo)
         write(self.repo, "plugins/engineering-loop/scripts/lean_record.py", "\n")
@@ -221,6 +258,16 @@ class Record(LeanBase):
         for name in ("accepted", "base", "points_sha256"):
             with self.assertRaises(SystemExit):
                 lean_record.put(self.spec, name, "x")
+
+
+class NoRun(RepoCase):
+    """Where the loop knows no project, so no lean run: nothing of the above is refused."""
+
+    def test_importing_a_module_of_these_names_passes(self):
+        for name in (*Record.SEALERS, *Record.BESIDE):
+            for command in (f'python3 -c "import {name}"', f"python3 -m {name}"):
+                loop_gate.known.cache_clear()
+                self.assertNotIn("own steps", "\n".join(loop_gate.Judge().run(command, self.repo)), command)
 
 
 class CommitAndPush(LeanBase):
