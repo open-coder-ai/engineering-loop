@@ -221,7 +221,7 @@ def keep_cut(repo, name, stood):
     lines = "".join(f"\n{'Your 1 commit' if count == 1 else f'Your {count} commits'} on {clean_text(place)} "
                     f"{'is' if count == 1 else 'are'} not in it." for count, place in found if count)
     if lines:
-        lines += ("\nDO: if the request builds on them, ask the person: push that work first and name it as the base, "
-                  "or go on without.")
+        lines += ("\nDO: if the request builds on them, ask the person: they merge that work into "
+                  f"{clean_text(default)} first, or the run goes on without it.")
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     write_atomic(os.path.join(spec, ".run", SAID), f", cut from {start}\n{lines}")

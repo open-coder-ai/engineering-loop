@@ -143,6 +143,8 @@ class CutFrom(LeanWalk):
         out = self.step(self.first())
         self.assertIn("Your 2 commits on feature/x are not in it.", out)
         self.assertIn("ask the person", out)
+        self.assertIn("merge that work into main first, or the run goes on without it", out)
+        self.assertNotIn("name it as the base", out)  # `next` has no option for a base
         self.assertIn(self.step(self.first()), out)  # the same call twice says the same step
 
     def test_at_a_commit_and_no_branch(self):
