@@ -196,6 +196,12 @@ class Record(LeanBase):
                         "PYTHONPATH=src python3 lean_check.py proofs/", "PYTHONPATH=src python3 lean_tests.py"):
             self.assertNotIn("own steps", self.said(command), command)
 
+    def test_our_own_file_of_such_a_name_stays_refused_by_its_path(self):
+        for command in (f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
+                        f"python3 -c \"import sys; sys.path.insert(0, '{SCRIPTS}'); import lean_tests\""):
+            self.assertIn("own steps", self.said(command), command)
+        self.assertNotIn("own steps", self.said("python3 -c 'import lean_check; lean_check.main()'"))
+
     def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
         make_source(self.repo)
         write(self.repo, "plugins/engineering-loop/scripts/lean_record.py", "\n")
@@ -558,6 +564,23 @@ class Connector(LeanBase):
         self.end()
         self.reader(rows=[{"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}])
         self.assertIn("blocking row", self.hook(update, pullNumber=7, body=good))
+
+    def test_hook_a_call_for_another_repository_is_silent_and_one_for_this_is_judged(self):
+        self.built()
+        lean_record.put(self.spec, "pr", 12)
+        self.git("config", "remote.origin.url", "git@github.com:Acme/Prod.git")
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+        update = self.TOOLS[1]
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            for names in ({"owner": "other", "repo": "prod"}, {"project_id": "group%2Fprod"},
+                          {"owner": "acme", "repo": "prod2"}):
+                self.assertEqual(gate_mcp_lean.refusal(update, {**names, "pullNumber": 12, "body": "mine"},
+                                                       self.repo), "", names)
+            for names in ({"owner": "acme", "repo": "prod"}, {"project_id": "acme/prod"}, {"project_id": 77}, {}):
+                self.assertIn("prints the block", gate_mcp_lean.refusal(
+                    update, {**names, "pullNumber": 12, "body": "mine"}, self.repo), names)
 
     def test_hook_a_head_of_another_branch_is_judged_only_when_a_record_names_it(self):
         self.built()

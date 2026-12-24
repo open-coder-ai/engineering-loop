@@ -2,24 +2,42 @@
 
 The call reaches the hook only where its matcher names these tools.
 """
+import re
+import urllib.parse
+
 import gate_judge_lean as judge
 import gate_pr_text
 import lean_record
-from gate_base import CannotCheck, head_branch
+from gate_base import CannotCheck, git, head_branch
 from gate_ghwrites import pr_refusal
 from gate_gitrepo import known
 from gate_rules import check
+from loop_paths_records import origin_key
 
 OPENS = ("create_pull_request", "create_merge_request")
 EDITS = ("update_pull_request", "update_merge_request")
 NUMBERS = ("pullNumber", "pull_number", "pullRequestNumber", "merge_request_iid", "mergeRequestIid", "iid")
 TEXTS = ("body", "description")
 STATES = ("state", "state_event", "draft")  # gh pr close, reopen and ready are no agent's either
+HOSTED = re.compile(r"^(?:(?:https?|ssh|git)://|[\w.-]+@[\w.-]+:)")  # an origin a code host holds
 
 
 def one_of(given, keys):
     """Return the first of the keys the call gives, else None."""
     return next((given[key] for key in keys if given.get(key) is not None), None)
+
+
+def elsewhere(repo, given):
+    """Say whether the call names another repository than this one's origin; False where the two cannot be told."""
+    url = (git(repo, "config", "--get", "remote.origin.url", check=False) or "").strip()
+    if not HOSTED.match(url):
+        return False
+    owner, name, project = (str(given.get(key) or "") for key in ("owner", "repo", "project_id"))
+    named = f"{owner}/{name}" if owner and name else urllib.parse.unquote(project)
+    ours = origin_key(url)
+    if "/" not in named or not ours:
+        return False
+    return not f"/{ours}".endswith("/" + named.strip("/").removesuffix(".git").lower())
 
 
 def branch_of(given):
@@ -70,7 +88,7 @@ def edited(repo, given):
 def refusal(tool, given, repo):
     """Return the refusal for an MCP call that opens or edits a lean run's pull request, else ""."""
     name = str(tool).rpartition("__")[2]
-    if not str(tool).startswith("mcp__") or name not in OPENS + EDITS or not known(repo):
+    if not str(tool).startswith("mcp__") or name not in OPENS + EDITS or not known(repo) or elsewhere(repo, given):
         return ""
     try:
         found = judge.asked(lambda: (opened if name in OPENS else edited)(repo, given))

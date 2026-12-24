@@ -27,6 +27,7 @@ API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
 MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end)\b")
+OURS = re.compile(r"\blean_(?:check|tests)\b")  # also a Lean project's names: ours only beside our path
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
 
@@ -96,9 +97,12 @@ def plugin_scripts(source, folder):
 
 def interpreter_findings(source, folder, guarded):
     """Refuse an interpreter's own code that names the record, and a plugin script run with python's paths changed."""
-    if not (MODULES.search(source) or ENV_CODE.search(source)) or not guarded(folder) or own_development(folder):
+    if not any(pattern.search(source) for pattern in (MODULES, OURS, ENV_CODE)):
         return []
-    named = MODULES.search(code_of(gate_trust.without_plugin_scripts(source)))
+    if not guarded(folder) or own_development(folder):
+        return []
+    code = code_of(gate_trust.without_plugin_scripts(source))
+    named = MODULES.search(code) or gate_trust.PLUGIN_ROOT in code and OURS.search(code)
     moved = ENV_CODE.search(source) and plugin_scripts(source, folder)
     return ["lean: the run's record is written by the loop's own steps only; run the line `next` printed"] \
         if named or moved else []
