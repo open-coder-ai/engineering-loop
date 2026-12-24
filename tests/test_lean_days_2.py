@@ -1,15 +1,4 @@
 """Ordinary days of the lean loop, area 2: the kind of work and the tests. Only the days that hold are tests."""
-# Days that show a gap, not tested here (none is skipped or marked as an expected failure):
-# D07  only a test is asked for and it passes: "The one point is not shown by a test".
-# D08  only a test is asked for and it shows a bug: the pull request opens with the red test. A new failing test that
-#      shown.md does not name ships as "done and shown", with nothing said.
-# D11  a question: the last step repeats `gh pr create` for a branch with no commit, which GitHub refuses.
-# D21  assertIn('blue', COLORS) on the changed value is called "no assertion in it uses a result".
-# D22  files a test run writes (no ignore rule) are committed and pushed. So is the person's own untracked file.
-# D23, D24, D30  a one-line JavaScript or TypeScript test is called "no assertion in it uses a result".
-# D26  Rust tests inside the source file: "not shown ... did not run without the change, and nothing says why".
-# D29  an ignored .env the tests read: an old test is said to have failed before the change, though it passes.
-# Unclear (works, but the words do not help): D02, D03, D13, D16, D18, D19. D27 (Gradle) held, too slow for here.
 import importlib.util
 import os
 import shutil

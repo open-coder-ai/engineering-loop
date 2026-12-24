@@ -53,7 +53,7 @@ class Day(LeanWalk):
     def hook_file(self, text):
         """Give the repository a pre-commit hook of the person's."""
         write(self.repo, ".git/hooks/pre-commit", "#!/bin/sh\n" + text)
-        os.chmod(os.path.join(self.repo, ".git", "hooks", "pre-commit"), 0o755)
+        os.chmod(os.path.join(self.repo, ".git", "hooks", "pre-commit"), 0o700)
 
 
 class Days(Day):
@@ -116,7 +116,7 @@ class Days(Day):
         self.git("push", "-q", "origin", "main")
 
         def build(out, folder):
-            os.chmod(os.path.join(self.repo, "run.sh"), 0o755)
+            os.chmod(os.path.join(self.repo, "run.sh"), 0o700)
             said = "P1: no test: by reading\nAlso: run.sh\n"
             self.put(named(out, "shown.md"), said)
 

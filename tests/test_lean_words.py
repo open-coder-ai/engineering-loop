@@ -18,7 +18,7 @@ class Refusing(LeanWalk):
         super().setUp()
         self.hook_file = os.path.join(self.repo, ".git", "hooks", "pre-commit")
         write(self.repo, ".git/hooks/pre-commit", "#!/bin/sh\necho 'ticket number missing' >&2\nexit 1\n")
-        os.chmod(self.hook_file, 0o755)
+        os.chmod(self.hook_file, 0o700)
 
     def to_commit(self):
         """Walk to the step that orders the commit."""

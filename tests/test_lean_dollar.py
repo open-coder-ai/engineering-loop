@@ -49,7 +49,7 @@ class Counted(LeanWalk):
         out = self.step(next_line(out))
         write(self.repo, ".git/hooks/pre-commit",
               "#!/bin/sh\nprintf 'def slugify(text):\\n    return text\\n' > slug.py\ngit add slug.py\n")
-        os.chmod(os.path.join(self.repo, ".git", "hooks", "pre-commit"), 0o755)
+        os.chmod(os.path.join(self.repo, ".git", "hooks", "pre-commit"), 0o700)
         rounds = []
         for turn in range(16):
             if next_line(out).startswith("nothing"):
