@@ -10,6 +10,7 @@ import sys
 
 import model_choice
 import onboard_quick
+import preflight_settings
 import quick_context as context
 import quick_record
 import run_models
@@ -123,7 +124,7 @@ def open_run(args):
     """Steps 0 to 1: settings, models, feature, branch, the quick record and the guardrails."""
     import loop_paths
     repo = git(args.repo, "rev-parse", "--show-toplevel").strip()
-    refused = verify_checkout.submodule_refusal(repo)
+    refused = verify_checkout.submodule_refusal(repo) or preflight_settings.settings_stop(repo)
     if refused:
         stop(refused)
     if not git(repo, "remote").strip():  # said before anything is set up or paid for

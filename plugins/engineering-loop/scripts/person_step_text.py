@@ -28,6 +28,8 @@ WHAT = {
                       "no longer refused for it at that head (a new head voids it); read the row and the reason first",
     "accept-check": "accept one failed preflight check of the approved split {target}, so start and resume pass it "
                     "as accepted by the name you give and stop on every other fail; it holds for this approval only",
+    "accept-settings": "let sessions the loop starts run with the agent settings committed in {target}: read them "
+                       "first, as their hooks and commands run with nobody asked; a changed file is asked again",
     "clean --failed-too": "remove the dry-run sandbox {target} although its last report failed: a failed dry run is "
                           "evidence, and it is gone once removed",
     "doctor --fix": "change what this machine lacks, and nothing else: {target}",
@@ -72,6 +74,9 @@ def target(words):
     if words[0] == "accept-check":
         return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
                 f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")
+    if words[0] == "accept-settings":
+        return (f"{next((w for w in words[1:] if not w.startswith('-')), '?')} (content {value('--hash') or '?'}), "
+                f"by {value('--by') or '?'}")
     if words[0] == "clean":
         return next((word for word in words[1:] if not word.startswith("-")), "the last sandbox started")
     if words[0] == "doctor":
