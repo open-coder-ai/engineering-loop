@@ -8,6 +8,7 @@ import tempfile
 from unittest import mock
 
 from helpers import SCRIPTS, bashed, write
+from test_gate_source_checkout import SOURCE, make_source
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -135,6 +136,9 @@ class PluginRoot(TrustBase):
         root = os.path.join(self.repo, "plugins", "engineering-loop")
         script = os.path.join(root, "scripts", "loop_gate.py")
         write(root, "scripts/loop_gate.py", "print('gate')\n")
+        make_source(self.repo)
+        self.git("add", "--", *SOURCE)
+        self.git("commit", "-q", "-m", "the plugin's source files")
         for branch in ("feature", "main"):
             self.git("checkout", "-q", "-B", branch)
             self.assertEqual(self.file_tool(script, root), "", branch)

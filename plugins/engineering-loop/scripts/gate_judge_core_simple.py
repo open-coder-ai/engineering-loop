@@ -12,6 +12,7 @@ import gate_push
 import gate_script_words
 import gate_sed
 import gate_trust
+import gate_trust_develop
 import gate_unread
 import gate_wrappers
 import person_step
@@ -230,6 +231,7 @@ class JudgeCoreSimple:
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
         hidden += gate_trust.plugin_tree(word, rest[index + 1:], target, folder) if resolved else []
+        hidden += gate_trust_develop.new_repo(word, rest[:index], rest[index + 1:], folder)
         hidden += self.home_git(rest, index, folder, where, word)
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))

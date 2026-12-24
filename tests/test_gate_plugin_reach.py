@@ -11,6 +11,7 @@ import tempfile
 from unittest import mock
 
 from helpers import SCRIPTS, write
+from test_gate_source_checkout import make_source
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -34,6 +35,7 @@ class PluginReach(TrustBase):
         self.root = os.path.join(self.checkout, "plugins", "engineering-loop")
         self.script = os.path.join(self.root, "scripts", "loop_gate.py")
         write(self.root, "scripts/loop_gate.py", "print('gate')\n")
+        make_source(self.checkout)
         self.git("init", "-q", "-b", "main", repo=self.checkout)
         self.git("add", "-A", repo=self.checkout)
         self.git("commit", "-q", "-m", "plugin", repo=self.checkout)

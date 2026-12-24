@@ -9,6 +9,7 @@ import gate_folders
 import gate_person_settings
 import gate_sed
 import loop_paths
+from gate_trust_develop import developing, new_git
 from gate_trust_scripts import without_plugin_scripts
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
@@ -385,14 +386,6 @@ def in_plugin(path, above=False):
     return mine == root or mine.startswith(root + os.sep) or above and root.startswith(mine.rstrip(os.sep) + os.sep)
 
 
-def developing(folder):
-    """Say whether a command here is the plugin's own development: the plugin root is inside the repo this folder
-    is in, and that repo is off an item branch (a feature branch or the default one)."""
-    _, _, top, main = git_places(folder)
-    tops = [root for root in dict.fromkeys((top, main)) if root]
-    return any(in_plugin(top, above=True) and not in_plugin(top) for top in tops) and not item_branch(tops[0])
-
-
 def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
     unless the command is the plugin's own development."""
@@ -551,7 +544,7 @@ def protected(paths, folder, how, known, hooks_of=None):
     for token in paths:
         path = os.path.realpath(os.path.join(folder, local_path(token)))
         mine = folded(path)
-        refusal = plugin_refusal([path], folder, how) if in_plugin(path) else []
+        refusal = plugin_refusal([path], folder, how) if in_plugin(path) else new_git(path, how)
         found += refusal or gate_person_settings.refusal(path, folded, how, here, known)
         if refusal:
             continue

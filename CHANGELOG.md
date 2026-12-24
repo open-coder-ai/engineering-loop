@@ -22,6 +22,7 @@ Version 0.3.153.
 - Reviewers see a change as it is: text that git is told to treat as binary is shown, and a binary file is named with
   its size.
 - The GitHub and GitLab tools of an agent are under the same gate as `git` and `gh`.
+- The exception for work on the plugin's own source holds only in its source checkout.
 - Publishing a package, using `gh` to publish or to handle secrets or the token, and changing plugins, MCP servers or
   the agent's settings are left to you. On a branch with a plan, so is installing a package that neither the plan nor
   a manifest names.

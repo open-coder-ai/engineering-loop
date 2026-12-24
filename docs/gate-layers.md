@@ -999,8 +999,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   folder is refused, unless every pathspec lands elsewhere (a `:/` or `:(top)` pathspec counts from the repo top,
   a `:!` one only excludes, a list with no path selects all, and `--pathspec-from-file` is read, or refused when it
   cannot be). A Windows device prefix (`\\?\`, `//?/`, `\\.\`) and a name's case or trailing dots are read as the
-  file system reads them. When the folder is inside the repo the command runs in
-  and that repo is off an item branch, the writes are the plugin's own development and pass. Another folder that is
+  file system reads them. The exception for work on the plugin's own source holds only
+  in its source checkout, off an item branch. Another folder that is
   only named `plugins/engineering-loop` is not guarded. Limits: a path built at run time (`$(echo <plugin>)`,
   `/proc/self/cwd` from inside it), a folder that arrives on stdin (`xargs -I{} env -C {} ...`) and a program's own
   writes are not seen; the driver's plugin pin is the backstop. The `core.worktree` refusal applies only to a repo saved by its

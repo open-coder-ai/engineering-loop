@@ -1,6 +1,7 @@
 """A write from inside a program's text is refused as `>` onto the same file is: the loop's records and the plugin."""
 import os
 import sys
+import tempfile
 import unittest
 
 from helpers import SCRIPTS
@@ -39,7 +40,9 @@ def records():
 
 class ProgramWrites(unittest.TestCase):
     def judged(self, form, target):
-        return loop_gate_hook.judged(form.replace("__T__", target), os.getcwd())
+        """Judge from a folder of no project: in the plugin's own checkout, on a branch, its files are a developer's."""
+        with tempfile.TemporaryDirectory() as folder:
+            return loop_gate_hook.judged(form.replace("__T__", target), folder)
 
     def test_no_program_text_writes_a_record_of_the_loop_home(self):
         for form in FORMS:
