@@ -152,7 +152,14 @@ class OldTests(unittest.TestCase):
                 self.assertEqual(facts["old_tests"]["broken"], [])
                 self.assertEqual(facts["old_tests"]["changed"], [{"test": GREET, "how": "altered", "point": "P1"}])
                 self.assertIn("old-test", facts["signals"])
+                self.assertEqual(facts["old_tests"]["files"], ["tests/test_greet.py: its old text fails"])
                 self.assertEqual(lean_facts.blocking(facts), [])
+
+    def test_an_altered_test_file_whose_old_text_still_passes_is_listed(self):
+        more = OLD_TEST + "\n    def test_more(self):\n        self.assertTrue(app.greet('b'))\n"
+        facts = Project(self, change={**CHANGE, "tests/test_greet.py": more}).take()
+        self.assertEqual(facts["old_tests"]["files"], ["tests/test_greet.py: its old text still passes"], facts)
+        self.assertEqual(facts["old_tests"]["changed"], [])
 
     def test_a_request_that_removes_a_tested_behaviour_is_said_not_blocked(self):
         two = OLD_TEST + "\n    def test_type(self):\n        self.assertIsInstance(app.greet('a'), str)\n"
@@ -251,6 +258,8 @@ class Wrappers(unittest.TestCase):
         facts = Project(self, base=base, change=change, commands="npm test", shown="P1: no test: x\n").take()
         self.assertTrue(any("adds" in name for name in facts["old_tests"]["broken"]), facts)
         self.assertEqual(facts["old_tests"]["settings"], ["package.json"])
+        self.assertEqual(facts["old_tests"]["files"],
+                         ["package.json: test runner settings changed; the old ones were used"])
 
 
 class OwnFiles(unittest.TestCase):

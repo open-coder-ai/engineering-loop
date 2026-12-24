@@ -59,7 +59,7 @@ def old_tests(copies, base, changed, now_tree):
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
-             "settings": sorted(settings)}
+             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after)}
     return facts, broken
 
 
@@ -153,12 +153,13 @@ def tested(copies, ctx, changed, listed):
         found, broken = old_tests(copies, ctx.base, changed, now_tree)
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
-                         "settings": []}, []
+                         "settings": [], "files": []}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
     found["broken"] = [clean_text(name)[:300] for name in kept]
     found["red_before"] = [clean_text(name)[:300] for name in found["red_before"]]
     for row in rows:
         row["why"] = clean_text(row["why"])[:600]
+    found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
     return {"old_tests": found, "points": rows, "lint": lint(copies, ctx)}

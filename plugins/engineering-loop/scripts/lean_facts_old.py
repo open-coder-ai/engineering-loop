@@ -4,6 +4,7 @@ import re
 
 import lean_facts_points as points
 import lean_facts_red as red
+from check_sizing import is_test
 from lean_facts_tree import is_side
 
 ORDER = {"pass": 0, "skip": 1, "fail": 2}
@@ -84,6 +85,21 @@ def compare(base, after, texts):
     if not any(status != "skip" for status in before.values()):
         return "not-run", "no tests ran", broken, red_before
     return "fail" if broken else "pass", "", broken, red_before
+
+
+def file_notes(changed, settings, broken, state, after):
+    """Return a line for each test-side file the change altered or removed, and each changed runner setting."""
+    loads = {name for run in after.runs for name in run["loads"]}
+    unread = any(not run["read"] and run["end"] != "pass" for run in after.runs)
+    notes = {path: "test runner settings changed; the old ones were used" for path in settings}
+    for path, kind in changed.items():
+        if path in notes or kind == "A" or not is_side(path):
+            continue
+        hit = any(path in files for _, files in broken) or bool(loads & {path, path[:-3].replace("/", ".")})
+        data = bool(broken) and not is_test(path)  # data or a conftest: which test it feeds is not known
+        notes[path] = "its old text was not run" if state == "not-run" else (
+            "its old text fails" if hit or unread or data else "its old text still passes")
+    return [f"{path}: {note}" for path, note in sorted(notes.items())]
 
 
 def needs_own_run(changed, settings):
