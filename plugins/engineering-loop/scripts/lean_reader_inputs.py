@@ -4,6 +4,7 @@ import os
 import re
 
 import agent_seal
+import lean_place
 import loop_git
 import loop_git_text
 from lean_reader_reply import clean
@@ -107,7 +108,8 @@ def inputs(ctx, facts, role, rows, tests):
         stop(f"could not check: {folder} is a link")
     os.makedirs(folder, exist_ok=True)
     paths = {name: os.path.join(folder, f"{role}{end}").replace("\\", "/")
-             for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"), ("PROMPT", ".md"))}
+             for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"))}
+    paths["PROMPT"] = f"{lean_place.folder(ctx.spec)}/{role}.md"  # the one file the call names
     short = {"signals": facts.get("signals") or [], "files": facts.get("files") or {},
              "packages": facts.get("packages") or [],
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}

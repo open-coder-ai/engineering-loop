@@ -12,6 +12,7 @@ from helpers import SCRIPTS, rmtree, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import agent_seal  # noqa: E402
+import lean_place  # noqa: E402
 import lean_reader  # noqa: E402
 
 PAGER = "def pages(total, size):\n    total = int(total)\n    return -(-total // size)\n"
@@ -117,6 +118,8 @@ class Run(unittest.TestCase):
         return text, text[text.index("RUN-LOG:"):]
 
     def path(self, name):
+        if name.endswith(".md"):  # the prompt stands in the run's neutral place: the one file a call names
+            return os.path.join(lean_place.folder(self.ctx.spec), name)
         return os.path.join(self.ctx.run, "reader", name)
 
     def hook(self, event, prompt, reply=None, **response):

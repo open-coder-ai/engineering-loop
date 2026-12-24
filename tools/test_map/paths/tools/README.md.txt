@@ -55,6 +55,7 @@ test_python_version
 test_quick_lead_paths
 test_quick_start
 test_readme_contracts
+test_readme_strangers_code
 test_red_reach
 test_retro_skill
 test_rules_hook_shell

@@ -27,7 +27,7 @@ PULL = "https://github.com/acme/tool/pull/7"
 
 def with_prompts(out):
     """Return a step and the prompt files it names: the builder's order keeps its rows there."""
-    for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
+    for path in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):
         with open(path, encoding="utf-8") as handle:
             out += handle.read()
     return out

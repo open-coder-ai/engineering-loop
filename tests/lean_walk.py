@@ -94,7 +94,7 @@ def named(out, name):
     found = re.search(rf"([^\s\"']+/\.run/{re.escape(name)})", out)
     if found:
         return found.group(1)
-    for prompt in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):  # the builder's order names its file
+    for prompt in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):  # the builder's order names its file
         with open(prompt, encoding="utf-8") as handle:
             path = named(handle.read(), name)
         if path:

@@ -183,6 +183,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
+  (the one file of the loop's home that a lean run does not watch while its tests run: it holds counts and gives no
+  permission; a test that writes the run's record is still told)
   (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
   keeps it 10 seconds or a quarter of the hook's time is spent; a lock whose process, named in it, no longer exists
   is taken over at once on POSIX, and a lock that is a folder or a link is never waited for: the call is not counted

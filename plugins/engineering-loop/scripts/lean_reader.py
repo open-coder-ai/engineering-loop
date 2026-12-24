@@ -8,6 +8,7 @@ import os
 import re
 
 import agent_seal
+import lean_place
 import lean_reader_inputs as written
 import lean_reader_reply as replies
 import model_choice
@@ -111,7 +112,7 @@ def order(ctx, why, rows=None):
     role = LOOK if rows else FIRST
     tests = written.changed_tests(facts) if OLD_TEST in (facts.get("signals") or []) else []
     path, files = written.inputs(ctx, facts, role, rows, tests)
-    spec = ctx.spec.replace("\\", "/")
+    spec = lean_place.folder(ctx.spec)
     spec = f'"{spec}"' if " " in spec else spec
     prompt = f"RUN-LOG: spec={spec} stage=verify agent={AGENT}\nRead {path} and do what it says."
     if role == FIRST:  # a new first reading: an earlier look is no longer the one to take
