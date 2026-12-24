@@ -6,7 +6,7 @@ import unicodedata
 
 import check_sizing
 import loop_folder
-import loop_git
+import loop_git_text
 import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import stop
@@ -204,8 +204,8 @@ def areas_of_diff(areas, repo, base, head, sensitive=()):
     output = diff_text(repo, base, head, unread)
     if not loop_folder.mode(repo):  # a text file git prints as binary is read as text, its removed lines too
         revisions = [base, head] if head else [base]
-        hidden = loop_git.printed_binary(repo, revisions, "--no-renames", limit=HIDDEN_LIMIT)[0]
-        output += loop_git.as_text(repo, revisions, hidden, "-U0", "--no-renames")
+        hidden = loop_git_text.printed_binary(repo, revisions, "--no-renames", limit=HIDDEN_LIMIT)[0]
+        output += loop_git_text.as_text(repo, revisions, hidden, "-U0", "--no-renames")
     assume = bool(unread)
     patterns = {name: re.compile("|".join(area["signals"]), re.IGNORECASE) for name, area in areas.items()
                 if name not in found and area["signals"] and not (assume and name in ASSUMED)}

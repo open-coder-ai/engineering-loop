@@ -4,7 +4,7 @@ import posixpath
 import re
 
 from check_tool_configs_git import INDEX, blob_at, bytes_at_head
-from loop_git import SOURCE
+from loop_git_text import SOURCE
 from loop_md import git, untracked
 
 NAME = ".gitattributes"
