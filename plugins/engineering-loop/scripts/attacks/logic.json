@@ -1,0 +1,82 @@
+{"group": "logic", "cards": [
+  {"id": "concurrent-update", "weight": 3, "paths": [],
+   "words": [
+     "\\b(balance|stock|inventory|quota|credits|seats|remaining)(_?(count|left|cents))?\\s*(-=|\\+=)",
+     "\\bif\\b.{0,40}\\b(balance|stock|inventory|quota|credits|seats|remaining)(_?(count|left|cents))?\\s*(<|>)",
+     "(?i)\\bset\\s+(balance|stock|quota|credits|seats|remaining)\\w{0,10}\\s*=\\s*(\\?|%s|\\$\\d|:\\w)"
+   ],
+   "honest": ["count += 1", "if stock_symbol in cache:", "UPDATE accounts SET balance = balance - ? WHERE id = ? AND balance >= ?", "load_balancer = make_balancer(pool)"]},
+  {"id": "client-price", "weight": 3, "paths": [],
+   "words": [
+     "\\b(req|request)\\b[\\w.]{0,30}(\\.|\\[[\"':]?|\\(\\s*[\"'])(price|unit_?[pP]rice|total|discount|amount_due)\\b",
+     "(params\\[:?|\\$_(POST|GET|REQUEST)\\[|FormValue\\()\\s*[\"']?(price|unit_?[pP]rice|total|discount)\\b",
+     "\\{[^}]{0,60}\\b(price|unitPrice|total|discount)\\b[^}]{0,60}\\}\\s*=\\s*req(uest)?\\b"
+   ],
+   "honest": ["price = product.price", "total = sum(i.price * i.qty for i in cart)", "page = request.args.get(\"page\")", "const { sku, quantity } = req.body"]},
+  {"id": "negative-amount", "weight": 3, "paths": [],
+   "words": [
+     "\\b(req|request)\\b[\\w.]{0,30}(\\.|\\[[\"':]?|\\(\\s*[\"'])(quantity|qty|amount|points)\\b",
+     "(params\\[:?|\\$_(POST|GET|REQUEST)\\[|FormValue\\()\\s*[\"']?(quantity|qty|amount|points)\\b",
+     "\\{[^}]{0,60}\\b(quantity|qty|amount)\\b[^}]{0,60}\\}\\s*=\\s*req(uest)?\\b",
+     "^\\s*(quantity|qty|amount)\\s*:\\s*(int|float|Decimal|number)\\s*[;,]?\\s*$"
+   ],
+   "honest": ["quantity: int = Field(gt=0, le=100)", "amount = order.total_cents", "qty = len(items)", "request.query_string"]},
+  {"id": "money-rounding", "weight": 2, "paths": [],
+   "words": [
+     "\\b(parseFloat|float|Double\\.parseDouble|Float\\.parseFloat)\\([^)]{0,60}(price|amount|balance|subtotal|total_price|totalPrice|total_amount|totalAmount)",
+     "\\b(double|float)\\s+\\w{0,20}([pP]rice|[aA]mount|[bB]alance|[sS]ubtotal)\\b",
+     "\\b\\w{0,20}([pP]rice|[aA]mount|[bB]alance|[sS]ubtotal)\\s+float(32|64)\\b",
+     "([pP]rice|[aA]mount|[sS]ubtotal)\\w{0,10}\\)?\\s*\\*\\s*100\\b"
+   ],
+   "honest": ["ratio = float(score)", "width = parseFloat(el.style.width)", "double totalSeconds = watch.elapsed();", "amount = Decimal(raw)", "percent = done / total * 100"]},
+  {"id": "skipped-step", "weight": 2, "paths": [],
+   "words": [
+     "\\b[sS]tatus\\s*=\\s*[\"'](paid|shipped|approved|fulfilled|verified|refunded)[\"']",
+     "(\\.setStatus\\(|\\b[sS]tatus\\s*=)\\s*\\w{0,20}Status\\.(PAID|SHIPPED|APPROVED|FULFILLED|VERIFIED|REFUNDED|Paid|Shipped|Approved|Fulfilled|Verified|Refunded)\\b",
+     "\\b(update|update_columns|update_all)\\b.{0,60}\\bstatus[\"']?\\s*[:=]>?\\s*[\"'](paid|shipped|approved|fulfilled|refunded)[\"']"
+   ],
+   "honest": ["if order.status == \"paid\":", "if (order.status === 'shipped') {", "status = \"ok\"", "orders = Order.where(status: \"paid\")"]},
+  {"id": "repeated-call", "weight": 3, "paths": [],
+   "words": [
+     "^(?!.*[iI]dempotency).*\\b(Charge|Refund|PaymentIntent|Transfer|Payout)(\\.|::)[cC]reate\\(",
+     "^(?!.*[iI]dempotency).*\\.(charges|refunds|transfers|payouts|paymentIntents)\\.create\\(",
+     "\\b(redeem|refund)(_\\w{1,30}|[A-Z]\\w{0,30})?\\s*\\("
+   ],
+   "honest": ["stripe.PaymentIntent.create(amount=total, currency=\"usd\", idempotency_key=order.key)", "if order.refundable(now):", "user = User.create(name=name)", "stripe.charges.create(body, { idempotencyKey: order.id })"]},
+  {"id": "unbounded-request", "weight": 2, "paths": [],
+   "words": [
+     "^(?!.*(\\bmin\\(|Math\\.[mM]in)).*\\b(args|query|GET|params)(\\.get\\(\\s*|\\[\\s*|\\.)[\"':]?(limit|page_?[sS]ize|per_?[pP]age)\\b(?!\\()",
+     "^(?!.*(\\bmin\\(|Math\\.[mM]in)).*(getParameter|Query\\(\\)\\.Get)\\(\\s*\"(limit|size|page_?[sS]ize|per_?[pP]age)\"",
+     "^(?!.*(MaxBytesReader|LimitReader)).*\\bio(util)?\\.ReadAll\\(\\s*\\w{1,10}\\.Body\\b",
+     "\\brequest\\.(get_data\\(\\)|stream\\.read\\(\\)|body\\.read\\b(?!\\(\\s*\\w))"
+   ],
+   "honest": ["limit = min(int(request.args.get(\"limit\", 20)), 100)", "data, err := io.ReadAll(io.LimitReader(r.Body, maxBody))", "const size = items.length", "rows = query.limit(50)"]},
+  {"id": "archive-bomb", "weight": 3, "paths": [],
+   "words": [
+     "\\.extractall\\(",
+     "^(?!.*[\"'][wax](:\\w{0,4})?[\"']).*\\b(zipfile\\.ZipFile|tarfile\\.open)\\(",
+     "\\b(new (ZipInputStream|GZIPInputStream)|gzip\\.NewReader|zip\\.(OpenReader|NewReader)|ZipFile\\.(OpenRead|ExtractToDirectory)|Zip::File\\.open)\\(",
+     "\\b(gzip\\.decompress|zlib\\.decompress|gunzipSync|inflateSync|unzipper\\.Extract|extractZip)\\("
+   ],
+   "honest": ["zipfile.ZipFile(buf, \"w\")", "tarfile.open(out, \"w:gz\")", "body = zlib.compress(data)", "gzip.NewWriter(w)"]},
+  {"id": "slow-pattern", "weight": 2, "paths": [],
+   "words": [
+     "\\((\\?:)?(\\\\[wWdDsS]|\\[[^\\]]{0,30}\\]|\\.|\\w)[+*](\\\\s[?*])?\\)[+*]",
+     "\\b(re\\.(compile|match|search|fullmatch|findall)|new RegExp|Pattern\\.compile|new Regex|regexp\\.(Compile|MustCompile)|Regexp\\.new)\\(\\s*(req|request|params|user_|input|query)"
+   ],
+   "honest": ["DATE = re.compile(r\"^\\d{4}-\\d{2}-\\d{2}$\")", "total = (a + b) * c", "x = fn(i++) * 2", "re.compile(PATTERN)"]},
+  {"id": "forged-webhook", "weight": 3, "paths": [],
+   "words": [
+     "\\b(route|post|Post|PostMapping|HandleFunc|MapPost|HttpPost|POST)\\b\\s*\\(\\s*[\"'`]/[^\"'`]{0,60}[wW]ebhook",
+     "\\bdef (handle|receive|on)_?\\w{0,30}webhook",
+     "\\b(function|func|def) \\w{0,30}[wW]ebhook_?([hH]andler|[eE]ndpoint|[rR]eceiver)"
+   ],
+   "honest": ["webhook_url = settings.ALERT_WEBHOOK", "requests.post(webhook_url, json=message)", "def send_webhook(url, payload):", "app.post(\"/orders\", createOrder)"]},
+  {"id": "costly-flood", "weight": 2, "paths": [],
+   "words": [
+     "\\b(send_mail|send_email|sendEmail|sendMail|SendEmail|send_sms|sendSms|sendSMS|SendSms|send_otp|sendOtp|send_reset_\\w{1,20}|sendPasswordReset)\\s*\\(",
+     "\\b\\w{0,20}[tT]wilio\\w{0,20}\\.messages\\.create\\(",
+     "\\.deliver_(later|now)\\b"
+   ],
+   "honest": ["client.messages.create(model=model, max_tokens=100)", "return send_file(path)", "body = format_email(user)", "queue.send(message)"]}
+]}
