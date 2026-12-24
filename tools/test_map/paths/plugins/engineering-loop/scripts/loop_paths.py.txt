@@ -67,6 +67,7 @@ test_lazy_fetch_followups
 test_lazy_fetch_harden
 test_lazy_fetch_paths
 test_lean_end_say
+test_lean_facts_shallow
 test_lean_gate
 test_lock_contention
 test_loop_features
