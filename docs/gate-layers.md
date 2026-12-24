@@ -122,7 +122,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **`git -C` where the loop is not in use.** The rules that refuse `git -C` with a `$`, a backtick or a `{a,b}` outside
   the folder, and `git -C` with `-c` or `--config-env`, apply only where the machine has a link: a saved link or default
   specs repo, `ENGINEERING_LOOP_SPECS`, a folder-mode or dry-run record, an item session, or a record that cannot be
-  read. With none of these, both pass in every folder.
+  read. With none of these, both pass in every folder. One line may hold a `$` or a backtick there too: a line that
+  is only `git -C <folder> add` or `commit`, joined by `&&`, with each such sign inside single quotes, where it is a
+  letter of a file's name.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.

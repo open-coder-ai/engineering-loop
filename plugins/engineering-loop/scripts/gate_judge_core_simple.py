@@ -239,4 +239,5 @@ class JudgeCoreSimple:
         hidden += gate_trust_develop.new_repo(word, rest[:index], rest[index + 1:], folder)
         hidden += self.home_git(rest, index, folder, where, word)
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
-                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
+                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0],
+                              self.source or text))

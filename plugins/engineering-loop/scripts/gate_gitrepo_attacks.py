@@ -2,6 +2,7 @@
 import gate_options
 import os
 import re
+import shlex
 from gate_base import BRACES, NETWORK_WORDS, git
 from gate_gitconfig import abbreviates, injects_config, long_flags, new_repo_refusals
 from gate_gitrepo_known import dry_run_sandbox, known, machine_linked
@@ -98,12 +99,42 @@ def two_paths_outside_a_repo(word, args, where):
     return word == "diff" and len(path_arguments(args)) >= 2 and not work_tree_top(where)
 
 
-def built_at_run_time(options, args, word):
+def signs_are_letters(line):
+    """Say whether a whole line is only `git -C <folder> add` or `commit`, joined by &&, with every $ and backtick in
+    single quotes: there they are letters of a name, and nothing on such a line reads them again (best effort: any
+    other line is judged as before)."""
+    quote = ""
+    for char in line or "$":
+        if quote:
+            if quote == '"' and char in "$`\\":
+                return False
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in "$`\\;|<>()#{}\n":
+            return False
+    if quote:
+        return False
+    lexer = shlex.shlex(line, posix=True, punctuation_chars="&")
+    lexer.whitespace_split, lexer.commenters = True, ""
+    parts = [[]]
+    for token in lexer:
+        if token == "&&":
+            parts.append([])
+        else:
+            parts[-1].append(token)
+    return all(part[:2] == ["git", "-C"] and "&" not in part
+               and [word for word in part[3:] if word != "--literal-pathspecs"][:1] in (["add"], ["commit"])
+               for part in parts)
+
+
+def built_at_run_time(options, args, word, line=""):
     """Say whether a git -C command has a $ or backtick anywhere (a -C value included), a brace in a -C value, or a
-    {a,b} in any other word."""
+    {a,b} in any other word. A $ or backtick the whole line holds as a letter does not count."""
     folders = [value for flag, value in option_pairs(options) if flag == "-C"]
     values = [*options, word or "", *args]
-    return (any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
+    letters = signs_are_letters(line)
+    return (any(not letters and SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
             or any(char in value for value in folders for char in "{}"))
 
 
@@ -157,10 +188,10 @@ def network_attacks(word, args, where):
     return found
 
 
-def git_attacks(word, options, args, where):
+def git_attacks(word, options, args, where, line=""):
     """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
     found = []
-    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word) and machine_linked():
+    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word, line) and machine_linked():
         found.append(BUILT_REFUSAL)
     if word in OUTPUT_WORDS and outside_paths(args, where) or two_paths_outside_a_repo(word, args, where):
         found.append(OUTSIDE_REFUSAL)
