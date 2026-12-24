@@ -525,8 +525,8 @@ def alt_of(name):
 
 
 SMALL_STEPS = [
-    ("You approve a brief", "What changes, how it is tested. Nothing is built before that.", True),
-    ("Agents build it", "Tests first, then the code. Fresh agents review it.", False),
+    ("You ask", "In your own words. No brief to approve.", True),
+    ("It builds and checks", "Old tests, new tests, files and secrets.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
 BIGGER_STEPS = [
@@ -559,15 +559,15 @@ class CoverFigure(unittest.TestCase):
     def test_its_words_are_these_and_gold_is_the_persons(self):
         figure, card = self.figure, self.figure["card"]
         self.assertEqual((figure["name"], figure["eyebrow"]), ("Open Coder Engineering Loop", "A plugin for coding agents"))
-        self.assertEqual(figure["description"], ["On a small task you approve a short brief first.",
-                                                 "Then tests, code, review and one pull request."])
+        self.assertEqual(figure["description"], ["Ask for a change. It is built without stopping.",
+                                                 "A program checks it, then one pull request."])
         self.assertEqual([(label["t"], label.get("you", False)) for label in figure["labels"]],
-                         [("You approve", True), ("Tests first", False), ("Fresh review", False), ("You merge", True)])
+                         [("You ask", True), ("Old tests run", False), ("Proof said", False), ("You merge", True)])
         self.assertEqual((card["tag"], card["title"]), ("One small task", "Join words with hyphens"))
         self.assertEqual((card["approve"]["label"], " ".join(card["approve"]["lines"])),
-                         ("YOU APPROVE", "A short brief: what changes, how it is tested."))
+                         ("YOU ASK", "For the change, in your own words."))
         self.assertEqual((card["get"]["label"], " ".join(card["get"]["lines"])),
-                         ("YOU GET", "One pull request, tested and reviewed."))
+                         ("YOU GET", "One pull request that says what is proven."))
         self.assertEqual((card["start"], card["command"]), ("Start with", "/engineering-loop:run"))
 
     def test_the_root_readme_shows_it_first_with_an_alt_text_that_says_every_word(self):
@@ -607,10 +607,9 @@ class StepFigures(unittest.TestCase):
         self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
         listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
-                         [("1", "You approve a brief"), ("2", "Agents build it"), ("3", "You merge")])
-        for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
-                     "deny it and say what to change", "The new tests must fail first. Then they are locked",
-                     "A reviewer reads the change", "A verifier that did not build it checks each requirement",
+                         [("1", "You ask"), ("2", "It builds and checks"), ("3", "You merge")])
+        for fact in ("who will build", "No brief to approve", "as they stood before the change",
+                     "fail without the change and pass with it", "done, shown by", "not shown", "not done",
                      "`loop/<name>` branch", "the loop watches CI"):
             self.assertIn(fact, listed)
 

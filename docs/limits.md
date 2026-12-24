@@ -1,0 +1,57 @@
+# What it does not do, and does not protect you against
+
+The short form in plain words. The full lists are [Security](../SECURITY.md) and [Gate layers](gate-layers.md).
+
+## What a run cannot tell you
+
+- **What you meant.** A sentence understood the wrong way can be built, tested and shown that way. Read the pull
+  request.
+- **More than the tests show.** A test that passes shows that case, not every case.
+- **Anything without tests.** With no test or no test command, every point says *not shown*.
+- **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored
+  data, security or packages, when an old test was changed to fit, when a task taken for small grew, when you ask
+  (`--care`) or when the settings say `Independent check: always`. Otherwise nobody but the author reads it.
+- **A test written inside a source file** (a Rust test module, for example) can't be shown: the program can't put it on
+  the old code without putting the change there too. Old tests of that kind run as the change left them.
+- **What your ignored files hold.** Tests run in a clean copy. Installed dependencies and small settings files that git
+  ignores are linked in; other ignored files are not there, and a test that needs one says nothing.
+- **A project with git submodules** can't have a lean run yet. It is refused at the start and nothing is changed.
+
+## Saying what it must not do
+
+Say it in plain English: "no pull request", "don't push", "don't commit". The loop reads these forms and keeps to them;
+other words are only as good as the model's reading, so look at the `Limits:` line it shows you.
+
+## What it does not protect you against
+
+The loop has a guard. It reads each command and file change before it happens and stops the known wrong ones: a forced
+push, a push to your main branch, skipping your git checks. It is built for an agent that makes mistakes.
+
+- **An agent that tries to get around it.** The guard reads text. A command hidden inside a script, built while it
+  runs, or started by another program is not seen. It is not a sandbox.
+- **Tools it is not told about.** A tool that writes files and is not on the guard's list is not checked.
+- **Your tests and your code.** They run on your machine, as you. They can read your files and use your network and
+  your sign-ins.
+- **Every secret.** A secret split into parts or encoded can pass.
+- **Text that tries to steer the agent.** An issue, a comment or a file can carry instructions. The loop treats them as
+  things to read and cleans some hidden text. That lowers the risk; it does not remove it.
+- **You, or someone at your keyboard.** The guard does not stop a person, and git hooks can be switched off.
+- **GitHub.** Protect your main branch there. The loop's checks run on your machine.
+- **The plugin itself.** Installing it runs code from this repository's main branch. Releases are not signed. Read what
+  changed before you update.
+
+## If your workplace has strict hooks
+
+A helper is sent two lines: names and the path of a file, in a folder named by a number. Your request and what was
+found stand in the files the helper then reads, in the loop's own folder on your computer and in the run's `.run/`
+folder in your specs repository, so your filter can look there too.
+
+One answer does hold words of your change: when a second reader is asked, its findings come back as its answer. It can
+write no file, so that nobody else can write its findings either.
+
+What you type, the points file and the code pass your filter as always; a helper writing a filtered word into code is
+stopped like any agent. After a refusal the loop stops, tells you and never tries another way. Never put real customer
+data into a request.
+
+If helpers are refused, ask whoever runs the hooks to allow `engineering-loop:coder-agent` and
+`engineering-loop:reader-agent` by name.
