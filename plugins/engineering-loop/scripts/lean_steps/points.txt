@@ -1,10 +1,10 @@
-Run open on __BRANCH__.__REMOTE____BEGUN__
+Run open on __BRANCH____CUT__.__REMOTE____BEGUN__
 __REQUEST__
 DO: write __RUN__/points.md:
 Request:
 <their words>
-P1: <each sentence or demand, word for word, one a line>
-Background: <a sentence asking nothing; only if any>
+P1: <each sentence, word for word, one a line>
+Background: <sentence asking nothing, if any>
 Files: <expected files>
 Touches: <none, public, data, security, package>
 Limits: <none, no commit, no push, no pull request>

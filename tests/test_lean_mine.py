@@ -73,7 +73,7 @@ class TheirWork(Mine):
         self.work()
         out = self.step(self.first())
         self.assertIn("Uncommitted before the run: gone.py, new.py, old.py, other.py, run.sh.", out)
-        self.assertIn("Ask once before naming one: it goes into the pull request.", out)
+        self.assertIn("Ask before naming one: it goes into the pull request.", out)
 
     def test_with_no_questions_it_stops_only_when_the_points_name_such_a_file(self):
         self.work()
@@ -105,6 +105,30 @@ class TheirWork(Mine):
         self.build(out, code="from notes import joined\n\n\ndef slugify(text):\n    return joined(text)\n")
         out = self.step(next_line(out))
         self.assertIn("`notes.py` was there before the run", out)
+
+
+class TheMovedBranch(Mine):
+    """The default branch moved over a file the person has not committed: git refuses, and the step says what to do."""
+
+    def test_the_merge_step_says_what_to_do_and_their_file_stays(self):
+        out = self.built(self.to_build())
+        for line in commands(out):
+            self.shell(line)
+        other = self.repo + "-other"
+        self.git("worktree", "add", "-q", "--detach", other, "main")
+        self.addCleanup(self.git, "worktree", "remove", "--force", other)
+        write(other, "other.py", OWN + "Z = 3\n")
+        self.git("commit", "-q", "-am", "someone else", repo=other)
+        self.git("push", "-q", "origin", "HEAD:main", repo=other)
+        write(self.repo, "other.py", OWN.replace("X = 1", "X = 10"))
+        out = self.step(next_line(out))
+        self.assertIn("If git refuses over files not committed, they commit or stash them", out)
+        (line,) = commands(out)
+        done = subprocess.run(["sh", "-c", line], cwd=self.repo, capture_output=True, text=True, check=False,
+                              env={**os.environ, **self.env})
+        self.assertNotEqual(done.returncode, 0, "git refuses to merge over it")
+        with open(os.path.join(self.repo, "other.py"), encoding="utf-8") as handle:
+            self.assertIn("X = 10", handle.read())
 
 
 class MadeDuringTheRun(Mine):
@@ -160,7 +184,7 @@ class TheCommitLine(Mine):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases only, not the fixture they stand on."""
-    cases = (TheirWork, MadeDuringTheRun, TheCommitLine)
+    cases = (TheirWork, TheMovedBranch, MadeDuringTheRun, TheCommitLine)
     return unittest.TestSuite([loader.loadTestsFromTestCase(case) for case in cases])
 
 

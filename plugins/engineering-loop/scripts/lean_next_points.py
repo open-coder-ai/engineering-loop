@@ -24,7 +24,7 @@ def asked(ctx, held):
     hers = lean_kept.plain(set(held["files"]) & set(lean_kept.record(ctx.spec).get("changed", {})))
     if hers and ctx.flags.get("no_questions"):
         return show.step("theirs", show.again_line(ctx), 1, files=", ".join(f"`{name}`" for name in hers))
-    if asks := lean_points.unasked(show.at(ctx, "background.asked"), held["background"]):
+    if asks := show.unasked(show.at(ctx, "background.asked"), held["background"]):
         named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
         return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
     return show.unsaid_limits(ctx, held)

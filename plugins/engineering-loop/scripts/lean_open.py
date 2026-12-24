@@ -80,19 +80,21 @@ def reserve(repo, name):
     return loop_paths.feature_dir(loop_paths.locate(repo), name)
 
 
-def make_branch(repo, name, default):
-    """Check out loop/[name], cut from the up-to-date default branch when it is new."""
+def make_branch(repo, name, default, fresh=False):
+    """Check out loop/[name], cut from the up-to-date default branch when it is new. With `fresh` (a run that opens)
+    a branch of that name is cut anew: the opening has already stopped on one that holds commits of its own."""
     branch = f"loop/{name}"
-    if branch_of(repo) == branch:
+    there = process(["git", "-C", repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}"], repo).returncode == 0
+    if branch_of(repo) == branch and not fresh:
         return
-    if process(["git", "-C", repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}"], repo).returncode == 0:
+    if there and not fresh:
         git(repo, "checkout", "-q", branch)
         return
     start = default
     if git(repo, "remote").strip():
         git(repo, "fetch", "-q", "origin", default)
         start = f"origin/{default}"
-    git(repo, "checkout", "-q", "--no-track", "-b", branch, start)
+    git(repo, "checkout", "-q", "--no-track", "-B" if fresh else "-b", branch, start)
 
 
 def issue_request(repo, run, number):
@@ -176,6 +178,7 @@ def keep_flags(spec, given):
 
 def open_run(repo, name, given):
     """Reserve the folder, cut the branch and start the record; a second call keeps what the first made."""
+    import lean_runs  # here: it imports this module
     import lean_record
     there = lean_kept.before(repo)  # before anything is made
     paths = loop_paths.locate(repo)
@@ -187,7 +190,8 @@ def open_run(repo, name, given):
     run = os.path.join(spec, ".run")
     lean_facts_tree.note_untracked(run, repo)
     lean_kept.first(spec, run, there)
-    make_branch(repo, name, default)
+    lean_runs.came_from(spec, repo)
+    make_branch(repo, name, default, fresh=True)
     lean_record.start(spec, repo, base_of(repo, default))
     keep_flags(spec, given)
 

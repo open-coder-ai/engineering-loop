@@ -6,10 +6,12 @@ import os
 import interpreter
 import lean_kept
 import lean_open
+import lean_points
 import lean_setup
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+CUT = "cut.said"  # in the run folder: where the branch was cut from, then the lines on what is not in it
 
 
 def text(name, **tokens):
@@ -60,11 +62,12 @@ def stamp(path):
 def points(ctx, code=0, name="points", **tokens):
     """Return the step that asks for points.md."""
     said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
-    quiet = "\nDO: ask nothing; list your choices under Assumed." if ctx.flags.get("no_questions") \
+    quiet = "\nDO: ask nothing; choices go under Assumed." if ctx.flags.get("no_questions") \
         else ""
-    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch,
-                begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")), remote=lean_setup.no_remote(ctx.repo),
-                **tokens)
+    cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
+    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
+                begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")),
+                remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
 
 
 def changed(ctx):
@@ -148,3 +151,13 @@ def setup(repo, name, words):
     said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
+
+
+def unasked(path, background):
+    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
+    were."""
+    before = read_text(path).split("\n") if os.path.isfile(path) else []
+    asks = [one for one in lean_points.wishful(background) if one not in before]
+    if asks:
+        write_atomic(path, "\n".join([*before, *asks]))
+    return asks

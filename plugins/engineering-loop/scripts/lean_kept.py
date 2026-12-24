@@ -12,7 +12,7 @@ import lean_points
 import loop_paths
 import person_step
 from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blob, taken
-from gate_base import git, names, secret_paths
+from gate_base import git, names as parted, secret_paths
 from loop_md import clean_text, read_text, stop, write_atomic
 
 BEFORE = "lean_untracked"  # the accept record's key: the hash of the run's own file, no more
@@ -40,7 +40,7 @@ def before(repo):
     """Return the tracked files that differ from HEAD now, each with HEAD's object: the person's work in hand."""
     found = set()
     for staged in ((), ("--cached",)):  # a change may be in the index alone
-        found |= set(names(git(repo, "diff", *staged, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z",
+        found |= set(parted(git(repo, "diff", *staged, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z",
                                "HEAD")))
     return {name: head_blob(repo, name) for name in sorted(found)}
 
@@ -116,7 +116,7 @@ def begun(spec, silent=False):
     said = ""
     changed, loose = plain(record(spec).get("changed", {})), plain(untracked_then(spec))
     if changed:
-        ask = "Naming one stops the run." if silent else "Ask once before naming one: it goes into the pull request."
+        ask = "Naming one stops the run." if silent else "Ask before naming one: it goes into the pull request."
         said += f"\nUncommitted before the run: {some(changed)}. {ask}"
     if loose:
         said += (f"\nThere before the run and not in git: {some(loose)}. Name one under Files: if the request is about "
@@ -157,11 +157,20 @@ def wanted(spec, run, repo, changed, rows):
     return ""
 
 
-def theirs(spec, run):
-    """Return what was there at the open and not committed, without what the points name: not this run's files."""
+def named(run):
+    """Return the files points.md names as the run's own."""
     points = os.path.join(run, "points.md")
-    named = lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
-    return (untracked_then(spec) | set(record(spec).get("changed", {}))) - named
+    return lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
+
+
+def names(spec):
+    """Return what was there at the open and not committed."""
+    return untracked_then(spec) | set(record(spec).get("changed", {}))
+
+
+def theirs(spec, run):
+    """Return what was there at the open and is not this run's: without what the points name."""
+    return names(spec) - named(run)
 
 
 def held_before(spec, committed):

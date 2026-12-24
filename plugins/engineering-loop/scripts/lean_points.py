@@ -1,5 +1,4 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
-import os
 import re
 import lean_limits
 from loop_md import read_text, write_atomic
@@ -145,16 +144,6 @@ def missing(request, points, background=()):
 def wishful(background):
     """Return the background sentences that hold a plain demand word."""
     return [one for one in background if WISHFUL.search(one)]
-
-
-def unasked(path, background):
-    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
-    were."""
-    before = read_text(path).split("\n") if os.path.isfile(path) else []
-    asks = [one for one in wishful(background) if one not in before]
-    if asks:
-        write_atomic(path, "\n".join([*before, *asks]))
-    return asks
 
 
 def listed(value):
