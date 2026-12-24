@@ -10371,6 +10371,11 @@
   "test_windows_small_path.Shell.test_elsewhere_doctor_adds_no_line_and_the_machine_checks_carry_it": 0.004,
   "test_windows_small_path.Shell.test_on_windows_with_no_shell_doctor_prints_one_fix_line_that_says_how_to_get_it": 0.002,
   "test_windows_small_path.Shell.test_the_refusal_and_the_quick_path_name_the_bash_tool_and_git_bash": 0.0,
-  "test_windows_small_path.Shell.test_the_shell_beside_git_and_a_named_one_pass": 0.002
+  "test_windows_small_path.Shell.test_the_shell_beside_git_and_a_named_one_pass": 0.002,
+  "test_process_ancestry_reuse.Reuse.test_a_circle_in_all_three_walks_is_refused_as_before": 0.201,
+  "test_process_ancestry_reuse.Reuse.test_no_other_unreadable_link_is_tried_again": 0.0,
+  "test_process_ancestry_reuse.Reuse.test_an_agent_found_in_a_later_walk_is_an_agent": 0.101,
+  "test_process_ancestry_reuse.Reuse.test_a_circle_is_walked_again_on_a_fresh_snapshot": 0.101,
+  "test_process_ancestry_reuse.Reuse.test_a_reused_pid_whose_times_are_known_is_cut_at_the_first_walk": 0.0
  }
 }

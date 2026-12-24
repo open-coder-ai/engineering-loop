@@ -15,6 +15,7 @@ Version 0.3.154.
   the other run has open, and a specs git command that the other run's commit got in the way of is run again.
 - A guard scan no longer loads the gate, and a git file is read in pieces of its own size. One `resume` took 48 s
   instead of 89 s on Windows, and 17.6 s instead of 23 s on Linux (three runs a side).
+- A step of a person on Windows is no longer refused now and then because of a reused process number.
 
 Version 0.3.153.
 
