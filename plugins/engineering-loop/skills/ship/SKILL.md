@@ -2,6 +2,7 @@
 name: ship
 description: Push a verified branch, open its pull request, get CI green.
 argument-hint: "[feature] [--pr-only]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: ship
@@ -33,7 +34,7 @@ Ship a verified branch to a person. Not for an unverified one: run verify first.
 - Give git fetch, pull or push a -c setting that runs a program (it runs code outside the gate): refused by the gate.
 <!-- never:end -->
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
 ## Steps
 
@@ -41,7 +42,7 @@ Open a `references/` file a step names with your file-reading tool when you reac
 saying you will read it is not reading it.
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
-Load `engineering-loop:rules` first, and, before step 1, `merge-policy.md`, `run-log.md` and `run-log-ship.md` beside it, and
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and, before step 1, `merge-policy.md`, `run-log.md` and `run-log-ship.md` beside it, and
 `project-mode.md` when the spec folder holds an `item.json`. If the gate refuses, open `gate-layers.md` (rules skill) before you try anything else. You are the orchestrator agent. Nothing is added to the production repo here.
 
 1. **Run summary.** Record that this stage ran:
