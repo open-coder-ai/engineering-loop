@@ -2,8 +2,10 @@
 import json
 import os
 
+import lean_asks
 import lean_check
 import lean_kept
+import lean_limits
 import lean_points
 import lean_show as show
 import lean_wish
@@ -51,16 +53,13 @@ def on_points(ctx):
         held = lean_wish.parsed(ctx, body) if again else lean_points.parse_points(body, request or "")
     except lean_points.Wrong as wrong:
         return show.points(ctx, 1, "points-wrong", why=wrong)
-    lacking = lean_wish.lacking(ctx, held) if again else lean_points.missing(
-        held["request"], held["points"], held["background"])
+    lacking = lean_wish.lacking(ctx, held)
     if lacking:
         named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
         return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
-    if asks := lean_points.unasked(show.at(ctx, "background.asked"), held["background"]):
-        named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
-        return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
-    if again:
-        lean_wish.accepted(ctx, held)
+    if asked := lean_asks.once(ctx, held):
+        return asked
+    lean_wish.accepted(ctx, held)
     write_atomic(show.at(ctx, "points.kept.md"), body)
     lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
     return choose(ctx, held)
@@ -215,6 +214,7 @@ def ship(ctx):
     if not next_line:  # the run is over
         import lean_record
         committed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
+        committed = [] if lean_limits.stop(ctx.spec) == "no commit" else committed
         said = said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
     return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
 

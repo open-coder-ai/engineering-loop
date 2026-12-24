@@ -2,6 +2,7 @@
 import os
 import re
 
+import lean_limits
 from loop_md import read_text, write_atomic
 
 TOUCHES = ("public", "data", "security", "package")
@@ -95,7 +96,7 @@ def demands(request):
             part = part.strip()
             asks = content(part)
             intro = part.endswith(":") and len(asks) <= 3 and index == len(parts) - 1
-            if asks - FILLED and not intro:
+            if asks - FILLED and not intro and not lean_limits.only_a_limit(part):
                 found.append(part)
     return found
 
@@ -158,13 +159,18 @@ def tail(lines, label, after):
 
 
 def parse_points(text, request=""):
-    """Return {request, points, files, touches, assumed} of points.md; `request` stands for an empty Request part."""
+    """Return {request, points, files, touches, limits, assumed} of points.md; `request` stands for an empty Request
+    part, and `Limits:`, between `Touches:` and `Assumed:`, may be left out for none."""
     lines = [line.rstrip() for line in text.lstrip("﻿").strip().splitlines()]
     if not lines or lines[0] != "Request:":
         raise Wrong("the first line must be `Request:`, alone")
     files_at = tail(lines, "Files:", 0)
     touches_at = tail(lines, "Touches:", files_at)
     assumed_at = tail(lines, "Assumed:", touches_at)
+    limits_at = next((at for at in range(touches_at + 1, assumed_at) if lines[at].startswith("Limits:")), assumed_at)
+    limits = lean_limits.parse(lines[limits_at][7:]) if limits_at < assumed_at else []
+    if limits is None:
+        raise Wrong(f"`Limits:` is `none` or any of: {', '.join(lean_limits.NAMES)}")
     end = files_at
     while end > 0 and (BACKGROUND.match(lines[end - 1]) or not lines[end - 1]):
         end -= 1
@@ -178,13 +184,15 @@ def parse_points(text, request=""):
     for number, found in enumerate(points, 1):
         if int(found.group(1)) != number or not found.group(2):
             raise Wrong(f"point {number} must read `P{number}: <the sentence>`")
+        if lean_limits.only_a_limit(found.group(2)):
+            raise Wrong(f"P{number} is a limit, not a point: put it on the `Limits:` line and number the rest")
     said = "\n".join(lines[1:at + 1]).strip()
     if not said and not request:
         raise Wrong("nothing stands under `Request:`")
     if said and request and words(said) != words(request):
         raise Wrong("the words under `Request:` are not the issue's: leave them out, the program has them")
     files = listed(lines[files_at][6:])
-    touched = [name.lower() for name in listed(" ".join(lines[touches_at:assumed_at])[8:])]
+    touched = [name.lower() for name in listed(" ".join(lines[touches_at:limits_at])[8:])]
     if not files:
         raise Wrong("`Files:` names no file")
     if not touched or (touched != ["none"] and set(touched) - set(TOUCHES)):
@@ -196,6 +204,7 @@ def parse_points(text, request=""):
         raise Wrong(f"`Background:` is a sentence of the request, word for word; not so: {unsaid[0][:120]}")
     return {"request": request or said, "files": files, "touches": [] if touched == ["none"] else touched,
             "background": background,
+            "limits": limits,
             "points": [{"id": f"P{found.group(1)}", "text": found.group(2)} for found in points],
             "assumed": [] if assumed.lower() == "none" else [line for line in assumed.splitlines() if line.strip()]}
 

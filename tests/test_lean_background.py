@@ -35,6 +35,12 @@ class Points(unittest.TestCase):
         self.assertEqual(lean_points.missing(held["request"], held["points"], held["background"]), [])
         self.assertEqual(lean_points.missing(held["request"], held["points"]), [STORY])
 
+    def test_background_and_limits_stand_in_the_one_form(self):
+        text = form(f"{REQUEST} {STORY}", STORY).replace("Touches: none\n", "Touches: none\nLimits: no push\n")
+        held = lean_points.parse_points(text)
+        self.assertEqual((held["background"], held["limits"]), ([STORY], ["no push", "no pull request"]))
+        self.assertEqual(held["touches"], [])
+
     def test_without_such_lines_the_form_is_as_it_was(self):
         self.assertEqual(lean_points.parse_points(form(REQUEST))["background"], [])
 
@@ -69,6 +75,17 @@ class Walks(Walking):
         self.assertIn(OVER, last)
         self.assertIn(f'Read as background, not as a wish: "{STORY}", "{POLITE}".', last)
         self.assertIn("The one point is done and shown", last)
+
+    def test_a_limit_said_in_a_new_wish_is_kept_to(self):
+        out = self.to_build()
+        out = self.step(self.first("--wish"))
+        said = form(f"{REQUEST} Do not push it.").replace("Touches: none\n", "Touches: none\nLimits: no push\n")
+        self.put(named(out, "points.md"), said)
+        out = self.step(next_line(out))
+        self.build(out)
+        last = self.finish(self.step(next_line(out)))
+        self.assertIn("Not pushed, as you asked", last)
+        self.assertFalse(any(line.startswith("git push") for line in self.typed), self.typed)
 
     def test_a_sentence_that_reads_like_a_wish_is_asked_about_once(self):
         out, _ = self.points_with(f"{REQUEST} {ASKS}", ASKS)

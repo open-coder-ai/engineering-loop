@@ -12,6 +12,7 @@ import gate_pr_text
 import interpreter
 import lean_end
 import lean_end_git as ask
+import lean_limits
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request
@@ -141,14 +142,17 @@ def ship(ctx):
     if not facts:
         raise CannotShip(fill("no_facts"))
     try:
-        if (names := ask.uncommitted(ctx, facts)) and not facts.get("secrets"):
+        limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
+        if (names := ask.uncommitted(ctx, facts)) and not facts.get("secrets") and limit != "no commit":
             return commit(ctx, names)
-        if no_pull_request(facts) or not ask.remote(ctx):
+        if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
             return done(ctx, "not-run")
         if moved := ask.behind(ctx):
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
             return fill("step_push", line=f"git push -u origin {ctx.branch}"), again(ctx)
+        if limit:
+            return done(ctx, "not-run")
         pull = ask.open_pull(ctx)
         reader = lean_end.held(ctx, "reader")
         if not pull and ask.barred(ctx.spec, facts, reader):

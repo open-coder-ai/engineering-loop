@@ -31,7 +31,7 @@ def open_again(ctx):
     if lean_record.get(ctx.spec, "step") in (None, "points"):
         return step(ctx) if lean_record.get(ctx.spec, "wishes") else show.points(ctx)
     lean_record.reopen(ctx.spec)
-    for name in ("shown.md", "fix.mark", "repair.json"):  # the builder says anew what shows the new points
+    for name in ("shown.md", "fix.mark", "repair.json", "limits.asked"):  # new points, said and asked anew
         if os.path.isfile(show.at(ctx, name)):
             os.replace(show.at(ctx, name), show.at(ctx, name + ".before"))
     return step(ctx)
@@ -63,21 +63,25 @@ def parsed(ctx, body):
 
 
 def lacking(ctx, held):
-    """Return the new demands that stand in no point; an earlier one may have been changed or taken out.
+    """Return the demands that stand in no point; after a new wish, the new ones: an earlier one may have been changed
+    or taken out.
 
     A sentence that takes something back needs no point, when a point was in fact changed or taken out: that is said.
     """
     import lean_record
+    missed = lean_points.missing(held["request"], held["points"], held["background"])
+    if not lean_record.get(ctx.spec, "wishes"):
+        return missed
     last = lean_record.get(ctx.spec, "wishes")[-1]
     old = set(lean_points.demands(last["request"]))
     moved = any(row["how"] != "added" for row in changes([last["points"], held["points"]]))
-    return [one for one in lean_points.missing(held["request"], held["points"], held["background"])
-            if one not in old and not (moved and TAKES_BACK.match(one))]
+    return [one for one in missed if one not in old and not (moved and TAKES_BACK.match(one))]
 
 
 def accepted(ctx, held):
     """Keep an issue's request with the new words."""
-    if ctx.flags.get("issue"):
+    import lean_record
+    if ctx.flags.get("issue") and lean_record.get(ctx.spec, "wishes"):
         write_atomic(show.at(ctx, "request.md"), held["request"] + "\n")
 
 
