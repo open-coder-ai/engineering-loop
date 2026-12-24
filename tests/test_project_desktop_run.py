@@ -79,7 +79,7 @@ class DesktopRun(test_project_run.ProjectHarness):
         self.assertNotIn("You do not run it", text)
         self.assertNotIn("You never run `approve`", text)
         step = 'python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py"'
-        for words in ("Run `approve` yourself", "permission prompt", "load `engineering-loop:project-lead`",
+        for words in ("Run `approve` yourself", "permission prompt", "read `[plugin scripts path]/../skills/project-lead/SKILL.md`",
                       "`run --item [W00N]` as a background command", f"{step} finish`",
                       "Do not start the driver's own loop, `project_run.py start`",
                       "open and merge the final pull request"):

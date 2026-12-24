@@ -215,7 +215,8 @@ class OneInterpreterRule(unittest.TestCase):
                 continue
             text = skill(name)
             if re.search(r"\bpython\s+[\"\[<]", text):
-                self.assertIn("engineering-loop:rules", text, name)
+                own = name == "run" and "py -3" in text  # run loads no rules skill and says the spellings itself
+                self.assertTrue(own or "../rules/SKILL.md" in text, name)
 
     def test_no_skill_file_restates_the_rule(self):
         for folder, _, files in os.walk(SKILLS):

@@ -5,7 +5,9 @@ test_dry_run_walk
 test_figure
 test_gate_windows_forms
 test_hook_failure_modes
+test_lean_messages
 test_lean_reader
+test_lean_reader_kept
 test_manifests
 test_quick_late
 test_quick_lead

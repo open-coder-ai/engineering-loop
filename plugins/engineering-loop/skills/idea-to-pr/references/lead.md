@@ -8,7 +8,7 @@
     `python [plugin scripts path]/preflight_accept.py accept-check [specs repo]/[project]/[split] --check [N] --by [name] --reason [why]`,
     run with the Bash tool as one command, every word written out: the person's Allow at the app's permission prompt is
     the acceptance, Deny records nothing. It holds for this approval only; `preflight.py check` then passes that check as
-    "accepted by [name]: [reason]" and still stops on every other `fail`. On every `pass` or `skipped` load `engineering-loop:project-lead` and
+    "accepted by [name]: [reason]" and still stops on every other `fail`. On every `pass` or `skipped` read `[plugin scripts path]/../skills/project-lead/SKILL.md` and
     follow it from its step 1 with this split folder and the person's four model answers: you lead the features from this session, each through
     `project_step.py` (`start`, `tip`, run --feature [feature], `resume`, `finish`, each with --split [split] as the lead
     skill says). The person's steps stay as they are (the approvals, the tests-lock

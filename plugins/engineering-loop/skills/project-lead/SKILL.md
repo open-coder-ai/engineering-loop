@@ -2,12 +2,13 @@
 name: project-lead
 description: Lead or resume an approved split's run.
 argument-hint: "[project]/[split] [--repo production repo]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: project lead
 
 Lead an approved split from this session in place of the driver's long process: Python checks and launches; you orchestrate.
-Not for a split nobody approved: intake and approval are `engineering-loop:idea-to-pr`.
+Not for a split nobody approved: intake and approval are the person's `/engineering-loop:idea-to-pr`.
 
 Input: $ARGUMENTS
 
@@ -31,7 +32,7 @@ Input: $ARGUMENTS
   end it again, and for a split a run has started, `amend`, `amend --cancel` and `resume --approval HASH` change what was approved.
 - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
   a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`, `quick_record.py full`,
-  `lean_record.py accept-row`,
+  `lean_record.py accept-row`, `lean_commands.py accept-commands`,
   `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
   `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
 - Before you hand a person a command that a refusal of `project_run.py` or `project_step.py` names, read
@@ -44,9 +45,9 @@ Input: $ARGUMENTS
   production main are the person's.
 - Say one line when each stage starts and ends: intake, plan, each item, judging, finish.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
-Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it.
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, then `project-mode.md` and `project-split.md` beside it.
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 Layout 2 (a project folder with a `.layout` file) is what this skill leads: a split `[project]/[split]` holding one

@@ -5,7 +5,7 @@ import unittest
 
 from helpers import SCRIPTS, write
 from lean_end_case import LeanCase
-from lean_walk import REQUEST, named, next_line
+from lean_walk import CODE, REQUEST, TEST, named, next_line
 from test_lean_walk import OVER, Walking
 
 sys.path.insert(0, SCRIPTS)
@@ -93,6 +93,26 @@ class Walks(Walking):
         self.assertIn(ASKS, held)
         self.assertIn("reads like a wish", held)
         self.assertIn("builds", self.step(next_line(held)))
+
+    def test_a_background_sentence_a_limit_and_a_new_wish_in_one_run(self):
+        out = self.step(self.first())
+        file = named(out, "points.md")
+        said = form(f"{REQUEST} {STORY}", STORY).replace("Touches: none\n", "Touches: none\nLimits: none\n")
+        self.put(file, said)
+        out = self.step(next_line(out))
+        out = self.step(self.first("--wish"))
+        said = form(f"{REQUEST} {STORY} Use an underscore, not a hyphen. Do not push it.", STORY)
+        said = said.replace("slugify joins the words with a hyphen", "slugify joins the words with an underscore, not a hyphen")
+        self.put(file, said.replace("Touches: none\n", "Touches: none\nLimits: no push\n"))
+        out = self.step(next_line(out))
+        write(self.repo, "slug.py", CODE.replace("'-'", "'_'"))
+        write(self.repo, "tests/test_slug.py", TEST.replace("'a-b'", "'a_b'"))
+        self.put(named(out, "shown.md"), "P1: tests/test_slug.py::test_words\n")
+        last = self.finish(self.step(next_line(out)))
+        self.assertIn("P1 changed during the run; before: slugify joins the words with a hyphen", last)
+        self.assertIn(f'Read as background, not as a wish: "{STORY}".', last)
+        self.assertIn("Not pushed, as you asked", last)
+        self.assertFalse(any(line.startswith("git push") for line in self.typed), self.typed)
 
 
 class Titles(LeanCase):

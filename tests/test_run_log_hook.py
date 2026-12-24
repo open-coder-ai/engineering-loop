@@ -504,7 +504,7 @@ class HookFile(unittest.TestCase):
             "merge_merge_request|enable_pr_auto_merge|push_files|create_or_update_file|delete_file|"
             "pull_request_review_write|create_pull_request_review|submit_pending_pull_request_review|"
             "approve_merge_request|update_pull_request_branch|create_repository|delete_repository|"
-            "actions_run_trigger)"))
+            "actions_run_trigger|create_pull_request|update_pull_request|create_merge_request|update_merge_request)"))
         self.assertIn("scripts/loop_gate.py", first["hooks"][0]["command"])
 
 

@@ -11,6 +11,7 @@ from gate_ghwords import api_path
 from gate_trust_develop import developing
 from gate_trust_scripts import plugin_script
 from gate_gitrepo import known
+from gate_rules import check
 from gate_rules_lean import NO_FACTS, asked, lean_run, tree_of
 from gate_shell_split import simple_commands
 from gate_shell_words import drive_path, program_name, words
@@ -25,7 +26,7 @@ USE_LINE = "lean: open the pull request with the printed `gh pr create --body-fi
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
-MODULES = re.compile(r"\blean_(?:record|step|next|open|points|check|ship|facts|tests|builder|reader|end)\b")
+MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end)\b")
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
 
@@ -87,7 +88,7 @@ def plugin_scripts(source, folder):
     for args, _ in interpreted(source):
         for arg in args:
             name = os.path.basename(arg)
-            if name.endswith(".py") and (name.startswith("lean_") or plugin_script(arg, source)
+            if name.endswith(".py") and (name in LEAN_SCRIPTS or plugin_script(arg, source)
                                          or os.path.realpath(os.path.join(folder, arg)).startswith(scripts)):
                 return True
     return False
@@ -160,48 +161,86 @@ def holds(text, block):
         and not hidden(text[:at])
 
 
+def numbered(repo, number):
+    """Return (run folder, branch) of this repository's lean run whose pull request has the number, else None."""
+    if not number or not known(repo):
+        return None
+    root = os.path.realpath(specs_paths(repo)["folder"]) + os.sep
+    return next(((run, "loop/" + os.path.basename(run)) for run in lean_record.named(number) if run.startswith(root)),
+                None)
+
+
+def target(repo, number=None, branch=None):
+    """Return (run folder, branch) a call is about: the run that names the number, else the branch's (the one checked
+    out, when none is named); (None, None) when that is no lean run."""
+    found = numbered(repo, number)
+    if found:
+        return found
+    run = run_of(repo, branch)
+    return (run, branch or head_branch(repo)) if run else (None, None)
+
+
+def number_of(args):
+    """Return the pull request number a gh pr edit names, by number or link, else None."""
+    skip = False
+    for token in args:
+        if skip or token.startswith("-"):
+            skip = token in VALUES
+            continue
+        found = re.search(r"(?:^|/pull/)(\d+)/?$", token)
+        return found.group(1) if found else None
+    return None
+
+
+def text_findings(repo, run, branch, titles, bodies):
+    """Refuse a body without this tree's end block, and a title or body that says more than the facts do."""
+    facts = lean_record.get(run, "facts")
+    if not facts:
+        return [NO_FACTS]
+    import lean_end  # here: it is read only where a lean run is judged
+
+    for body in bodies:
+        block = lean_end.block(facts, lean_record.get(run, "choice"), lean_record.get(run, "reader"))
+        if body is None or facts["tree"] != tree_of(repo, f"refs/heads/{branch}") or not holds(body, block):
+            return ["lean: the pull request's text does not hold this tree's end block, once and unchanged; run "
+                    "`lean_step.py next`, which prints the block, and leave it as it is"]
+    return [f"lean: the text says more than the facts do: {clean_text(str(why))[:200]}"
+            for one in [*titles, *bodies] for why in lean_end.refused(one, facts)]
+
+
 def body_findings(repo, kind, args, folder, source):
-    """Refuse a gh pr create or edit of a lean run whose text is not the program's own for this tree."""
-    values = [pair for pair in gate_pr_text.given(args)]
+    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
+    values = list(gate_pr_text.given(args))
     head = next((token.partition("=")[2] or args[at + 1] for at, token in enumerate(args)
                  if token.partition("=")[0] in ("--head", "-H") and (token.partition("=")[2] or args[at + 1:])), None)
 
-    def check():
-        run = run_of(repo, head.rpartition(":")[2] if head else None)
+    def judged():
+        run, branch = target(repo, number_of(args) if kind == "edit" else None,
+                             head.rpartition(":")[2] if head else None)
         if not run:
             return []
         odd = odd_option(args)
         bodies = [(flag, value) for flag, value in values if flag in BODY_FLAGS]
         if not alone(source) or odd or len(bodies) > 1 or kind == "create" and not bodies:
             return [USE_LINE + (f" ({clean_text(odd)} is not on it)" if odd else "")]
-        import lean_end  # here: it is read only where a lean run is judged
-
-        facts = lean_record.get(run, "facts")
-        if not facts:
-            return [NO_FACTS]
-        texts = [value for flag, value in values if flag not in BODY_FLAGS]
-        for flag, value in bodies:
-            path = os.path.join(folder, drive_path(os.path.expanduser(value)))
-            text = value if flag in ("--body", "-b") else None if value == "-" else gate_pr_text.read(path)
-            block = lean_end.block(facts, lean_record.get(run, "choice"), lean_record.get(run, "reader"))
-            ref = f"refs/heads/{head.rpartition(':')[2]}" if head else "HEAD"
-            if text is None or facts["tree"] != tree_of(repo, ref) or not holds(text, block):
-                return ["lean: the pull request's text does not hold this tree's end block, once and unchanged; "
-                        "write the body with the printed line and leave the block as it is"]
-            texts.append(text)
-        return [f"lean: the text says more than the facts do: {clean_text(str(why))[:200]}"
-                for one in texts for why in lean_end.refused(one, facts)]
-    return asked(check)
-
-
-def text_findings(repo, kind, args, folder, source):
-    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
-    return gate_pr_text.findings(args, folder, source) + body_findings(repo, kind, args, folder, source)
+        texts = [value if flag in ("--body", "-b") else None if value == "-"
+                 else gate_pr_text.read(os.path.join(folder, drive_path(os.path.expanduser(value))))
+                 for flag, value in bodies]
+        titles = [value for flag, value in values if flag not in BODY_FLAGS]
+        whole = check(repo, "pr", head=f"refs/heads/{branch}", branch=branch, agent=True) if kind == "edit" \
+            and bodies else []  # a create is checked by its own verdict
+        if not (bodies or lean_record.get(run, "facts")):
+            return whole
+        return whole + text_findings(repo, run, branch, titles, texts)
+    return gate_pr_text.findings(args, folder, source) + asked(judged)
 
 
 def api_findings(repo, args, blob_text):
     """Refuse a gh api write of a lean run's pull request: it is opened and edited with the printed gh pr line."""
     def check():
-        writes = any(API_WRITE.search(api_path(token)) for token in args) or API_QUERY.search(blob_text)
-        return [USE_LINE] if writes and run_of(repo) else []
+        writes = [found for token in args for found in [API_WRITE.search(api_path(token))] if found]
+        if not writes and not API_QUERY.search(blob_text):
+            return []
+        numbers = [found for one in writes for found in re.findall(r"(?:pulls|issues)/(\d+)", one.group(0))]
+        return [USE_LINE] if target(repo, numbers[0] if numbers else None)[0] else []
     return asked(check)

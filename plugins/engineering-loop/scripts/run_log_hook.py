@@ -51,7 +51,11 @@ def run_log_line(prompt, windows=os.name == "nt"):
         return None
     words = line_words(found.group(1), windows)
     pairs = [word.partition("=") for word in words]
-    return {key: value for key, _, value in pairs if key in KEYS and value}
+    fields = {key: value for key, _, value in pairs if key in KEYS and value}
+    if "spec" in fields:
+        import lean_place  # here: only a call with a RUN-LOG line needs it
+        fields["spec"] = lean_place.real(fields["spec"])
+    return fields
 
 
 def spec_folder(path):

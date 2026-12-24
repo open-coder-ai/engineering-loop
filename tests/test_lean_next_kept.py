@@ -2,8 +2,10 @@
 settings' commands, and every stop before anything is made."""
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -68,7 +70,7 @@ class TheirFiles(Kept):
         self.theirs()
         out = self.to_build()
         self.build(out)
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertIn("The run is over.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
         self.assertNotIn("Also tell the person", out)
@@ -82,7 +84,7 @@ class TheirFiles(Kept):
         out = self.to_build()
         self.build(out)
         write(self.repo, "my-notes.txt", "call the bank today\n")
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertIn("1 file(s) that were there before the run changed during it", out)
         self.assertNotIn("my-notes", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
@@ -92,7 +94,7 @@ class TheirFiles(Kept):
         out = self.to_build()
         self.build(out)
         self.git("add", "-A")
-        self.walk(self.step(next_line(out)))
+        self.finish(self.step(next_line(out)))
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
 
     def test_the_list_is_the_first_opens_and_a_written_over_copy_does_not_count(self):
@@ -114,7 +116,7 @@ NAMED = "Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: 
 class Begun(Kept):
     """A file the person began, never added, and asks the run to finish."""
 
-    def finish(self, files="slug.py, tests/test_slug.py, notes.py", edited=None):
+    def begun(self, files="slug.py, tests/test_slug.py, notes.py", edited=None):
         """Walk a run whose points name these files; the change needs the begun file."""
         write(self.repo, "notes.py", "def joined(text):\n    return text\n")
         out = self.step(self.first())
@@ -136,22 +138,22 @@ class Begun(Kept):
             return close_witness.held()["lean"][os.path.realpath(self.spec())]["facts"]
 
     def test_named_it_is_judged_run_committed_and_said(self):
-        out = self.finish()
+        out = self.begun()
         facts = self.facts()
         self.assertIn("notes.py", facts["files"]["changed"])
         self.assertEqual([point["state"] for point in facts["points"]], ["shown"], "the tests ran with the file")
-        out = self.walk(out)
+        out = self.finish(out)
         self.assertEqual(self.committed(), ["notes.py", "slug.py", "tests/test_slug.py"])
         self.assertIn("`notes.py` was there before the run and is in the commit, because the points name it.", out)
         self.assertEqual(self.step(self.first()), out, "the last step is said again as it was")
 
     def test_not_named_it_stays_the_persons(self):
-        out = self.finish("slug.py, tests/test_slug.py")
+        out = self.begun("slug.py, tests/test_slug.py")
         self.assertNotIn("notes.py", self.facts()["files"]["changed"])
         self.assertIn("to fix", out, "without the file the change does not work")
 
     def test_named_by_hand_after_the_choice_it_is_not_taken(self):
-        out = self.finish("slug.py, tests/test_slug.py", edited="slug.py, tests/test_slug.py, notes.py")
+        out = self.begun("slug.py, tests/test_slug.py", edited="slug.py, tests/test_slug.py, notes.py")
         self.assertNotIn("notes.py", self.facts()["files"]["changed"])
         self.assertIn("to fix", out)
 
@@ -162,7 +164,7 @@ class Begun(Kept):
         out = self.step(next_line(out))
         self.build(out)
         self.git("add", "-A")
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertEqual(self.committed(), ["my-notes.txt", "slug.py", "tests/test_slug.py"])
         self.assertNotIn(".env", out)
 
@@ -191,7 +193,7 @@ class TheList(Kept):
             held = json.dumps(close_witness.held())
         self.assertNotIn("my-notes", held)
         self.build(out)
-        self.walk(self.step(next_line(out)))
+        self.finish(self.step(next_line(out)))
         self.assertEqual(self.own(), [])
 
     def test_one_written_over_stops_the_run(self):
@@ -202,9 +204,16 @@ class TheList(Kept):
         self.assertIn("is not the file written when the run opened", self.shell(next_line(out), code=2))
 
     def test_above_the_limit_names_only_and_said_once(self):
+        copy = tempfile.TemporaryDirectory()  # the limit is lowered in a copy, never in the plugin itself
+        self.addCleanup(copy.cleanup)
+        plugin = shutil.copytree(os.path.dirname(SCRIPTS), os.path.join(copy.name, "engineering-loop"),
+                                 ignore=shutil.ignore_patterns("__pycache__"))
+        self.scripts = os.path.join(plugin, "scripts")
         with open(self.script("lean_kept.py"), encoding="utf-8") as handle:
             text = handle.read()
-        write(self.scripts, "lean_kept.py", text.replace("MOST_FILES, MOST_BYTES = 5_000,", "MOST_FILES, MOST_BYTES = 1,"))
+        lowered = text.replace("MOST_FILES, MOST_BYTES = 5_000,", "MOST_FILES, MOST_BYTES = 1,")
+        self.assertNotEqual(lowered, text)
+        write(self.scripts, "lean_kept.py", lowered)
         self.theirs()
         out = self.step(self.first())
         self.assertIn("2 files were there before the run; a change to them is not watched.", out)
@@ -213,7 +222,7 @@ class TheList(Kept):
         out = self.step(next_line(out))
         self.build(out)
         write(self.repo, "my-notes.txt", "call the bank today\n")
-        out = self.walk(self.step(next_line(out)))
+        out = self.finish(self.step(next_line(out)))
         self.assertNotIn("changed during it", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
 

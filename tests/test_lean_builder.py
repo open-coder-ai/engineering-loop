@@ -11,6 +11,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import lean_builder as builder
+import lean_place
 import model_choice
 
 PLUGIN = os.path.dirname(SCRIPTS)
@@ -199,13 +200,14 @@ class Orders(Folder):
         self.helper = {"small": True, "model": SMALL, "who": "helper", "why": ""}
 
     def prompt(self, name="build.md"):
-        return read(os.path.join(self.ctx.run, "prompts", name))
+        return read(os.path.join(lean_place.folder(self.ctx.spec), name))
 
     def test_the_helper_is_ordered_with_the_file(self):
         said = builder.order(self.ctx, self.helper)
         self.assertTrue(said.startswith(f"DO: start engineering-loop:coder-agent, model {SMALL}, "))
         self.assertIn("stage=build agent=coder-agent", said)
-        self.assertIn("/prompts/build.md", said)
+        self.assertIn(f'Read "{lean_place.folder(self.ctx.spec)}/build.md"', said)
+        self.assertNotIn(os.path.basename(self.ctx.spec), said.split("RUN-LOG: ")[1], "no word of the run in a call")
         self.assertNotIn("\\", said)
 
     def test_a_full_id_is_given_to_the_agent_call_by_its_short_name(self):
@@ -278,7 +280,7 @@ class Orders(Folder):
         self.assertIn("Try 2 of 3. Find the cause first.", said)
         self.assertIn("SendMessage", said)
         self.assertIn(f"start engineering-loop:coder-agent, model {SMALL}", said)
-        self.assertTrue(said.endswith('/prompts/fix.md" and do what is written there.'))
+        self.assertTrue(said.endswith('/fix.md" and do what is written there.'))
         text = self.prompt("fix.md")
         for part in ("Try 2 of 3", "Find the cause first", "- test_a broke\n- lint is red", "shown.md", "build.md",
                      "Never change an old test", "removes:"):
