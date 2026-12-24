@@ -13,6 +13,7 @@ from gate_base import (
     STDIN_PUSH, STEP_ENV, UNPARSED, XARGS_SHELL, GIT_VALUE_FLAGS, tick,
 )
 from gate_ghwords import gh_repo, only_expansions
+from gate_readings import git_bash_word
 from gate_shell_words import (  # noqa: F401
     ASSIGN, VARIABLE, PROGRAM_SUFFIX, WINDOWS_PATH_CHAR, program_name, windows_word, keep_backslashes, split_words,
     words, comment_at, uncommented, expand, shell_arguments, inner_command, subcommand, option_pairs, drive_path,
@@ -20,7 +21,7 @@ from gate_shell_words import (  # noqa: F401
 )
 from gate_shell_split import (  # noqa: F401
     REDIRECT, HEREDOC, PROCESS_FILE, ansi_quotes, redirect_end, simple_commands, split_heredocs,
-    heredoc_substitutions, without_heredocs, closing, substitutions,
+    heredoc_substitutions, without_heredocs, closing, substitutions, read_again,
 )
 from gate_shell_env import (  # noqa: F401
     WRAPPERS, CONFIG_ENV, GIT_ENV, XARGS_VALUES, PARALLEL_VALUES, FIND_RUNS, KEYWORDS, assigned, unwrapped, settled,
@@ -109,9 +110,10 @@ def programs(command, cwd, variables=None, moves=None):
             return left
         variables["PWD"] = cwd  # $PWD and ${PWD} are the command's own folder, never the hook process's
         if written:
-            found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
+            found.append(([REDIRECTED, *(git_bash_word(expand(name, variables, home=True)) for name in written)], cwd,
+                          text))
         for inside in substitutions(text):
-            found.extend(programs(inside, cwd, dict(variables), moves))
+            found.extend(programs(read_again(inside), cwd, dict(variables), moves))
         try:
             raw = split_words(text)
         except ValueError:
@@ -129,7 +131,10 @@ def programs(command, cwd, variables=None, moves=None):
         if program_name(raw[0] if raw else "") in ("read", "printf"):  # printf -v NAME 'lit', read NAME <<< lit
             variables.update({name: value for name, value in held_text.items() if re.search(rf"\b{name}\b", text)})
         env = {}
-        tokens = settled(raw, variables, env)
+        held = variables  # a find with no action reads an empty name as unset: the gate reads branches in line order,
+        if "find" in [program_name(word) for word in raw[:3]] and not set(gate_layout2.FIND_ACTS) & set(raw):
+            held = {name: value for name, value in variables.items() if value != ""}  # so it may not be in force
+        tokens = settled(raw, held, env)
         if tokens[:1] == ["unset"]:
             gate_step_env.noted(variables, unset=tokens[1:])
         stepped = gate_step_env.changed(raw, tokens, env, variables)

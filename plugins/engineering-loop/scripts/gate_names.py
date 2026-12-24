@@ -6,9 +6,10 @@ import re
 
 import gate_commands
 import gate_readings
+from gate_once import once
 from gate_programtext import awk_sends
 from gate_shell_env import DECLARING, KEYWORDS
-from gate_shell_split import simple_commands, substitutions, without_heredocs
+from gate_shell_split import read_again, simple_commands, substitutions, without_heredocs
 from gate_shell_words import inner_command, program_name, words
 
 PREFIXES = (*KEYWORDS, "command", "builtin")
@@ -47,7 +48,7 @@ def parsed(line, git_bash):  # git_bash: the two readings of a Windows line are 
     found = []
     for at, (_, text, _) in enumerate(pieces):
         for inner in substitutions(text):
-            found += commands(inner)
+            found += commands(read_again(inner))
         tokens = words(text)
         if tokens and [(depth, body.strip()) for depth, body, _ in pieces[at + 1:at + 4]] == PARENTHESES:
             found.append(([], ["function", tokens[-1]]))
@@ -67,7 +68,20 @@ def parsed(line, git_bash):  # git_bash: the two readings of a Windows line are 
 
 def redefined(name, line):
     """Say whether a line defines the name itself: a function, an alias, a hashed or built-in program of that name."""
-    for assigned, tokens in commands(line):
+    key = ("redefined", name, line, gate_readings.READING["git_bash"])
+    return once(key, lambda: defines(name, line))
+
+
+def can_define(assigned, tokens):
+    """Say whether a command is of a kind that can give any name a meaning: the only ones defines reads."""
+    return tokens[:1] in (["function"], ["alias"], ["hash"], ["enable"]) \
+        or any(word.startswith("BASH_") for word in (*assigned, *tokens))
+
+
+def defines(name, line):
+    """Return redefined's answer, read from the line's commands."""
+    key = ("defining", line, gate_readings.READING["git_bash"])
+    for assigned, tokens in once(key, lambda: tuple(found for found in commands(line) if can_define(*found))):
         head, rest = tokens[:1], tokens[1:]
         built = any("$" in word or "`" in word for word in rest)
         if head == ["function"] and rest and program_name(rest[0]) == name:
@@ -133,11 +147,16 @@ def another_meaning(word, reader, line):
     folder = os.path.dirname(word.replace("\\", "/"))
     if folder and folder not in SYSTEM_FOLDERS and not folder.endswith("/usr/bin"):
         return True
+    evals, fed, moved = once(("lookups", line, gate_readings.READING["git_bash"]), lambda: lookups(line))
+    return evals or (name not in BUILTINS or fed) and moved
+
+
+def lookups(line):
+    """Return what a line does to every name: (runs eval, feeds xargs, changes where names are looked up)."""
     listed = commands(line)
-    if any(tokens[:1] and tokens[0] == "eval" for _, tokens in listed):
-        return True
-    fed = any(tokens[:1] == ["xargs"] for _, tokens in listed)  # what a builtin prints may reach a searched name
-    return (name not in BUILTINS or fed) and any(searches_elsewhere(*command) for command in listed)
+    return (any(tokens[:1] and tokens[0] == "eval" for _, tokens in listed),
+            any(tokens[:1] == ["xargs"] for _, tokens in listed),  # what a builtin prints may reach a searched name
+            any(searches_elsewhere(*command) for command in listed))
 
 
 def harmless(key, value):

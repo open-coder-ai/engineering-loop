@@ -1,8 +1,9 @@
 """Read the wrappers the gate names as each one reads its own words: GNU getopt (bundles, abbreviations, values)."""
+import os
 import re
 import shlex
 
-from gate_launchers import launcher_command, runs_later  # noqa: F401  (read by gate_shell_words and the judge)
+from gate_launchers import launcher_command, parallel_commands, runs_later  # noqa: F401  (read through this module)
 from gate_readings import own_backslashes
 from gate_wrappers_specs import SPECS
 DURATION = re.compile(r"^\s*\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|"
@@ -206,7 +207,15 @@ def working_folder(name, words):
     return found
 
 
-def hidden(tokens, program, text=""):
+def sentence(word, folder):
+    """Say whether a word is running text and no program to run: it has blanks and no shell operator, and it names no
+    file (the value of $SHELL at the end of a message makes its last part look like a shell)."""
+    if not re.search(r"\s", word) or re.search(r"[;&|<>()`\n]", word) or word.startswith(("/", "~", ".", "$")):
+        return False
+    return not os.path.exists(os.path.join(folder, word))
+
+
+def hidden(tokens, program, text="", folder="."):
     """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
     ("unread", at) or None.
 
@@ -227,23 +236,11 @@ def hidden(tokens, program, text=""):
             return "wrapper", at
         if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):
             return "git", at
-        if name in SHELLS or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:
+        if name in SHELLS and not sentence(token, folder) \
+                or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:
             return "shell", at + (name == "busybox")
         if not SAFE_WORD.match(own_backslashes(token)) and any(word in PUSHES for word in tokens[at + 1:]):
             return "unread", at
         if token.endswith("$") and at == len(tokens) - 1 and substituted_push(program(tokens[0]), text):
             return "unread", at
     return None
-
-
-def parallel_commands(rest, values):
-    """Return the shell command lines parallel runs for its ::: arguments: its command with each argument, or each
-    argument alone when it gives no command ({} takes the argument's place)."""
-    index = 0
-    while index < len(rest) and rest[index].startswith("-") and rest[index] not in (":::", "::::"):
-        index += 2 if rest[index] in values else 1
-    stop = next((at for at in range(index, len(rest)) if rest[at] in (":::", "::::")), len(rest))
-    command, arguments = " ".join(rest[index:stop]), [word for word in rest[stop:] if word not in (":::", "::::")]
-    if not command:
-        return arguments
-    return [command.replace("{}", word) if "{}" in command else f"{command} {word}" for word in arguments]

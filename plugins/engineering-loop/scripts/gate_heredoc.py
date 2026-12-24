@@ -1,5 +1,7 @@
 """Find the heredocs of a shell command as bash does: outside quotes and comments, the delimiter the whole word."""
 from gate_base import tick
+from gate_once import once
+from gate_shell_quotes import brace_end, opens
 from gate_shell_words import comment_at
 
 BLANKS = " \t"
@@ -59,6 +61,11 @@ def bodies(text, start, pending):
 
 
 def heredocs(text):
+    """Return found_heredocs(text), read once in one hook call."""
+    return list(once(("heredocs", text), lambda: tuple(found_heredocs(text))))
+
+
+def found_heredocs(text):
     """Return (body start, delimiter line start, after the delimiter line, quoted) of each heredoc in the text.
 
     One pass that knows quotes, $(...), backticks, arithmetic and comments, so a `<<EOF` that is text is no heredoc.
@@ -70,6 +77,9 @@ def heredocs(text):
         char, top = text[index], stack[-1]
         if char == "\\":
             index += 2
+            continue
+        if opens(text, index, "${"):  # its quotes are its own, and a << in it is text
+            index = brace_end(text, index + 2) + 1
             continue
         if top == "dq":
             if char == '"':

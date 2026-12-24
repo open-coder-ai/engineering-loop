@@ -30,6 +30,19 @@ def runs_later(tokens, program):
     return program(tokens[0]) in LATER and (tokens[1:2] or [""])[0] not in LATER_READS
 
 
+def parallel_commands(rest, values):
+    """Return the shell command lines parallel runs for its ::: arguments: its command with each argument, or each
+    argument alone when it gives no command ({} takes the argument's place)."""
+    index = 0
+    while index < len(rest) and rest[index].startswith("-") and rest[index] not in (":::", "::::"):
+        index += 2 if rest[index] in values else 1
+    stop = next((at for at in range(index, len(rest)) if rest[at] in (":::", "::::")), len(rest))
+    command, arguments = " ".join(rest[index:stop]), [word for word in rest[stop:] if word not in (":::", "::::")]
+    if not command:
+        return arguments
+    return [command.replace("{}", word) if "{}" in command else f"{command} {word}" for word in arguments]
+
+
 LAUNCHERS = ("git", "busybox", "xargs", "parallel", "find", "direnv", "ssh", "nix-shell", "npx", "npm", "docker",
              "podman")
 

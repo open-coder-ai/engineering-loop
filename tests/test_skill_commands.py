@@ -18,6 +18,7 @@ HELPERS = {
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "gate_last_net.py",  # the hook's time: imported by loop_gate_hook.py, never run on its own
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
@@ -97,6 +98,7 @@ HELPERS = {
     "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
     "interpreter.py",  # F-EL-PY: the interpreter name for messages; imported by preflight, no CLI
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
+    "gate_once.py",  # a library of the gate
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
@@ -178,6 +180,8 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_trust_positional.py", "gate_names.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_braces.py", "gate_pr_text.py", "run_log_reply.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
+    "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI
+    "gate_awk_regex.py",  # where an awk regular expression ends: a library of the gate, no CLI
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)

@@ -1,17 +1,22 @@
 """The loop's files a cp, mv, ln, install, rsync or rm word reaches (as a file, a folder above it, or a glob), and the
 loop's own file names in a production repo."""
-import glob
+import fnmatch
+import itertools
 import os
 import re
+import time
 
 import loop_paths
+from gate_base_clock import CLOCK
 from gate_braces import braces, sequence  # noqa: F401  (callers and tests read them here)
 
 STATE_NAMES = ("status.json", "status.md", "approval.json", "tests-lock.json")
 SETTINGS_NAMES = ("engineering-loop.md", ".production-key")
 GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a))
 BUILT = re.compile(r"\$|`")
+MAGIC = re.compile(r"[*?[]")  # what glob itself reads as a glob
 GLOB_LIMIT = 1000
+LIST_SECONDS = 5  # the most one glob word may take to list, so that one word never takes the hook's time
 UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
 LOOP_FILE = re.compile(
     rf"{UNDER}(?:\.?engineering-loop\.md|\.production-key|tests-lock\.json|run-summary\.md)$"
@@ -79,10 +84,92 @@ def words_of(args):
     return [word for word in dict.fromkeys(found) if word and word != "--"]
 
 
+class Unlisted(Exception):
+    """A glob holds more names than the gate takes, or its time is up: it is not listed in part."""
+
+
+class TooMany(Unlisted):
+    """A glob holds more names than were asked for."""
+
+
+def in_time(until):
+    """Stop a listing when the word's own time or the hook's deadline is spent."""
+    now = time.monotonic()
+    if now >= until or CLOCK["deadline"] is not None and now >= CLOCK["deadline"]:
+        raise Unlisted
+
+
+def entries(folder, pattern, folders_only, until):
+    """Return one folder's names that a glob's part matches, as glob does: hidden ones only for a part with a dot. The
+    folder is closed before the walk goes deeper, so a word of many stars never runs out of open files."""
+    found = []
+    try:
+        with os.scandir(folder or os.curdir) as listed:
+            for number, entry in enumerate(listed):
+                if not number % 256:
+                    in_time(until)
+                if (entry.name.startswith(".") and not pattern.startswith(".")) or not fnmatch.fnmatch(
+                        entry.name, pattern):
+                    continue
+                if not folders_only or entry.is_dir():
+                    found.append(entry.name)
+    except OSError:
+        pass
+    return found
+
+
+def walked(pattern, until, folders_only=False):
+    """Yield what glob.glob(pattern) finds, one folder at a time, so the clock is read for each folder, also where it
+    holds no match."""
+    head, tail = os.path.split(pattern)
+    if not MAGIC.search(pattern):
+        if os.path.lexists(pattern) if tail else os.path.isdir(head):
+            yield pattern
+        return
+    folders = walked(head, until, True) if head != pattern and MAGIC.search(head) else [head]
+    for folder in folders:
+        in_time(until)
+        if MAGIC.search(tail):
+            found = entries(folder, tail, folders_only, until)
+        else:  # a plain part below a star
+            there = os.path.lexists(os.path.join(folder, tail)) if tail else os.path.isdir(folder)
+            found = [tail] if there else []
+        for name in found:
+            yield os.path.join(folder, name)
+
+
+def listing(path, limit=None):
+    """Return the sorted matches of a glob; raise TooMany past the limit (GLOB_LIMIT), Unlisted when time is up."""
+    limit = GLOB_LIMIT if limit is None else limit
+    found = list(itertools.islice(walked(path, time.monotonic() + LIST_SECONDS), limit + 1))
+    if len(found) > limit:
+        raise TooMany
+    return sorted(found)
+
+
+def folder_in_front(word, folder):
+    """Return the folder in front of a glob word's first star, one higher for each .. after it that climbs past it."""
+    word = os.path.expanduser(word)
+    first = GLOB.search(word).start()
+    front = os.path.dirname(os.path.join(folder, word[:first])) or os.curdir
+    depth = lowest = 0
+    for part in re.split(r"[/\\]+", word[first:]):
+        depth += -1 if part == ".." else 0 if part in ("", ".") else 1
+        lowest = min(lowest, depth)
+    return os.path.normpath(os.path.join(front, *[os.pardir] * -lowest)) if lowest else front
+
+
 def named(word, folder):
-    """Return the paths a word names from the folder: the word itself, and what a glob in it matches on disk now."""
+    """Return the paths a word names from the folder: the word itself, and what a glob in it matches on disk now.
+
+    A glob that cannot be listed whole counts as the folder in front of its first star, never as no such file."""
     path = os.path.join(folder, os.path.expanduser(word))
-    return [path] + (sorted(glob.glob(path))[:GLOB_LIMIT] if GLOB.search(word) else [])
+    if not GLOB.search(word):
+        return [path]
+    try:
+        return [path, *listing(path)]
+    except Unlisted:
+        return [path, folder_in_front(word, folder)]
 
 
 def glob_start(word, folder, pattern=GLOB):

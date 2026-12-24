@@ -5,6 +5,7 @@ import re
 import gate_reads
 import gate_reads_uses
 from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutions
+from gate_shell_quotes import is_sum
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
@@ -55,7 +56,7 @@ def substitution(text, index):
         raw = re.sub(r"\\([`$\\])", r"\1", text[index + 1:stop])
         nested, plain, _ = scan(raw)
         return "`", plain, raw, nested, stop + 1
-    kind = "$((" if text.startswith("$((", index) else text[index:index + 2]
+    kind = "$((" if text.startswith("$((", index) and is_sum(text, index) else text[index:index + 2]
     nested, plain, stop = scan(text, index + 2, closing=True)
     if stop is None:
         return kind, None, "", nested, len(text)
@@ -70,7 +71,7 @@ def scan(text, index=0, closing=False, body=False, layout=None):
     reads quotes as text. With closing, the scan stops at the paren that ends a $(...). With a layout, the scan of a
     whole command keeps each substitution it meets ("subs") and where each simple command starts ("breaks").
     """
-    found, plain, quote, pending, depth, start = [], [], None, [], 0, True
+    found, plain, quote, pending, depth, start, braces = [], [], None, [], 0, True, 0
     while index < len(text):
         char = text[index]
         if quote in ("'", "$'"):
@@ -94,7 +95,8 @@ def scan(text, index=0, closing=False, body=False, layout=None):
             index, start = end, False
             continue
         if quote == '"' or body:
-            quote = None if char == '"' and not body else quote
+            braces += 1 if text.startswith("${", index) else -1 if braces and char == "}" else 0
+            quote = None if char == '"' and not body and not braces else quote
             plain.append(char)
             index += 1
             continue

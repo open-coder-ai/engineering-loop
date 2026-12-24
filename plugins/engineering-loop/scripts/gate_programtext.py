@@ -1,6 +1,7 @@
 """Gate: the words of sed, awk and grep that are program text or a pattern, not paths (RUN3-GATE b)."""
 import re
 
+from gate_awk_regex import regex_end
 from gate_layout2_base import quoted
 from gate_trust_scripts import held_names
 
@@ -21,6 +22,44 @@ TEXT = {"sed": ("-e", "--expression"), "awk": ("-F", "--field-separator", "-e", 
 def kind(program):
     """Return sed, awk or grep for a program name of that family, else ''."""
     return "sed" if program in SED else "awk" if program in AWK else "grep" if program in GREP else ""
+
+
+# what may stand before the / that opens a regular expression in awk (a keyword counts); after a name, a number or ]
+# the / divides; after anything else the gate does not guess
+BEFORE_REGEX = frozenset(("", "(", "{", "}", ",", ";", "!", "~", "&", "|", "?", ":", "=", "+", "-", "*", "%", "^",
+                          "<", ">", "\n", "print", "printf", "return", "case", "do", "else"))
+AWK_TOKEN = re.compile(r"""(?P<skip>[ \t\r]+|\\\n|\#[^\n]*)|(?P<string>"(?:\\.|[^"\\\n])*")|(?P<word>[\w.]+)
+                          |(?P<sign>\+\+|--|.|\n)""", re.VERBOSE | re.DOTALL)
+
+def awk_operators_blanked(program):
+    """Return an awk program with each comment, and each ~ outside a string and a regular expression (there it is the
+    match operator), made a blank. A program this cannot follow to its end is returned as it is."""
+    out, before, at = [], "", 0
+    while at < len(program):
+        if program[at] == "/" and before in BEFORE_REGEX:
+            end = regex_end(program, at)
+            if end is None:
+                return program
+            out.append(program[at:end])
+            before, at = "value", end
+            continue
+        found = AWK_TOKEN.match(program, at)
+        token, kind = found[0], found.lastgroup
+        if token == '"' or token == "/" and not (before == "]" or before == "value" or re.match(r"[\w.]", before)):
+            return program
+        out.append(" " if token == "~" or token.startswith("#") else token)  # an operator, or a comment
+        if kind != "skip":
+            before = "value" if kind == "string" else token
+        at = found.end()
+    return "".join(out)
+
+
+def operators_blanked(program, word):
+    """Return a program text or pattern word without the ~ that names no folder: awk's operator, or one that stands
+    alone in a grep pattern, which grep opens nothing for. sed can run a shell, so its text is left as it is."""
+    if kind(program) == "awk":
+        return awk_operators_blanked(word)
+    return re.sub(r"(?<!\S)!?~(?!\S)", " ", word) if kind(program) == "grep" else word
 
 
 def program_text(program, args):

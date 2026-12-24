@@ -83,13 +83,17 @@ class EnvironmentPrefixes(base.Blind):
             "GIT_CURL_VERBOSE=1 git fetch", "GIT_AUTHOR_DATE=2020-01-01T00:00:00 git commit -m x",
             "GIT_COMMITTER_NAME=x git commit -m x", "GIT_AUTHOR_EMAIL=a@example.com git log -1",
             "GIT_TERMINAL_PROMPT=0 git fetch", "GIT_EDITOR=true git status", "TERM=dumb git log -1",
-            "GIT_TRACE_PERFORMANCE=1 git status", "LANG=C TZ=UTC git log -1")
+            "GIT_TRACE_PERFORMANCE=1 git status", "LANG=C TZ=UTC git log -1",
+            "GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/x/y", "GIT_LFS_SKIP_SMUDGE=1 git fetch",
+            "GIT_LFS_SKIP_SMUDGE=1 git checkout main", "GIT_LFS_SKIP_SMUDGE=false git fetch")
     REFUSED = ("GIT_SSH=x git fetch", "GIT_DIR=x git status", "GIT_CONFIG_COUNT=1 git status", "HOME=/x git status",
                "PATH=/x git status", "GIT_EXEC_PATH=/x git status", "GIT_TRACE=/x/file git status",
                "GIT_TRACE2_EVENT=/x/file git status", "GIT_TRACE=$X git status", "GIT_CURL_VERBOSE=/x git fetch",
                "GIT_WORK_TREE=/x git status", "GIT_INDEX_FILE=/x git status", "LANG=$(cat x) git status",
                "LC_ALL=../../x git status", "GIT_ALTERNATE_OBJECT_DIRECTORIES=/x git status",
-               "GIT_ASKPASS=x git fetch", "GIT_PROXY_COMMAND=x git fetch")
+               "GIT_ASKPASS=x git fetch", "GIT_PROXY_COMMAND=x git fetch", "GIT_LFS_SKIP_SMUDGE=/x git fetch",
+               "GIT_LFS_SKIP_SMUDGE=$X git fetch", "GIT_LFS_SKIP_SMUDGE='1;x' git fetch", "GIT_LFS_PATH=/x git fetch",
+               "GIT_LFS_SKIP_PUSH=1 git push")
 
     def test_the_names_git_does_not_act_on_pass(self):
         for command in self.PASS:

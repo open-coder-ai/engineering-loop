@@ -17,6 +17,10 @@ from gate_judge_specs_names import SLUG
 class JudgeSpecsShell:
     """The pull request lookup and shell script rules of the specs-repo rules of the loop gate's judge."""
 
+    # added to what cannot be read of a file the line loads into its own shell: the line cannot be rewritten to read it
+    WAY_OUT = (" It is in a file this line loads: load it in your own shell before you start the agent, or call the "
+               "tool by its full path.")
+
     @staticmethod
     def lookup(folder, reference, repo):
         """Return what gh may be asked about a pull request, or None when the command's own text may not be sent.
@@ -110,4 +114,7 @@ class JudgeSpecsShell:
             return self.unreadable(folder, deep) if mentions else []
         lines = [line for line in body.splitlines() if not line.lstrip().startswith("#")]
         readings = gate_script_words.readings("\n".join(lines), args)
-        return list(dict.fromkeys(item for text in readings for item in self.run(text, folder, depth + 1, hops)))
+        found = list(dict.fromkeys(item for reading in readings for item in self.run(reading, folder, depth + 1, hops)))
+        if depth or text.split()[:1] not in (["source"], ["."]):
+            return found
+        return [item + self.WAY_OUT if item.startswith(UNREADABLE) else item for item in found]
