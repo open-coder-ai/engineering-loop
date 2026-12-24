@@ -1,4 +1,4 @@
-"""Programs other than gh that send out for good or switch a session's own controls: publish, upload."""
+"""Programs other than gh that send out for good or switch a session's own controls: publish, upload, claude."""
 import re
 
 from gate_base import EXPANSION
@@ -7,6 +7,9 @@ from gate_shell import subcommand
 
 PUBLISH = ("publish: refused, because a published package cannot be taken back; a person publishes it, or writes "
            "`publish package` under `Allowed without asking` in the loop's settings.")
+SWITCH = ("claude {words}: refused, because it changes which plugins, hooks or servers guard a session; a person "
+          "changes them.")
+
 # program: the words that publish, and the options before them that take a value
 PUBLISHERS = {"npm": (("publish",),), "pnpm": (("publish",),), "yarn": (("publish",), ("npm", "publish")),
               "bun": (("publish",),), "twine": (("upload",),), "poetry": (("publish",),), "uv": (("publish",),),
@@ -14,6 +17,14 @@ PUBLISHERS = {"npm": (("publish",),), "pnpm": (("publish",),), "yarn": (("publis
               "dotnet": (("nuget", "push"),)}
 VALUE_FLAGS = ("--registry", "--prefix", "--workspace", "-w", "--filter", "-C", "--dir", "--cwd", "--repository",
                "--directory", "--project", "--manifest-path", "--config", "--color", "-r")
+CLAUDE_VALUES = ("--model", "--permission-mode", "--settings", "--setting-sources", "--add-dir", "--mcp-config",
+                 "--plugin-dir", "--output-format", "--effort")
+CLAUDE_CHANGES = {
+    "plugin": ("install", "i", "uninstall", "remove", "rm", "enable", "disable", "update"),
+    "marketplace": ("add", "remove", "rm", "update"),
+    "mcp": ("add", "add-json", "add-from-claude-desktop", "remove", "reset-project-choices"),
+    "config": ("set", "add", "remove", "reset"),
+}
 LOOPBACK = re.compile(r"^(?:https?://)?(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?]|$)", re.I)
 ADDRESS = re.compile(r"^(?:https?://|ftp://)|^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:/|$)|^(?:localhost|\[::1\])", re.I)
 REMOTE = re.compile(r"^(?:[\w.-]+@)?[\w.-]{2,}::?|^(?:rsync|scp|sftp)://")
@@ -41,6 +52,20 @@ def publishes(program, args):
         return False
     said = words(args, VALUE_FLAGS, 2)
     return any(tuple(said[:len(form)]) == form for form in PUBLISHERS.get(program, ()))
+
+
+def switches(args):
+    """Return the claude words that change plugins, marketplaces, MCP servers or settings, else ''."""
+    if "--help" in args or "-h" in args:
+        return ""
+    said = words(args, CLAUDE_VALUES, 4)
+    group = {"plugins": "plugin"}.get(said[0], said[0]) if said else ""
+    if group == "plugin" and said[1:2] == ["marketplace"]:
+        group, said = "marketplace", said[1:]
+    if group not in CLAUDE_CHANGES or len(said) < 2:
+        return ""
+    changes = said[1] in CLAUDE_CHANGES[group] or EXPANSION.search(said[1])
+    return f"{group} {said[1]}" if changes else ""
 
 
 def curl_files(args):
@@ -97,6 +122,9 @@ def refusal(program, args, folder, source):
     if program in PUBLISHERS:
         unread = program == "npm" and args[:1] and EXPANSION.search(args[0])
         return [PUBLISH] if (publishes(program, args) or unread) and "publish package" not in allowed(folder) else []
+    if program == "claude":
+        found = switches(args)
+        return [SWITCH.format(words=found)] if found else []
     if program in ("curl", "wget", "scp", "rsync", "http", "https", "xh"):
         return sent(uploaded(program, args, source))
     return []

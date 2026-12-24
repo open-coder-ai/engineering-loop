@@ -7,6 +7,8 @@ Why: a published repository, package, release or secret cannot be taken back.
 - **"release:"**: a person publishes it, or the person writes `create release` under `Allowed without asking` in the
   loop's settings. You do not edit that line yourself.
 - **"publish:"**: a person publishes, or writes `publish package` under `Allowed without asking`. `--dry-run` passes.
+- **"claude plugin", "claude mcp" and "claude config"**: a person changes which plugins, hooks and servers run. `list`
+  passes.
 - **"token:"**: you never need it printed. `gh` and `git` sign in by themselves.
 - **"secret file:"**: send a file without secrets, such as `.env.example`, or report that a person has to send it.
 

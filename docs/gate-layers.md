@@ -1218,6 +1218,9 @@ rule here is: it reads the command as written.
 - **Sending a secret-named file.** `curl` (`-d`, `--data*`, `--json`, `-F`, `-T`), `wget --post-file` and
   `--body-file`, `scp` and `rsync` to another machine, and HTTPie's `@file`, when the file, or what a pipe or `<` feeds
   their standard input, has a name in `secret_files.json`. To `localhost`, `127.0.0.1` or `[::1]` it passes.
+- **Switching controls off.** `claude plugin` install, uninstall, remove, enable, disable and update, the same for its
+  marketplaces, `claude mcp` add and remove, and `claude config` set. Listing and validating pass. A file tool or a
+  redirect that writes the person's own agent settings is not covered by this rule.
 
 Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
 can read and a rule on spellings would stop honest work and little else. What is refused is a named way out of the
