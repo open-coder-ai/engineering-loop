@@ -74,7 +74,7 @@ class Popen(Popen):
 def _write():
     import json
     found = {"pid": os.getpid(), "ppid": os.getppid(), "argv": sys.argv, "born": _BORN, "died": time.time(),
-             "started": _STARTED, "slept": _SLEPT, "spent": {}, "top": []}
+             "started": _STARTED, "slept": _SLEPT, "spent": {}, "top": [], "cum": []}
     if _PROFILE:
         _profiler.disable()
         import pstats
@@ -96,6 +96,10 @@ def _write():
             row[0] += calls
             row[1] += own
             found["top"].append([os.path.basename(path) + ":" + name, calls, own])
+        plugin = os.path.dirname(__file__)
+        found["cum"] = sorted(([os.path.basename(path) + ":" + name, calls, total] for (path, _, name),
+                               (_, calls, _, total, _) in pstats.Stats(_profiler).stats.items()
+                               if path.startswith(plugin)), key=lambda item: -item[2])[:70]
         found["top"] = sorted(found["top"], key=lambda item: -item[2])[:60]
     with open(os.path.join(_OUT, "%%d-%%d.json" %% (os.getpid(), int(_BORN * 1000000))), "w") as handle:
         json.dump(found, handle)
@@ -178,6 +182,9 @@ def summary(records):
             row = spent.setdefault(kind, [0, 0.0])
             row[0] += calls
             row[1] += seconds
+    drivers = [one for one in records if one["argv"][0].endswith("project_run.py") and one["cum"]]
+    inclusive = sorted(max(drivers, key=lambda one: one["died"] - one["born"])["cum"],
+                       key=lambda item: -item[2]) if drivers else []
     functions = {}
     for one in records:
         table = functions.setdefault(kind_of([sys.executable, *one["argv"]]), {})
@@ -191,7 +198,7 @@ def summary(records):
     return {"seconds": total, "git": git, "processes": sum(v[0] for v in kinds.values()), "kinds": kinds,
             "own": own, "python_boot": boot, "spawn_seconds": starts, "spent": spent,
             "slept": [sum(one["slept"][0] for one in records), sum(one["slept"][1] for one in records)],
-            "git_asked_again_same_answer": again, "functions": functions,
+            "git_asked_again_same_answer": again, "functions": functions, "inclusive": inclusive,
             "most_repeated": [[count, key[0][:150]] for key, count in asked.most_common(12) if count > 1]}
 
 
@@ -215,6 +222,10 @@ def show(name, found):
             print(f"   {process}, functions by own time:")
             for name, (count, seconds) in rows:
                 print(f"     {seconds:8.2f} s {count:7d}  {name}")
+    if found["inclusive"]:
+        print("   driver, plugin functions by inclusive time:")
+    for name, count, seconds in found["inclusive"][:70]:
+        print(f"     {seconds:8.2f} s {count:7d}  {name}")
     for count, words in found["most_repeated"]:
         print(f"     {count:3d} x git {words}")
 
