@@ -4,6 +4,7 @@ import os
 import re
 import unicodedata
 
+import lean_limits
 import lean_points
 import lean_points_text
 from lean_facts_tree import is_side
@@ -50,7 +51,7 @@ def sentences(request, background):
         if re.fullmatch(r"-{3,}|\*{3,}|Issue #\d+", bare):
             continue
         for sentence in ENDS.split(bare):
-            if (lean_points.content(sentence) - lean_points.FILLED
+            if (lean_points.content(sentence) - lean_points.FILLED and not lean_limits.only_a_limit(sentence)
                     and not any(lean_points.within(sentence, one) for one in background)):
                 yield sentence
 
@@ -93,9 +94,21 @@ def shortened(words, limit):
     return " ".join(words[:at]) if at else words[0][:limit]
 
 
-def title(ctx, request, background, facts, refused):
+def newest(request, points, wishes):
+    """Return the words of the newest wish that changed or took out a point: an older sentence may no longer hold."""
+    import lean_wish  # here: the wish loads the steps' own modules
+    versions = [*(wish["points"] for wish in wishes), points]
+    texts = [*(wish["request"] for wish in wishes), request]
+    for at in reversed(range(len(wishes))):
+        if any(row["how"] != "added" for row in lean_wish.changes(versions[at:at + 2])):
+            return [one for one in sentences(texts[at + 1], [texts[at]]) if not lean_wish.TAKES_BACK.match(one)]
+    return []
+
+
+def title(ctx, request, background, facts, refused, wished=()):
     """Return the title of the commit and of the pull request."""
-    words = next((found for found in map(quotable, sentences(request, background)) if found), None)
+    said = [*wished, *sentences(request, background)]
+    words = next((found for found in map(quotable, said) if found), None)
     if not words or refused(" ".join(words), facts):
         words = [ctx.feature]
     named = kind(ctx, request, " ".join(words), facts)

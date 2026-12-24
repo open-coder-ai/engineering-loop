@@ -173,7 +173,7 @@ def ship(ctx):
         if moved := ask.behind(ctx):
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
-            return push(ctx), again(ctx)
+            return push(ctx, facts), again(ctx)
         if limit:
             return done(ctx, "not-run")
         pull = ask.open_pull(ctx)

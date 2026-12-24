@@ -53,16 +53,20 @@ def keep_own(ctx):
         put(ctx, ours=[*ours, made])
 
 
-def push(ctx):
-    """Return the push step, with the branch's commits that no printed line made named first."""
-    ours = (lean_end.held(ctx, "pr") or {}).get("ours") or []
-    other = [subject for made, subject in ask.unpushed_commits(ctx) if made not in ours]
-    said = fill("step_push", line=f"git push -u origin {ctx.branch}")
-    if other:
-        named = ", ".join(repr(subject[:70]) for subject in other[:3]) + (f" (and {len(other) - 3} more)"
+def push(ctx, facts):
+    """Return the push step; before it, once and by itself, the question about commits no printed line made.
+
+    A commit that changes exactly the change's files is the run's own, as a builder's is."""
+    held = lean_end.held(ctx, "pr") or {}
+    ours, changed = held.get("ours") or [], sorted((facts.get("files") or {}).get("changed") or [])
+    other = [(made, subject) for made, subject in ask.unpushed_commits(ctx)
+             if made not in ours and ask.files_of(ctx, made) != changed]
+    if not other or held.get("asked") == [made for made, _ in other]:
+        return fill("step_push", line=f"git push -u origin {ctx.branch}")
+    put(ctx, asked=[made for made, _ in other])
+    named = ", ".join(repr(subject[:70]) for _, subject in other[:3]) + (f" (and {len(other) - 3} more)"
                                                                          if len(other) > 3 else "")
-        said = f"{fill('also_commits', names=named)}\n{said}"
-    return said
+    return fill("also_commits", names=named, sha=other[-1][0][:12], branch=ctx.branch, feature=ctx.feature)
 
 
 def settled(ctx, facts, following):

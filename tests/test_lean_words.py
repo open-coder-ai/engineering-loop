@@ -173,13 +173,11 @@ class Ending(LeanWalk):
         self.git("add", "rate.py")
         self.git("commit", "-q", "-m", "wip: my own rate experiment")
         out = self.step(next_line(out))
-        for _ in range(3):
-            if any(line.startswith("git push") for line in commands(out)):
-                break
-            out = self.follow(out)
         self.assertIn("wip: my own rate experiment", out)
-        self.assertIn("Ask the person whether it goes along", out)
+        self.assertIn("ask the person whether it goes along", out)
         self.assertNotIn("Make slugify", out.split("Also on this branch")[1].split("\n")[0])
+        self.assertEqual(commands(out), [], "the question by itself")
+        self.assertTrue(commands(self.step(next_line(out)))[0].startswith("git push"), "after the yes")
 
     def test_the_runs_own_commit_is_not_named(self):
         out = self.follow(self.to_end())

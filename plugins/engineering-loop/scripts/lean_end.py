@@ -189,8 +189,12 @@ def own_paths(ctx, text):
 
 def title(ctx):
     """Return the title of the commit and of the pull request, with its type when the settings ask for one."""
-    background = held(ctx, "points", {}).get("background") or []
-    return lean_end_title.title(ctx, own_paths(ctx, points_file(ctx)[0]), background, held(ctx, "facts") or {}, refused)
+    points, wishes = held(ctx, "points", {}), held(ctx, "wishes", [])
+    wished = []
+    if wishes:
+        wished = lean_end_title.newest(own_paths(ctx, points.get("request") or ""), points.get("points") or [], wishes)
+    return lean_end_title.title(ctx, own_paths(ctx, points_file(ctx)[0]), points.get("background") or [],
+                                held(ctx, "facts") or {}, refused, wished)
 
 
 def body(ctx):

@@ -8,7 +8,7 @@ import unittest
 
 from helpers import SCRIPTS, write  # noqa: F401  (SCRIPTS puts the plugin's scripts on the path)
 from lean_end_case import LeanCase
-from lean_walk import BROKEN_OLD, CODE, LeanWalk, commands, named, next_line
+from lean_walk import BROKEN_OLD, CODE, TEST, LeanWalk, commands, named, next_line
 
 import lean_end
 import lean_points
@@ -80,6 +80,9 @@ class Titled(LeanCase):
 
     def test_a_contraction_keeps_its_not(self):
         self.assertEqual(self.title("Don't crash on an empty file."), "Don’t crash on an empty file")
+
+    def test_a_limit_sentence_gives_no_title(self):
+        self.assertEqual(self.title("Do not open a pull request. Add a date filter."), "Add a date filter")
 
     def test_a_background_sentence_gives_no_title(self):
         story = "Our users have asked for this since spring."
@@ -182,6 +185,49 @@ class AfterTheEnd(LeanWalk):
                 out = self.follow(out)
             self.assertIn("leanrepairdep is not installed", out)
 
+    def state(self, state):
+        """Merge or close the pull request by hand."""
+        with open(self.held(), encoding="utf-8") as handle:
+            pull = json.load(handle)
+        with open(self.held(), "w", encoding="utf-8") as handle:
+            json.dump({**pull, "state": state}, handle)
+
+    def finished(self):
+        out = self.with_ci()
+        self.checks("pass")
+        self.assertIn("The run is over", self.finish(self.step(next_line(out))))
+
+    def test_after_a_new_wish_the_title_names_the_new_behaviour(self):
+        self.with_ci()
+        self.checks("pass")
+        out = self.step(self.first("--wish"))
+        said = "Make slugify join the words with a hyphen. Thanks!\nUse an underscore, not a hyphen."
+        self.put(named(out, "points.md"), f"Request:\n{said}\nP1: slugify joins the words with an underscore, not "
+                 "a hyphen\nFiles: slug.py, tests/test_slug.py\nTouches: none\nAssumed: none\n")
+        out = self.step(next_line(out))
+        write(self.repo, "slug.py", CODE.replace("'-'", "'_'"))
+        write(self.repo, "tests/test_slug.py", TEST.replace("'a-b'", "'a_b'"))
+        self.put(named(out, "shown.md"), "P1: tests/test_slug.py::test_words\n")
+        out = self.step(next_line(out))
+        for _ in range(8):
+            if next_line(out).startswith("nothing"):
+                break
+            out = self.follow(out)
+        (edit,) = [line for line in self.typed if line.startswith("gh pr edit")]
+        self.assertIn("--title 'feat: Use an underscore, not a hyphen'", edit)
+
+    def test_a_finished_run_whose_pull_request_was_closed_takes_a_new_wish(self):
+        self.finished()
+        self.state("CLOSED")
+        out = self.step(self.first("--wish"))
+        self.assertNotIn("This run is over", out)
+        self.assertIsNotNone(named(out, "points.md"))
+
+    def test_a_finished_run_whose_pull_request_was_merged_takes_none(self):
+        self.finished()
+        self.state("MERGED")
+        self.assertIn("This run is over", self.step(self.first("--wish"), code=1))
+
     def test_a_repair_that_changes_nothing_ends_for_the_person(self):
         first = self.with_ci()
         out = self.step(next_line(first))
@@ -224,6 +270,10 @@ class Committing(LeanWalk):
             self.shell(line)
         out = self.step(next_line(out))
         self.assertIn("wip: rate", out)
+        self.assertEqual(commands(out), [], "the question by itself")
+        self.assertIn("git branch", out)
+        out = self.step(next_line(out))
+        self.assertEqual([line.split()[:2] for line in commands(out)], [["git", "push"]])
 
 
 def load_tests(loader, tests, pattern):
