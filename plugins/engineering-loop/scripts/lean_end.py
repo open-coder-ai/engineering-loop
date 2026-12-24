@@ -17,11 +17,6 @@ def listed(names, limit=NAMES):
     return ", ".join(held) + (f" and {len(names) - limit} more" if len(names) > limit else "")
 
 
-def listed_whole(rows):
-    """Return the first rows, each whole, and how many more there are."""
-    return "; ".join(rows[:NAMES]) + (f"; and {len(rows) - NAMES} more" if len(rows) > NAMES else "")
-
-
 def headline(facts):
     """Return the first line: the worst news first, then what is done."""
     points, old = facts.get("points") or [], facts.get("old_tests") or {}
@@ -128,7 +123,8 @@ def kind_lines(facts):
     if timed_out(facts) is not None:
         out.append(fill("slow_setting"))
     if reasons := [f"{safe(name, 100)}: {safe(why, 100)}" for name, why in (old.get("reasons") or {}).items()]:
-        out.append(fill("red_why", names=listed_whole(reasons)))
+        more = f"; and {len(reasons) - NAMES} more" if len(reasons) > NAMES else ""
+        out.append(fill("red_why", names="; ".join(reasons[:NAMES]) + more))
     if missing := facts.get("missing_package"):
         how = fill("install_with", line=safe(missing["install"], 100)) if missing.get("install") else ""
         out.append(fill("not_installed", name=safe(missing["name"], 80), how=how))
