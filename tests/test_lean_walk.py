@@ -25,9 +25,14 @@ COMMIT, OVER = "not committed yet", "The run is over."
 PULL = "https://github.com/acme/tool/pull/7"
 
 
+def without_commands(out):
+    """Return a step without the settings' command lines, which only the first call of a repository prints."""
+    return "".join(row for row in out.splitlines(True) if not row.startswith(("Commands the loop", "  - ", "DO: show the person these")))
+
+
 def with_prompts(out):
     """Return a step and the prompt files it names: the builder's order keeps its rows there."""
-    for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
+    for path in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):
         with open(path, encoding="utf-8") as handle:
             out += handle.read()
     return out
@@ -375,7 +380,7 @@ class Walks(Walking):
         self.assertNotIn("rm -rf", request)
         self.assertNotIn("delete all", request)
         os.remove(named(out, "request.md"))  # as a run broken off before the issue was written
-        self.assertEqual(self.step(self.first(name="issue-7")), out)
+        self.assertEqual(self.step(self.first(name="issue-7")), without_commands(out))
         self.assertTrue(os.path.isfile(named(out, "request.md")))
         self.put(named(out, "points.md"), "Request:\nP1: title Hyphens\nP2: slugify joins the words with a hyphen\n"
                                           "Files: slug.py\nTouches: none\nAssumed: none\n")
@@ -398,7 +403,6 @@ class Walks(Walking):
 
     def test_a_default_branch_that_moved_is_merged_and_the_tree_checked_again(self):
         out = self.to_end()
-        base = self.git("rev-parse", "HEAD").strip()
         with tempfile.TemporaryDirectory() as folder:
             other = os.path.join(folder, "other")
             self.git("worktree", "add", "-q", "--detach", other, "main")
@@ -411,7 +415,30 @@ class Walks(Walking):
         self.assertIn("merged in, never rebased", out)
         out = self.finish(out)
         self.assertIn(PULL, out)
-        self.assertEqual(self.record()["facts"]["base"], base)
+        facts = self.record()["facts"]
+        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "what main holds leaves the change")
+        self.assertNotIn("other.py", facts["files"]["changed"])
+
+    def test_from_a_fork_the_pull_request_into_the_project_is_judged_by_gh_and_by_a_connector(self):
+        self.git("config", "remote.upstream.url", "https://github.com/acme/tool.git")
+        out = self.follow(self.follow(self.to_end()))  # commit, push
+        (line,) = commands(out)
+        into = "--repo acme/tool --head me:loop/slug"
+        body = os.path.join(self.spec(), ".run", "pr-body.md")
+        with open(body, encoding="utf-8") as handle:
+            written = handle.read()
+        self.judge(f"{line} {into}")
+        self.refused(f"gh pr create {into} --title x --body mine", "lean: ")
+
+        def connector(text):
+            call = {"owner": "acme", "repo": "tool", "head": "me:loop/slug", "base": "main", "title": "slug"}
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__github__create_pull_request",
+                       "tool_input": {**call, "body": text}}
+            return self.hook("loop_gate.py", payload, "hook")
+
+        self.assertEqual(connector(written), "")
+        self.assertIn("end block", connector("mine"))
+        self.assertIn(OVER, self.finish(out))
 
     def test_status_changes_nothing(self):
         self.to_build()

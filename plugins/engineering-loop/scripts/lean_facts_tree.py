@@ -2,18 +2,19 @@
 import json
 import os
 import re
-import shutil
 import tempfile
 
 import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
+import lean_points
 from check_sizing import is_test
-from gate_base import git, names
-from loop_md import is_build_output, read_text, stop, tracked_at, untracked
+from gate_base import git, names, secret_paths
+from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
+CHANGED_AT_OPEN = "changed-at-open"  # in the run folder: {name: HEAD's object} of the tracked files changed by then
 RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspace)\..*|\.mocharc.*|karma\.conf\..*)$")
 SIDE_FOLDERS = {"__snapshots__", "testdata", "__fixtures__", "fixtures"}
 SECTIONS = {"pyproject.toml": re.compile(r"^\[\[?\s*tool\.pytest\b"), "setup.cfg": re.compile(r"^\[tool:pytest\]"),
@@ -31,28 +32,101 @@ def written(repo, env, *args):
     return done.stdout
 
 
-def left_alone(repo, run):
-    """Return the untracked files that are not the run's: build output and what was there when it opened."""
+def note_untracked(run, repo):
+    """Keep, once, the names of all untracked files there when the run opens; the run folder is never committed."""
+    held = os.path.join(run, AT_OPEN)
+    if not os.path.exists(held):
+        os.makedirs(run, exist_ok=True)
+        write_atomic(held, "\0".join(untracked(repo)))
+
+
+def there_at_open(run):
+    """Return the names note_untracked kept; none when nothing was kept."""
     held = os.path.join(run, AT_OPEN) if run else ""
-    before = set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
+    return set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
+
+
+def shown_files(text):
+    """Return the files shown.md names: its `Also:` lines, and the files of the tests under its points."""
+    found = set()
+    for line in (line.strip() for line in text.lstrip("\ufeff").splitlines()):
+        if line.lower().startswith("also:"):
+            found.update(lean_points.listed(line[5:]))
+        elif re.match(r"P\d+:", line) and not re.match(r"P\d+:\s*(not done|no test)", line):
+            for part in line.split(":", 1)[1].split(";"):
+                part = re.sub(r"^\s*(changes|removes):", "", part)
+                found.update(name.split("::")[0] for name in lean_points.split_tests(part) if "::" in name)
+    return {name.replace("\\", "/").removeprefix("./") for name in found} - {""}
+
+
+def somebody_named(run):
+    """Return (the files the points name, those the builder names in shown.md: `Also:` lines and test files)."""
+    points, shown = os.path.join(run, "points.md"), os.path.join(run, "shown.md")
+    said = lean_points.named_files(read_text(points)) if run and os.path.isfile(points) else set()
+    built = shown_files(read_text(shown)) if run and os.path.isfile(shown) else set()
+    return said, built
+
+
+def changed_before(repo, run):
+    """Return the tracked files that were changed and not committed at the open and whose HEAD is still that one."""
+    path = os.path.join(run, CHANGED_AT_OPEN) if run else ""
+    held = json.loads(read_text(path)) if path and os.path.isfile(path) else {}
+    return {name for name, blob in held.items() if head_blob(repo, name) == blob}
+
+
+def head_blob(repo, name):
+    """Return the object HEAD holds for a path, '' when it holds none."""
+    out = git(repo, "ls-tree", "-z", "HEAD", "--", f":(top,literal){name}")
+    return out.split("\t")[0] if out else ""
+
+
+def differing(repo):
+    """Return the files that differ from HEAD (work tree or index) and the untracked ones, build output left out."""
+    found = set(names(git(repo, "diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")))
     tracked = tracked_at(repo)
-    return {name for name in untracked(repo, build_output=True)
-            if name in before or is_build_output(name, tracked=tracked)}
+    return found | {name for name in untracked(repo, build_output=True) if not is_build_output(name, tracked=tracked)}
+
+
+def taken(repo, run):
+    """Return (the files that are the change's, those left as they are): the change is what somebody named. What was
+    there before the run is the person's unless the points name it; an untracked secret-named file never counts."""
+    said, built = somebody_named(run)
+    opened = there_at_open(run)
+    theirs = opened | changed_before(repo, run)
+    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(opened)]))  # staged since or not
+    found = differing(repo) - secret
+    mine = {name for name in found if name in said or name in built and name not in theirs}
+    return mine, sorted(found - mine)
+
+
+def left_out(repo, run):
+    """Return the secret-named files left out of the change that were not there at open, to be said."""
+    before = there_at_open(run)
+    return sorted(name for name in secret_paths(untracked(repo)) if name not in before)
 
 
 def tree_id(repo, run=""):
-    """Return the tree id of the working tree: tracked files as they are, and the run's new files."""
+    """Return the tree id of the change: HEAD, with the files that are the change's as they are on disk. The
+    person's index is not read, so what they had staged is no part of it."""
     with tempfile.TemporaryDirectory(prefix="lean-index-") as folder:
         env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-        real = loop_paths.git_dirs(repo, contained=False)[0]  # the person's checkout may be a linked worktree
-        if os.path.isfile(os.path.join(real, "index")):
-            shutil.copy2(os.path.join(real, "index"), env["GIT_INDEX_FILE"])
-        written(repo, env, "add", "-u", "--", ":/")
-        skip = left_alone(repo, run)
-        new = [name for name in untracked(repo, build_output=True) if name not in skip]
-        for start in range(0, len(new), 100):
-            written(repo, env, "add", "--", *(f":(top,literal){name}" for name in new[start:start + 100]))
+        written(repo, env, "read-tree", "HEAD")
+        mine = sorted(name for name in taken(repo, run)[0]
+                      if os.path.lexists(os.path.join(repo, name)) or head_blob(repo, name))
+        for start in range(0, len(mine), 100):
+            written(repo, env, "add", "-A", "--", *(f":(top,literal){name}" for name in mine[start:start + 100]))
         return written(repo, env, "write-tree").strip()
+
+
+def present_base(repo, recorded, default):
+    """Return the run's base now: where HEAD left origin's default branch when the recorded base lies before that,
+    else the recorded one. So only what origin's default branch already holds ever leaves the run's change."""
+    ref = f"refs/remotes/origin/{default}"
+    if not git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
+        return recorded
+    merged = (git(repo, "merge-base", "HEAD", ref, check=False) or "").strip()
+    before = merged and (git(repo, "merge-base", recorded, merged, check=False) or "").strip() == recorded
+    return merged if before else recorded
 
 
 def commit_of(repo, tree, base):
@@ -69,17 +143,20 @@ def changes(repo, base, commit):
     return {path: kind[0] for kind, path in zip(out[::2], out[1::2])}
 
 
-def copy(repo, commit, folder):
+def copy(repo, commit, folder, also=""):
     """Return a fresh clone of the commit under a new folder, cut off from the repository, dependencies linked."""
     place = tempfile.mkdtemp(prefix="copy-", dir=folder)
     try:
         tree = suite_clone.checkout(repo, place, commit)
         links = verify_checkout.refuse_outside_the_commit(tree, commit)
         verify_checkout.refuse_escaping_links(tree, links)
+        if also and suite_clone.git(tree, "cat-file", "-e", f"{also}^{{commit}}")[0] != 0:
+            suite_clone.git(tree, "fetch", "--quiet", "--update-shallow", repo, also)  # a shallow source: not copied
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
         stop(f"cannot make a clean copy: {error}")
     origin.link_dependencies(repo, tree)
+    origin.link_settings(repo, tree)
     origin.redirect(repo, tree)
     return tree
 

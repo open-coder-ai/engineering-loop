@@ -90,6 +90,9 @@ def checkout(repo, folder, commit, steps=None):
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
         raise Failed(f"cannot make a fresh checkout: {output}")
+    if steps is None and git(tree, "cat-file", "-e", f"{commit}^{{commit}}")[0] != 0:
+        # a clone of a shallow repository holds only what its branches reach: take the commit from the same folder
+        git(tree, "fetch", "--quiet", "--update-shallow", repo, commit)
     for command in steps or (("checkout", "--quiet", "--detach", commit),):
         code, output = git(tree, *command)
         if code != 0:

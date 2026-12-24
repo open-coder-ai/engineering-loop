@@ -20,7 +20,7 @@ class Copies:
     def tree(self, name, commit, edit=None):
         """Return the copy of that name, made of the commit and then edited."""
         if name not in self.made:
-            self.made[name] = trees.copy(self.ctx.repo, commit, self.folder)
+            self.made[name] = trees.copy(self.ctx.repo, commit, self.folder, self.commit)
             if edit:
                 edit(self.made[name])
         return self.made[name]

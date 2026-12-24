@@ -3,10 +3,10 @@ split of loop_gate.py)."""
 import json
 import time
 
+import gate_mcp_lean
 import gate_agents
 import gate_bootstrap
 import gate_confread
-import gate_ghwrites
 import gate_has_project
 import gate_last_net
 import gate_lines
@@ -179,7 +179,7 @@ def hook_event_judged(payload=None):
                     reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                         if tool in FILE_TOOLS else judged(command, repo)
                     if str(tool).startswith("mcp__") and known(repo):
-                        reason = gate_ghwrites.mcp_refusal(tool, payload.get("tool_input") or {})
+                        reason = gate_mcp_lean.refusals(tool, payload.get("tool_input") or {}, repo)
                     if patched:  # a patch given to a shell writes the files it names: judged as a file tool's write
                         reason = "\n".join(dict.fromkeys([reason, *(file_judged("apply_patch", item, repo)
                                                                       for item in patched)])).strip()

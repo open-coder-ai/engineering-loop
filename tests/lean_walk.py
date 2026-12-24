@@ -22,6 +22,7 @@ except ImportError:
 
 SESSION = "s-lead"
 MOST = 220  # tokens a printed step may have, the person's own words left out
+ASKING = 300  # the points step alone: the program reads the file it asks for strictly
 SETTINGS = """# engineering-loop.md
 
 - Production repo: {key}
@@ -94,7 +95,7 @@ def named(out, name):
     found = re.search(rf"([^\s\"']+/\.run/{re.escape(name)})", out)
     if found:
         return found.group(1)
-    for prompt in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):  # the builder's order names its file
+    for prompt in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):  # the builder's order names its file
         with open(prompt, encoding="utf-8") as handle:
             path = named(handle.read(), name)
         if path:
@@ -186,8 +187,8 @@ class LeanWalk(RepoCase):
         out = self.shell(line, code, folder)
         next_line(out)
         if "The run is over." not in out:  # the last words are the message to the person, however long
-            own = "\n".join(row for row in out.splitlines() if not row.startswith('  "'))
-            self.assertLessEqual(count(own), MOST, out)
+            own = "\n".join(row for row in out.splitlines() if not row.startswith(('  "', "  - ")))
+            self.assertLessEqual(count(own), ASKING if "in exactly this form" in out else MOST, out)
         return out
 
     def follow(self, out, folder=None):

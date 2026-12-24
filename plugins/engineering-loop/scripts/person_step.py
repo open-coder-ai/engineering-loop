@@ -1,7 +1,7 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Twenty commands are a person's: `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`,
-`loop_features.py ship`,
+Twenty-one commands are a person's: `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`,
+`lean_commands.py accept-commands`, `loop_features.py ship`,
 `project_step.py` `reopen` and `resume --lift-stop`, `loop_gate.py accept-config`, `project_run.py` `accept`,
 `amend`, `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval`, `close_review.py accept-finding`,
 `preflight_accept.py` `accept-check` and `accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`,
@@ -46,6 +46,7 @@ STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend",
          "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check", "accept-settings"),
          "dry_run.py": ("clean",), "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",),
          "specs_remote.py": ("add",), "quick_record.py": ("full",), "lean_record.py": ("accept-row",)}
+STEPS["lean_commands.py"] = ("accept-commands",)
 FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",)}  # + a word
 FLAGGED_FOR = {("project_step.py", "resume"): ("--lift-stop",)}  # one script's own flags, where they differ
 GRANT_NAME = "person-step-grant.json"

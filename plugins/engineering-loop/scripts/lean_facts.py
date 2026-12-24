@@ -8,6 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
+import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
@@ -15,6 +16,7 @@ import lean_facts_points as points
 import lean_facts_scan as scan
 import lean_facts_shims
 import lean_facts_tree as trees
+import lean_kinds as kinds
 import lean_tests
 import loop_paths
 from gate_base import git
@@ -25,16 +27,6 @@ from onboard_rules import settings_commands
 TESTS = ("Unit tests", "Integration tests", "End-to-end tests")
 LINT = ("Lint / format / type check",)
 RED_BEFORE = "it was red before the change too"
-
-
-def added_lines(repo, base, commit, changed):
-    """Return the words of the lines the change adds outside its tests."""
-    paths = [path for path in changed if not trees.is_side(path)]
-    if not paths:
-        return set()
-    out = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", base, commit, "--",
-              *(f":(top,literal){path}" for path in paths[:500]))
-    return set(re.findall(r"[A-Za-z_]\w*", "\n".join(line[1:] for line in out.splitlines() if line.startswith("+"))))
 
 
 def old_tests(copies, base, changed, now_tree, endless):
@@ -50,6 +42,7 @@ def old_tests(copies, base, changed, now_tree, endless):
                                          (other, "the old tests on the change")])
     state, why, broken, red_before = old.compare(before, after, texts)
     ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
+    slow_before = any(run["end"] == "time" for run in before.runs)
     if ended and red_before:  # two runs at once can clash (a port, a database): a red side is run again alone
         before = copies.suite(copies.tree("base-again", base), "the old tests without the change, alone")
     if ended and (broken or state == "not-run"):
@@ -59,7 +52,11 @@ def old_tests(copies, base, changed, now_tree, endless):
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
-             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after)}
+             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
+             "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
+             "reasons": kinds.red_reasons(before, old.label), "package": None}
+    if broken or state != "pass":
+        facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
     return facts, broken
 
 
@@ -84,6 +81,11 @@ def take(ctx, said=None):
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
+    base = trees.present_base(ctx.repo, ctx.base, getattr(ctx, "default", "main"))
+    if git(ctx.repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}", check=False) is None:
+        stop(f"the commit this run started from ({base[:12]}) is not in this clone: run "
+             "`git fetch --unshallow origin`, then the same command again")
+    ctx = SimpleNamespace(**{**vars(ctx), "base": base})
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
@@ -92,6 +94,7 @@ def take(ctx, said=None):
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
              "files": {"changed": sorted(changed), "unsaid": scan.unsaid(sorted(changed), expected)},
              "secrets": secrets, "packages": packages, "guard": guard,
+             "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
     folder = tempfile.mkdtemp(prefix="lean-facts-")
     try:
@@ -141,9 +144,11 @@ def evidence_for(copies, ctx, changed, names, texts):
     green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)
     found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
-                            added_lines(ctx.repo, ctx.base, copies.commit, changed),
+                            scan.added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)
     found.stopped = stopped
+    found.changed, found.side = {path for path, kind in changed.items() if kind != "D"}, trees.is_side
+    found.only = kinds.only_tests(set(changed), trees.is_side, texts[1], texts[0])
     return found, "" if narrowed else now.silent()
 
 
@@ -168,8 +173,20 @@ def tested(copies, ctx, changed, listed):
         found, broken = old_tests(copies, ctx.base, changed, now_tree, endless)
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
-                         "settings": [], "files": []}, []
+                         "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
+    missing = found.pop("package", None)
+    brought = {"count": 0, "red": [], "errors": []}
+    if copies.commands:
+        brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
+                            {"broken": kept, "red_before": found["red_before"]}, getattr(evidence, "stopped", {}))
+        new.unsaid_points(rows, brought)
+        if not missing and brought["red"]:  # a package only the new code needs shows in the new tests alone
+            before, now = (old.Suite(new.runs_on(copies, tree)[0])
+                           for tree in (copies.tree("base", ctx.base), now_tree()))
+            missing = kinds.missing_package(before, now, reader(now_tree()), now_tree())
+    for row in [*brought["red"], *brought["errors"]]:
+        row.update({name: clean_text(value)[:300] for name, value in row.items()})
     found["broken"] = [clean_text(name)[:300] for name in kept]
     found["red_before"] = [clean_text(name)[:300] for name in found["red_before"]]
     for row in rows:
@@ -177,7 +194,8 @@ def tested(copies, ctx, changed, listed):
     found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
-    return {"old_tests": found, "points": rows, "lint": lint(copies, ctx)}
+    found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
+    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
 
 
 def reader(tree):
@@ -193,10 +211,14 @@ def blocking(facts, tries_left=True):
     found = [f"an old test is broken: {name}" for name in facts["old_tests"]["broken"]]
     found += [f"a secret: {line}" for line in facts["secrets"]]
     found += [f"the guard: {line.removeprefix('error: ')}" for line in facts["guard"] if line.startswith("error: ")]
+    brought = facts.get("new_tests") or {"red": [], "errors": []}
+    found += [f"a new test is red: {row['test']}: {row['why']}" for row in brought["red"]]
+    found += [f"`{row['command']}` ends with an error on the change: {row['why']}" for row in brought["errors"]]
     if not tries_left:
         return found
     found += [f"{point['id']} is not done: {point['why']}" for point in facts["points"] if point["state"] == "not-done"]
-    found += [f"the tests did not end: `{row['line']}`" for row in facts["commands"] if row["end"] == "time"]
+    found += [f"{kinds.SLOW}: `{row['line']}` (settings line `Command time limit`)"
+              for row in facts["commands"] if row["end"] == "time"]
     if facts["lint"]["state"] == "fail" and facts["lint"]["why"] != RED_BEFORE:
         found.append(f"lint or type check is red: {facts['lint']['why']}")
     return found

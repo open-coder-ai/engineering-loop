@@ -1,8 +1,13 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
+import os
 import re
 
+import lean_points
 import lean_record
-from gate_base import CannotCheck, git
+from gate_base import (
+    BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, EXPANSION, CannotCheck, git, names, secret_paths, secret_refusal,
+)
+from gate_gitrepo_commits import PLAIN_LONG, PLAIN_SHORT
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import changed_files as between
 from guard_checks.gitchange import stripped
@@ -11,6 +16,8 @@ from quick_build import ADDING, blob, on_disk  # moves here when the small path 
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
              "unscanned": "fail"}
+UNREAD = ("lean: this change touches security and no reader has read this tree; a person may accept that "
+          "(lean_record.py accept-row, row not-read)")
 NO_FACTS = "lean: there are no facts for this run yet; run `lean_step.py next`, which takes them"
 
 
@@ -44,7 +51,8 @@ def points_findings(folder):
     if "points_sha256" not in record:
         return ["lean: no builder is chosen yet (the points come first); run `lean_step.py next`"]
     if not record["points_sha256"] or record["points_sha256"] != lean_record.points_digest(folder):
-        return ["lean: points.md changed after the builder was chosen; put it back as it was"]
+        return ["lean: points.md changed after the builder was chosen; put it back as it was (a new wish of the "
+                "person: `lean_step.py next <name> --wish`)"]
     return []
 
 
@@ -66,10 +74,20 @@ def changed_row(name, old, new):
     return ChangedFile(name, text[0], text[1], kind, extra=((stripped(old), stripped(new)),) if wide else ())
 
 
-def pending_leaks(repo, files, staged):
-    """Return the leaks of what this commit takes: tracked and staged changes, and what its git add stages; a person's
-    other untracked files are not read."""
-    own = set(ADDING)
+def named(folder):
+    """Return the files the points name as the run's own, but none named as a secret: that one is never the run's."""
+    try:
+        with open(lean_record.points_path(folder), encoding="utf-8", errors="replace") as handle:
+            found = lean_points.named_files(handle.read())
+    except FileNotFoundError:
+        return set()
+    return found - set(secret_paths(sorted(found)))
+
+
+def pending_leaks(repo, folder, files, staged):
+    """Return the leaks of what this commit takes: tracked and staged changes, what its git add stages, and the files
+    the points name; a person's other untracked files are not read."""
+    own = set(ADDING) | named(folder)
     for cached in ((), ("--cached",)):
         out = git(repo, "diff", *cached, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")
         own.update(name for name in out.split("\0") if name)
@@ -79,13 +97,84 @@ def pending_leaks(repo, files, staged):
                               blob(repo, f":{name}") if staged else on_disk(repo, name)) for name in names])
 
 
-def rule_lean_commit(repo, folder, files, merge, staged):
-    """Refuse a commit while a step before build is open, with other points, or with a secret."""
+LIMITS = {"commit": "no commit", "push": "no push", "pr": "no pull request", "merge": "no pull request"}
+
+
+def rule_lean_limit(folder, event, agent):
+    """Refuse an agent's commit, push or pull request that the person's request forbade for this run."""
+    points = asked(lambda: lean_record.get(folder, "points"))
+    limits = (points.get("limits") if isinstance(points, dict) else None) or []
+    return [f"lean: the request says {LIMITS[event]}, so this run does not do that; a new wish changes it"] \
+        if agent and LIMITS.get(event) in limits else []
+
+
+def only_paths(args):
+    """Return the paths of a git commit that takes exactly those, else None (the index, -a, -i, --amend, unread)."""
+    paths, index = [], 0
+    while index < len(args):
+        token, index = args[index], index + 1
+        if token == "--":
+            paths += args[index:]
+            break
+        if token.startswith("--"):
+            flag, equals, _ = token.partition("=")
+            if flag not in PLAIN_LONG:
+                return None
+            index += 1 if not equals and flag in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            at = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            if any(letter not in PLAIN_SHORT for letter in letters[:at]) or at is not None and letters[at] not in "mF":
+                return None
+            index += 1 if at is not None and at == len(letters) - 1 else 0
+        else:
+            paths.append(token)
+    return paths if paths and not any(EXPANSION.search(path) or BRACES.search(path) for path in paths) else None
+
+
+def taken_by(repo, only):
+    """Return the files a commit of named paths takes, or None when the commit takes more than named paths."""
+    if only is None:
+        return None
+    tracked = git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", *only, check=False)
+    fresh = git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", *only, check=False)
+    return None if tracked is None or fresh is None else sorted(set(names(tracked) + names(fresh)))
+
+
+def rule_taken_names(repo, taken):
+    """Refuse a secret-named file among those a commit of named paths adds; others staged are not its own."""
+    added = set(names(git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")))
+    for cached in ((), ("--cached",)):
+        added.update(names(git(repo, "diff", *cached, "--name-only", "--diff-filter=AR", "-M", "-z", "HEAD")))
+    return secret_refusal(secret_paths(sorted(added & set(taken))), "would be added by this commit")
+
+
+def persons_files(repo, folder, taken, staged):
+    """Refuse a commit that would take a file that was the person's before the run."""
+    import lean_kept  # here: it reads the facts' parts, which only a lean run needs
+
+    theirs = lean_kept.theirs(folder, os.path.join(folder, ".run"))
+    if taken is None:
+        taken = set() if staged else set(ADDING)
+        for cached in (("--cached",),) if staged else (("--cached",), ()):
+            taken.update(names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", "HEAD")))
+    hit = sorted(theirs & set(taken))
+    return [f"lean: {', '.join(clean_text(name) for name in hit[:5])} was the person's before the run and this commit "
+            "would take it; commit with the line `next` printed (git add -- FILES && git commit ... -- FILES)"] \
+        if hit else []
+
+
+def rule_lean_commit(repo, folder, files, merge, staged, taken=None, agent=False):
+    """Refuse a commit while a step before build is open, with other points, with a secret, or with the person's own
+    files; taken are the files a commit of named paths takes."""
     def check():
         found = points_findings(folder)
         if lean_record.get(folder, "step") not in lean_record.BUILDING:
             found = found or ["lean: nothing is committed before the build step; run `lean_step.py next`"]
-        return found + ([] if merge else pending_leaks(repo, files, staged))
+        if not merge:
+            found += pending_leaks(repo, folder, files, staged and taken is None)
+            found += persons_files(repo, folder, taken, staged) if agent else []
+        return found
     return asked(check)
 
 
@@ -138,20 +227,22 @@ def security_signal(folder, facts):
 
 
 def rule_lean_pr(repo, folder, head):
-    """Refuse a pull request while a reader's blocking row is open, the code changed after its one look, or, with a
-    security signal, no reader has finished."""
+    """Refuse a pull request while a reader's blocking row is open or the code changed after its one look; with a
+    security signal, unless a reader has read this very tree or a person accepted that none has."""
     def check():
         facts = lean_record.get(folder, "facts")
         if not facts:
             return []  # the push rule's finding
         reader, tree = lean_record.get(folder, "reader") or {}, tree_of(repo, head)
-        signal = security_signal(folder, facts)
-        if signal and reader.get("state") not in ("read", "not-read"):
+        state, signal = reader.get("state"), security_signal(folder, facts)
+        if signal and state not in ("read", "not-read"):
             return ["lean: this change touches security and no reader has finished; run `lean_step.py next`"]
-        if reader.get("state") == "read" and reader["tree"] != tree and reader["looks"] < 2:
+        stale = state == "read" and reader["tree"] != tree
+        if stale and reader["looks"] < 2:
             return ["lean: the code changed after the reader looked; it looks once more (`lean_step.py next`)"]
-        return [f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
+        rows = lean_record.open_rows(folder, tree, unread=signal and (state == "not-read" or stale))
+        return [UNREAD if ident == "not-read" else
+                f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
                 f"{clean_text(str(row.get('line')))}, {clean_text(str(row.get('says')))[:120]}; repair it, or a "
-                "person accepts it (lean_record.py accept-row)"
-                for ident, row in lean_record.open_rows(folder, tree, unread=signal)]
+                "person accepts it (lean_record.py accept-row)" for ident, row in rows]
     return asked(check) if folder else []

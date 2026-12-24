@@ -12,7 +12,7 @@ from unittest import mock
 
 import helpers
 import quick_walk as walk
-from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
+from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, sparse_file, write
 
 sys.path.insert(0, SCRIPTS)
 import select_checks
@@ -668,10 +668,7 @@ class SelectChecks(RepoCase):
         self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
-        def make(path):
-            with open(path, "wb") as handle:
-                handle.truncate(1 << 30)
-        self.cannot_check(make)
+        self.cannot_check(lambda path: sparse_file(path, 1 << 30))
 
     @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
     def test_a_manifest_that_links_to_dev_zero_cannot_be_checked(self):

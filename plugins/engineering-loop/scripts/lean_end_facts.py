@@ -8,12 +8,26 @@ RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint th
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
                      r"(?:/[^\s/\\:'\"`|()\]]+)+|(?:\b[A-Za-z]:|\\\\[\w.-]+)(?:[\\/][^\s/\\:'\"`|()\]]+)+)")
+SIGN_IN = re.compile(r"\b((?:https?|ssh|git)://)[^/@\s]+@")  # the user and token of a hosted address
+# an address on a person's machine: user@host:/path, user@host:~/path, user@host:name.git, ssh to a home folder
+ON_MACHINE = re.compile(r"(?<![\w.-])[\w.-]+@[\w.-]+:(?:[/~][^\s'\"`|()]*|[^\s'\"`|()/:]+\.git\b)"
+                        r"|\bssh://[^\s'\"`|()]*?/(?:home|Users|~)[^\s'\"`|()]*")
 MENTION = re.compile(r"(?<![\w`])@[A-Za-z][\w/-]*")
 
 
+def last_name(path):
+    """Return the last name of a path."""
+    return re.split(r"[\\/]", path)[-1]
+
+
 def scrub(text):
-    """Return the text with each path of this computer cut to its last name."""
-    return MACHINE.sub(lambda found: re.split(r"[\\/]", found.group(0))[-1], str(text))
+    """Return the text with no path of this computer, no machine's address and nothing that signs in to a host."""
+    text = SIGN_IN.sub(r"\1", ON_MACHINE.sub("[remote]", str(text)))
+    home = os.path.expanduser("~")
+    if len(home) > 3:  # a home folder kept somewhere MACHINE does not know
+        below = rf"(?<![\w.:/-]){re.escape(home)}(?![\w.-])(?:[/\\][^\s/\\:'\"`|()\]]+)*"
+        text = re.sub(below, lambda found: "~" if found.group(0) == home else last_name(found.group(0)), text)
+    return MACHINE.sub(lambda found: last_name(found.group(0)), text)
 
 
 def cut(text, limit):
@@ -79,11 +93,34 @@ def lint_red(facts):
     return lint.get("state") == "fail" and lint.get("why") != RED_BEFORE
 
 
+def new_red(facts):
+    """Return what the change brings that is red: each new or changed test, and each command that ends red."""
+    found = facts.get("new_tests") or {}
+    return [row["test"] for row in found.get("red") or []] + [f"`{row['command']}`"
+                                                              for row in found.get("errors") or []]
+
+
 def no_pull_request(facts):
-    """Say whether the facts forbid publishing: a secret, a broken old test or a refusal of the project's rules."""
-    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or guard_errors(facts))
+    """Say whether the facts forbid publishing: a secret, a broken old test, a red new one or a rule's refusal."""
+    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or new_red(facts)
+                or guard_errors(facts))
 
 
 def changed_tests(facts):
     """Return the old tests the request asked to change, each {"test", "how", "point"}."""
     return (facts.get("old_tests") or {}).get("changed") or []
+
+
+def kind_lines(facts, most):
+    """Return the lines of ordinary cases: a lint that passed, the time limit, why old tests are red, a package."""
+    old, lint = facts.get("old_tests") or {}, facts.get("lint") or {}
+    out = [fill("lint_pass")] if lint.get("state") == "pass" else []
+    if timed_out(facts) is not None:
+        out.append(fill("slow_setting"))
+    if reasons := [f"{safe(name, 100)}: {safe(why, 100)}" for name, why in (old.get("reasons") or {}).items()]:
+        more = f"; and {len(reasons) - most} more" if len(reasons) > most else ""
+        out.append(fill("red_why", names="; ".join(reasons[:most]) + more))
+    if missing := facts.get("missing_package"):
+        how = fill("install_with", line=safe(missing["install"], 100)) if missing.get("install") else ""
+        out.append(fill("not_installed", name=safe(missing["name"], 80), how=how))
+    return out

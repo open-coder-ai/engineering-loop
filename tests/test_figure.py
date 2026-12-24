@@ -22,15 +22,22 @@ def load(*parts):
         return json.load(handle)
 
 
+# the light loop's agents: these figures draw the full path, as they leave out the lean scripts below
+LEAN_AGENTS = {"skills/run/agents/coder-agent.md", "skills/run/agents/reader-agent.md"}
+
+
 LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
-    "gate_judge_lean.py", "gate_rules_lean.py", "lean_builder.py", "lean_check.py", "lean_end.py",
-    "lean_end_claims.py", "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py",
-    "lean_end_who.py", "lean_facts.py", "lean_facts_named.py", "lean_facts_old.py", "lean_facts_origin.py",
-    "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
-    "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_next.py", "lean_open.py",
-    "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py", "lean_record.py",
-    "lean_ship.py", "lean_show.py", "lean_step.py", "lean_tests.py",
+    "gate_judge_lean.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_beside.py",
+    "lean_builder.py", "lean_check.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
+    "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py", "lean_end_title.py",
+    "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py",
+    "lean_facts_old.py", "lean_facts_origin.py", "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py",
+    "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py",
+    "lean_kept.py", "lean_kinds.py", "lean_limits.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_place.py", "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py",
+    "lean_record.py", "lean_runs.py", "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py",
+    "lean_step.py", "lean_tests.py", "lean_wish.py",
     # RULES-FINDER: the written rules of a repository, read by project_rules.py for project_rules_hook.py; not drawn
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
@@ -280,7 +287,7 @@ class Figure(unittest.TestCase):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
         drawn |= {agent["file"] for card in figures()[1] for agent in card.get("agents", [])}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
-        self.assertEqual(drawn, listed)
+        self.assertEqual(drawn, listed - LEAN_AGENTS)
 
     def test_each_agent_is_labelled_with_its_own_name(self):
         agents = [agent for stage in self.stages for group in stage["groups"] for agent in group["agents"]]

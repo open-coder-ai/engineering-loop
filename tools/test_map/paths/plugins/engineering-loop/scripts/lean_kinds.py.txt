@@ -1,0 +1,3 @@
+test_figure
+test_lean_kinds
+test_skill_commands

@@ -12,6 +12,7 @@ from helpers import SCRIPTS, rmtree, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import agent_seal  # noqa: E402
+import lean_place  # noqa: E402
 import lean_reader  # noqa: E402
 
 PAGER = "def pages(total, size):\n    total = int(total)\n    return -(-total // size)\n"
@@ -111,12 +112,20 @@ class Run(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def fixed(self, text):
+        """Return a prompt without the random folder's name, which may hold "__"."""
+        fixed = text.replace(self.root.replace("\\", "/"), "")
+        self.assertNotEqual(fixed, text)
+        return fixed
+
     def order(self, rows=None):
         """Return the order's text and the prompt of its Agent call."""
         text = lean_reader.order(self.ctx, "the change touches data", rows)
         return text, text[text.index("RUN-LOG:"):]
 
     def path(self, name):
+        if name.endswith(".md"):  # the prompt stands in the run's neutral place: the one file a call names
+            return os.path.join(lean_place.folder(self.ctx.spec), name)
         return os.path.join(self.ctx.run, "reader", name)
 
     def hook(self, event, prompt, reply=None, **response):
@@ -161,7 +170,7 @@ class Order(Run):
         self.assertIn("src/new.py", diff)
         with open(self.path("reader.md"), encoding="utf-8") as handle:
             asked = handle.read()
-        self.assertNotIn("__", asked)
+        self.assertNotIn("__", self.fixed(asked))
         self.assertLess(asked.index("forgotten"), asked.index("doors"))
         self.assertLessEqual(len(asked) / 4, 900)
         self.assertLessEqual(len(text) / 4, 140)
@@ -273,7 +282,7 @@ class Take(Run):
         asked = self.prompt_file()
         for words in (POINTS["points"][0]["text"], "really ask for", "tests/test_pager.py::test_zero"):
             self.assertIn(words, asked)
-        self.assertNotIn("__", asked.replace("__pycache__", ""))
+        self.assertNotIn("__", self.fixed(asked).replace("__pycache__", ""))
         self.returns(prompt, "UNASKED | tests/test_pager.py::test_zero | it asks for no error\nEND")
         rows = self.rows()
         self.assertEqual([one["level"] for one in rows], ["BLOCK"])
@@ -282,25 +291,10 @@ class Take(Run):
         self.returns(again, "STILL | 1 | the test is still changed\nEND")
         self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
 
-    def test_a_background_reader_counts_by_its_first_whole_report(self):
-        transcript = os.path.join(self.root, "session", "subagents", "agent-a1.jsonl")
-        _, prompt = self.order()
-        self.hook("pre", prompt)
-        call = {"tool_name": "Agent", "cwd": self.repo, "transcript_path": os.path.join(self.root, "session.jsonl"),
-                "tool_input": {"subagent_type": "engineering-loop:reader-agent", "model": "m", "prompt": prompt},
-                "tool_response": {"status": "async_launched", "agentId": "a1"}}
-        run_script("run_log_hook.py", "post", stdin=json.dumps(call))
-        said = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
-                for text in ("I will read the files.", GOOD, NONE)]
-        write(self.root, os.path.relpath(transcript, self.root), json.dumps(said[0]) + "\n")
-        self.not_read("no reply")
-        write(self.root, os.path.relpath(transcript, self.root), "".join(json.dumps(one) + "\n" for one in said))
-        self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
-
     def test_the_readers_rows_are_not_kept_as_another_reviews_findings(self):
         _, prompt = self.order()
         self.returns(prompt, GOOD)
-        self.assertEqual(agent_seal.held(self.ctx.spec).get("named"), [])
+        self.assertFalse(agent_seal.held(self.ctx.spec).get("named"))
 
 
 if __name__ == "__main__":

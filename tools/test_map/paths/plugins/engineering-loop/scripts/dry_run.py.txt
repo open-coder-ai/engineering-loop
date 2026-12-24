@@ -26,6 +26,7 @@ test_gate_records_env
 test_git_routing
 test_headless_rules
 test_lazy_fetch_direct
+test_lean_gate_kept
 test_loop_gate
 test_model_choice
 test_names_convention

@@ -1,5 +1,7 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
 import re
+import lean_limits
+from loop_md import read_text, write_atomic
 
 TOUCHES = ("public", "data", "security", "package")
 MARKER = "[hidden text removed]"  # what scrub_content.py leaves where it took hidden text out of an issue
@@ -19,6 +21,16 @@ ABBREVIATION = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.", re.IGNORECASE)
 ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|[a-z]\))\s+(?:\[[ xX]\]\s+)?")
 SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|\s*,?\s+\band[, ]+also\b\s*", re.IGNORECASE)
 POINT = re.compile(r"^P(\d+):\s*(.*?)\s*$")
+BACKGROUND = re.compile(r"^Background:\s*(.*?)\s*$")  # a sentence of the request that asks for nothing
+WISHFUL = re.compile(r"(?i)\b(?:must|should|shall|add|make|please|fix|remove|change|need(?:s)? to|has to|have to"
+                     r"|don't|do not|never|always|ensure|want|would like)\b")
+
+
+def named_files(text):
+    """Return the files the points name as the run's own, from every `Files:` line; the guard reads them so too."""
+    said = re.findall(r"(?mi)^Files:(.*)$", text)
+    found = (name.strip(" `[]").replace("\\", "/") for line in said for name in line.split(","))
+    return {name[2:] if name.startswith("./") else name for name in found} - {""}
 
 
 class Wrong(Exception):
@@ -82,7 +94,7 @@ def demands(request):
             part = part.strip()
             asks = content(part)
             intro = part.endswith(":") and len(asks) <= 3 and index == len(parts) - 1
-            if asks - FILLED and not intro:
+            if asks - FILLED and not intro and not lean_limits.only_a_limit(part):
                 found.append(part)
     return found
 
@@ -103,10 +115,22 @@ def held(demand, points):
     return numbers <= covering and len(asks & covering) >= SHARE * len(asks)
 
 
-def missing(request, points):
-    """Return the demands of the request that stand in no point."""
+def within(part, whole):
+    """Say whether the words of one text stand in another, in order and unbroken."""
+    part, whole = words(part), words(whole)
+    return bool(part) and any(whole[at:at + len(part)] == part for at in range(len(whole) - len(part) + 1))
+
+
+def missing(request, points, background=()):
+    """Return the demands of the request that stand in no point and were not named as background."""
     texts = [point["text"] for point in points]
-    return [demand for demand in demands(request) if not held(demand, texts)]
+    return [demand for demand in demands(request)
+            if not held(demand, texts) and not any(within(demand, one) for one in background)]
+
+
+def wishful(background):
+    """Return the background sentences that hold a plain demand word."""
+    return [one for one in background if WISHFUL.search(one)]
 
 
 def listed(value):
@@ -123,29 +147,40 @@ def tail(lines, label, after):
 
 
 def parse_points(text, request=""):
-    """Return {request, points, files, touches, assumed} of points.md; `request` stands for an empty Request part."""
+    """Return {request, points, files, touches, limits, assumed} of points.md; `request` stands for an empty Request
+    part, and `Limits:`, between `Touches:` and `Assumed:`, may be left out for none."""
     lines = [line.rstrip() for line in text.lstrip("﻿").strip().splitlines()]
     if not lines or lines[0] != "Request:":
         raise Wrong("the first line must be `Request:`, alone")
     files_at = tail(lines, "Files:", 0)
     touches_at = tail(lines, "Touches:", files_at)
     assumed_at = tail(lines, "Assumed:", touches_at)
-    at = files_at - 1
+    limits_at = next((at for at in range(touches_at + 1, assumed_at) if lines[at].startswith("Limits:")), assumed_at)
+    limits = lean_limits.parse(lines[limits_at][7:]) if limits_at < assumed_at else []
+    if limits is None:
+        raise Wrong(f"`Limits:` is `none` or any of: {', '.join(lean_limits.NAMES)}")
+    end = files_at
+    while end > 0 and (BACKGROUND.match(lines[end - 1]) or not lines[end - 1]):
+        end -= 1
+    background = [found.group(1) for found in map(BACKGROUND.match, lines[end:files_at]) if found and found.group(1)]
+    at = end - 1
     while at > 0 and (POINT.match(lines[at]) or not lines[at]):
         at -= 1
-    points = [POINT.match(line) for line in lines[at + 1:files_at] if line]
+    points = [POINT.match(line) for line in lines[at + 1:end] if line]
     if not points:
         raise Wrong("no `P1:` line right before `Files:` (one line a point)")
     for number, found in enumerate(points, 1):
         if int(found.group(1)) != number or not found.group(2):
             raise Wrong(f"point {number} must read `P{number}: <the sentence>`")
+        if lean_limits.only_a_limit(found.group(2)):
+            raise Wrong(f"P{number} is a limit, not a point: put it on the `Limits:` line and number the rest")
     said = "\n".join(lines[1:at + 1]).strip()
     if not said and not request:
         raise Wrong("nothing stands under `Request:`")
     if said and request and words(said) != words(request):
         raise Wrong("the words under `Request:` are not the issue's: leave them out, the program has them")
     files = listed(lines[files_at][6:])
-    touched = [name.lower() for name in listed(" ".join(lines[touches_at:assumed_at])[8:])]
+    touched = [name.lower() for name in listed(" ".join(lines[touches_at:limits_at])[8:])]
     if not files:
         raise Wrong("`Files:` names no file")
     if not touched or (touched != ["none"] and set(touched) - set(TOUCHES)):
@@ -153,7 +188,10 @@ def parse_points(text, request=""):
     assumed = "\n".join([lines[assumed_at][8:], *lines[assumed_at + 1:]]).strip()
     if not assumed:
         raise Wrong("`Assumed:` is each own choice, or `none`")
+    if unsaid := [one for one in background if not within(one, request or said)]:
+        raise Wrong(f"`Background:` is a sentence of the request, word for word; not so: {unsaid[0][:120]}")
     return {"request": request or said, "files": files, "touches": [] if touched == ["none"] else touched,
+            "background": background, "limits": limits,
             "points": [{"id": f"P{found.group(1)}", "text": found.group(2)} for found in points],
             "assumed": [] if assumed.lower() == "none" else [line for line in assumed.splitlines() if line.strip()]}
 
@@ -184,7 +222,7 @@ def parse_shown(text, points):
     found = {}
     ids = [point["id"] for point in points]
     for line in (line.strip() for line in text.lstrip("﻿").splitlines()):
-        if not line:
+        if not line or line.lower().startswith("also:") and listed(line[5:]):
             continue
         match = re.match(r"^(P\d+):\s*(.+)$", line)
         if not match or match.group(1) not in ids or match.group(1) in found:

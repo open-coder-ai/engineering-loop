@@ -505,7 +505,7 @@ class SkillsCallIt(unittest.TestCase):
 
     def test_every_asking_site_names_the_question_record(self):
         for path in (("skills", "idea-to-pr", "SKILL.md"), ("skills", "setup", "SKILL.md"),
-                     ("skills", "run", "SKILL.md"),
+                     ("skills", "run", "references", "full.md"),
                      ("skills", "rules", "models.md"), ("skills", "rules", "run-log.md")):
             self.assertRegex(self.text(*path), r"record \[?[a-z-]*\]? ?question|`question`", "/".join(path))
 

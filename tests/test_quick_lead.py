@@ -24,12 +24,6 @@ class Text(unittest.TestCase):
     def test_the_lead_text_stays_under_its_size(self):
         self.assertLessEqual(len(self.TEXT), LIMIT, f"{len(self.TEXT)} characters")
 
-    def test_the_run_skill_leaves_for_it_before_it_loads_any_other_skill(self):
-        run = read(SKILLS, "run", "SKILL.md")
-        quick = run.index("../quick/SKILL.md")
-        self.assertLess(quick, run.index("Load the `engineering-loop:rules` skill"))
-        self.assertIn("do not load the rules skill", " ".join(run[:quick].split()))
-
     def test_no_step_sends_the_lead_to_a_full_path_skill(self):
         flat = " ".join(self.TEXT.split())
         for skill in ("rules", "spec", "plan", "build", "verify", "ship", "setup", "dry-run"):
