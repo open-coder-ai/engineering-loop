@@ -12,6 +12,7 @@ import interpreter
 import loop_md
 import loop_paths
 import onboard_remote as remote
+import preflight_settings
 
 PLUGIN_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".claude-plugin", "plugin.json")
 MARKETPLACE = ("https://raw.githubusercontent.com/open-coder-ai/engineering-loop/main/plugins/engineering-loop/"
@@ -157,9 +158,22 @@ def remotes_read(repo):
                 "no remotes yet: each one made is checked as it is made")
 
 
+def hooks(repo):
+    """Name each settings file, the person's own included, that switches hooks off; no line when none does."""
+    try:
+        root = loop_paths.production_root(repo) or repo
+    except loop_md.GitMissing:
+        root = repo
+    own = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    files = [os.path.join(own, "settings.json"), *(os.path.join(root, *name.split("/"))
+                                                  for name in preflight_settings.SETTINGS)]
+    return [line("hooks", "fix", f"{loop_md.shown(path)} sets disableAllHooks, which switches the loop's gate off: "
+                 "remove that line") for path in preflight_settings.hooks_off(files)]
+
+
 def checks(repo, stop=None):
     """Return every result, in the order they print."""
-    return machine(stop) + github() + [remotes(repo)]
+    return machine(stop) + github() + [remotes(repo)] + hooks(repo)
 
 
 def blocking(results, uses_github):

@@ -1,3 +1,4 @@
 test_community_files
 test_never_rules
 test_quick_lead
+test_strange_settings

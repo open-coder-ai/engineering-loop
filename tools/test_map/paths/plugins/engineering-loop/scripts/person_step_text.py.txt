@@ -10,3 +10,4 @@ test_person_step
 test_project_lead
 test_run_trace
 test_skill_commands
+test_strange_settings

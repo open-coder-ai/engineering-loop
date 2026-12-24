@@ -6,6 +6,7 @@ import check_backlog
 import interpreter
 import loop_gate
 import loop_paths
+import preflight_settings
 from preflight_base import HERE, approve_hint, no_gh, no_origin, plain, raw, read, run, unnamed
 
 
@@ -27,6 +28,9 @@ def check_approval(ctx):
 def check_repo(ctx):
     """Check 2: git and gh work, origin is the production repo named, and the default branch is the one named."""
     repo, text = ctx["root"], ctx["pre"]
+    stopped = preflight_settings.settings_stop(repo)
+    if stopped:
+        return "fail", stopped
     named, default = plain(raw(text, "Production repo")), plain(raw(text, "Default branch")) or "main"
     if not REPO_NAME.match(named) or named == "owner/name":
         return "fail", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"

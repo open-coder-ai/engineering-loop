@@ -61,6 +61,7 @@ test_skills_picture
 test_special_git_files
 test_specs_hooks
 test_state_integrity
+test_strange_settings
 test_verify_box
 test_verify_checkouts_p5c
 test_verify_record
