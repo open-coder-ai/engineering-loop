@@ -457,12 +457,6 @@ class Prompts(Walk):
 
 
 class Text(unittest.TestCase):
-    def test_the_reference_holds_what_the_walk_measured(self):
-        walk = onboard_short.facts()["stand_in_walk"]
-        text = " ".join(read(SKILLS, "..", "..", "..", "docs", "reference.md").split())
-        self.assertIn(f"{walk['commands']} shell commands", text)
-        self.assertIn(f"{walk['still_ask']} still ask", text)
-
     def test_the_lead_text_says_where_setup_comes_from(self):
         flat = " ".join(read(SKILLS, "quick", "SKILL.md").split())
         self.assertIn("No setup yet", flat)

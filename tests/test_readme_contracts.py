@@ -111,7 +111,7 @@ class PlatformSupport(unittest.TestCase):
             text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
             self.assertNotRegex(text, r"Linux (and|or) macOS", name)
-            self.assertRegex(text, r"Native Windows is supported for small tasks only \(the small path\); projects and "
+            self.assertRegex(text, r"Native Windows has not had a real run of this version yet; projects and "
                                    r"`--full` are not[^.]*test suite is not reliably green[^.]*"
                                    r"strict mode needs Linux", name)
 

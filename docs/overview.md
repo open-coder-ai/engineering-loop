@@ -6,13 +6,14 @@ The detail behind the [README](../README.md): the stages, the figures, folder mo
 
     /engineering-loop:run make slugify join words with hyphens
 
-A small task takes the small path by itself: a short brief you approve, tests that fail first and are then locked, code,
-a review, a verifier that did not build it, and one pull request that you merge. The steps and the size rule are in the
-[quick start](quick-start.md).
+A small, clear task is built without stopping: you ask in your own words, a small model builds it, a program checks
+the old tests as they stood before and that a new test would fail without the change, and the end says of each sentence
+of your request *done, shown by* a test, *not shown* or *not done*. A larger task gets the middle model. You merge one
+pull request. [Who builds](who-builds.md) and [what it does not do](limits.md).
 
 ## Bigger work
 
-Everything below is about the full path and project mode.
+Everything below is about the full path (`--full`) and project mode.
 
 **From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.**
 
@@ -52,7 +53,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 | 8 | Preflight | script | `preflight.py check [project]`; `project_step.py` runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](../plugins/engineering-loop/README.md#project-steps-project_steppy)); skipped at `finish` and when no agent tool is on PATH | one `pass`, `fail` or `skipped` line per check |
 | 9 | Lead agent and run step | agent and script | the `project-lead` skill, in your session: `project_step.py start --split [split]`, `tip`, then `run --feature [feature]` as a background command, and `resume` after a stop or a crash (a project folder from before splits has items `W[nnn]` and `run --item`). A park on a tests lock is lifted by `project_run.py unpark`, which you approve at the prompt | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; the lead stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
 | 10 | Spec | agent | `/engineering-loop:run --feature [feature] --base [project branch] --no-questions`, started by the run step (`--item W[nnn]` for a folder from before splits) | spec critic agent; at most 2 fix rounds | `spec.md` |
-| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan reviewer agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
+| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent, planner agent, plan reviewer agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
 | 12 | Build, task by task | agent | same item session; `check_task.py` after each task, the gate before each commit | small task: builder agent (tests, then code), then reviewer agent. Full task: test author agent, implementer agent, then reviewer agent. The security reviewer agent runs at the same time as the reviewer agent, in its own session, when the security or dependencies area is touched. At most 3 fix rounds per task. With two or more tasks, a reviewer agent on the whole branch at the end | one commit per task |
 | 13 | Verify | agent | same item session; `verify_checkout.py`, then `verify_record.py seal` and `check` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the run step |
 | 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
@@ -170,14 +171,14 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
-`--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux (see
+Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
+`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux (see
 [Compatibility](compatibility.md)).
 
 ## Two ways to start
 
-`/engineering-loop:run` takes one request or issue to a verified pull request with no intake: the small path by itself
-for a small task, the full path with `--full`. `/engineering-loop:idea-to-pr`
+`/engineering-loop:run` takes one request or issue to a verified pull request with no intake: with no brief to approve, or
+the full path with `--full`. `/engineering-loop:idea-to-pr`
 adds interactive intake, a hashed approval and the guard scan at merge; the table is in
 [Getting started](getting-started.md#two-ways-to-start).
 

@@ -9,8 +9,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | Command | Does |
 | --- | --- |
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
-| `/engineering-loop:run <idea \| #issue> [flags]` | To an open pull request: a small task takes the quick path by itself; `--full` takes the whole loop |
-| `/engineering-loop:quick <idea \| #issue> [--no-questions]` | One small, low-risk task on the quick path, to an open pull request; the same as `run` for a small task, and as `run --quick` |
+| `/engineering-loop:run <idea \| #issue> [flags]` | To an open pull request with no approval in between; `--full` takes the whole loop |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a feature name; `ship` also takes `--pr-only` |
 | `/engineering-loop:idea-to-pr [idea \| path \| finish [split] \| amend [split]]` | Project intake, the final record, or an amendment of a started split |
 | `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
@@ -18,12 +17,13 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
 | `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10), what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
-Without a person at the permission prompt (`claude -p`, `dontAsk`, a schedule) give `--full`: the small path needs an
-approval.
+Flags of `run`: `--full`, `--care` (a second reader), `--wish` (a changed wish), `--specs <folder>`, `--no-questions`,
+`--model-write` and `--model-review`. With `--full`: `--pr-only`, `--feature <name> --base <project branch>` (or, in a
+layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-lead`,
+`--model-agents <model>` (explore, write and review only).
 
-Flags of `run`: `--full`, `--quick`, `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
-layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,
-`--model-review`, `--model-lead` (all four are required; none has a default), `--model-agents <model>` (explore, write and review only).
+`lean_step.py drop <name>` ends a run and saves its uncommitted files as a patch; `lean_step.py status` lists the open
+runs.
 
 ## Scripts you run yourself
 
@@ -45,39 +45,11 @@ One more step goes to the same prompt, with no grant: a new project's first push
 the CI workflow and tests intake drafted, before any split is approved. The prompt names the remote, the commits and
 the files; Allow is the push, Deny pushes nothing. Every other push onto the default branch stays refused.
 
-### Fewer permission prompts on a quick run
+### Fewer permission prompts
 
 What you are asked depends on Claude Code's [permission mode](https://code.claude.com/docs/en/permission-modes), which
-stays your choice: the quick path never changes it.
-
-- **Auto mode**, where an interactive session in a terminal or VS Code starts since Claude Code 2.1.283 (unless a
-  setting, the model or your organization says otherwise): you are asked for the brief's approval and for real
-  questions, not for each step. The push and the pull request then run without a question, because you asked for a pull
-  request. Measured in two small runs in auto mode: the app's prompt reached the person once in one and twice in the
-  other, the approval among them. To be asked before them, add `Bash(git push *)` and `Bash(gh pr create *)` under
-  `Ask` with `/permissions`: an ask rule that names a command asks in auto mode too.
-- **Manual mode** (the mode named `default`; `claude -p` and the Agent SDK start in it): each step asks. The allow
-  rules below are for this mode. One measured run with them offered still asked 62 times.
-
-Under Claude Code, setup's message and its last line say this in short (another agent gets one line and no rule text).
-When you say "show me the rules", the session runs `quick_step.py rules`, which works before and after setup, writes
-nothing, and prints the rules; the loop never edits your settings.
-
-The first three allow rules cover the plugin's own scripts, which make the loop branch and commit in the specs
-repository themselves, and no approval, `git` write, push or `gh` command line. One of them, `quick_step.py`, also runs
-the settings file's test and lint commands, so under that rule code the agent wrote runs without a question first; the
-gate judges each command, but another plugin's command hooks do not see it.
-
-Further rules are printed apart: `git add` and `git commit`, the test and lint commands when they are plain words, the
-read-only `verify_record.py check` and `loop_git.py`, reading the plugin's folder, and reading and editing the project's
-planning folder. With them, code the agent wrote runs when the tests run, and commits and planning-file edits are made,
-without a question. The edit rules come only with `Ask` rules, listed first, for the baseline, saved replies and
-findings, the prompts and the critic's review: the gate lets the file tools write those, so the client's question stays.
-
-In Manual mode the approval, every push and every `gh` command still ask. The rules are Claude Code's; their form on
-Windows is untried, and other agents have their own settings. The rules name the plugin version's folder, so add them
-again after an update. In one stand-in run of one small task the session typed 14 shell commands: in Manual mode,
-without the three rules each one asks, with them 5 still ask. Agents' test runs and file writes may ask too.
+stays your choice. In auto mode a run asks for little beyond the setup message and changed test commands. In manual
+mode (`default`) each step asks. How often, for this version, is not measured. The loop never edits your settings.
 
 ### `project_step.py`: the project's steps
 

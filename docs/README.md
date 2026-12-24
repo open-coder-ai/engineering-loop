@@ -8,6 +8,8 @@ New here? Read the [Quick start](quick-start.md), then [Getting started](getting
 
 | Page | Read it to |
 | --- | --- |
+| [Who builds](who-builds.md) | Which model builds a run, and the runs behind the rule |
+| [Limits](limits.md) | What a run does not do and does not protect you against |
 | [Quick start](quick-start.md) | The two install lines, the start command, what you are asked and when, what each Allow prompt means, and Windows |
 | [Videos](videos.md) | Five short videos: how it works, install, start a project, a run, check and merge |
 | [Overview](overview.md) | The stages in one table, the figures, folder mode, the guardrails and the files (the README's long form) |
