@@ -111,53 +111,62 @@ def uses(body, source, missing):
     return bool(wanted & set(WORD.findall("\n".join(body.splitlines()[1:]))))
 
 
-PRESENCE = ("callable", "hasattr")
-ASSERTS = re.compile(r"^(?:assert(?!Raises|Warns|Logs|NoLogs|_)\w*|fail)$")  # those others call what they get
+# unittest's own comparisons: any other call may hide a check, so a test that has one is not spoken of
+ASSERTS = {"assertEqual", "assertNotEqual", "assertTrue", "assertFalse", "assertIs", "assertIsNot", "assertIsNone",
+           "assertIsNotNone", "assertIn", "assertNotIn", "assertIsInstance", "assertNotIsInstance", "assertGreater",
+           "assertGreaterEqual", "assertLess", "assertLessEqual", "assertAlmostEqual", "assertCountEqual",
+           "assertListEqual", "assertDictEqual", "assertSetEqual", "assertTupleEqual", "assertMultiLineEqual",
+           "assertSequenceEqual"}
+HEADER = re.compile(r"""^[^\n]*?\b(?:it|test)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(\s*(['"`])(?:\\.|(?!\1).)*\1\s*,\s*"""
+                    r"""(?:\{[^{}]*\}\s*,\s*)?(?:async\s+)?(?:function\b[^(]*\([^()]*\)|\([^()]*\)\s*=>|\w+\s*=>)""")
+TRIVIAL = re.compile(r"(?:expect\(\s*true\s*\)\.to\w+\(\s*true\s*\)|assert(?:\.ok|!)?\(\s*true\s*\))")
+CHECKS = re.compile(r"[\w!\]]\s*\(|\b(?:assert|should|expect|throw|panic)\b")
 
 
 def constant(node):
-    """Say whether an asserted expression can tell nothing of a result: a constant, or that something exists."""
-    if isinstance(node, (ast.Constant, ast.Name, ast.Attribute)):
-        return True
-    if isinstance(node, ast.Compare):
-        nothing = isinstance(node.comparators[0], ast.Constant) and node.comparators[0].value is None
-        return all(isinstance(each, ast.Constant) for each in [node.left, *node.comparators]) or (
-            nothing and isinstance(node.ops[0], ast.IsNot) and isinstance(node.left, (ast.Name, ast.Attribute)))
-    return isinstance(node, ast.Call) and getattr(node.func, "id", "") in PRESENCE
+    """Say whether an asserted expression surely compares only fixed things: no name, attribute or call in it."""
+    fixed = (ast.Constant, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.UnaryOp, ast.BinOp, ast.BoolOp, ast.Compare,
+             ast.unaryop, ast.operator, ast.boolop, ast.cmpop, ast.expr_context)
+    return all(isinstance(each, fixed) for each in ast.walk(node))
 
 
-def empty_statement(node, names, assigned):
+def empty_statement(node):
     """Say whether a test's statement asserts nothing about a result and can hide no assertion."""
     if isinstance(node, (ast.Pass, ast.Import, ast.ImportFrom)):
         return True
     if isinstance(node, ast.Assert):
-        return constant(node.test) and not set(n.id for n in ast.walk(node.test) if isinstance(n, ast.Name)) & assigned
-    if not isinstance(node, (ast.Expr, ast.Assign)):
+        return constant(node.test)
+    if not isinstance(node, ast.Expr):
         return False
     value = node.value
     if isinstance(value, (ast.Constant, ast.Name, ast.Attribute)):
         return True
-    if not isinstance(value, ast.Call):
+    if not isinstance(value, ast.Call) or getattr(value.func, "attr", "") not in ASSERTS or not value.args:
         return False
-    called = getattr(value.func, "attr", getattr(value.func, "id", ""))
-    if ASSERTS.match(called):
-        used = {n.id for arg in value.args for n in ast.walk(arg) if isinstance(n, ast.Name)}
-        return not used & assigned and all(map(constant, value.args[:2]))
-    return called in names  # the new thing called, and what it gives dropped or only kept
+    return all(map(constant, value.args[:2]))
 
 
-def checks_little(path, body, names):
-    """Say whether a test surely asserts nothing about a result; `names`: the words the change adds.
+SCRIPT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
-    Anything that could hide a check (a helper, a loop, a `with`) makes this False: never a guess.
+
+def inside_of(path, body):
+    """Return what a test of this language does, past its opening; None when the opening cannot be read."""
+    if path.endswith((".go", ".rs")):
+        return body.partition("{")[2] if "{" in body else None
+    found = HEADER.match(body) if path.endswith(SCRIPT) else None
+    return body[found.end():] if found else None
+
+
+def checks_little(path, body):
+    """Say whether a test surely asserts nothing about a result.
+
+    Anything that could hide a check (a name that is compared, any call, a loop, a `with`) makes this False.
     """
     if path.endswith(".py"):
         try:
             found = ast.parse(textwrap.dedent(body)).body[0]
-            assigned = {n.id for n in ast.walk(found) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-            return all(empty_statement(node, names, assigned) for node in found.body)
+            return all(map(empty_statement, found.body))
         except (SyntaxError, ValueError, IndexError, AttributeError, RecursionError):
             return False
-    inside = body.split("\n", 1)[1] if "\n" in body else body.partition("{")[2]
-    inside = re.sub(r"(?:expect\(\s*true\s*\)\.to\w+\(\s*true\s*\)|assert(?:\.ok|!)?\(\s*true\s*\))", "", inside)
-    return not re.search(r"[\w!\]]\s*\(|\bassert\b|\bthrow\b|\bpanic\b", inside)
+    inside = inside_of(path, body)
+    return inside is not None and not CHECKS.search(TRIVIAL.sub("", inside))

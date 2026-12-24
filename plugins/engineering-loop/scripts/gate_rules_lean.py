@@ -1,9 +1,13 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
+import os
 import re
 
 import lean_points
 import lean_record
-from gate_base import CannotCheck, git, secret_paths
+from gate_base import (
+    BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, EXPANSION, CannotCheck, git, names, secret_paths, secret_refusal,
+)
+from gate_gitrepo_commits import PLAIN_LONG, PLAIN_SHORT
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import changed_files as between
 from guard_checks.gitchange import stripped
@@ -15,31 +19,6 @@ LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"
 UNREAD = ("lean: this change touches security and no reader has read this tree; a person may accept that "
           "(lean_record.py accept-row, row not-read)")
 NO_FACTS = "lean: there are no facts for this run yet; run `lean_step.py next`, which takes them"
-
-
-def anonymous(line):
-    """Return a marker line without its ids, so an older block's marker counts as this one's."""
-    return re.sub(r"[0-9a-f]{40,64}", "#", line.strip())
-
-
-def hidden(before):
-    """Say whether the text ahead of the block opens a comment, a code fence or a folded part it does not close."""
-    before = re.sub(r"(?s)<!--.*?-->", "", before)
-    opened = any(len(re.findall(rf"(?i)<{tag}\b", before)) > len(re.findall(rf"(?i)</{tag}\s*>", before))
-                 for tag in ("details", "pre", "code", "template", "script", "style"))
-    return "<!--" in before or opened or len(re.findall(r"(?m)^ {0,3}(?:```|~~~)", before)) % 2 == 1
-
-
-def holds(text, block):
-    """Say whether the body holds the end block once, unchanged, at a line's start and in sight."""
-    text, block = text.replace("\r\n", "\n"), block.replace("\r\n", "\n").strip()
-    if not block or text.count(block) != 1:
-        return False
-    lines = [anonymous(line) for line in text.split("\n")]
-    ends = block.split("\n")[0], block.split("\n")[-1]
-    at = text.index(block)
-    return all(lines.count(anonymous(end)) == 1 for end in ends) and text[at - 1:at] in ("", "\n") \
-        and not hidden(text[:at])
 
 
 def asked(check):
@@ -118,13 +97,84 @@ def pending_leaks(repo, folder, files, staged):
                               blob(repo, f":{name}") if staged else on_disk(repo, name)) for name in names])
 
 
-def rule_lean_commit(repo, folder, files, merge, staged):
-    """Refuse a commit while a step before build is open, with other points, or with a secret."""
+LIMITS = {"commit": "no commit", "push": "no push", "pr": "no pull request", "merge": "no pull request"}
+
+
+def rule_lean_limit(folder, event, agent):
+    """Refuse an agent's commit, push or pull request that the person's request forbade for this run."""
+    points = asked(lambda: lean_record.get(folder, "points"))
+    limits = (points.get("limits") if isinstance(points, dict) else None) or []
+    return [f"lean: the request says {LIMITS[event]}, so this run does not do that; a new wish changes it"] \
+        if agent and LIMITS.get(event) in limits else []
+
+
+def only_paths(args):
+    """Return the paths of a git commit that takes exactly those, else None (the index, -a, -i, --amend, unread)."""
+    paths, index = [], 0
+    while index < len(args):
+        token, index = args[index], index + 1
+        if token == "--":
+            paths += args[index:]
+            break
+        if token.startswith("--"):
+            flag, equals, _ = token.partition("=")
+            if flag not in PLAIN_LONG:
+                return None
+            index += 1 if not equals and flag in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            at = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            if any(letter not in PLAIN_SHORT for letter in letters[:at]) or at is not None and letters[at] not in "mF":
+                return None
+            index += 1 if at is not None and at == len(letters) - 1 else 0
+        else:
+            paths.append(token)
+    return paths if paths and not any(EXPANSION.search(path) or BRACES.search(path) for path in paths) else None
+
+
+def taken_by(repo, only):
+    """Return the files a commit of named paths takes, or None when the commit takes more than named paths."""
+    if only is None:
+        return None
+    tracked = git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", *only, check=False)
+    fresh = git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", *only, check=False)
+    return None if tracked is None or fresh is None else sorted(set(names(tracked) + names(fresh)))
+
+
+def rule_taken_names(repo, taken):
+    """Refuse a secret-named file among those a commit of named paths adds; others staged are not its own."""
+    added = set(names(git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")))
+    for cached in ((), ("--cached",)):
+        added.update(names(git(repo, "diff", *cached, "--name-only", "--diff-filter=AR", "-M", "-z", "HEAD")))
+    return secret_refusal(secret_paths(sorted(added & set(taken))), "would be added by this commit")
+
+
+def persons_files(repo, folder, taken, staged):
+    """Refuse a commit that would take a file that was the person's before the run."""
+    import lean_kept  # here: it reads the facts' parts, which only a lean run needs
+
+    theirs = lean_kept.theirs(folder, os.path.join(folder, ".run"))
+    if taken is None:
+        taken = set() if staged else set(ADDING)
+        for cached in (("--cached",),) if staged else (("--cached",), ()):
+            taken.update(names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", "HEAD")))
+    hit = sorted(theirs & set(taken))
+    return [f"lean: {', '.join(clean_text(name) for name in hit[:5])} was the person's before the run and this commit "
+            "would take it; commit with the line `next` printed (git add -- FILES && git commit ... -- FILES)"] \
+        if hit else []
+
+
+def rule_lean_commit(repo, folder, files, merge, staged, taken=None, agent=False):
+    """Refuse a commit while a step before build is open, with other points, with a secret, or with the person's own
+    files; taken are the files a commit of named paths takes."""
     def check():
         found = points_findings(folder)
         if lean_record.get(folder, "step") not in lean_record.BUILDING:
             found = found or ["lean: nothing is committed before the build step; run `lean_step.py next`"]
-        return found + ([] if merge else pending_leaks(repo, folder, files, staged))
+        if not merge:
+            found += pending_leaks(repo, folder, files, staged and taken is None)
+            found += persons_files(repo, folder, taken, staged) if agent else []
+        return found
     return asked(check)
 
 

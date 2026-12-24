@@ -129,7 +129,7 @@ class JudgeGitPush:
             commit = (git(where, "rev-parse", "--verify", "--quiet", f"refs/heads/{source}^{{commit}}",
                           check=False) or "").strip()
             try:
-                judged = check(where, "push", head=commit, branch=source) if commit else []
+                judged = check(where, "push", head=commit, branch=source, agent=True) if commit else []
             except CannotCheck as error:
                 judged = [f"the gate could not check this push: {error}"]
             found += [f"{source}: {item}" for item in judged]

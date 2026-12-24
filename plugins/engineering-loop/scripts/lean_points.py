@@ -1,7 +1,8 @@
 """Read points.md and shown.md strictly, and say which sentence of the request stands in no point."""
+import os
 import re
-
 import lean_limits
+from loop_md import read_text, write_atomic
 
 TOUCHES = ("public", "data", "security", "package")
 MARKER = "[hidden text removed]"  # what scrub_content.py leaves where it took hidden text out of an issue
@@ -21,6 +22,9 @@ ABBREVIATION = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.", re.IGNORECASE)
 ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|[a-z]\))\s+(?:\[[ xX]\]\s+)?")
 SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|\s*,?\s+\band[, ]+also\b\s*", re.IGNORECASE)
 POINT = re.compile(r"^P(\d+):\s*(.*?)\s*$")
+BACKGROUND = re.compile(r"^Background:\s*(.*?)\s*$")  # a sentence of the request that asks for nothing
+WISHFUL = re.compile(r"(?i)\b(?:must|should|shall|add|make|please|fix|remove|change|need(?:s)? to|has to|have to"
+                     r"|don't|do not|never|always|ensure|want|would like)\b")
 
 
 def named_files(text):
@@ -112,10 +116,32 @@ def held(demand, points):
     return numbers <= covering and len(asks & covering) >= SHARE * len(asks)
 
 
-def missing(request, points):
-    """Return the demands of the request that stand in no point."""
+def within(part, whole):
+    """Say whether the words of one text stand in another, in order and unbroken."""
+    part, whole = words(part), words(whole)
+    return bool(part) and any(whole[at:at + len(part)] == part for at in range(len(whole) - len(part) + 1))
+
+
+def missing(request, points, background=()):
+    """Return the demands of the request that stand in no point and were not named as background."""
     texts = [point["text"] for point in points]
-    return [demand for demand in demands(request) if not held(demand, texts)]
+    return [demand for demand in demands(request)
+            if not held(demand, texts) and not any(within(demand, one) for one in background)]
+
+
+def wishful(background):
+    """Return the background sentences that hold a plain demand word."""
+    return [one for one in background if WISHFUL.search(one)]
+
+
+def unasked(path, background):
+    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
+    were."""
+    before = read_text(path).split("\n") if os.path.isfile(path) else []
+    asks = [one for one in wishful(background) if one not in before]
+    if asks:
+        write_atomic(path, "\n".join([*before, *asks]))
+    return asks
 
 
 def listed(value):
@@ -144,10 +170,14 @@ def parse_points(text, request=""):
     limits = lean_limits.parse(lines[limits_at][7:]) if limits_at < assumed_at else []
     if limits is None:
         raise Wrong(f"`Limits:` is `none` or any of: {', '.join(lean_limits.NAMES)}")
-    at = files_at - 1
+    end = files_at
+    while end > 0 and (BACKGROUND.match(lines[end - 1]) or not lines[end - 1]):
+        end -= 1
+    background = [found.group(1) for found in map(BACKGROUND.match, lines[end:files_at]) if found and found.group(1)]
+    at = end - 1
     while at > 0 and (POINT.match(lines[at]) or not lines[at]):
         at -= 1
-    points = [POINT.match(line) for line in lines[at + 1:files_at] if line]
+    points = [POINT.match(line) for line in lines[at + 1:end] if line]
     if not points:
         raise Wrong("no `P1:` line right before `Files:` (one line a point)")
     for number, found in enumerate(points, 1):
@@ -169,8 +199,10 @@ def parse_points(text, request=""):
     assumed = "\n".join([lines[assumed_at][8:], *lines[assumed_at + 1:]]).strip()
     if not assumed:
         raise Wrong("`Assumed:` is each own choice, or `none`")
+    if unsaid := [one for one in background if not within(one, request or said)]:
+        raise Wrong(f"`Background:` is a sentence of the request, word for word; not so: {unsaid[0][:120]}")
     return {"request": request or said, "files": files, "touches": [] if touched == ["none"] else touched,
-            "limits": limits,
+            "background": background, "limits": limits,
             "points": [{"id": f"P{found.group(1)}", "text": found.group(2)} for found in points],
             "assumed": [] if assumed.lower() == "none" else [line for line in assumed.splitlines() if line.strip()]}
 

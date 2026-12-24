@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, SH, RepoCase, accept_config, fake_gh, run_script, seal, write
+from helpers import SCRIPTS, SH, RepoCase, accept_config, fake_gh, run_script, seal, sparse_file, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -1959,8 +1959,7 @@ class KnownFailsClosed(RepoCase):
 
     def test_a_git_file_is_read_with_a_cap(self):
         helpers.rmtree(os.path.join(self.repo, ".git"))
-        with open(os.path.join(self.repo, ".git"), "wb") as handle:
-            handle.truncate(2 << 30)  # a sparse 2 GiB file
+        sparse_file(os.path.join(self.repo, ".git"), 2 << 30)
         error = "fatal: invalid gitfile format"
         started = time.monotonic()
         with mock.patch.object(loop_paths, "run_git", return_value=(128, "", error)):
