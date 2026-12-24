@@ -179,7 +179,8 @@ class Lines(unittest.TestCase):
             red.judge(out, {"a"}, ["a.py"])
             lean_facts.lean_tests.judge({"tests": [], "loads": {}, "whole": True, "read": False, "expected": False,
                                          "out": out, "limit": 1}, 0)
-        red.checks_little("a.test.js", "test('a', () => {\n" + "a " * long + "\n});", set())
+        red.checks_little("a.test.js", "test('a', () => {\n" + "a " * long + "\n});")
+        red.checks_little("a.test.js", "test('" + "a\\'" * long)
         self.assertLess(time.monotonic() - started, 5)
 
     def test_a_long_build_output_and_a_deep_report_line_are_read(self):
