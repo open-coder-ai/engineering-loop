@@ -17,6 +17,11 @@ Today it runs in Claude Code. Packages for ten other agents are included, but no
 
 You need Claude Code on Linux or Windows via WSL (native Windows: small tasks only; macOS is untested), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and sends you one message with its questions.
 
+> **Is it a stranger's code?** Take care before you use this plugin on it. Code you don't know can hold text and files made to trick tools and AI agents, not only people. The loop works in the project: it runs the project's tests and commands with your rights. Its guard stops many dangerous commands, not all of them.
+> - Know where the code comes from and what it is, before you start.
+> - Open it in a throwaway place, such as a container or a cloud session, not beside your own files and keys.
+> - Keep this plugin up to date.
+
 ## What happens
 
 <picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You approve a brief. What changes, how it is tested. Nothing is built before that. 2, Agents: Agents build it. Tests first, then the code. Fresh agents review it. 3, You: You merge. One pull request. The merge is yours."></picture>

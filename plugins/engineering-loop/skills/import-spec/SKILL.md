@@ -2,6 +2,7 @@
 name: import-spec
 description: EXPERIMENTAL. Draft project intake from a spec (Spec Kit, OpenSpec, BMAD).
 argument-hint: "[source] --out [project folder or split folder] [--format speckit|openspec|bmad] [--architecture [file]]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: import-spec (EXPERIMENTAL)
@@ -34,9 +35,9 @@ In this text (nothing checks these, or only in part; they are yours):
 14. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog challenger blocks more at intake): keep
     the first 6 and ask the person to split it.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
-`python` below is the interpreter of `engineering-loop:rules`, "The interpreter".
+`python` below is the interpreter of `${CLAUDE_SKILL_DIR}/../rules/SKILL.md`, "The interpreter".
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 ## 1. Find the source's tool

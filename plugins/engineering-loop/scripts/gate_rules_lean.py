@@ -11,6 +11,8 @@ from quick_build import ADDING, blob, on_disk  # moves here when the small path 
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
              "unscanned": "fail"}
+UNREAD = ("lean: this change touches security and no reader has read this tree; a person may accept that "
+          "(lean_record.py accept-row, row not-read)")
 NO_FACTS = "lean: there are no facts for this run yet; run `lean_step.py next`, which takes them"
 
 
@@ -139,20 +141,22 @@ def security_signal(folder, facts):
 
 
 def rule_lean_pr(repo, folder, head):
-    """Refuse a pull request while a reader's blocking row is open, the code changed after its one look, or, with a
-    security signal, no reader has finished."""
+    """Refuse a pull request while a reader's blocking row is open or the code changed after its one look; with a
+    security signal, unless a reader has read this very tree or a person accepted that none has."""
     def check():
         facts = lean_record.get(folder, "facts")
         if not facts:
             return []  # the push rule's finding
         reader, tree = lean_record.get(folder, "reader") or {}, tree_of(repo, head)
-        signal = security_signal(folder, facts)
-        if signal and reader.get("state") not in ("read", "not-read"):
+        state, signal = reader.get("state"), security_signal(folder, facts)
+        if signal and state not in ("read", "not-read"):
             return ["lean: this change touches security and no reader has finished; run `lean_step.py next`"]
-        if reader.get("state") == "read" and reader["tree"] != tree and reader["looks"] < 2:
+        stale = state == "read" and reader["tree"] != tree
+        if stale and reader["looks"] < 2:
             return ["lean: the code changed after the reader looked; it looks once more (`lean_step.py next`)"]
-        return [f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
+        rows = lean_record.open_rows(folder, tree, unread=signal and (state == "not-read" or stale))
+        return [UNREAD if ident == "not-read" else
+                f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
                 f"{clean_text(str(row.get('line')))}, {clean_text(str(row.get('says')))[:120]}; repair it, or a "
-                "person accepts it (lean_record.py accept-row)"
-                for ident, row in lean_record.open_rows(folder, tree, unread=signal)]
+                "person accepts it (lean_record.py accept-row)" for ident, row in rows]
     return asked(check) if folder else []

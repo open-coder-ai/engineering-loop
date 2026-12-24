@@ -6,8 +6,9 @@ import os
 import interpreter
 import lean_kept
 import lean_open
+import lean_points
 import lean_setup
-from loop_md import read_text
+from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
 
@@ -108,6 +109,35 @@ def blocking_rows(rows):
     return [row for row in rows if row["level"] == "BLOCK"]
 
 
+def waiting_rows(ctx):
+    """Return the rows the builder was sent and has not answered yet: the facts', else the reader's."""
+    import lean_facts
+    import lean_record
+    rows = lean_facts.blocking(lean_record.get(ctx.spec, "facts"), True)
+    reader = lean_record.get(ctx.spec, "reader") or {"rows": []}
+    return rows or [said_by(row) for row in blocking_rows(reader["rows"])]
+
+
+def unsaid_limits(ctx, held):
+    """Return the step that asks once for a limit the request says and the points do not, else None."""
+    import lean_limits
+    unsaid = [name for name in lean_limits.said(held["request"]) if name not in held["limits"]]
+    if not unsaid or read(at(ctx, "limits.asked")) is not None:  # asked once: then the lead's reading stands
+        return None
+    write_atomic(at(ctx, "limits.asked"), unsaid[0])
+    return points(ctx, 1, "points-limits", limits=unsaid[0], line=", ".join(unsaid))
+
+
+def told(ctx, said):
+    """Return the last words with what was kept out of the run added."""
+    import lean_kept
+    import lean_limits
+    import lean_record
+    changed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
+    committed = [] if lean_limits.stop(ctx.spec) == "no commit" else changed
+    return said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
+
+
 def said_by(row):
     """Return a reader's row as one line for the builder."""
     return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
@@ -122,3 +152,13 @@ def setup(repo, name, words):
     said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
+
+
+def unasked(path, background):
+    """Return the background sentences that read like a wish and were not asked about yet; keep in path that they
+    were."""
+    before = read_text(path).split("\n") if os.path.isfile(path) else []
+    asks = [one for one in lean_points.wishful(background) if one not in before]
+    if asks:
+        write_atomic(path, "\n".join([*before, *asks]))
+    return asks

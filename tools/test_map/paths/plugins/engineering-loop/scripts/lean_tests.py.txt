@@ -2,4 +2,5 @@ test_figure
 test_git_routing
 test_lean_facts_kept
 test_lean_facts_runners
+test_lean_gate
 test_skill_commands

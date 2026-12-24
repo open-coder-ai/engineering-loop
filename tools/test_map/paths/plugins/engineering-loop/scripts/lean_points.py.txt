@@ -1,4 +1,5 @@
 test_figure
 test_lean_background
+test_lean_limits
 test_lean_points
 test_skill_commands

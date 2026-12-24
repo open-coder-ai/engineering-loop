@@ -4,6 +4,7 @@ import os
 import subprocess
 
 import interpreter
+import lean_points
 import loop_paths
 import loop_run_ended
 from lean_end_who import open_rows, row_words
@@ -46,12 +47,14 @@ def head(ctx):
 
 
 def there_at_open(ctx):
-    """Return the untracked files the person had when the run opened; they are never the run's to commit."""
+    """Return the untracked files the person had when the run opened and the points do not name: not the run's."""
     held = os.path.join(ctx.run, AT_OPEN)
     if not os.path.exists(held):
         return set()
     try:
-        return set(read_text(held).split("\0"))
+        points = os.path.join(ctx.run, "points.md")
+        named = lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
+        return set(read_text(held).split("\0")) - named
     except (OSError, UnicodeError) as error:
         raise CannotAsk(f"the list of your own files could not be read ({type(error).__name__})") from error
 

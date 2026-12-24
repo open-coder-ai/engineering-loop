@@ -41,6 +41,7 @@ test_intake_fix
 test_interpreter
 test_keep_run_log
 test_lead_fix_3_skills
+test_listing_budget
 test_loop_gate_refs
 test_loop_md_bounded
 test_loop_subject_forms

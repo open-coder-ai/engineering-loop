@@ -134,6 +134,37 @@ class Ending(LeanWalk):
             self.assertIn("Pull request #7 of this run was closed before.", json.load(handle)["body"])
         self.assertIn(OVER, self.finish(out))
 
+    def wished(self, sentence, limit):
+        """Give a new wish that only sets a limit; walk to the run's last step, which orders no new pull request."""
+        out = self.step(self.first("--wish"))
+        said = f"Make slugify join the words with a hyphen. Thanks!\n{sentence}"
+        self.put(named(out, "points.md"), f"Request:\n{said}\nP1: slugify joins the words with a hyphen\n"
+                 f"Files: slug.py, tests/test_slug.py\nTouches: none\nLimits: {limit}\nAssumed: none\n")
+        out = self.step(next_line(out))
+        self.put(named(out, "shown.md"), "P1: tests/test_slug.py::test_words\n")
+        out = self.step(next_line(out))
+        for _ in range(4):
+            self.assertFalse([line for line in commands(out) if line.startswith("gh pr create")], out)
+            if next_line(out).startswith("nothing"):
+                return out
+            out = self.follow(out)
+        self.fail(out)
+
+    def test_a_merge_no_call_had_seen_is_known_under_a_limit(self):
+        self.opened()
+        self.person("MERGED")
+        self.git("push", "-q", "origin", "--delete", "loop/slug")
+        out = self.wished("Do not push.", "no push")
+        self.assertIn("#7 was merged", out)
+        self.assertEqual(self.git("ls-remote", "--heads", "origin", "loop/slug"), "")
+
+    def test_a_closed_pull_request_and_a_wish_with_a_limit_open_no_new_one(self):
+        following = next_line(self.opened())
+        self.person("CLOSED")
+        self.assertIn("#7 was closed", self.step(following))
+        out = self.wished("Do not open a pull request.", "no pull request")
+        self.assertIn("No pull request, as you asked", out)
+
     def test_a_commit_of_the_persons_own_is_named_before_the_push(self):
         out = self.to_end()
         for line in commands(out):
