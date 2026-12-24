@@ -183,7 +183,7 @@ adds interactive intake, a hashed approval and the guard scan at merge; the tabl
 
 ## Skills and agents
 
-<p><img src="assets/skills-and-agents.svg" width="100%" alt="The plugin's 14 skills in the order a person meets them, with its 17 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
+<p><img src="assets/skills-and-agents.svg" width="100%" alt="The plugin's 14 skills in the order a person meets them, with its 19 agents under the skill that starts each. Each agent has a letter and a colour for its model group: E explore, W write, R review. The lead runs every skill."></p>
 
 ## Supported agents
 

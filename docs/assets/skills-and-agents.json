@@ -9,13 +9,13 @@
    "t": "14 skills. "
   },
   {
-   "t": "17 agents.",
+   "t": "19 agents.",
    "accent": true
   }
  ],
  "counts": {
   "skills": 14,
-  "agents": 17
+  "agents": 19
  },
  "groups": {
   "explore": "explore_sign",
@@ -297,6 +297,30 @@
    "y": 383,
    "w": 149,
    "h": 46
+  },
+  {
+   "name": "coder-agent",
+   "skill": "run",
+   "group": "write",
+   "lines": [
+    "coder"
+   ],
+   "x": 349,
+   "y": 279,
+   "w": 149,
+   "h": 30
+  },
+  {
+   "name": "reader-agent",
+   "skill": "run",
+   "group": "review",
+   "lines": [
+    "reader"
+   ],
+   "x": 349,
+   "y": 315,
+   "w": 149,
+   "h": 30
   },
   {
    "name": "critic-agent",
