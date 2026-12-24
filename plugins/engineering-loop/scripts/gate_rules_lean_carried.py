@@ -42,6 +42,7 @@ def finished(repo, paths, folder, made):
     base = base_ref(repo, paths, checked)[1]
     return not (rule_lean_push(repo, folder, base, checked) or rule_lean_pr(repo, folder, checked))
 
+
 def rule_lean_carried(repo, event, head, branch, agent):
     """Refuse a push or pull request of another branch that holds a lean run's commits which are not on the default
     branch: a push passes only as the run's own would, a pull request is opened from the run's branch."""
