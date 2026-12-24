@@ -197,7 +197,9 @@ class Record(LeanBase):
             self.assertNotIn("own steps", self.said(command), command)
 
     def test_our_own_file_of_such_a_name_stays_refused_by_its_path(self):
-        for command in (f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
+        for command in ("python3 -c \"import lean_kept\"", "python3 -c \"import lean_commands\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_setup.py').read())\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
                         f"python3 -c \"import sys; sys.path.insert(0, '{SCRIPTS}'); import lean_tests\""):
             self.assertIn("own steps", self.said(command), command)
         self.assertNotIn("own steps", self.said("python3 -c 'import lean_check; lean_check.main()'"))
@@ -581,6 +583,31 @@ class Connector(LeanBase):
             for names in ({"owner": "acme", "repo": "prod"}, {"project_id": "acme/prod"}, {"project_id": 77}, {}):
                 self.assertIn("prints the block", gate_mcp_lean.refusal(
                     update, {**names, "pullNumber": 12, "body": "mine"}, self.repo), names)
+
+    def linked(self, url, upstream=None):
+        self.git("config", "remote.origin.url", url)
+        if upstream:
+            self.git("config", "remote.upstream.url", upstream)
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+
+    def says(self, tool, **given):
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            return gate_mcp_lean.refusal(tool, given, self.repo)
+
+    def test_hook_a_forks_call_into_the_project_is_judged_with_an_upstream_remote_and_without(self):
+        self.built()
+        lean_record.put(self.spec, "pr", "https://github.com/acme/prod/pull/12")
+        head, create, update = f"loop/{self.NAME}", self.TOOLS[0], self.TOOLS[1]
+        for upstream in (None, "https://github.com/acme/prod.git"):
+            self.linked("git@github.com:me/prod.git", upstream)
+            for mine in (f"me:{head}", head):
+                self.assertIn("prints the block", self.says(create, owner="acme", repo="prod", head=mine, body="x"))
+            self.assertIn("prints the block", self.says(update, owner="acme", repo="prod", pullNumber=12, body="x"))
+            self.assertEqual(self.says(create, owner="acme", repo="other", head="feature", body="x"), "")
+            self.assertEqual(self.says(create, owner="acme", repo="other", head=f"else:{head}", body="x"), "")
+            self.assertEqual(self.says(update, owner="other", repo="prod", pullNumber=12, body="x"), "")
 
     def test_hook_a_head_of_another_branch_is_judged_only_when_a_record_names_it(self):
         self.built()

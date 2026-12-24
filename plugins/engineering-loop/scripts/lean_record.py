@@ -44,6 +44,17 @@ def points_digest(spec_dir):
         return None
 
 
+def named_files(spec_dir):
+    """Return the files the points name under `Files:`: the run's own, also when they were there before it."""
+    try:
+        with open(points_path(spec_dir), encoding="utf-8", errors="replace") as handle:
+            said = re.findall(r"(?mi)^Files:(.*)$", handle.read())
+    except FileNotFoundError:
+        return set()
+    names = (name.strip(" `[]").replace("\\", "/") for line in said for name in line.split(","))
+    return {name[2:] if name.startswith("./") else name for name in names} - {""}
+
+
 def entry(spec_dir):
     """Return the folder's record, or None; stop (exit 2) when the record is unreadable."""
     try:
