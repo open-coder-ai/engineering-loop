@@ -1,8 +1,9 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
 import re
 
+import lean_points
 import lean_record
-from gate_base import CannotCheck, git
+from gate_base import CannotCheck, git, secret_paths
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import changed_files as between
 from guard_checks.gitchange import stripped
@@ -68,10 +69,20 @@ def changed_row(name, old, new):
     return ChangedFile(name, text[0], text[1], kind, extra=((stripped(old), stripped(new)),) if wide else ())
 
 
+def named(folder):
+    """Return the files the points name as the run's own, but none named as a secret: that one is never the run's."""
+    try:
+        with open(lean_record.points_path(folder), encoding="utf-8", errors="replace") as handle:
+            found = lean_points.named_files(handle.read())
+    except FileNotFoundError:
+        return set()
+    return found - set(secret_paths(sorted(found)))
+
+
 def pending_leaks(repo, folder, files, staged):
     """Return the leaks of what this commit takes: tracked and staged changes, what its git add stages, and the files
     the points name; a person's other untracked files are not read."""
-    own = set(ADDING) | lean_record.named_files(folder)
+    own = set(ADDING) | named(folder)
     for cached in ((), ("--cached",)):
         out = git(repo, "diff", *cached, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")
         own.update(name for name in out.split("\0") if name)

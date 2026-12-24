@@ -164,12 +164,18 @@ class Secrets(Kept):
         fresh = self.feature("named")
         self.git("checkout", "-q", "-b", "loop/named", "main")
         lean_record.start(fresh, self.repo, "main")
-        write(fresh, ".run/points.md", "Request:\nx\nP1: x\nFiles: `./new.py`, slug.py\nTouches: none\n")
+        write(fresh, ".run/points.md", "Request:\nx\nP1: x\nFiles: `./new.py`, slug.py, .env.local\nTouches: none\n")
         lean_record.put(fresh, "choice", {})
         lean_record.put(fresh, "step", "build")
         write(self.repo, "new.py", LINE)
         self.assert_finds(self.check("commit"), SECRET)
         os.remove(os.path.join(self.repo, "new.py"))
+        write(self.repo, ".env.local", LINE)  # named, but a secret-named file is never the run's
+        self.assertEqual(self.check("commit"), [])
+        self.git("add", "-f", ".env.local")
+        self.assert_finds(self.check("commit"), ".env.local")  # one that somebody staged stays refused
+        self.git("rm", "-q", "--cached", ".env.local")
+        os.remove(os.path.join(self.repo, ".env.local"))
         write(self.repo, "mine.py", LINE)  # a person's own file that the run never named
         self.assertEqual(self.check("commit"), [])
 
@@ -200,7 +206,7 @@ class Lines(Kept):
 
     def test_push_and_pull_request_lines(self):
         found = self.built()
-        path = self.body(f"<!-- lean:begin {found['tree']} -->\n- P1: shown\n<!-- lean:end -->")
+        path = self.body(self.block(found))
         self.assertIn("default branch", self.said("git push origin main"))
         self.assertEqual(self.said(self.create(path)), "")
         self.build("x = 2\n")

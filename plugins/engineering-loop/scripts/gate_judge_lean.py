@@ -196,7 +196,7 @@ def number_of(args):
     return None
 
 
-def text_findings(repo, run, branch, titles, bodies):
+def said_findings(repo, run, branch, titles, bodies):
     """Refuse a body without this tree's end block, and a title or body that says more than the facts do."""
     facts = lean_record.get(run, "facts")
     if not facts:
@@ -235,7 +235,7 @@ def body_findings(repo, kind, args, folder, source):
             and bodies else []  # a create is checked by its own verdict
         if not (bodies or lean_record.get(run, "facts")):
             return whole
-        return whole + text_findings(repo, run, branch, titles, texts)
+        return whole + said_findings(repo, run, branch, titles, texts)
     return asked(judged)
 
 

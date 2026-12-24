@@ -72,7 +72,7 @@ def opened(repo, given):
     body = body if isinstance(body, str) else None  # no text: it holds no block
     found = check(repo, "pr", target=base, head=f"refs/heads/{head}", branch=head, agent=True)
     found += gate_pr_text.findings(["--title", title, "--body", body or ""], repo, "")
-    return found + judge.text_findings(repo, run, head, [title], [body])
+    return found + judge.said_findings(repo, run, head, [title], [body])
 
 
 def edited(repo, given):
@@ -97,7 +97,7 @@ def edited(repo, given):
     text = ["--title", " ".join(title), "--body", " ".join(body or "" for body in bodies)]
     found += gate_pr_text.findings(text, repo, "")
     if bodies or title and lean_record.get(run, "facts"):
-        found += judge.text_findings(repo, run, branch, title, bodies)
+        found += judge.said_findings(repo, run, branch, title, bodies)
     return found
 
 
