@@ -58,5 +58,18 @@ class SentenceIsNoShell(unittest.TestCase):
                 self.assertEqual(gate_wrappers.hidden(["x", word], program_name), ("shell", 1))
 
 
+class StaleEmptyValue(unittest.TestCase):
+    def test_a_value_set_anew_is_no_longer_read_as_empty(self):
+        for command in ("""d=''; d="${other}"; find "$d"/* -name x""", """d=; d=$(pwd); find "$d"/* -name x"""):
+            with self.subTest(command=command):
+                self.assertNotIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+    def test_an_empty_value_nothing_replaced_is_still_read_as_empty(self):
+        for command in ("""d=''; find "$d"/ -delete""", """d=''; rm -rf "$d"/""", """d="${other}"; d=''; rm -rf "$d"/""",
+                        """find ~ -name x | xargs rm""", """rm $(find ~ -name x)"""):
+            with self.subTest(command=command):
+                self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+
 if __name__ == "__main__":
     unittest.main()
