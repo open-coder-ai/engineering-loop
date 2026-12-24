@@ -161,7 +161,7 @@ class Check(LeanWalk):
         self.setting("facts-late", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        out = self.step(line)
+        out = self.until_over(line)  # one call need not see it to its end: the program says to run NEXT again
         self.assertIn("not committed yet", out, self.check_said(run))
 
     def test_a_check_that_dies_by_itself_is_not_waited_for_for_ever(self):
@@ -172,16 +172,19 @@ class Check(LeanWalk):
         self.assertEqual(self.taken(), 2)
 
     def test_a_tree_changed_while_it_was_checked_is_said_and_checked_anew(self):
-        line, _ = self.built()
+        line, run = self.built()
         self.short()
         self.setting("facts-sleep", 3)
         self.assertIn("Still checking", self.step(line))
         write(self.repo, "slug.py", CODE + "# one more line\n")
         self.setting("facts-sleep", 3)
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        out = self.step(line)
-        self.assertIn("The tree changed while it was checked", out)
-        self.assertIn("not committed yet", out)
+        said = out = self.step(line)
+        if "Still checking" in out:  # two checks need not end within one call
+            out = self.until_over(line)
+            said += out
+        self.assertIn("The tree changed while it was checked", said)
+        self.assertIn("not committed yet", out, self.check_said(run))
         self.assertEqual(self.taken(), 2)
 
     @unittest.skipIf(os.name == "nt", "kills a process group")
