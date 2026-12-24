@@ -171,7 +171,7 @@ class ParallelWorkers(unittest.TestCase):
             passed, seconds = test_shards.run_parallel(ids, {}, 3)
         self.assertTrue(passed)
         self.assertEqual(sorted(seconds), sorted(ids))
-        self.assertEqual(launched.call_count, 3)
+        self.assertEqual(launched.call_count, 3 + bool(test_shards.test_alone.alone(ids)))  # and the one for the timed
 
     def test_two_real_workers_run_real_tests_and_report_their_seconds(self):
         ids = test_shards.test_ids(["test_loop_paths", "test_ai_signals"])

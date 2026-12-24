@@ -18,6 +18,9 @@ import tempfile
 import time
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_alone  # noqa: E402  (beside this file: what runs before and after the workers)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = os.path.join(ROOT, "tests")
 TIMES = os.path.join(ROOT, "tools", "test_times.json")
@@ -175,17 +178,25 @@ def launch(number, ids, folder):
 
 
 def run_parallel(ids, times, jobs):
-    """Run the ids in JOBS worker processes; print each one's output; return (all passed, {id: seconds})."""
-    parts = [part for part in split(ids, max(1, min(jobs, len(ids))), times) if part]
+    """Run the ids in JOBS workers, then those that judge a time alone (test_alone); return (all passed, seconds)."""
+    alone = test_alone.alone(ids)
+    rest = [key for key in ids if key not in set(alone)]
+    parts = [part for part in split(rest, max(1, min(jobs, len(rest))), times) if part]
     seconds, passed = {}, True
-    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(len(parts) or 1) as pool:
-        for number, (text, found) in enumerate(pool.map(lambda item: launch(*item, folder), enumerate(parts))):
-            print(f"--- worker {number + 1} of {len(parts)}: {len(parts[number])} tests ---", file=sys.stderr)
-            print(text, file=sys.stderr, end="")
-            ran = [(test_id(key), key) for key in parts[number]]
-            matched = [item[0] for item in found["tests"]] == [name for name, _ in ran]
-            seconds.update({key: item[1] for (_, key), item in zip(ran, found["tests"])})
-            passed = passed and found["passed"] and matched
+    with tempfile.TemporaryDirectory() as folder:
+        with concurrent.futures.ThreadPoolExecutor(len(parts) or 1) as pool:
+            done = list(pool.map(lambda item: launch(*item, folder), enumerate(parts)))
+        if alone:  # the pool has ended: nothing runs beside these
+            done.append(launch(len(parts), alone, folder))
+            parts.append(alone)
+    for number, (text, found) in enumerate(done):
+        kind = ", alone" if alone and number == len(parts) - 1 else ""
+        print(f"--- worker {number + 1} of {len(parts)}: {len(parts[number])} tests{kind} ---", file=sys.stderr)
+        print(text, file=sys.stderr, end="")
+        ran = [(test_id(key), key) for key in parts[number]]
+        matched = [item[0] for item in found["tests"]] == [name for name, _ in ran]
+        seconds.update({key: item[1] for (_, key), item in zip(ran, found["tests"])})
+        passed = passed and found["passed"] and matched
     return passed, seconds
 
 
@@ -231,6 +242,8 @@ def main(argv):
         return 2
     jobs = int(os.environ.get("TEST_JOBS") or os.cpu_count() or 1)
     print(f"shard {argv[0]} of {argv[1]}: {len(ids)} tests in {jobs} processes", file=sys.stderr)
+    if os.name == "nt":
+        test_alone.warm()
     started, before = time.monotonic(), plugin_files()
     passed, seconds = run_parallel(ids, times, jobs)
     after = plugin_files()
