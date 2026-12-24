@@ -77,7 +77,11 @@ def behind(ctx):
 def pushed(ctx):
     """Say whether origin holds HEAD on the run's branch."""
     done = process(ctx, ["git", "-C", ctx.repo, "rev-parse", "-q", "--verify", f"origin/{ctx.branch}"])
-    return done.returncode == 0 and done.stdout.strip() == head(ctx)
+    if done.returncode == 0:
+        return done.stdout.strip() == head(ctx)
+    # a single-branch clone (a shallow one is) tracks no other branch: ask origin itself
+    asked = process(ctx, ["git", "-C", ctx.repo, "ls-remote", "origin", f"refs/heads/{ctx.branch}"])
+    return asked.returncode == 0 and asked.stdout.split("\t")[0] == head(ctx)
 
 
 def listed(done):
