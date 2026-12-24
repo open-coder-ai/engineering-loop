@@ -4,7 +4,7 @@ import os
 import lean_record
 from gate_base import BRANCH, git, head_branch, specs_paths
 from gate_gitrepo import known
-from gate_rules_lean import asked, rule_lean_limit, rule_lean_push
+from gate_rules_lean import asked, rule_lean_limit, rule_lean_pr, rule_lean_push, tree_of
 from gate_rules_refs import base_ref
 from loop_md import clean_text
 
@@ -15,7 +15,7 @@ def listed(repo, *args):
 
 
 def makers(repo, root, base, head, carried):
-    """Return the run folders that made any of the carried commits: the run that began first claims a commit, and a
+    """Return {run folder: the carried commits it made}: the run that began first claims a commit, and a
     copy of its patch (cherry-picked, rebased) counts as the commit."""
     claimed = {}
     for folder, record in sorted(lean_record.runs().items(), key=lambda run: run[1].get("at", 0)):
@@ -26,8 +26,21 @@ def makers(repo, root, base, head, carried):
         copied = {line[2:] for line in listed(repo, "cherry", ref, head, base) if line.startswith("- ")}
         for commit in made | (carried & copied):
             claimed.setdefault(commit, folder)
-    return sorted(set(claimed.values()))
+    return {run: {commit for commit, by in claimed.items() if by == run} for run in sorted(set(claimed.values()))}
 
+
+def finished(repo, paths, folder, made):
+    """Say whether the run is over and green, and what is carried of it lies within the head it ended on: the commits
+    on top are nobody's run."""
+    over = (lean_record.get(folder, "pr") or {}).get("over")
+    record = lean_record.entry(folder)
+    ref = "refs/heads/loop/" + os.path.basename(folder)
+    checked = next((commit for commit in listed(repo, "rev-list", f"{record['base']}..{ref}")
+                    if commit and tree_of(repo, commit) == over), None) if over else None
+    if not checked or made - set(listed(repo, "rev-list", f"{record['base']}..{checked}")):
+        return False
+    base = base_ref(repo, paths, checked)[1]
+    return not (rule_lean_push(repo, folder, base, checked) or rule_lean_pr(repo, folder, checked))
 
 def rule_lean_carried(repo, event, head, branch, agent):
     """Refuse a push or pull request of another branch that holds a lean run's commits which are not on the default
@@ -44,13 +57,14 @@ def rule_lean_carried(repo, event, head, branch, agent):
             return []
         named = BRANCH.match(branch or head_branch(repo))
         found = []
-        for folder in makers(repo, os.path.realpath(paths["folder"]) + os.sep, base, head, carried):
+        for folder, made in makers(repo, os.path.realpath(paths["folder"]) + os.sep, base, head, carried).items():
             run = os.path.basename(folder)
             if named and named.group(1) == run:
                 continue  # the run's own branch: its rules are already asked
             why = rule_lean_limit(folder, event, agent)
-            why += rule_lean_push(repo, folder, base, head) if event == "push" else [
-                "lean: its pull request is opened from its own branch with the printed line"]
+            if not finished(repo, paths, folder, made):
+                why += rule_lean_push(repo, folder, base, head) if event == "push" else [
+                    "lean: its pull request is opened from its own branch with the printed line"]
             found += [f"lean: this holds commits of the run {clean_text(run)}, so that run's rules hold ({one[6:]}). "
                       f"Go on with the run on loop/{clean_text(run)} (`lean_step.py next {clean_text(run)}`), or the "
                       "person does it in their own terminal." for one in why]

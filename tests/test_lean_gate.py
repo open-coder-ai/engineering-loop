@@ -737,6 +737,47 @@ class CarriedCommits(LeanBase):
             for command in ("gh pr edit loop/none --body x", "gh pr edit feature --body x", "gh pr edit --body x"):
                 self.assertEqual(self.hooked(command), "", command)
 
+    def stacked(self, over=True, limits=(), **changes):
+        """A run that ran to its end, and a branch of the person's follow-up cut from it, one commit on top."""
+        lean_record.put(self.spec, "points", {"points": [], "limits": list(limits)})
+        found = self.built(**changes)
+        if over:
+            lean_record.put(self.spec, "pr", {"number": 7, "over": found["tree"]})
+        self.git("checkout", "-q", "-b", "stacked")
+        write(self.repo, "more.txt", "x\n")
+        self.commit("the follow-up")
+
+    LINES = ("git push -u origin stacked", "gh pr create --fill")
+
+    def test_a_change_stacked_on_a_finished_green_run_goes_out_and_only_the_runs_limits_hold(self):
+        self.stacked()
+        for command in self.LINES:
+            self.assertEqual(self.hooked(command), "", command)
+        lean_record.put(self.spec, "points", {"points": [], "limits": ["no pull request"]})
+        self.assertEqual(self.hooked(self.LINES[0]), "")
+        self.assertIn("the request says no pull request", self.hooked(self.LINES[1]))
+
+    def test_a_change_stacked_on_a_run_that_did_not_finish_green_stays_the_runs(self):
+        row = {"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}
+        broken = {"state": "fail", "why": "", "broken": ["t::a"], "red_before": [], "changed": []}
+        for name, how in (("not over", {"over": False}), ("broken", {"old_tests": broken}), ("row", {})):
+            with self.subTest(name):
+                self.setUp()
+                self.stacked(**how)
+                if name == "row":
+                    self.git("checkout", "-q", f"loop/{self.NAME}")
+                    self.reader(rows=[row])
+                    self.git("checkout", "-q", "stacked")
+                for command in self.LINES if name != "row" else self.LINES[1:]:
+                    self.assertIn("commits of the run", self.hooked(command), command)
+
+    def test_a_commit_the_finished_run_made_after_its_checked_head_is_still_the_runs(self):
+        self.stacked()
+        self.git("checkout", "-q", f"loop/{self.NAME}")
+        self.build("x = 2\n")
+        self.git("checkout", "-q", "-B", "stacked")
+        self.assertIn("commits of the run", self.hooked(self.LINES[0]))
+
     def test_copied_commits_are_still_the_runs(self):
         self.broken()
         self.git("checkout", "-q", "-B", "picked", "main")
