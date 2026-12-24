@@ -88,6 +88,10 @@ class Unlisted(Exception):
     """A glob holds more names than the gate takes, or its time is up: it is not listed in part."""
 
 
+class TooMany(Unlisted):
+    """A glob holds more names than were asked for."""
+
+
 def in_time(until):
     """Stop a listing when the word's own time or the hook's deadline is spent."""
     now = time.monotonic()
@@ -134,11 +138,12 @@ def walked(pattern, until, folders_only=False):
             yield os.path.join(folder, name)
 
 
-def listing(path):
-    """Return the sorted matches of a glob, or raise Unlisted when there are more than GLOB_LIMIT or time is up."""
-    found = list(itertools.islice(walked(path, time.monotonic() + LIST_SECONDS), GLOB_LIMIT + 1))
-    if len(found) > GLOB_LIMIT:
-        raise Unlisted
+def listing(path, limit=None):
+    """Return the sorted matches of a glob; raise TooMany past the limit (GLOB_LIMIT), Unlisted when time is up."""
+    limit = GLOB_LIMIT if limit is None else limit
+    found = list(itertools.islice(walked(path, time.monotonic() + LIST_SECONDS), limit + 1))
+    if len(found) > limit:
+        raise TooMany
     return sorted(found)
 
 

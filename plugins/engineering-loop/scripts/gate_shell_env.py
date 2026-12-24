@@ -1,11 +1,11 @@
 """Shell environment: wrappers, assignments, env settings and the folder a command runs in."""
-import glob
 import os
 import re
 import shlex
+import gate_folders
 import gate_layout2
 import gate_wrappers
-from gate_base import GIT_VALUE_FLAGS, WRAPPED
+from gate_base import GIT_VALUE_FLAGS, WRAPPED, OutOfTime
 from gate_readings import git_bash_word
 from gate_shell_words import ASSIGN, program_name, words, expand, subcommand, drive_path
 
@@ -165,14 +165,19 @@ def moved_to(cwd, target):
     """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set.
 
     A target with a glob goes where the glob leads when it matches one folder (bash hands cd the matches: two or more
-    are an error and it stays where it is)."""
+    are an error and it stays where it is). One that cannot be listed in time may lead anywhere: OutOfTime."""
     path = drive_path(os.path.expanduser(os.path.expandvars(target)))
     if "$" in path:
         return cwd
     where = os.path.join(cwd, path)
     if gate_layout2.GLOB.search(path):
-        matches = glob.glob(where)
-        return matches[0] if len(matches) == 1 else cwd
+        try:
+            matches = gate_folders.listing(where, 1)
+        except gate_folders.TooMany:
+            return cwd
+        except gate_folders.Unlisted:
+            raise OutOfTime(f"the folder `cd {target}` leads to could not be listed in time") from None
+        return matches[0] if matches else cwd
     return where
 
 

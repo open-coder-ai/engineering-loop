@@ -3,6 +3,7 @@ test_gate_a4_words
 test_gate_braces
 test_gate_c_g3b_nits
 test_gate_clock_globs
+test_gate_clock_places
 test_gate_folders
 test_gate_layout2
 test_skill_commands

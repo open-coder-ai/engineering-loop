@@ -5,12 +5,12 @@ works in its own checkout and its own feature folder; these rules keep it there.
 one-use grants (person_step.GRANT_DIR): no command or file tool reads or writes it. Best effort, as the gate is
 (gate-layers.md): a path built at run time, or a file read by the Read tool, is not seen.
 """
-import glob
 import os
 import re
 
 import gate_folders
 import loop_paths
+from gate_base_clock import check_clock
 from gate_option_words import target_directory
 import person_step
 
@@ -58,22 +58,21 @@ def folder_before(text, separators=(os.sep, os.altsep)):
 def names_of(word, folder, over=None):
     """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now.
 
-    A glob with more than GLOB_LIMIT matches is never judged from some of them: the folder it starts in (its literal
-    part) is added to `over` when that list is given, for the caller to judge.
+    A glob that cannot be listed whole (more than GLOB_LIMIT matches, or too slow) is never judged from some of them:
+    the folder in front of it is added to `over` when that list is given, for the caller to judge, else returned.
     """
     path = os.path.join(folder, os.path.expanduser(word))
     found = [resolved(path)]
     if GLOB.search(word):
-        matches = []
-        for match in glob.iglob(path):
-            if len(matches) >= GLOB_LIMIT:
-                start = folder_before(GLOB.split(path)[0])
-                if over is not None:
-                    over.append(os.path.realpath(start))
-                matches = []  # never judged from some of them: the file system's order would decide
-                break
-            matches.append(match)
-        found += [os.path.realpath(match) for match in sorted(matches)]
+        try:
+            matches = gate_folders.listing(path, GLOB_LIMIT)
+        except gate_folders.Unlisted:
+            start = os.path.realpath(gate_folders.folder_in_front(word, folder))
+            (found if over is None else over).append(start)
+            return found
+        for match in matches:
+            check_clock()
+            found.append(os.path.realpath(match))
     return found
 
 
