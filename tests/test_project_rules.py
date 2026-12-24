@@ -73,6 +73,15 @@ class SilentWhenUnsure(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(kinds(text), [])
 
+    def test_a_task_list_item_and_what_hangs_under_it_are_no_rule(self):
+        for text in ("- [ ] Never force-push.", "- [x] Never push to main.", "* [X] Never force-push.",
+                     "1. [ ] Never force-push.", "- [ ] Before merging\n  - Never force-push.",
+                     "- [ ] Checked:\n\n  Never force-push.", "- [x] I did\nNever force-push."):
+            with self.subTest(text=text):
+                self.assertEqual(kinds(text), [])
+        self.assertEqual(kinds("- [ ] Tests pass.\n- Never force-push."), ["force"])
+        self.assertEqual(kinds("- [ ] Tests pass.\n\nNever force-push."), ["force"])
+
     def test_a_lead_in_of_never_turns_its_items_into_rules(self):
         self.assertEqual(kinds("**Never:**\n- Push to `main`.\n- Force-push."), ["push", "force"])
         self.assertEqual(kinds("Bad habits:\n\n- Never push to main."), [])
