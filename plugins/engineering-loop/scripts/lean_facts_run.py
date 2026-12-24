@@ -1,4 +1,5 @@
 """The clean copies of one take and the runs made in them."""
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -89,6 +90,17 @@ class Before:
             return self.suite()
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
+
+    def without(self, file, text):
+        """Return the runs of one file on the base with this text, its failing imports taken out."""
+        key = ("cut", file, text)
+        if key not in self.files:
+            tree = self.place(f"red-cut-{len(self.files)}", self.side)
+            with open(os.path.join(tree, file), "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            what = f"{file} without the change and its new imports"
+            self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
+        return self.files[key]
 
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""

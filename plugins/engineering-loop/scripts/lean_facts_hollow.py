@@ -1,6 +1,7 @@
 """A Python test that surely looks at no behaviour: it only calls, finds or re-reads what the change adds."""
 import ast
 import posixpath
+import re
 import textwrap
 
 from lean_facts_red import ASSERTS, constant
@@ -77,6 +78,7 @@ class Reading:
     def __init__(self, path, tree, texts, old_texts, values=True):
         self.modules, self.names = imported(tree, path, texts)
         self.texts, self.old_texts, self.values = texts, old_texts, values
+        self.looked, self.fixed = [], []  # the new constants an expression looks at, and what it holds them to
         self.local = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
 
     def added(self, file, name, what=("function",)):
@@ -120,8 +122,10 @@ class Reading:
     def written(self, node):
         """Return how many new constants an expression compares with fixed things; None when it does anything else."""
         if isinstance(node, ast.Constant):
+            self.fixed.append(node.value)
             return 0
         if self.values and isinstance(node, (ast.Name, ast.Attribute)) and self.new(node, ("constant",)):
+            self.looked.append(dotted(node).rpartition(".")[2])
             return 1
         if isinstance(node, ast.Call):
             named, args = getattr(node.func, "id", ""), node.args
@@ -171,7 +175,17 @@ class Reading:
         return self.asserted(getattr(getattr(value, "func", None), "attr", ""), getattr(value, "args", []))
 
 
-def looks_at_nothing(path, source, body, texts, old_texts, values=True):
+def asked_for(request, names, values):
+    """Say whether the request itself names each value looked at: the name, and what it is held to."""
+    def said(words):
+        return re.search(rf"(?i)(?<![A-Za-z0-9]){words}(?![A-Za-z0-9])", request)
+
+    held = [value for value in values if not isinstance(value, bool) and value is not None]
+    return bool(names) and all(said("[ _-]?".join(map(re.escape, name.split("_")))) for name in names) and all(
+        said(re.escape(str(value))) for value in held)
+
+
+def looks_at_nothing(path, source, body, texts, old_texts, values=True, request=""):
     """Return CALLS, VALUE or EXISTS when that is surely all the test does, else "".
 
     `source`, `body`: the test file's text and the test's own; `texts`, `old_texts`: a file's text now and before;
@@ -192,4 +206,6 @@ def looks_at_nothing(path, source, body, texts, old_texts, values=True):
     looked = "value" in kinds or "exists" in kinds
     if "call" in kinds:
         return "" if "fixed" in kinds and not looked else CALLS
-    return VALUE if "value" in kinds else EXISTS if "exists" in kinds else ""
+    if "value" in kinds:
+        return "" if asked_for(request, reading.looked, reading.fixed) else VALUE
+    return EXISTS if "exists" in kinds else ""

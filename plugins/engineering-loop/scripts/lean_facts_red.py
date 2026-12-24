@@ -31,10 +31,31 @@ def module_added(module, added):
     return any(f"/{path}".find(f"/{spelled}/") >= 0 or f"/{path}".endswith(f"/{spelled}.py") for path in added)
 
 
-def judge(err, names, added):
+# the operating system's errors a change may handle: what a run prints, and the names a handler gives them
+HANDLED = ((r"PermissionError|EACCES|EPERM", {"PermissionError", "EACCES", "EPERM"}),
+           (r"ConnectionRefusedError|ECONNREFUSED", {"ConnectionRefusedError", "ConnectionError", "ECONNREFUSED"}),
+           (r"Errno 28|ENOSPC", {"ENOSPC"}),
+           (r"FileNotFoundError|ENOENT|no such file", {"FileNotFoundError", "ENOENT"}))
+FRAME = re.compile(r'''File "([^"]+)", line|^([^\s:][^:\n]*\.py):\d+:|\((?:file://)?(/[^\s():]+):\d+:\d+\)''', re.M)
+
+
+def handles(err, names, changed):
+    """Say whether the change handles the system error a failure shows: it names it, or its own code raised it."""
+    held = next((known for pattern, known in HANDLED if re.search(pattern, err)), None)
+    if held is None:
+        return False
+    if names & (held | {"OSError"}):
+        return True
+    frames = [next(filter(None, found)).replace("\\", "/") for found in FRAME.findall(err)]
+    at = frames[0 if frames and frames[0].endswith((".js", ".ts", ".mjs", ".cjs")) else -1] if frames else ""
+    return any(at == path or at.endswith("/" + path) for path in changed)
+
+
+def judge(err, names, added, changed=()):
     """Return (missing behaviour or not, why, the missing names) for one failure's text at the base.
 
-    `names`: the words of the lines the change adds outside its tests; `added`: the files it adds.
+    `names`: the words of the lines the change adds outside its tests; `added`, `changed`: the files it adds
+    and the ones it alters that are no test's.
     """
     missing, err = [], err[-READ:]
     for pattern in MODULES:
@@ -48,6 +69,8 @@ def judge(err, names, added):
                 missing.append(name)
             elif not missing:
                 return False, f"broken setup: {name} is not there, and the change does not add it", []
+    if handles(err, names, changed):
+        return True, "", missing
     for pattern in FILES:
         for path in re.findall(pattern, err):
             if posixpath.basename(path.replace("\\", "/")) not in {posixpath.basename(one) for one in added}:
@@ -170,3 +193,28 @@ def checks_little(path, body):
             return False
     inside = inside_of(path, body)
     return inside is not None and not CHECKS.search(TRIVIAL.sub("", inside))
+
+
+def without_imports(source, missing):
+    """Return a Python test file with the missing names taken out of its imports, or None when none was there."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    lines, changed = source.splitlines(), False
+    for node in sorted((n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))),
+                       key=lambda n: -n.lineno):
+        module = set((getattr(node, "module", None) or "").split("."))
+        kept = [] if module & set(missing) else [
+            alias for alias in node.names if not set(alias.name.split(".")) & set(missing)]
+        if len(kept) == len(node.names):
+            continue
+        said = "pass"
+        if kept:
+            node.names = kept
+            said = ast.unparse(node)
+        first = lines[node.lineno - 1]
+        indent = first[:len(first) - len(first.lstrip())]
+        lines[node.lineno - 1:node.end_lineno] = [indent + said] + [""] * (node.end_lineno - node.lineno)
+        changed = True
+    return "\n".join(lines) + "\n" if changed else None

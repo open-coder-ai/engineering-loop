@@ -87,7 +87,7 @@ class Evidence:
         self.names, self.added, self.green = names, added, green
         self.stopped = {}  # file -> why its named run says nothing
         self.changed, self.side, self.only = set(), None, False  # set by the taker; `asks`: the point names a test
-        self.asks, self.notes = False, {}
+        self.asks, self.notes, self.said = False, {}, ""
 
     def found(self, suite, name):
         """Return the results of one named test."""
@@ -103,7 +103,8 @@ class Evidence:
             return LITTLE
         asked = self.notes.get(name) == kinds.ASKED  # nothing is new then: what the test imports is what it is about
         said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
-                                                                (lambda _: "") if asked else self.old_texts, not asked)
+                                                                (lambda _: "") if asked else self.old_texts, not asked,
+                                                                self.said)
         return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
     def one(self, name):
@@ -141,14 +142,20 @@ class Evidence:
         if silent:
             return f"{name}: not run without the change ({silent})"
         results = self.found(before, name)
+        return self.seen_red(name, results) if results else self.unloaded(before, name, file, source, body)
+
+    def seen_red(self, name, results):
+        """Judge a test by its own results at the base."""
         failed = [result for result in results if result["status"] == "fail"]
         if failed:
-            missing, why, _ = red.judge(failed[0]["err"], self.names, self.added)
+            missing, why, _ = self.judge(failed[0]["err"])
             return "" if missing else f"{name}: red without the change, but {why}"
-        if results:
-            return f"{name}: passes without the change" if all(r["status"] == "pass" for r in results) else (
-                f"{name}: skipped without the change")
-        return self.unloaded(before, name, file, source, body)
+        return f"{name}: passes without the change" if all(r["status"] == "pass" for r in results) else (
+            f"{name}: skipped without the change")
+
+    def judge(self, err):
+        """Tell a failure at the base that misses the change's behaviour from a broken setup."""
+        return red.judge(err, self.names, self.added, [path for path in self.changed if not self.side(path)])
 
     def unloaded(self, before, name, file, source, body):
         """Judge a test that has no result at the base: only its file's or package's load error can say why."""
@@ -158,9 +165,13 @@ class Evidence:
                   or where == stem.replace("/", ".") or stem.replace("/", ".").endswith("." + where)]
         if not errors:
             return f"{name}: did not run without the change, and nothing says why"
-        missing, why, wanted = red.judge(errors[0], self.names, self.added)
+        missing, why, wanted = self.judge(errors[0])
         if not missing:
             return f"{name}: its file did not load without the change: {why}"
+        cut = red.without_imports(source, wanted) if file.endswith(".py") and wanted else None
+        results = self.found(self.before.without(file, cut), name) if cut else []
+        if results:  # what is true of this test, not of its file
+            return self.seen_red(name, results)
         if not wanted or not red.uses(body, source, wanted):
             return f"{name}: its file did not load without the change, and the test does not use what was missing"
         return ""
@@ -185,7 +196,7 @@ def judged(points, shown, evidence, silent):
             elif not evidence.stopped and evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
                 whole(row, value, evidence)
             else:
-                evidence.asks = bool(kinds.ASKS_TEST.search(text))
+                evidence.asks, evidence.said = bool(kinds.ASKS_TEST.search(text)), text
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))
                 row["state"] = "not-shown" if row["why"] else "shown"
                 if row["state"] == "shown":

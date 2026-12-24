@@ -93,13 +93,14 @@ class Points(unittest.TestCase):
                     facts = Project(self, change=files, commands=command).take()
                     self.assertEqual(point(facts)["state"], "shown", facts)
 
-    def test_a_test_that_does_not_use_what_was_missing_is_not_shown_by_its_files_import_error(self):
+    def test_a_test_that_passes_without_the_new_import_is_not_shown_by_its_files_error(self):
         source = ("import unittest\n\nfrom app import shout\n\n\nclass Shout(unittest.TestCase):\n"
                   "    def test_shout(self):\n        self.assertTrue(True)\n")
         for runner, command in RUNNERS:
             with self.subTest(runner):
                 facts = Project(self, change={**CHANGE, "tests/test_shout.py": source}, commands=command).take()
-                self.assertIn("does not use what was missing", point(facts)["why"], facts)
+                self.assertEqual(point(facts)["state"], "not-shown", facts)
+                self.assertIn("passes without the change", point(facts)["why"], facts)
 
 
 class OldTests(unittest.TestCase):

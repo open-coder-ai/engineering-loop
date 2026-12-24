@@ -80,7 +80,7 @@ def old_lines(facts):
     old, state = facts.get("old_tests") or {}, old_state(facts)
     why = safe(old.get("why") or "", 200)
     if old.get("broken"):
-        out = [fill("old_broke", names=listed(old["broken"]))]
+        out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
     elif state == "pass":
         out = [fill("old_pass")]
     else:

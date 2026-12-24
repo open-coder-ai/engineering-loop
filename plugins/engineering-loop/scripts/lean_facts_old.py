@@ -77,7 +77,10 @@ def compare(base, after, texts):
                          if status == "fail" and key[2] != "(exit code)"})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
-        return "not-run", why, [], red_before
+        now = after.statuses()
+        seen = [(label(base, key), file_of(key, texts)) for key, status in before.items()
+                if status == "pass" and now.get(key) == "fail" and key[2] not in ("", "(exit code)")]
+        return "fail" if seen else "not-run", why, seen, red_before
     now = after.statuses()
     broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
               for key, status in before.items() if status == "pass" and now.get(key) != "pass"]

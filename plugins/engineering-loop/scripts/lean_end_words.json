@@ -25,6 +25,7 @@
   "no_reason": "no reason given",
   "old_pass": "- Old tests: every one that passed before still passes.",
   "old_broke": "- Old tests broken by this change: __NAMES__.",
+  "old_cut": "- Old tests: not run to the end. __WHY__",
   "old_fail": "- Old tests: they fail. __WHY__",
   "old_norun": "- Old tests: not run. __WHY__",
   "red_before": "- Already failing before this change: __NAMES__.",
