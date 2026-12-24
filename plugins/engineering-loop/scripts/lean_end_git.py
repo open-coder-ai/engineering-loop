@@ -96,14 +96,44 @@ def barred(spec, facts, reader):
     return row_words([row for _, row in lean_record.open_rows(spec, facts.get("tree"))])
 
 
-def open_pull(ctx):
-    """Return this repository's open pull request for the branch (number, url, body), or None."""
-    done = process(ctx, ["gh", "pr", "list", "--head", ctx.branch, "--state", "open", "--json",
-                         "number,url,body,isCrossRepository"], 60)
+def pulls(ctx):
+    """Return this repository's pull requests for the branch in every state (number, url, body, state)."""
+    done = process(ctx, ["gh", "pr", "list", "--head", ctx.branch, "--state", "all", "--json",
+                         "number,url,body,isCrossRepository,state"], 60)
     found = listed(done)
     if done.returncode or found is None:
         raise CannotAsk("gh could not list the pull requests")
-    return next((row for row in found if not row.get("isCrossRepository")), None)
+    return [row for row in found if not row.get("isCrossRepository")]
+
+
+def open_pull(ctx, found=None):
+    """Return the branch's open pull request, or None."""
+    return next((row for row in (pulls(ctx) if found is None else found) if row.get("state", "OPEN") == "OPEN"), None)
+
+
+def unchanged(ctx):
+    """Say whether the branch holds no commit over the run's base."""
+    return git(ctx, "rev-list", "--count", f"{ctx.base}..HEAD").strip() == "0"
+
+
+def made_by(ctx, ordered):
+    """Return the commit an ordered line made: the one right on that head, with its title; else ""."""
+    if not ordered.get("title") or head(ctx) == ordered.get("head"):
+        return ""
+    out = git(ctx, "log", "-z", "--format=%H%x01%P%x01%B", f"{ordered['head']}..HEAD")
+    for made, parents, message in (row.split("\1", 2) for row in out.split("\0") if row):
+        if parents.split()[:1] == [ordered["head"]] and ordered["title"] in message:
+            return made
+    return ""
+
+
+def unpushed_commits(ctx):
+    """Return (commit, subject) of the branch's own commits that origin does not hold, the oldest first."""
+    known = [f"^{ctx.base}", f"^origin/{ctx.default}"]
+    if not process(ctx, ["git", "-C", ctx.repo, "rev-parse", "-q", "--verify", f"origin/{ctx.branch}"]).returncode:
+        known.append(f"^origin/{ctx.branch}")
+    out = git(ctx, "log", "--no-merges", "--reverse", "-z", "--format=%H%x09%s", "HEAD", *known)
+    return [tuple(row.split("\t", 1)) for row in out.split("\0") if row]
 
 
 def checks(ctx, number):

@@ -37,6 +37,7 @@ test_gate_trial_refusals
 test_gate_unread_item
 test_gate_verify_checkouts
 test_guard_checks
+test_lean_background
 test_lean_builder
 test_lean_reader
 test_loop_gate
