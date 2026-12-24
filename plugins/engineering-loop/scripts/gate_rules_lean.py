@@ -1,5 +1,6 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
 import os
+import posixpath
 import re
 
 import lean_points
@@ -138,7 +139,11 @@ def taken_by(repo, only):
         return None
     tracked = git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", *only, check=False)
     fresh = git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", *only, check=False)
-    return None if tracked is None or fresh is None else sorted(set(names(tracked) + names(fresh)))
+    if tracked is None or fresh is None:
+        return None
+    prefix = (git(repo, "rev-parse", "--show-prefix") or "").strip()  # literal names too: a file not there yet
+    said = {posixpath.normpath(prefix + path) for path in only if not path.startswith(":")}
+    return sorted(set(names(tracked) + names(fresh)) | said)
 
 
 def rule_taken_names(repo, taken):
@@ -146,6 +151,7 @@ def rule_taken_names(repo, taken):
     added = set(names(git(repo, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")))
     for cached in ((), ("--cached",)):
         added.update(names(git(repo, "diff", *cached, "--name-only", "--diff-filter=AR", "-M", "-z", "HEAD")))
+    added.update(name for name in taken if git(repo, "cat-file", "-e", f"HEAD:{name}", check=False) is None)
     return secret_refusal(secret_paths(sorted(added & set(taken))), "would be added by this commit")
 
 
