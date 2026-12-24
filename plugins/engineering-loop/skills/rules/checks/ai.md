@@ -3,8 +3,9 @@
 Applies when a task changes a product that calls a model: a prompt, the code that sends it or reads the answer, an
 evaluation set, the model or its settings, or what a model's output is allowed to do.
 
-Sources, read 2026-11-27: OWASP Top 10 for LLM Applications 2025 (LLM01 Prompt Injection, LLM02 Sensitive Information
-Disclosure, LLM05 Improper Output Handling, LLM06 Excessive Agency, LLM10 Unbounded Consumption); NIST AI 600-1,
+Sources, read 2026-11-27, OWASP 2026-12-24: OWASP Top 10 for LLM Applications 2026 (LLM01 Prompt Injection, LLM02
+Sensitive Information Disclosure, LLM10 Improper Output Handling, LLM03 Excessive Agency, LLM06 Unbounded
+Consumption); NIST AI 600-1,
 Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile, July 2024 (2.2
 Confabulation, 2.4 Data Privacy, 2.12 Value Chain and Component Integration, A.1.4 Pre-Deployment Testing).
 
@@ -14,7 +15,7 @@ Confabulation, 2.4 Data Privacy, 2.12 Value Chain and Component Integration, A.1
 - Say what happens on a refusal, a timeout, a rate limit and a malformed answer, and what code decides and what the
   model decides.
 - A model that can call tools: name each tool, what it can reach and which actions need a person's confirmation;
-  apply the Rule of Two to it (LLM06).
+  apply the Rule of Two to it (LLM03).
 - Say where the evaluation set lives, the command that runs it and the pass line.
 
 ## Tests
@@ -28,11 +29,11 @@ Confabulation, 2.4 Data Privacy, 2.12 Value Chain and Component Integration, A.1
 - Prompts live in files, not in string literals. The model name comes from configuration and names one version, or
   the provider's documented stable alias with the choice recorded (NIST 2.12).
 - Parse the answer against a schema or type and reject it on failure; never pass it raw to a command, a query, a
-  path or markup (LLM05).
+  path or markup (LLM10).
 - A tool the model can call is limited to what the task needs, acts with the signed-in user's permission, and asks a
-  person before an action that cannot be undone (LLM06).
+  person before an action that cannot be undone (LLM03).
 - A timeout on every call, retries limited to a stated maximum with a growing wait, and a cap on output length and
-  on loop turns (LLM10).
+  on loop turns (LLM06).
 - No secret and no personal data in a prompt or a log; log the model name, token counts and outcome, not the text
   (LLM02; NIST 2.4).
 

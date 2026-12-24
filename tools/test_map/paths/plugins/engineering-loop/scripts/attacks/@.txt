@@ -1,0 +1,3 @@
+test_command_census
+test_gate_first_windows
+test_gate_values

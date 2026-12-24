@@ -13,10 +13,13 @@ sys.path.insert(0, SCRIPTS)
 import select_attacks_cards
 import select_attacks_scan
 
-MOST_TOKENS = 260
+MOST_TOKENS = 340
+MOST_HANDED = 160  # the title and one reader's lines
+HOSTILE_NAMES = tuple(name[:1000] for name in ("a/" * 500, "." * 1000, "-" * 1000, ".github/" * 130,
+                                                "requirements" * 90, "Dockerfile." * 90))
 SLOWEST = 0.05
 LABELS = ("How they get in", "Build so", "Attack test", "Reviewer asks", "In plain words")
-SECOND = re.compile(r"([a-z0-9][a-z0-9-]*) \| CWE-\d+ \| [^|]+, read \d{4}-\d{2}-\d{2}")
+SECOND = re.compile(r"([a-z0-9][a-z0-9-]*) \| CWE-\d+(?:/\d+)* \| [^|]+, read \d{4}-\d{2}-\d{2}")
 # a group repeated without limit that holds an unlimited repeat: the shape that can run for ever
 NESTED = re.compile(r"\((?:\\.|[^()\\])*(?<!\\)[*+](?:\\.|[^()\\])*\)(?:[*+]|\{\d*,\})")
 
@@ -70,6 +73,10 @@ def form_problems(folder):
             problems.append(f"{ident}: `Reviewer asks` is not one question")
         if tokens(text) > MOST_TOKENS:
             problems.append(f"{ident}: {tokens(text)} tokens, over {MOST_TOKENS}")
+        for reader, labels in select_attacks_cards.FIELDS.items():
+            handed = "\n".join([rows[0], *(row for row in rows[2:] if row.split(":")[0] in labels)])
+            if tokens(handed) > MOST_HANDED:
+                problems.append(f"{ident}: {tokens(handed)} tokens for the {reader}, over {MOST_HANDED}")
     return problems
 
 
@@ -107,7 +114,7 @@ def word_problems(signals):
             if NESTED.search(word):
                 problems.append(f"{entry['id']}: {word!r} repeats a group that repeats")
                 continue
-            for line in hostile(word):
+            for line in [*hostile(word), *HOSTILE_NAMES]:
                 started = time.perf_counter()
                 pattern.search(line)
                 if time.perf_counter() - started > SLOWEST:

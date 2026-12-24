@@ -12,10 +12,13 @@ HEAD = """# Security map
 
 Generated from `tools/security_map.json` by `tools/gen_security_map.py`; edit the data, not this page.
 
+**Nothing in the product reads these cards yet.** No skill, prompt or agent is handed one. This page says what the
+store of cards covers, not what a run of the plugin checks. In a test, a cheap reader handed cards found fewer real
+holes than without them.
+
 Every entry of the public catalogues below, with the attack cards that answer it
-(`plugins/engineering-loop/skills/rules/attacks/`) or the reason there is none. A card is a question put to the
-coder, the test author and the security reviewer: a card here does not mean the code is safe, and a change gets a
-card only when the selector (`scripts/select_attacks.py`) finds its signals.
+(`plugins/engineering-loop/skills/rules/attacks/`) or the reason there is none. A card here does not mean that any
+code is safe.
 """
 
 

@@ -7,5 +7,3 @@ of the security pack and of the dependencies pack when a dependency changed (`py
 `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
 neither reviewer the other's findings. Its RUN-LOG line names its own findings file (`findings-security.md`).
 The fix round starts only after both have returned and both replies are saved.
-Add the attack cards, when it names any, from `python "[plugin scripts path]/select_attacks.py" diff --base
-[the same commit] --for reviewer`.

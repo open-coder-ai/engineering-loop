@@ -2,10 +2,13 @@
 
 Generated from `tools/security_map.json` by `tools/gen_security_map.py`; edit the data, not this page.
 
+**Nothing in the product reads these cards yet.** No skill, prompt or agent is handed one. This page says what the
+store of cards covers, not what a run of the plugin checks. In a test, a cheap reader handed cards found fewer real
+holes than without them.
+
 Every entry of the public catalogues below, with the attack cards that answer it
-(`plugins/engineering-loop/skills/rules/attacks/`) or the reason there is none. A card is a question put to the
-coder, the test author and the security reviewer: a card here does not mean the code is safe, and a change gets a
-card only when the selector (`scripts/select_attacks.py`) finds its signals.
+(`plugins/engineering-loop/skills/rules/attacks/`) or the reason there is none. A card here does not mean that any
+code is safe.
 
 ## CWE Top 25 (2025)
 
@@ -30,7 +33,7 @@ Source: <https://cwe.mitre.org/top25/archive/2025/2025_top25_list.html>, read 20
 | CWE-502 | Deserialization of untrusted data | `unsafe-deserialization` |  |
 | CWE-122 | Heap-based buffer overflow | `out-of-bounds`, `integer-overflow` |  |
 | CWE-863 | Incorrect authorization | `tenant-mix`, `object-access` |  |
-| CWE-20 | Improper input validation | `negative-amount`, `unbounded-request` | Too broad for one question; each card checks the input it is about. |
+| CWE-20 | Improper input validation | `negative-amount`, `unbounded-request`, `gap-in-the-list`, `crash-by-input` | Too broad for one question; each card checks the input it is about. |
 | CWE-284 | Improper access control | `object-access`, `admin-action`, `anonymous-action` |  |
 | CWE-200 | Exposure of sensitive information | `personal-data-exposed`, `secret-in-log`, `private-cache` |  |
 | CWE-306 | Missing authentication for a critical function | `anonymous-action`, `local-port` |  |
@@ -46,13 +49,13 @@ Source: <https://owasp.org/Top10/2025/>, read 2026-12-24. 9 of 10 entries have a
 | Entry | What it is | Cards | Left out, or why none |
 | --- | --- | --- | --- |
 | A01 | Broken access control | `object-access`, `admin-action`, `tenant-mix`, `mass-assignment`, `path-traversal`, `cors-origin`, `csrf`, `ssrf` |  |
-| A02 | Security misconfiguration | `cors-origin`, `framing`, `session-cookie`, `container-root`, `cloud-wildcard-role`, `public-storage`, `xml-entities` | Server and product settings outside the repository are not seen. |
-| A03 | Software supply chain failures | `lookalike-package`, `private-package-name`, `install-script`, `floating-version`, `workflow-text-injection`, `foreign-code-with-secrets`, `self-hosted-runner` | Known-vulnerable versions are a scanner's work, not a card's. |
+| A02 | Security misconfiguration | `cors-origin`, `framing`, `session-cookie`, `container-root`, `cloud-wildcard-role`, `public-storage`, `xml-entities`, `file-rights`, `host-header`, `dangling-dns` | Server and product settings outside the repository are not seen. |
+| A03 | Software supply chain failures | `lookalike-package`, `private-package-name`, `install-script`, `floating-version`, `workflow-text-injection`, `foreign-code-with-secrets`, `self-hosted-runner`, `ai-in-pipeline` | Known-vulnerable versions are a scanner's work, not a card's. |
 | A04 | Cryptographic failures | `weak-random`, `password-hash`, `weak-cipher`, `cert-check-off`, `hardcoded-secret` |  |
-| A05 | Injection | `sql-injection`, `nosql-injection`, `command-injection`, `xss-output`, `template-injection`, `code-eval`, `ldap-injection`, `xpath-injection`, `header-injection`, `log-injection`, `csv-formula`, `format-string` |  |
+| A05 | Injection | `sql-injection`, `nosql-injection`, `command-injection`, `xss-output`, `template-injection`, `code-eval`, `ldap-injection`, `xpath-injection`, `header-injection`, `log-injection`, `csv-formula`, `format-string`, `mail-header`, `prototype-pollution`, `dom-clobbering` |  |
 | A06 | Insecure design | `skipped-step`, `repeated-call`, `client-price`, `concurrent-update`, `costly-flood` | Design faults are asked about at planning, not by a card. |
-| A07 | Authentication failures | `login-guessing`, `session-fixation`, `session-end`, `password-reset`, `token-check`, `oauth-redirect`, `oauth-state` |  |
-| A08 | Software or data integrity failures | `unsafe-deserialization`, `unsigned-update`, `forged-webhook`, `mass-assignment` |  |
+| A07 | Authentication failures | `login-guessing`, `session-fixation`, `session-end`, `password-reset`, `token-check`, `oauth-redirect`, `oauth-state`, `sso-assertion` |  |
+| A08 | Software or data integrity failures | `unsafe-deserialization`, `unsigned-update`, `forged-webhook`, `mass-assignment`, `cache-poisoning` |  |
 | A09 | Security logging and alerting failures | `log-injection`, `secret-in-log` | Missing records and missing alerts have no card. |
 | A10 | Mishandling of exceptional conditions | none | No card: a failure that leaves a check open (fail open) has none of its own. A gap. |
 
@@ -65,7 +68,7 @@ Source: <https://owasp.org/API-Security/editions/2023/en/0x11-t10/>, read 2026-1
 | API1 | Broken object level authorization | `object-access`, `tenant-mix` |  |
 | API2 | Broken authentication | `login-guessing`, `token-check`, `password-reset`, `session-end` |  |
 | API3 | Broken object property level authorization | `mass-assignment`, `personal-data-exposed` |  |
-| API4 | Unrestricted resource consumption | `unbounded-request`, `costly-flood`, `archive-bomb`, `slow-pattern` |  |
+| API4 | Unrestricted resource consumption | `unbounded-request`, `costly-flood`, `archive-bomb`, `slow-pattern`, `crash-by-input` |  |
 | API5 | Broken function level authorization | `admin-action` |  |
 | API6 | Unrestricted access to sensitive business flows | `costly-flood` | Which flow must not be automated is a product decision. |
 | API7 | Server-side request forgery | `ssrf` |  |
@@ -75,7 +78,7 @@ Source: <https://owasp.org/API-Security/editions/2023/en/0x11-t10/>, read 2026-1
 
 ## OWASP ASVS 5.0.0 (by section)
 
-Source: <https://github.com/OWASP/ASVS/tree/v5.0.0>, read 2026-12-24. 54 of 80 entries have a card.
+Source: <https://github.com/OWASP/ASVS/tree/v5.0.0>, read 2026-12-24. 55 of 80 entries have a card.
 
 | Entry | What it is | Cards | Left out, or why none |
 | --- | --- | --- | --- |
@@ -96,7 +99,7 @@ Source: <https://github.com/OWASP/ASVS/tree/v5.0.0>, read 2026-12-24. 54 of 80 e
 | V3.6 | External resource integrity | none | No card for a script or style loaded from another host without an integrity value. A gap. |
 | V3.7 | Other browser security considerations | `open-redirect` |  |
 | V4.1 | Generic web service security | `header-injection` | Content types and proxy headers have no card. |
-| V4.2 | HTTP message structure validation | none | Request smuggling is the server's and proxy's work, rarely the loop's code. |
+| V4.2 | HTTP message structure validation | `two-readers` | The server's and proxy's own parsing is not in the repository. |
 | V4.3 | GraphQL | none | No card for query depth, cost or introspection. A gap. |
 | V4.4 | WebSocket | none | No card for the origin and sign-in of a socket. A gap. |
 | V5.1 | File handling documentation | none | Documentation, not a way in. |
@@ -149,7 +152,7 @@ Source: <https://github.com/OWASP/ASVS/tree/v5.0.0>, read 2026-12-24. 54 of 80 e
 | V14.3 | Client-side data protection | `app-storage`, `private-cache` | Secrets kept in browser storage have no card. |
 | V15.1 | Secure coding and architecture documentation | none | Documentation, not a way in. |
 | V15.2 | Security architecture and dependencies | `lookalike-package`, `private-package-name`, `floating-version`, `install-script` |  |
-| V15.3 | Defensive coding | `mass-assignment`, `personal-data-exposed` | Type confusion and prototype pollution have no card. |
+| V15.3 | Defensive coding | `mass-assignment`, `personal-data-exposed`, `prototype-pollution` | Type confusion has no card. |
 | V15.4 | Safe concurrency | `concurrent-update` |  |
 | V16.1 | Security logging documentation | none | Documentation, not a way in. |
 | V16.2 | General logging | `secret-in-log` |  |
@@ -160,22 +163,22 @@ Source: <https://github.com/OWASP/ASVS/tree/v5.0.0>, read 2026-12-24. 54 of 80 e
 | V17.2 | Media | none | Running a media server is not code the loop usually writes. |
 | V17.3 | Signaling | none | Running a media server is not code the loop usually writes. |
 
-## OWASP Top 10 for LLM Applications (2025)
+## OWASP Top 10 for LLM Applications (2026)
 
-Source: <https://genai.owasp.org/llm-top-10/>, read 2026-12-24. 7 of 10 entries have a card.
+Source: <https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/>, read 2026-12-24. 7 of 10 entries have a card.
 
 | Entry | What it is | Cards | Left out, or why none |
 | --- | --- | --- | --- |
-| LLM01 | Prompt injection | `prompt-injection` |  |
+| LLM01 | Prompt injection | `prompt-injection`, `ai-in-pipeline` |  |
 | LLM02 | Sensitive information disclosure | `personal-data-exposed`, `secret-in-log` |  |
-| LLM03 | Supply chain | `lookalike-package`, `floating-version` | Where a model or adapter comes from has no card. |
-| LLM04 | Data and model poisoning | `memory-poisoned` | Training and fine-tuning data have no card. |
-| LLM05 | Improper output handling | `model-output-used` |  |
-| LLM06 | Excessive agency | `model-tool-power` |  |
-| LLM07 | System prompt leakage | none | No card asks whether the system prompt holds a secret or a rule that must stay hidden. A gap. |
-| LLM08 | Vector and embedding weaknesses | none | No card for a search index that mixes one user's documents with another's. A gap. |
-| LLM09 | Misinformation | none | A wrong answer is not a way into the software. |
-| LLM10 | Unbounded consumption | `unbounded-request`, `costly-flood` |  |
+| LLM03 | Excessive agency | `model-tool-power` |  |
+| LLM04 | Supply chain | `lookalike-package`, `floating-version` | Where a model or adapter comes from has no card. |
+| LLM05 | Data and model poisoning | `memory-poisoned` | Training and fine-tuning data have no card. |
+| LLM06 | Unbounded consumption | `unbounded-request`, `costly-flood` |  |
+| LLM07 | Misinformation | none | A wrong answer is not a way into the software. |
+| LLM08 | Hidden context exposure | none | No card needed: nothing secret belongs in the instructions (hardcoded-secret), and the code grants a right, never the prompt. |
+| LLM09 | Vector and embedding weaknesses | none | No card for a search index that mixes one user's documents with another's. A gap. |
+| LLM10 | Improper output handling | `model-output-used` |  |
 
 ## GitHub Actions, secure use reference
 

@@ -147,7 +147,7 @@ class CheckPacks(unittest.TestCase):
 
     def test_the_ai_pack_names_its_sources_and_no_vendor_or_model(self):
         text = read(self.packs["ai"])
-        self.assertIn("OWASP Top 10 for LLM Applications 2025", text)
+        self.assertIn("OWASP Top 10 for LLM Applications 2026", text)
         self.assertIn("NIST AI 600-1", text)
         for name in ("openai", "anthropic", "claude", "gpt", "gemini", "llama"):
             self.assertNotIn(name, text.lower(), name)

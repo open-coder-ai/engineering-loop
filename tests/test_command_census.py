@@ -118,8 +118,10 @@ def is_command(span):
 
 def skill_files():
     """Return every markdown file under skills/ (stage skills, agent files, rules, templates), as a path from skills/."""
-    return sorted(os.path.relpath(path, SKILLS).replace(os.sep, "/")
-                  for path in glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
+    found = (os.path.relpath(path, SKILLS).replace(os.sep, "/")
+             for path in glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True))
+    # an attack card quotes what an attacker or a build would run; no session is told to run it
+    return sorted(path for path in found if not path.startswith("rules/attacks/"))
 
 
 def item_skills():

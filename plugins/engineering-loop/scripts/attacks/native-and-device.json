@@ -46,7 +46,7 @@
              "\\baddWebMessageListener\\(", "\\bWKScriptMessageHandler", "userContentController.{0,40}\\.add\\("],
    "honest": ["webView.loadUrl(\"https://app.example/help\")", "webView.settings.javaScriptEnabled = false"]},
   {"id": "app-certificate-check", "weight": 3,
-   "paths": ["network_security_config.xml"],
+   "paths": ["(^|/)network_security_config\\.xml$"],
    "words": ["\\bX509(Extended)?TrustManager\\b", "\\bcheckServerTrusted\\b", "\\bHostnameVerifier\\b",
              "\\bonReceivedSslError\\b", "URLCredential\\(trust:", "\\bcredentialForTrust:",
              "\\bNSAllowsArbitraryLoads", "\\bNSExceptionAllowsInsecureHTTPLoads\\b",
