@@ -6,8 +6,11 @@ function of the tests folder it calls, says so plainly (JUDGES), or when it is n
 a clock is named in UNTIMED; tests/test_shard_alone.py fails for a clock-reading test that is in none of the three.
 """
 import contextlib
+import glob
+import hashlib
 import inspect
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -84,3 +87,18 @@ def warm():
         subprocess.run(["git", "init", "-q", folder], check=False)
         subprocess.run([sys.executable, helpers.SCRIPTS + "/loop_gate.py", "check", "commit", "--repo", folder])
         helpers.compiled_launcher()
+
+
+def plugin_files(folder=os.path.join(os.path.dirname(TESTS), "plugins")):
+    """Return {path: hash} of the plugin's files, so that a run can tell a test changed one."""
+    paths = glob.glob(os.path.join(folder, "**"), recursive=True, include_hidden=True)
+    return {path: hashlib.sha256(pathlib.Path(path).read_bytes()).digest()
+            for path in paths if os.path.isfile(path) and "__pycache__" not in path}
+
+
+def untouched(before):
+    """Say whether the plugin's files are as plugin_files() found them before; name those a test changed."""
+    changed = sorted({name for name, _ in before.items() ^ plugin_files().items()})
+    if changed:
+        print(f"REFUSED: the tests changed the plugin's own files: {', '.join(changed[:20])}", file=sys.stderr)
+    return not changed

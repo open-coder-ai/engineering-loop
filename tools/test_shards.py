@@ -6,10 +6,8 @@ write there cannot meet the tests of another process.
 """
 import concurrent.futures
 import glob
-import hashlib
 import json
 import os
-import pathlib
 import re
 import statistics
 import subprocess
@@ -211,13 +209,6 @@ def report(seconds):
         print(f"{total:8.1f} s {count:5d} tests  {name}", file=sys.stderr)
 
 
-def plugin_files(folder=os.path.join(ROOT, "plugins")):
-    """Return {path: hash} of the plugin's files, so that a run can tell a test changed one."""
-    paths = glob.glob(os.path.join(folder, "**"), recursive=True, include_hidden=True)
-    return {path: hashlib.sha256(pathlib.Path(path).read_bytes()).digest()
-            for path in paths if os.path.isfile(path) and "__pycache__" not in path}
-
-
 def main(argv):
     """Run shard argv[0] of argv[1] (of the modules named after them, else all); 0 only if every test passed."""
     if argv[:1] == ["--worker"]:
@@ -244,19 +235,15 @@ def main(argv):
     print(f"shard {argv[0]} of {argv[1]}: {len(ids)} tests in {jobs} processes", file=sys.stderr)
     if os.name == "nt":
         test_alone.warm()
-    started, before = time.monotonic(), plugin_files()
+    started, before = time.monotonic(), test_alone.plugin_files()
     passed, seconds = run_parallel(ids, times, jobs)
-    after = plugin_files()
-    if changed := sorted(name for name, _ in before.items() ^ after.items()):
-        print(f"REFUSED: the tests changed the plugin's own files: {', '.join(changed[:20])}", file=sys.stderr)
-        passed = False
     report(seconds)
     if os.environ.get("TEST_TIMES_OUT"):
         with open(os.environ["TEST_TIMES_OUT"], "w", encoding="utf-8") as handle:
             json.dump(seconds, handle)
     print(f"shard {argv[0]} of {argv[1]}: {len(seconds)} of {len(ids)} tests ran in "
           f"{time.monotonic() - started:.1f} s", file=sys.stderr)
-    return 0 if passed and ids and len(seconds) == len(ids) else 1
+    return 0 if test_alone.untouched(before) and passed and ids and len(seconds) == len(ids) else 1
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import unicodedata
 
 # ruff: noqa: F401
 # every name the scripts and tests took from loop_md before its split still comes from here
-from gate_base_files import replace_waiting
+from gate_base_files import remove_waiting, replace_waiting  # noqa: F401  (project_run takes remove_waiting here)
 from loop_md_base import (GIT_SECONDS, MISSING_SIGNS, NO_GIT, GitMissing, _say_git_missing, git_failed,
                           missing_object, shown, stop)
 from loop_md_git import (BUILD_OUTPUT_FILE, LAZY_MISSING, MAX_GIT_BYTES, PLAIN_REVISION,
