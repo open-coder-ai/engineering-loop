@@ -1,13 +1,14 @@
 """The end of a lean run, written from its facts: the end block, the pull request's text and the last words."""
-import os
 import re
 
 import lean_end_claims
 import lean_end_title
+import lean_kinds as kinds
 import lean_limits
+from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, new_red, no_pull_request,
-                            old_state, safe, scrub, timed_out, words)
+                            old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -22,6 +23,8 @@ def headline(facts):
     """Return the first line: the worst news first, then what is done."""
     points, old = facts.get("points") or [], facts.get("old_tests") or {}
     worst = [fill("secret_first")] if facts.get("secrets") else []
+    if changed := facts.get("source_anyway"):
+        worst.insert(0, fill("source_anyway", names=listed(changed)))
     if old.get("broken"):
         count = len(old["broken"])
         worst.append(fill("broke_one") if count == 1 else fill("broke_many", n=count))
@@ -70,6 +73,7 @@ def changed_lines(facts):
     out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
            for row in facts.get("rewished") or []]
     out += [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    out += [fill("rewritten", names=listed(again))] if (again := facts.get("rewritten")) else []
     if left := facts.get("left_out"):
         out.append(fill("left_one" if len(left) == 1 else "left_many", names=listed(left)))
     return out
@@ -106,7 +110,8 @@ def change_lines(facts):
         places = [":".join(str(line).split(":")[:2]) for line in secrets]  # file and line, never the rest
         out.append(fill("secret", names=listed(places)))
     if red := new_red(facts):
-        out.append(fill("new_red", names=listed(red)))
+        asked = any(kinds.ASKS_TEST.search(point["text"]) for point in facts.get("points") or [])
+        out.append(fill("new_red", names=listed(red)) + (fill("found_bug") if asked else ""))
     out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
@@ -158,35 +163,6 @@ def held(ctx, name, default=None):
     """Return a value of the run's record."""
     import lean_record  # here: the record loads the gate's own modules
     return lean_record.get(ctx.spec, name, default)
-
-
-def read_run(ctx, name):
-    """Return a file of the run folder, or ''."""
-    try:
-        with open(os.path.join(ctx.run, name), encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return ""
-
-
-def points_file(ctx):
-    """Return the request and the assumptions of points.md, each '' when there is none. An issue's run holds the
-    request in request.md: its title stands for the request."""
-    text = read_run(ctx, "points.md")
-    request = re.search(r"(?ms)^Request:\s*(.*?)(?=^P\d+:|\Z)", text)
-    assumed = re.search(r"(?ms)^Assumed:\s*(.*)", text)
-    said = request[1].strip() if request else ""
-    if not said and (title := re.search(r"(?m)^# (.+)$", read_run(ctx, "request.md"))):
-        said = title[1].strip()
-    return said, (assumed[1].strip() if assumed else "")
-
-
-def own_paths(ctx, text):
-    """Return the text without this run's folders, then without any other path of this computer."""
-    for path, name in sorted(((ctx.run, ".run"), (ctx.spec, "[specs]"), (ctx.repo, ".")), key=lambda x: -len(x[0])):
-        for spelled in (path, path.replace("\\", "/")):
-            text = text.replace(spelled, name) if len(spelled) > 1 else text
-    return scrub(text)
 
 
 def title(ctx):

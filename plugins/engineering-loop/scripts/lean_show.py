@@ -115,8 +115,10 @@ def blocking_rows(rows):
 def waiting_rows(ctx):
     """Return the rows the builder was sent and has not answered yet: the facts', else the reader's."""
     import lean_facts
+    import lean_kinds
     import lean_record
-    rows = lean_facts.blocking(lean_record.get(ctx.spec, "facts"), True)
+    facts = lean_record.get(ctx.spec, "facts")
+    rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, True))
     reader = lean_record.get(ctx.spec, "reader") or {"rows": []}
     return rows or [said_by(row) for row in blocking_rows(reader["rows"])]
 

@@ -8,6 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
+import lean_asked
 import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
@@ -98,8 +99,9 @@ def take(ctx, said=None):
     changed = trees.changes(ctx.repo, ctx.base, commit)
     secrets, guard = scan.scans(ctx.repo, ctx.base, commit)
     packages = scan.packages(ctx.repo, ctx.base, commit, request.split("\nFiles:")[0])
+    unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
-             "files": {"changed": sorted(changed), "unsaid": scan.unsaid(sorted(changed), expected)},
+             "files": {"changed": sorted(changed), "unsaid": unsaid},
              "secrets": secrets, "packages": packages, "guard": guard,
              "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
