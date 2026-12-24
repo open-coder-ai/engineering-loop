@@ -19,6 +19,7 @@ the short index, [`gate-layers.md`](../plugins/engineering-loop/skills/rules/gat
   - [State files, git settings and the plugin folder](#state-files-git-settings-and-the-plugin-folder)
   - [gh lookups, branches, pushes and commits](#gh-lookups-branches-pushes-and-commits)
   - [gh writes](#gh-writes)
+  - [What leaves the machine](#what-leaves-the-machine)
   - [Secret files, git hooks and the check calls](#secret-files-git-hooks-and-the-check-calls)
 - [The bar for a new refusal](#the-bar-for-a-new-refusal)
 - [Limit: `check pr` and a close review that was never begun](#limit-check-pr-and-a-close-review-that-was-never-begun)
@@ -1167,11 +1168,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
-  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo` (except `gh repo create --source <specs
-  repo>`, which adds the remote and may push, and is refused as a remote added by hand is), `gh workflow run` and `disable`,
-  `gh secret set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
+  and so not covered: other gh writes such as `gh label`, `gh repo` (except what "What leaves the machine" names and
+  `gh repo create --source <specs repo>`, which adds the remote and may push, and is refused as a remote added by hand
+  is), `gh workflow disable`, `gh variable set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
   (the modern branch-protection control), `code-scanning`, `dependabot` and `secret-scanning` alerts (dismissing one is
-  owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `releases`, `hooks`, `keys`,
+  owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `hooks`, `keys`,
   `collaborators`, `actions/permissions`, `deployments`, `git/tags` and `commits/<sha>/comments`; making a tag and
   pushing one are not refused either. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
   so none has an exception; a test lists the loop's own gh calls and each passes.
@@ -1200,6 +1201,44 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
   (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
   `default_branch`, and `merge-upstream` into the default branch.
+
+### What leaves the machine
+
+Refused where the loop works, because it cannot be taken back; elsewhere nothing changes. Best effort, as every text
+rule here is: it reads the command as written.
+
+- **gh.** Making a repository public (`repo create --public`, `--visibility public` or a visibility it cannot read,
+  the same through the API, and `POST user/repos` or `orgs/O/repos` that does not say private); `gist create` and
+  `edit`; `secret set` and `delete`; `release create`, `edit`, `upload`, `delete` and `delete-asset`; `workflow run`
+  and the dispatch endpoints; `auth token` and `auth status --show-token`; and a pull request body, API field or API
+  body read from a secret-named file (`secret_files.json`). `create release` under `Allowed without asking` in the
+  settings file lets `create`, `edit` and `upload` pass; a delete stays a person's.
+- **Publishing a package.** `npm`, `pnpm`, `yarn` (also `yarn npm`), `bun`, `poetry`, `uv`, `cargo`, `flit` and `hatch`
+  `publish`, `twine upload`, `gem push` and `dotnet nuget push`, `python -m` before one of them included; `--dry-run`
+  passes, and so does all of it under `publish package` in the settings.
+- **Sending a secret-named file.** `curl` (`-d`, `--data*`, `--json`, `-F`, `-T`), `wget --post-file` and
+  `--body-file`, `scp` and `rsync` to another machine, and HTTPie's `@file`, when the file, or what a pipe or `<` feeds
+  their standard input, has a name in `secret_files.json`. To `localhost`, `127.0.0.1` or `[::1]` it passes.
+- **Switching controls off.** `claude plugin` install, uninstall, remove, enable, disable and update, the same for its
+  marketplaces, `claude mcp` add and remove, and `claude config` set. Listing and validating pass. So is a write, by a
+  file tool or the shell, to the person's own `~/.claude/settings.json`, `settings.local.json` or `~/.claude.json`.
+- **Writing on a code host through MCP.** The program refuses a merge, review, push, file change, branch update,
+  public or deleted repository and workflow run made through an MCP tool, by the tool's name. It sees such a call only
+  where the hook's matcher names these tools, which the shipped `hooks/claude-hooks.json` does not yet do.
+- **Installing a package nothing names.** On a `loop/` branch with a plan: `npm`, `pnpm`, `yarn` and `bun` add or install with a name, `pip`, `pipx`,
+  `uv`, `poetry`, `cargo`, `go get` and `install`, `gem install` and `composer require`, when the name or address stands
+  neither in backticks in the plan of this branch (a task or the forecast) nor in a manifest of the repository. A
+  local folder or archive, an install from a manifest and an upgrade of pip, setuptools, wheel or npm pass. The same is
+  asked of a run-once runner (`npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`),
+  which also passes for a tool the repository has: in `node_modules/.bin`, in a lockfile, or named in `package.json` or
+  a `Makefile`. Not covered: system packages (`apt-get`, `brew`), and a name an agent writes into a manifest or script
+  first (the finished diff's new-dependency check still sees a manifest).
+
+Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
+can read and a rule on spellings would stop honest work and little else. What is refused is a named way out of the
+machine. Not covered: a secret read into a variable or another file and then sent under that name, an archive of a
+folder that holds one, a program's own upload code, `nc`, `ssh host < file`, `docker push`, `mvn deploy`, and a
+publish behind `npm run` or `make`.
 
 ### Secret files, git hooks and the check calls
 
