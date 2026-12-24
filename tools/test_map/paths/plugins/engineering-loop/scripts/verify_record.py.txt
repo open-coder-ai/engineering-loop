@@ -13,6 +13,7 @@ test_folder_mode_e2e
 test_headless_rules
 test_input_limits
 test_lazy_fetch_direct
+test_lean_gate
 test_loop_gate
 test_loop_gate_blind_spots
 test_project_deliver

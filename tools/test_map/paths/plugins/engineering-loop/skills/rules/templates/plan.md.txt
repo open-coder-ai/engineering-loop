@@ -32,6 +32,7 @@ test_gate_own_specs
 test_gate_spec_lock
 test_gate_values
 test_interpreter
+test_lean_gate
 test_loop_gate
 test_loop_gate_blind_spots
 test_loop_gate_refs
