@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import unicodedata
 
 import check_sizing
 import loop_paths
@@ -70,9 +71,19 @@ def load_packs(folder, built_in):
     return found
 
 
+def readings(path):
+    """Return the path, and what its names read as without odd signs: spaces and controls as a word break, or gone."""
+    found = [path]
+    for gap in ("_", ""):
+        odd = "".join(gap if c.isspace() or unicodedata.category(c)[0] == "C" else c for c in path)
+        found.append("/".join(part.strip("_") or part for part in odd.split("/")))
+    return list(dict.fromkeys(found))
+
+
 def matches(path, patterns):
     """Say whether a path matches an area or sensitive pattern, case folded: a renamed folder keeps its area."""
-    return check_sizing.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
+    folded = [pattern.casefold() for pattern in patterns]
+    return any(check_sizing.matches(reading.casefold(), folded) for reading in readings(path))
 
 
 def split_checks(paths, split, feature):

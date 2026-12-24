@@ -7,7 +7,7 @@ import sys
 import check_dependencies
 import loop_folder
 from check_sizing import changed_files, task_id
-from loop_md import console_replace, stop
+from loop_md import console_replace, shown, stop
 from select_checks_areas import (
     SENSITIVE_AREA,
     areas_of_diff,
@@ -48,7 +48,7 @@ def pack_section(path, name):
 def print_section(name, path, section):
     """Print one pack's section under a line naming the pack, its path and the section."""
     body = pack_section(path, section)
-    print(f"{name} pack, {section} section ({path}):")
+    print(shown(f"{name} pack, {section} section ({path}):"))
     print(body if body is not None else f"(this pack has no {section} section: read the file)")
 
 
@@ -58,11 +58,11 @@ def report(title, found, areas, sections=None, only=None):
     With `sections`, each pack's text of those sections follows its path, for the agent that applies it; `only`
     limits that text to the named areas (the security reviewer agent reads two packs, not all the task's).
     """
-    print(f"{title}: {', '.join(sorted(found)) or 'none'}")
+    print(shown(f"{title}: {', '.join(sorted(found)) or 'none'}"))
     for name in sorted(found):
-        print(f"- {name}: {found[name]}")
+        print(shown(f"- {name}: {found[name]}"))
         path = areas.get(name, {}).get("pack") or os.path.join(PACKS, name + ".md")
-        print(f"  pack: {path}")
+        print(shown(f"  pack: {path}"))
         if sections and (not only or name in only):
             for section in sections:
                 print_section(name, path, section)
@@ -135,7 +135,8 @@ def diff(args):
     union = {**found, **{name: f"kept from the plan ({declared[name]})" for name in kept}}
     report("checks (diff)", union, areas, args.section, chosen)
     for name in kept:
-        print(f"kept {name}: the plan for {args.task} names it ({declared[name]}); the diff selector did not pick it")
+        print(shown(f"kept {name}: the plan for {args.task} names it ({declared[name]}); "
+                    "the diff selector did not pick it"))
     if started:
         print(f"{SENSITIVE_AREA}: the plan for {args.task} does not name it; on a quick run the security reviewer "
               "starts and nothing is stopped")
@@ -147,18 +148,18 @@ def diff(args):
     else:
         packages, cannot, checked, notes = check_dependencies.check_manifests(args.repo, args.base, args.head, files)
     for note in notes[:MAX_FINDINGS_SHOWN]:
-        print(f"not checked: {note}")
+        print(shown(f"not checked: {note}"))
     if len(notes) > MAX_FINDINGS_SHOWN:
         print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
     if checked and not cannot:
-        print(f"checked: {', '.join(checked)}: read for added packages")
+        print(shown(f"checked: {', '.join(checked)}: read for added packages"))
     for path, name in packages[:MAX_FINDINGS_SHOWN]:
-        print(f"added dependency in {path}: {name[:200]}")
+        print(shown(f"added dependency in {path}: {name[:200]}"))
     if len(packages) > MAX_FINDINGS_SHOWN:
         print(f"added dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
               f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
     for path, reason in cannot:
-        print(f"dependency check CANNOT CHECK {path}: {reason}")
+        print(shown(f"dependency check CANNOT CHECK {path}: {reason}"))
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
     if cannot:
@@ -202,7 +203,7 @@ def main(argv=None):
     try:
         return args.run(args)
     except Exception as error:  # noqa: BLE001 - exit 1 is UNDECLARED, so a checker bug must exit 2
-        print(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}")
+        print(shown(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}"))
         return 2
 
 
