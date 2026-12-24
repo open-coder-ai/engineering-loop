@@ -3,6 +3,7 @@ import re
 
 from gate_heredoc import heredocs
 from gate_once import once
+from gate_shell_quotes import nested_end
 
 COMMENT = re.compile(r"(?:^|[ \t;&|()])#")
 
@@ -41,6 +42,11 @@ def rejoined(command, broken):
             elif broken and COMMENT.search(command[command.rfind("\n", 0, index) + 1:index]):
                 out.append("\n")
             index += 2
+            continue
+        elif quote == '"' and (end := nested_end(command, index)) is not None:  # a level with its own quotes
+            opened = 1 if char == "`" else 2
+            out += [command[index:index + opened], rejoined(command[index + opened:end], broken), command[end:end + 1]]
+            index = end + 1
             continue
         elif quote == '"':
             quote = None if char == '"' else quote

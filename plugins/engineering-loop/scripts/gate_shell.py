@@ -131,7 +131,10 @@ def programs(command, cwd, variables=None, moves=None):
         if program_name(raw[0] if raw else "") in ("read", "printf"):  # printf -v NAME 'lit', read NAME <<< lit
             variables.update({name: value for name, value in held_text.items() if re.search(rf"\b{name}\b", text)})
         env = {}
-        tokens = settled(raw, variables, env)
+        held = variables  # a find with no action reads an empty name as unset: the gate reads branches in line order,
+        if "find" in [program_name(word) for word in raw[:3]] and not set(gate_layout2.FIND_ACTS) & set(raw):
+            held = {name: value for name, value in variables.items() if value != ""}  # so it may not be in force
+        tokens = settled(raw, held, env)
         if tokens[:1] == ["unset"]:
             gate_step_env.noted(variables, unset=tokens[1:])
         stepped = gate_step_env.changed(raw, tokens, env, variables)

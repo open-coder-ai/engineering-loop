@@ -1,4 +1,5 @@
 """Read the wrappers the gate names as each one reads its own words: GNU getopt (bundles, abbreviations, values)."""
+import os
 import re
 import shlex
 
@@ -206,7 +207,15 @@ def working_folder(name, words):
     return found
 
 
-def hidden(tokens, program, text=""):
+def sentence(word, folder):
+    """Say whether a word is running text and no program to run: it has blanks and no shell operator, and it names no
+    file (the value of $SHELL at the end of a message makes its last part look like a shell)."""
+    if not re.search(r"\s", word) or re.search(r"[;&|<>()`\n]", word) or word.startswith(("/", "~", ".", "$")):
+        return False
+    return not os.path.exists(os.path.join(folder, word))
+
+
+def hidden(tokens, program, text="", folder="."):
     """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
     ("unread", at) or None.
 
@@ -227,7 +236,8 @@ def hidden(tokens, program, text=""):
             return "wrapper", at
         if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):
             return "git", at
-        if name in SHELLS or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:
+        if name in SHELLS and not sentence(token, folder) \
+                or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:
             return "shell", at + (name == "busybox")
         if not SAFE_WORD.match(own_backslashes(token)) and any(word in PUSHES for word in tokens[at + 1:]):
             return "unread", at
