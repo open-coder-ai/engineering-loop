@@ -186,9 +186,11 @@ def take(ctx, wanted):
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
         return
-    if wishes := lean_record.get(ctx.spec, "wishes"):  # every change of the points is said at the end
-        versions = [wish["points"] for wish in wishes] + [lean_record.get(ctx.spec, "points")["points"]]
-        facts["rewished"] = lean_wish.changes(versions)
+    held = lean_record.get(ctx.spec, "points") or {}
+    if background := held.get("background"):  # said at the end, so that no wish hides there
+        facts["background"] = background
+    if wishes := lean_record.get(ctx.spec, "wishes"):  # every change of the points is said too
+        facts["rewished"] = lean_wish.changes([wish["points"] for wish in wishes] + [held["points"]])
     lean_record.put(ctx.spec, "facts", {**facts, "checked": wanted})
 
 

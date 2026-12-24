@@ -105,17 +105,20 @@ def changes(repo, base, commit):
     return {path: kind[0] for kind, path in zip(out[::2], out[1::2])}
 
 
-def copy(repo, commit, folder):
+def copy(repo, commit, folder, also=""):
     """Return a fresh clone of the commit under a new folder, cut off from the repository, dependencies linked."""
     place = tempfile.mkdtemp(prefix="copy-", dir=folder)
     try:
         tree = suite_clone.checkout(repo, place, commit)
         links = verify_checkout.refuse_outside_the_commit(tree, commit)
         verify_checkout.refuse_escaping_links(tree, links)
+        if also and suite_clone.git(tree, "cat-file", "-e", f"{also}^{{commit}}")[0] != 0:
+            suite_clone.git(tree, "fetch", "--quiet", "--update-shallow", repo, also)  # a shallow source: not copied
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
         stop(f"cannot make a clean copy: {error}")
     origin.link_dependencies(repo, tree)
+    origin.link_settings(repo, tree)
     origin.redirect(repo, tree)
     return tree
 

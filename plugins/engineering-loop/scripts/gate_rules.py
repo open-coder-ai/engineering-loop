@@ -23,9 +23,9 @@ from gate_rules_refs import (  # noqa: F401
     rule_final_pr,
 )
 from gate_rules_lean import (
-    lean_run, rule_lean_commit, rule_lean_limit, rule_lean_mixed, rule_lean_pr, rule_lean_push,
+    lean_run, rule_lean_commit, rule_lean_limit, rule_lean_mixed, rule_lean_pr, rule_lean_push, rule_taken_names,
+    taken_by,
 )
-from gate_rules_lean_paths import rule_taken_names, taken_by
 from gate_rules_quick import (
     quick_rule, rule_quick_approved, rule_quick_build, rule_quick_seal, rule_quick_trigger,
 )

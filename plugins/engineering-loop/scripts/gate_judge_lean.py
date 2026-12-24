@@ -11,8 +11,9 @@ from gate_ghwords import api_path
 from gate_trust_develop import developing
 from gate_trust_scripts import plugin_script
 from gate_gitrepo import known
+from gate_lean_text import holds
 from gate_rules import check
-from gate_rules_lean import NO_FACTS, asked, holds, lean_run, tree_of
+from gate_rules_lean import NO_FACTS, asked, lean_run, tree_of
 from gate_shell_split import simple_commands
 from gate_shell_words import drive_path, program_name, words
 from loop_md import clean_text

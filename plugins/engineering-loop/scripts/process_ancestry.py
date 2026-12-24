@@ -14,6 +14,7 @@ is how a daemonised process leaves its parents, and it is a limit of this check 
 import errno
 import os
 import subprocess
+import time
 
 from process_ancestry_ns import INITIAL_PID_NAMESPACE, namespace_facts  # noqa: F401
 from process_ancestry_read import (  # noqa: F401
@@ -27,6 +28,7 @@ SUFFIXES = (".exe", ".js", ".mjs", ".cjs", ".py")
 MAX_HOPS = 64
 CIRCLE = ("the line of parent processes runs in a circle: the system gave a finished program's number to a new one; "
           "run the step again")
+WALKS, AGAIN_SECONDS = 3, 0.1  # walks of a chain that ends in a circle, and the wait between them
 
 
 def program(word):
@@ -202,10 +204,17 @@ def walk(read, start, hides=None, why=None):
 
 def signal(start=None, read=None):
     """Return the phrase that says an agent runs this process, else None: an agent among the ancestors, or a link that
-    could not be read (never a pass). `start` and `read` are for tests; the defaults read this process's own parents."""
-    why = []
+    could not be read (never a pass). `start` and `read` are for tests; the defaults read this process's own parents.
+
+    A walk that ends in a circle holds a number reused since the snapshot, so it is made again on a fresh one, WALKS
+    in all. Each walk is judged by the same rules; nothing else unreadable is tried again."""
     try:
-        kind, detail = walk(read or reader(), os.getppid() if start is None else start, why=why)
+        for left in reversed(range(WALKS)):
+            why = []
+            kind, detail = walk(read or reader(), os.getppid() if start is None else start, why=why)
+            if read or not left or kind != "unreadable" or why[-1:] != [CIRCLE]:
+                break
+            time.sleep(AGAIN_SECONDS)
     except Unreadable as error:
         return f"its parent processes could not be read ({error})"
     if kind == "agent":
