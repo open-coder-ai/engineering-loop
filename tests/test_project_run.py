@@ -580,6 +580,14 @@ class Unit(unittest.TestCase):
                 mock.patch.object(ctypes, "WinDLL", mock.Mock(return_value=kernel), create=True):
             self.assertFalse(project_run.alive(4242))
 
+    @unittest.skipIf(os.name == "nt", "a made /proc state line; Windows has none")
+    def test_a_dead_or_zombie_process_is_not_alive(self):
+        for state, expected in (("Z", False), ("X", False), ("x", False), ("R", True), ("S", True)):
+            line = f"4242 (a) name) {state} 1 1\n"
+            made = mock.patch("builtins.open", lambda *a, line=line, **k: io.StringIO(line))
+            with self.subTest(state=state), mock.patch.object(project_run.os, "kill"), made:
+                self.assertIs(project_run.alive(4242), expected)
+
     def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")
