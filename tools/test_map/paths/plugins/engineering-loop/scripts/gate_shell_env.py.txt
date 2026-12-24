@@ -1,3 +1,4 @@
 test_figure
+test_gate_clock_places
 test_gate_layout2
 test_skill_commands

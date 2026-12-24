@@ -29,6 +29,7 @@ test_gate_bootstrap
 test_gate_braces
 test_gate_c_g3b_commit_index
 test_gate_check_unreadable
+test_gate_clock_seeds
 test_gate_clone_config
 test_gate_close_review
 test_gate_commit_attribution
@@ -75,6 +76,7 @@ test_gate_sed
 test_gate_seen_labels
 test_gate_snapshot
 test_gate_spec_lock
+test_gate_speed
 test_gate_split
 test_gate_step_env
 test_gate_step_env_driver_names

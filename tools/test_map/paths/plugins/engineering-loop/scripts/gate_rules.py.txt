@@ -1,4 +1,5 @@
 test_figure
+test_gate_clock_net
 test_gate_close_review
 test_gate_own_spec2
 test_gate_split

@@ -56,6 +56,7 @@ test_repeat_new_tests
 test_review3_checks
 test_seal_commands
 test_seal_correction
+test_seal_review
 test_skill_commands
 test_skills_es8
 test_typed2

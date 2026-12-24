@@ -3,6 +3,7 @@ import os
 
 from gate_layout2_base import LAUNCHERS, grant_folder, homes, in_grants, inside, program_of, same, work_folder
 from gate_layout2_specs import reads_only
+from gate_once import once, reading
 
 
 CARRIED_REFUSAL = ("specs repo: {program} runs on words {how} hands it that the gate cannot read, and a word of the "
@@ -26,7 +27,8 @@ def carried_findings(run, folder, whole, specs, how="a command"):
             or any(same(path, home) for home in places) or in_grants(path)
     program = program_of(run)
     from gate_layout2 import words_reaching  # read when called: gate_layout2 imports this module
-    hit = words_reaching([], whole, folder, wanted, contains=[*gits, grant_folder()])
+    hit = once(("carried", folder, whole, tuple(specs), reading()), lambda: words_reaching(
+        [], whole, folder, wanted, contains=[*gits, grant_folder()]))
     if hit:
         return [CARRIED_REFUSAL.format(program=program, how=how, place=hit[0], where="a protected folder")]
     place = os.path.realpath(folder)
