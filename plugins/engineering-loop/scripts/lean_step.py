@@ -3,8 +3,10 @@ import argparse
 import sys
 
 import lean_commands
+import lean_drop
 import lean_next
 import lean_open
+import lean_runs
 import lean_setup
 import lean_show
 import loop_paths
@@ -16,12 +18,14 @@ NEW = "new-task"  # the name a refused call offers, so that its NEXT line runs a
 
 
 def parser():
-    """Return the parser of the two commands."""
+    """Return the parser of the three commands."""
     made = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = made.add_subparsers(dest="command", required=True)
     step = commands.add_parser("next", help="do the program's work of this step and print the next one")
     status = commands.add_parser("status", help="say where the run stands, changing nothing")
-    for sub in (step, status):
+    drop = commands.add_parser("drop", help="end a run without finishing it; its uncommitted files are saved")
+    drop.add_argument("name", help="the run's name")
+    for sub in (step, status, drop):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     step.add_argument("name", nargs="?", help="the feature's name: lowercase letters, digits and hyphens")
     step.add_argument("--issue", type=int, help="the request is this GitHub issue")
@@ -65,14 +69,18 @@ def next_step(args):
         return 0, lean_show.text("full") + "\nNEXT: /engineering-loop:run --full"
     repo = lean_open.top(args.repo)
     name = args.name or (f"issue-{args.issue}" if args.issue else lean_open.feature_of(repo))
-    if not name or not loop_paths.FEATURE_NAME.match(name):
+    unnamed = not name and (lean_setup.setup_needed(repo) or not lean_runs.open_runs(repo))
+    if unnamed or name and not loop_paths.FEATURE_NAME.match(name):
         return refusal("give the run a name of 3 to 48 lowercase letters, digits and hyphens", NEW)
     stopped = lean_open.setup_stop(repo)
     if stopped:
-        return refusal(stopped, name)
+        return refusal(stopped, name or NEW)
     given = given_flags(args)
     if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given))
+    nothing = lean_runs.before_next(repo, args)
+    if nothing:
+        return nothing
     paths = loop_paths.locate(repo)
     seen, changed = lean_commands.compare(repo, paths["settings"], name)
     if changed:
@@ -97,6 +105,9 @@ def next_step(args):
 def status(args):
     """Return where the run stands."""
     import lean_record
+    listed = lean_runs.status(args.repo)
+    if listed:
+        return 0, listed
     ctx = lean_open.load(args.repo)
     held = {name: lean_record.get(ctx.spec, name) for name in ("step", "tries")}
     return 0, (f"Run {ctx.feature} on {ctx.branch}: step {held['step'] or 'points'}, {held['tries'] or 0} fix tries.\n"
@@ -108,7 +119,10 @@ def main(argv=None):
     console_replace()
     args = parser().parse_args(argv)
     try:
-        code, said = status(args) if args.command == "status" else next_step(args)
+        if args.command == "drop":
+            code, said = lean_drop.drop(args.repo, args.name)
+        else:
+            code, said = status(args) if args.command == "status" else next_step(args)
     except (lean_open.Refused, model_choice.Refused) as why:
         code, said = refusal(why, args.name or NEW)
     except (CannotCheck, loop_paths.NotSet, loop_paths.Ambiguous, OSError) as error:

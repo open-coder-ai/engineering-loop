@@ -176,6 +176,7 @@ def keep_flags(spec, given):
 
 def open_run(repo, name, given):
     """Reserve the folder, cut the branch and start the record; a second call keeps what the first made."""
+    import lean_runs  # here: it imports this module
     import lean_record
     there = lean_kept.before(repo)  # before anything is made
     paths = loop_paths.locate(repo)
@@ -187,6 +188,7 @@ def open_run(repo, name, given):
     run = os.path.join(spec, ".run")
     lean_facts_tree.note_untracked(run, repo)
     unwatched = lean_kept.first(spec, run, there)
+    lean_runs.came_from(spec, repo)
     make_branch(repo, name, default)
     lean_record.start(spec, repo, base_of(repo, default))
     keep_flags(spec, given)
