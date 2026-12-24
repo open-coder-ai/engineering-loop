@@ -7,8 +7,8 @@ import os
 import re
 import tempfile
 
+import agent_seal_review
 import gate_pr_text
-import quick_check
 import quick_close
 import quick_context as context
 import quick_prompt
@@ -35,16 +35,15 @@ def close_review(ctx):
     record = quick_record.entry(ctx.spec, quick_record.TRIGGER)
     if not record["triggered"]:
         return True
-    head = record["head"]
-    saved = quick_record.reviewed(ctx.spec, head)
-    reply = quick_prompt.reply_path(ctx, "close")
-    if not saved and not os.path.exists(reply):
-        quick_prompt.agent(ctx, "close")
-        print(f"then: {context.stage_command('ship')}   (ran already and nothing was saved: write its whole reply to "
-              f"{context.shown_path(quick_prompt.reply_path(ctx, 'close'))} first)")
+    head, reply = record["head"], quick_prompt.reply_path(ctx, "close")
+    sealing = agent_seal_review.hooked(ctx.spec)
+    saved = agent_seal_review.closed(ctx.spec, head) if sealing else (
+        quick_record.reviewed(ctx.spec, head) or os.path.exists(reply))
+    if not saved:
+        agent_seal_review.ask_close(ctx)
         return False
-    if os.path.exists(reply):
-        quick_check.save_reply(ctx, "close")
+    if sealing or os.path.exists(reply):
+        agent_seal_review.save_reply(ctx, "close")
     code, out = context.run("close_review.py", "check", ctx.spec, "--head", head, repo=ctx.repo)
     print(out.strip())
     if code:
@@ -109,6 +108,7 @@ def pr_body(ctx, issue):
         *part("Tests run", [f"- {' | '.join(cells[:2])}" for cells in
                             table_rows(section(verify, "Commands run (real output)"))]),
         *part("Close security review", findings),
+        *part("Findings of the reviews, fixed or not", agent_seal_review.named(ctx.spec)),
         f"Verified commit: {context.head(ctx.repo)}", f"Spec folder: {link}",
         "Quick path run.", f"Closes #{issue}" if issue else "",
     ]

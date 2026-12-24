@@ -7,6 +7,7 @@ import json
 import os
 import re
 
+import agent_seal_review
 import quick_check
 import quick_context as context
 import quick_prompt
@@ -75,6 +76,8 @@ def verify(args):
     roles = read_text(expected).split() if os.path.exists(expected) else []
     if not roles or not all(os.path.exists(quick_prompt.target_path(ctx, role)) for role in roles):
         stop(f"the task's review is not saved; run: {context.stage_command('review')}")
+    if unreviewed := agent_seal_review.problem(ctx.spec):
+        stop(f"{unreviewed}; run: {context.stage_command('review')}")
     held = os.path.join(ctx.spec, ".run", "prompts", "reviewed")
     rounds = json.loads(read_text(held))["ci_rounds"] if os.path.exists(held) else 0
     if len(context.events(ctx, "fix-round", stage="ship")) == rounds:  # no CI fix since the review

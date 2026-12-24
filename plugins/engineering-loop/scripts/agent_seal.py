@@ -4,6 +4,7 @@ A script records what it asked (the role, the exact prompt, the inputs file as w
 of exactly that call returned. Nothing here takes a report from a command line or a file an agent writes. The record
 is in the loop's home, where the gate refuses every session a write, beside the verify seal (quick_seal).
 """
+import json
 import os
 import re
 
@@ -17,7 +18,7 @@ import run_log_reply
 from verify_record_base import text_sha256
 
 KEY = "agent_seals"  # a key of the record in the loop's home
-CORRECTION = "correction"
+CORRECTION, CRITIC = "correction", "critic"
 VERDICT = re.compile(r"(?mi)^[ \t>*_#-]*(?:verdict:[ \t]*)?(APPROVE|REFUSE)[*_]*(?=[ \t]*(?:$|[.:,;(—-]))")
 
 
@@ -66,13 +67,41 @@ def keep(spec_dir, role, text, transcript, background=False):
     entry = {"text": text, "transcript": transcript, "taken": run_log_reply.digest(latest),
              "background": background, "unreadable": not (text or transcript or background)}
 
+    if role == CRITIC:
+        import check_coverage_quick
+        entry["about"] = check_coverage_quick.hashes(spec_dir)
+    rows = [[role, row] for row in findings_of(role, text)]
+
     def change(record):
         record.setdefault("returned", {})[role] = entry
+        named = record.setdefault("named", [])
+        named.extend(row for row in rows if row not in named)
         asked = record.get("asked", {}).get(role, {})
         if role == CORRECTION and verdict(text) == "APPROVE":
             record.setdefault("approved", []).extend(seen(asked))
 
     update(spec_dir, change)
+
+
+def findings_of(role, text):
+    """Return the findings a report holds, to be named in the pull request however they end: the critic's all, a
+    reviewer's blocking rows."""
+    if not text or role == CORRECTION:
+        return []
+    if role != CRITIC:
+        from collect_run_summary_findings import blocking_lines, tidy_findings
+        return blocking_lines(tidy_findings(text)[0])
+    import check_coverage_quick
+    try:
+        return check_coverage_quick.parse(json.loads(critic_json(text)))[1]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return []
+
+
+def critic_json(text):
+    """Return the JSON object inside a critic's report, or ''."""
+    found = re.search(r"\{.*\}", text or "", re.DOTALL)
+    return found.group(0) if found else ""
 
 
 def seen(asked):

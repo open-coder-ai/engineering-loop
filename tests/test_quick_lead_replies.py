@@ -19,12 +19,14 @@ class Replies(Walk):
         saved = os.path.join(spec, ".run", "handoff", "T01", "findings-review.md")
         self.assertFalse(os.path.exists(saved))
         self.assertIn("Looks good", read(spec, ".run", "reply-findings-review.md"))
-        write(spec, ".run/reply-findings-review.md", CLEAN)  # the same agent's corrected reply
-        self.assertIn("nothing blocking", self.q("review"))
+        write(spec, ".run/reply-findings-review.md", CLEAN)  # written by hand: no agent returned it
+        self.assertIn("REFUSED: nothing saved", self.q("review", code=2))
+        self.assertFalse(os.path.exists(saved))
         out = self.q(*check)  # a second round is asked for and returns nothing
-        self.assertIn("findings-review-round2.md", out)
-        out = self.q("review", code=2)
-        self.assertIn("no reply of the review agent is saved", out)
+        self.assertIn("Start engineering-loop:reviewer-agent", out)
+        self.assertIn("no reply of the review agent is saved", self.q("review", code=2))
+        self.agent(self.q(*check), "reviewer-agent", CLEAN)
+        self.assertIn("nothing blocking", self.q("review"))
 
     def test_verify_waits_for_the_review(self):
         spec = self.approved()

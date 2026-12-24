@@ -9,6 +9,7 @@ import os
 import shlex
 import re
 
+import agent_seal_review
 import check_coverage_quick as critic
 import quick_build
 import quick_correct
@@ -22,20 +23,26 @@ from gate_base import git
 from loop_md import read_text, section, stop, write_atomic
 
 
-def critic_reply(ctx):
-    """Save the critic's reply as critic-review.json and seal it; a reply that is not its JSON is never saved."""
+def critic_reply(ctx, sealed=None):
+    """Save the critic's sealed report (in a run with no seals, the reply file) as critic-review.json and bind it to
+    spec.md and plan.md; a report that is not its JSON is never saved."""
     path = quick_prompt.reply_path(ctx, "critic")
-    text = read_text(path).strip()
+    text = sealed or read_text(path).strip()
     found = re.search(r"\{.*\}", text, re.DOTALL)
     try:
         review = json.loads(found.group(0) if found else "")
         critic.parse(review)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        if sealed:
+            agent_seal_review.refused(ctx.spec, sealed)
+            stop("REFUSED: the critic's report is not its JSON review; nothing was saved. Send the same critic agent "
+                 "this line (SendMessage) and run brief again; if it gives no other report, brief asks a new critic")
         stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
              "Send the same critic agent this line (SendMessage) and run brief again; only if it is refused "
              "unchanged, write its new reply to that file first")
     write_atomic(critic.review_path(ctx.spec), json.dumps(review) + "\n")
-    os.remove(path)
+    if os.path.exists(path):
+        os.remove(path)
     code, out = context.run("check_coverage.py", ctx.spec, "--seal-critic", repo=ctx.repo)
     if code:
         stop(out.strip())
@@ -72,15 +79,19 @@ def brief(args):
               "Allow): " + full
               + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
         return 1
-    if not current_review(ctx):
-        if os.path.exists(quick_prompt.reply_path(ctx, "critic")):
-            run_log_reply.refresh(ctx.spec, quick_prompt.reply_path(ctx, "critic"))
-        if not os.path.exists(quick_prompt.reply_path(ctx, "critic")):
-            if quick_late.running(ctx.spec, os.path.basename(quick_prompt.reply_path(ctx, "critic"))):
+    sealed = agent_seal_review.critic(ctx)
+    if sealed:
+        critic_reply(ctx, sealed)
+    elif sealed == "" or not current_review(ctx):
+        reply = quick_prompt.reply_path(ctx, "critic")
+        if sealed is None and os.path.exists(reply):
+            run_log_reply.refresh(ctx.spec, reply)
+        if sealed == "" or not os.path.exists(reply):
+            if quick_late.running(ctx.spec, os.path.basename(reply)):
                 print("The critic is still in the background: wait for its completion notice, then: "
                       + context.stage_command("brief"))
                 return 0
-            quick_prompt.agent(ctx, "critic")
+            agent_seal_review.agent(ctx, "critic")
             print(f"then: {context.stage_command('brief')}")
             return 0
         critic_reply(ctx)

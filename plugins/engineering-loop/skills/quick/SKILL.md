@@ -80,7 +80,7 @@ and locks the tests (`--also` for fixtures and runner configuration). The same b
 names the reviewers. An `Unchanged:` pin test passes on the original code first (with a time or memory bound it also
 fails a broken variant; no wall-clock bound). A new dependency must resolve and install. Neither you nor the builder
 changes a wrong locked test: a test author does, then `Q check-task` prints who approves and the lines to run.
-`Q review` prints what blocks. Test each; one you cannot reproduce goes back once to its reviewer (never security):
+A report counts only as the printed Agent call returned it. `Q review` prints what blocks. Test each; one you cannot reproduce goes back once to its reviewer (never security):
 `collect_run_summary.py send-back [spec-folder] --task T01 --findings [file] --row [n]`, send the line and what you
 tried, then `recheck [spec-folder] --task T01 --findings [file] --reply [reply file]`; only its withdrawal removes it.
 A `[behaviour]` finding gets a new test, locked and red, before the fix. A security finding is never waived, built over

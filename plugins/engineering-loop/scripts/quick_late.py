@@ -7,6 +7,7 @@ as completed, the verifier's table is sealed, or the report saved, once, and onl
 import os
 import shlex
 
+import agent_seal
 import loop_paths
 import quick_record
 import quick_seal
@@ -17,7 +18,7 @@ from run_log_notice import blocks, notices
 
 KEY, HERE = "quick_late", "quick_late_run"
 VERIFIER = "verifier-agent"
-WAITING = ("sealed", "seal", "brief", "review")  # the stages that need what a sub-agent left
+WAITING = ("sealed", "seal", "brief", "review", "ship")  # the stages that need what a sub-agent left
 
 
 def latest(spec_dir):
@@ -170,6 +171,7 @@ def save_late(spec_dir, path):
         if ends[-1] in back.COMPLETED:
             text = run_log_reply.handed_back(transcript) or said_last(transcript)
             said += run_log_reply.save(fields, text, transcript)
+            agent_seal.late(fields, text, transcript)
     return said
 
 
