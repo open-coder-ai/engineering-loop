@@ -481,6 +481,26 @@ class GitFailed(subprocess.CalledProcessError):
         return f"{super().__str__()}\n{self.stderr}"
 
 
+SEEDS = {}  # (name, git environment) -> (a repository built once in this process, what its build returned)
+
+
+def seeded(target, name, build):
+    """Fill the empty folder `target` with a copy of the repository build(folder) makes; return what build returned.
+
+    Built once for the process and copied after that: each build is several git processes, and a process start is what
+    a Windows runner spends its seconds on. A changed HOME or GIT_* variable builds afresh, so a copy is always what
+    building here would give. A one-commit repository holds no path of its own, so the copy stands on its own."""
+    key = (name, tuple(sorted((key, value) for key, value in os.environ.items()
+                              if key.startswith("GIT_") or key in ("HOME", "USERPROFILE"))))
+    if key not in SEEDS:
+        folder = os.path.realpath(tempfile.mkdtemp(prefix="el-seed-"))
+        atexit.register(rmtree, folder)
+        SEEDS[key] = folder, build(folder)
+    folder, built = SEEDS[key]
+    shutil.copytree(folder, target, symlinks=True, dirs_exist_ok=True)
+    return built
+
+
 class RepoCase(unittest.TestCase):
     """A test case with a temporary git repository in self.repo."""
 
@@ -489,9 +509,15 @@ class RepoCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo = os.path.realpath(folder.name)
-        self.git("init", "-q", "-b", "main")
-        write(self.repo, "README.md", "start\n")
-        self.base = self.commit("start")
+        self.base = seeded(self.repo, "production", self.started)
+
+    def started(self, repo):
+        """Build the one-commit repository in `repo`; return its commit."""
+        self.git("init", "-q", "-b", "main", repo=repo)
+        write(repo, "README.md", "start\n")
+        self.git("add", "-A", repo=repo)
+        self.git("commit", "-q", "-m", "start", repo=repo)
+        return self.git("rev-parse", "HEAD", repo=repo)
 
     def git(self, *args, repo=None, input_text=None):
         """Run git in the repository (or another one), optionally feeding it text, and return its output."""
@@ -512,10 +538,14 @@ class RepoCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         specs = os.path.realpath(folder.name)
-        self.git("init", "-q", "-b", "main", repo=specs)
-        write(specs, "README.md", "specs\n")
-        self.git("add", "-A", repo=specs)
-        self.git("commit", "-q", "-m", "start", repo=specs)
+
+        def build(repo):
+            self.git("init", "-q", "-b", "main", repo=repo)
+            write(repo, "README.md", "specs\n")
+            self.git("add", "-A", repo=repo)
+            self.git("commit", "-q", "-m", "start", repo=repo)
+
+        seeded(specs, "specs", build)
         return specs, os.path.join(specs, os.path.basename(self.repo))
 
     def commit(self, message):
