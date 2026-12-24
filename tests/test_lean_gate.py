@@ -16,6 +16,7 @@ import gate_mcp_lean  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
+import lean_kept  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_push  # noqa: E402
@@ -582,6 +583,59 @@ class Connector(LeanBase):
         create = self.TOOLS[0]
         self.assertIn("prints the block", self.hook(create, title="t", body="x", head=f"loop/{self.NAME}"))
         self.assertEqual(self.hook(create, title="t", body="x", head="loop/none"), "")
+
+class NamedPaths(LeanBase):
+    """A commit of named paths takes those alone; a commit of everything must not take the person's files."""
+
+    def begun(self, mine=("notes.py",)):
+        """Note, as the opening does, the files that were the person's before the run."""
+        patch = mock.patch.object(lean_kept, "theirs", return_value=set(mine))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_secret_in_what_the_commit_does_not_take_refuses_nothing(self):
+        write(self.repo, "settings.py", "KEY = 1\n")
+        self.commit("settings")
+        write(self.repo, "settings.py", "KEY = 'AKIA" + "QWERTYUIOP234567'\n")  # the person's own, uncommitted
+        write(self.repo, ".env", "a=b\n")
+        self.git("add", "-f", ".env")
+        write(self.repo, "slug.py", "x = 1\n")
+        self.begun(("settings.py", ".env"))
+        for line in ("git add -- slug.py && git commit -s -m x -- slug.py", "git commit -s -m x slug.py"):
+            self.assertEqual(self.said(line), "", line)
+        write(self.repo, "slug.py", "KEY = 'AKIA" + "QWERTYUIOP234567'\n")
+        self.assertIn("lean: slug.py", self.said("git commit -s -m x -- slug.py"))
+        self.assertIn(".env", self.said("git commit -s -m x -- .env"))
+
+    def test_a_commit_that_takes_more_is_judged_by_all_it_takes_and_keeps_the_persons_files_out(self):
+        write(self.repo, "other.py", "x = 0\n")
+        self.commit("other")
+        write(self.repo, "other.py", "x = 2\n")
+        write(self.repo, "slug.py", "x = 1\n")
+        self.git("add", "other.py", "slug.py")
+        self.begun(("other.py",))
+        for line in ("git commit -s -m x", "git commit -a -s -m x", "git add -A && git commit -s -m x",
+                     "git commit -i -s -m x -- slug.py", "git commit -s -m x -- .", "git commit -s -m x -- other.py"):
+            self.assertIn("the person's before the run", self.said(line), line)
+        self.assertEqual(self.said("git commit -s -m x -- slug.py"), "")
+
+    def test_what_the_request_forbade_is_refused_to_the_agent_and_left_to_the_person(self):
+        found = self.built()
+        path = self.body(self.block(found))
+        push, create = f"git push origin loop/{self.NAME}", self.create(path)
+        for limits, refused in ((["no commit", "no push", "no pull request"], ("commit", "push", "create")),
+                                (["no push", "no pull request"], ("push", "create")),
+                                (["no pull request"], ("create",)), ([], ())):
+            lean_record.put(self.spec, "points", {"points": [], "limits": limits})
+            write(self.repo, "slug.py", "x = 9\n")
+            said = {"commit": self.said("git commit -s -m x -- slug.py")}
+            self.git("checkout", "-q", "--", "slug.py")
+            said.update(push=self.said(push), create=self.said(create))
+            for name, text in said.items():
+                self.assertEqual("the request says" in text, name in refused, (limits, name, text))
+        lean_record.put(self.spec, "points", {"limits": ["no push", "no pull request"]})
+        self.assertEqual(self.check("push"), [])  # the person's own push, past the git hook
+
 
 class Twins(LeanBase):
     """Honest work that must pass."""
