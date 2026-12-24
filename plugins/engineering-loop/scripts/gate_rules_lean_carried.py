@@ -29,6 +29,17 @@ def makers(repo, root, base, head, carried):
     return {run: {commit for commit, by in claimed.items() if by == run} for run in sorted(set(claimed.values()))}
 
 
+def failed_step(folder):
+    """Say whether the run ended with a step that failed: CI, a lint the change turned red, or a point not done."""
+    import lean_facts  # here: it is read only where a lean run is judged
+
+    facts = lean_record.get(folder, "facts") or {}
+    lint = facts.get("lint", {})
+    red = lint.get("state") == "fail" and lint.get("why") != lean_facts.RED_BEFORE
+    return (lean_record.get(folder, "pr") or {}).get("ci") == "failed" or red \
+        or any(point.get("state") == "not-done" for point in facts.get("points", []))
+
+
 def finished(repo, paths, folder, made):
     """Say whether the run is over and green, and what is carried of it lies within the head it ended on: the commits
     on top are nobody's run."""
@@ -37,7 +48,7 @@ def finished(repo, paths, folder, made):
     ref = "refs/heads/loop/" + os.path.basename(folder)
     checked = next((commit for commit in listed(repo, "rev-list", f"{record['base']}..{ref}")
                     if commit and tree_of(repo, commit) == over), None) if over else None
-    if not checked or made - set(listed(repo, "rev-list", f"{record['base']}..{checked}")):
+    if not checked or failed_step(folder) or made - set(listed(repo, "rev-list", f"{record['base']}..{checked}")):
         return False
     base = base_ref(repo, paths, checked)[1]
     return not (rule_lean_push(repo, folder, base, checked) or rule_lean_pr(repo, folder, checked))

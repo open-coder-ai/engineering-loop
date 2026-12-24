@@ -18,6 +18,7 @@ import gate_rules  # noqa: E402
 import gate_rules_refs  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
+import lean_facts  # noqa: E402
 import lean_kept  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
@@ -737,12 +738,20 @@ class CarriedCommits(LeanBase):
             for command in ("gh pr edit loop/none --body x", "gh pr edit feature --body x", "gh pr edit --body x"):
                 self.assertEqual(self.hooked(command), "", command)
 
-    def stacked(self, over=True, limits=(), **changes):
+    def connector(self):
+        """Open the stacked branch's pull request through the MCP tool, by the hook's own program."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__github__create_pull_request", "cwd": self.repo,
+                   "tool_input": {"owner": "o", "repo": "r", "head": "stacked", "base": "main", "title": "more"}}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+
+    def stacked(self, over=True, limits=(), ci="passed", **changes):
         """A run that ran to its end, and a branch of the person's follow-up cut from it, one commit on top."""
         lean_record.put(self.spec, "points", {"points": [], "limits": list(limits)})
         found = self.built(**changes)
         if over:
-            lean_record.put(self.spec, "pr", {"number": 7, "over": found["tree"]})
+            lean_record.put(self.spec, "pr", {"number": 7, "over": found["tree"], "ci": ci})
         self.git("checkout", "-q", "-b", "stacked")
         write(self.repo, "more.txt", "x\n")
         self.commit("the follow-up")
@@ -753,14 +762,19 @@ class CarriedCommits(LeanBase):
         self.stacked()
         for command in self.LINES:
             self.assertEqual(self.hooked(command), "", command)
+        self.assertEqual(self.connector(), "")
         lean_record.put(self.spec, "points", {"points": [], "limits": ["no pull request"]})
+        self.assertIn("the request says no pull request", self.connector())
         self.assertEqual(self.hooked(self.LINES[0]), "")
         self.assertIn("the request says no pull request", self.hooked(self.LINES[1]))
 
     def test_a_change_stacked_on_a_run_that_did_not_finish_green_stays_the_runs(self):
         row = {"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}
         broken = {"state": "fail", "why": "", "broken": ["t::a"], "red_before": [], "changed": []}
-        for name, how in (("not over", {"over": False}), ("broken", {"old_tests": broken}), ("row", {})):
+        lint = {"state": "fail", "why": "x"}
+        undone = [{"id": "P1", "text": "", "state": "not-done", "tests": [], "why": "no"}]
+        for name, how in (("not over", {"over": False}), ("broken", {"old_tests": broken}), ("row", {}),
+                          ("ci", {"ci": "failed"}), ("lint", {"lint": lint}), ("point", {"points": undone})):
             with self.subTest(name):
                 self.setUp()
                 self.stacked(**how)
@@ -770,6 +784,13 @@ class CarriedCommits(LeanBase):
                     self.git("checkout", "-q", "stacked")
                 for command in self.LINES if name != "row" else self.LINES[1:]:
                     self.assertIn("commits of the run", self.hooked(command), command)
+                self.assertIn("commits of the run", self.connector())
+
+    def test_lint_that_was_red_before_the_change_holds_nothing(self):
+        self.stacked(lint={"state": "fail", "why": lean_facts.RED_BEFORE})
+        for command in self.LINES:
+            self.assertEqual(self.hooked(command), "", command)
+        self.assertEqual(self.connector(), "")
 
     def test_a_commit_the_finished_run_made_after_its_checked_head_is_still_the_runs(self):
         self.stacked()
