@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import time
+import unicodedata
 
 import gate_pr_text
 import interpreter
@@ -17,7 +18,7 @@ import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request
 from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
-from loop_md import read_text, write_atomic
+from loop_md import clean_text, read_text, write_atomic
 
 ROUNDS, REGISTER_SECONDS = 3, 60
 
@@ -152,11 +153,19 @@ def checks(ctx, pull):
     return fill("step_fix", round=failed.index(at) + 1, rounds=ROUNDS, n=number), again(ctx)
 
 
+def breaks(name):
+    """Say whether a name holds a line break or another control character, which no printed step may carry."""
+    return any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in name)
+
+
 def ship(ctx):
     """Return (what to say with its DO lines, the next call), the call "" when the run is over."""
     facts = lean_end.held(ctx, "facts")
     if not facts:
         raise CannotShip(fill("no_facts"))
+    broken = [name for name in (facts.get("files") or {}).get("changed") or [] if breaks(name)]
+    if broken:
+        raise CannotShip(fill("cannot_name", names=", ".join(clean_text(name) for name in broken[:5])))
     try:
         keep_own(ctx)
         if ended := settled(ctx, facts, again(ctx)):  # a merge or a close by hand counts, a limit or not

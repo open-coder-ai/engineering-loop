@@ -146,7 +146,8 @@ def checked(args):
                                   "--project-remote github")
     onboard_quick.need_identity(plan, args.quick)
     plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
-                hooks=args.git_hooks == "yes", branch="main", quick=args.quick)
+                hooks=args.git_hooks == "yes", branch="main", quick=args.quick,
+                no_models=getattr(args, "no_models", False))
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
@@ -201,6 +202,9 @@ def run(args):
     if project_line:
         print("onboard: " + project_line)
     print(onboard_quick.done_lines(later) if args.quick else make.next_line(paths["settings"]))
+    lint = (plan.get("detected") or {}).get("commands", {}).get("lint") or {}
+    if args.quick and args.no_models and lint.get("state") == "failed":
+        print(f"The lint command `{lint['command']}` fails today; it is kept.\nDO: tell the person once.")
     if args.quick and args.no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands
         commands = lean_commands.now(paths["settings"])

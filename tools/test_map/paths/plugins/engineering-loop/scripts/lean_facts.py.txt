@@ -1,4 +1,5 @@
 test_figure
+test_lean_attacks
 test_lean_check
 test_lean_facts
 test_lean_facts_copies

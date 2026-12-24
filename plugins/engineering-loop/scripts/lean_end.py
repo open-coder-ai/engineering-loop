@@ -1,14 +1,14 @@
 """The end of a lean run, written from its facts: the end block, the pull request's text and the last words."""
-import os
 import re
 
 import lean_end_claims
 import lean_end_title
 import lean_kinds as kinds
 import lean_limits
+from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, new_red, no_pull_request,
-                            old_state, safe, scrub, timed_out, words)
+                            old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -163,35 +163,6 @@ def held(ctx, name, default=None):
     """Return a value of the run's record."""
     import lean_record  # here: the record loads the gate's own modules
     return lean_record.get(ctx.spec, name, default)
-
-
-def read_run(ctx, name):
-    """Return a file of the run folder, or ''."""
-    try:
-        with open(os.path.join(ctx.run, name), encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return ""
-
-
-def points_file(ctx):
-    """Return the request and the assumptions of points.md, each '' when there is none. An issue's run holds the
-    request in request.md: its title stands for the request."""
-    text = read_run(ctx, "points.md")
-    request = re.search(r"(?ms)^Request:\s*(.*?)(?=^P\d+:|\Z)", text)
-    assumed = re.search(r"(?ms)^Assumed:\s*(.*)", text)
-    said = request[1].strip() if request else ""
-    if not said and (title := re.search(r"(?m)^# (.+)$", read_run(ctx, "request.md"))):
-        said = title[1].strip()
-    return said, (assumed[1].strip() if assumed else "")
-
-
-def own_paths(ctx, text):
-    """Return the text without this run's folders, then without any other path of this computer."""
-    for path, name in sorted(((ctx.run, ".run"), (ctx.spec, "[specs]"), (ctx.repo, ".")), key=lambda x: -len(x[0])):
-        for spelled in (path, path.replace("\\", "/")):
-            text = text.replace(spelled, name) if len(spelled) > 1 else text
-    return scrub(text)
 
 
 def title(ctx):
