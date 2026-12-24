@@ -112,6 +112,13 @@ class Taken(Beside):
         self.assertNotIn("is there already", out)
         self.assertEqual((self.branch(), next_line(out).split(":")[0]), ("main", "nothing"))
 
+    def test_a_wish_from_main_gets_the_answer_it_gets_on_the_runs_own_branch(self):
+        self.small_task()
+        here = self.shell(self.first("--wish"), code=1)
+        self.git("checkout", "-q", "main")
+        there = self.shell(self.first("--wish"), code=1)
+        self.assertEqual(there, here)
+
     def test_a_branch_that_only_ends_in_the_name_is_somebody_elses_business(self):
         self.theirs("me/loop/slug", push=True)
         self.assertIn("Run open on loop/slug", self.step(self.first()))
