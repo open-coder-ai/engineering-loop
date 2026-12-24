@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 
 import close_witness
 import gate_records
@@ -124,6 +125,40 @@ def restore(spec, run):
     path = os.path.join(run, AT_OPEN)
     if found is not None and (not os.path.isfile(path) or read_text(path) != found):
         write_atomic(path, found)
+
+
+def begun(spec):
+    """Return the points step's line on the files that were there before and are not in git, or ''."""
+    there = names(spec)
+    shown = sorted(there - set(secret_paths(sorted(there))))
+    if not shown:
+        return ""
+    listed = ", ".join(clean_text(name) for name in shown[:5])
+    more = f" ({len(shown)} in all)" if len(shown) > 5 else ""
+    return f"\nThere before the run and not in git: {listed}{more}. Name one under Files: if the request is about it."
+
+
+def wanted(spec, run, repo, changed, rows):
+    """Return the fix step's line on a left-out file that the change or a red row asks for, or ''."""
+    left = theirs(spec, run)
+    left -= set(secret_paths(sorted(left)))
+    if not left:
+        return ""
+    texts = list(rows)
+    for name in changed[:200]:
+        path = os.path.join(repo, name)
+        if os.path.isfile(path) and os.path.getsize(path) <= WHOLE:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                texts.append(handle.read())
+    said = "\n".join(texts)
+    for name in sorted(left):
+        stem = os.path.splitext(os.path.basename(name))[0]
+        asks = r"\b(?:import|from|require|include)\b[^\n]*\b|No module named '(?:[\w.]*\.)?"
+        module = rf"(?m)(?:{asks}){re.escape(stem)}\b"
+        if os.path.basename(name) in said or re.search(module, said):
+            return (f"`{clean_text(name)}` was there before the run, isn't in git and isn't named, so the change is "
+                    "checked without it. Ask the person if it belongs to the change; if yes, they commit it.\n")
+    return ""
 
 
 def unstage(spec, run, repo):

@@ -4,6 +4,7 @@ import json
 import os
 
 import interpreter
+import lean_kept
 import lean_open
 import lean_setup
 from loop_md import read_text, write_atomic
@@ -64,7 +65,7 @@ def points(ctx, code=0, name="points", **tokens):
         else ""
     cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
     return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
-                remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
+                begun=lean_kept.begun(ctx.spec), remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
 
 
 def changed(ctx):
@@ -84,7 +85,10 @@ def build(ctx, held, choice):
 def fix(ctx, rows, what, choice, tries):
     """Return the step that sends rows to the same builder."""
     import lean_builder
-    return step("fix", again_line(ctx), what=what,
+    import lean_record
+    changed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
+    left = lean_kept.wanted(ctx.spec, ctx.run, ctx.repo, changed, rows)
+    return step("fix", again_line(ctx), what=what, left=left,
                 order=ordered(lean_builder.again(ctx, choice, rows, tries)))
 
 
