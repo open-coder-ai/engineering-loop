@@ -67,10 +67,12 @@ def judge(ctx):
 
 
 def follow(ctx, facts):
-    """Go where the facts lead: a fix while tries are left, else the reader or the end."""
+    """Go where the facts lead: a fix while tries are left, else the person's word, the reader or the end."""
+    import lean_asked
     import lean_facts
     import lean_kinds
     import lean_record
+    lean_asked.weigh(ctx, facts)
     mark = show.repair(ctx)
     if mark:  # after the end, the rounds are the CI repairs' own
         sent = TRIES if lean_kinds.hopeless(facts) else mark["sent"]
@@ -79,14 +81,28 @@ def follow(ctx, facts):
         write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + again, "pending": False}))
         if again:
             return send_back(ctx, rows)
+        if facts["answers"]:
+            return on_answer(ctx)
         return end(ctx) if rows else read_or_end(ctx, facts)
     tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
     rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, tries < TRIES))
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
+    if facts["answers"]:  # nothing is committed until the person says which
+        return on_answer(ctx)
     said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
     return said or (end(ctx) if rows else read_or_end(ctx, facts))
+
+
+def on_answer(ctx):
+    """Say the red test that was asked for, as often as asked: only a new wish goes on from here."""
+    import lean_asked
+    import lean_facts
+    import lean_kinds
+    import lean_record
+    facts = lean_record.get(ctx.spec, "facts")
+    return lean_asked.question(ctx, facts, lean_kinds.worth_sending(facts, lean_facts.blocking(facts, False)))
 
 
 def unnamed(ctx, facts):
@@ -204,7 +220,8 @@ def on_end(ctx):
 
 
 on_points = lean_next_points.on_points
-STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "end": on_end}
+STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader,
+          "answer": on_answer, "end": on_end}
 
 
 def rechoose(ctx, before):
