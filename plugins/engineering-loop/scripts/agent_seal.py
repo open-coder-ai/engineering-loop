@@ -7,6 +7,7 @@ is in the loop's home, where the gate refuses every session a write, beside the 
 import json
 import os
 import re
+import uuid
 
 import agent_identity
 import close_witness
@@ -68,6 +69,36 @@ def verdict(text):
     return "APPROVE"
 
 
+def refuses(text):
+    """Say whether a return refuses: its first line starts with the word, or a verdict line anywhere says it."""
+    first = next((line for line in (text or "").splitlines() if line.strip()), "")
+    first = re.sub(r"^verdict\s*:\s*", "", re.sub(r"[*_`]", "", first).strip().lstrip("# -"), flags=re.I)
+    lines = {word.upper() for word in VERDICT.findall(text or "")}
+    return bool(re.match(r"(?i)refused?\b", first)) or "REFUSE" in lines
+
+
+def judge_correction(record, asked, text, run):
+    """Note what a returned correction says: an approval, a refusal that stays, or an unclear answer (`run` names it)."""
+    changes = [[name, was, new] for name, (was, new) in sorted(asked.get("changes", {}).items())]
+    if verdict(text) == "APPROVE":
+        record.setdefault("approved", []).extend(seen(asked))
+    elif refuses(text):
+        record.setdefault("refused", []).extend(row for row in changes if row not in record.get("refused", []))
+    else:
+        held_runs = record.setdefault("unclear", [])
+        held_runs.extend([*row, run] for row in changes if [*row, run] not in held_runs)
+
+
+def barred(spec_dir, changes):
+    """Return the files of {name: (from, to)} whose change no agent may be asked about again: one was refused, or two
+    answers to it were neither APPROVE nor REFUSE. A file changed again is another change."""
+    record = held(spec_dir)
+    refused = {tuple(row) for row in record.get("refused", [])}
+    unclear = [tuple(row[:3]) for row in record.get("unclear", [])]
+    return [name for name, (was, new) in sorted(changes.items())
+            if (name, was, new) in refused or unclear.count((name, was, new)) >= 2]
+
+
 def keep(spec_dir, role, text, transcript, background=False):
     """Seal one return: its text, and the agent's transcript where a later report of the same agent is read."""
     latest = run_log_reply.handed_back(transcript) or said_last(transcript) or text
@@ -84,8 +115,8 @@ def keep(spec_dir, role, text, transcript, background=False):
         named = record.setdefault("named", [])
         named.extend(row for row in rows if row not in named)
         asked = record.get("asked", {}).get(role, {})
-        if role == CORRECTION and verdict(text) == "APPROVE":
-            record.setdefault("approved", []).extend(seen(asked))
+        if role == CORRECTION and not background:  # a launch says nothing yet
+            judge_correction(record, asked, text, f"{transcript}:{entry['taken']}" if transcript else uuid.uuid4().hex)
 
     update(spec_dir, change)
 
@@ -181,9 +212,9 @@ def unapproved(spec_dir, by, changes):
     if entry.get("background"):
         latest(spec_dir, CORRECTION)
     have = {(one["agent"], one["file"], one["from"], one["to"]) for one in held(spec_dir).get("approved", [])}
-    agent = plain(by)
-    return [name for name, (was, new) in sorted(changes.items())
-            if not any((plain(who), name, was, new) == (agent, file, start, end) for who, file, start, end in have)]
+    agent, stays = plain(by), set(barred(spec_dir, changes))  # a refusal outlasts any later yes
+    return [name for name, (was, new) in sorted(changes.items()) if name in stays
+            or not any((plain(who), name, was, new) == (agent, file, start, end) for who, file, start, end in have)]
 
 
 def not_approved(spec_dir):
@@ -191,7 +222,10 @@ def not_approved(spec_dir):
     entry = held(spec_dir).get("returned", {}).get(CORRECTION, {})
     if not entry.get("text") or verdict(entry["text"]):
         return ""
-    return " The agent returned, but its first line was not APPROVE: ask it once more."
+    asked = held(spec_dir).get("asked", {}).get(CORRECTION, {})
+    again = "refused already, change the test or ask a person" if barred(spec_dir, asked.get("changes", {})) \
+        else "ask it once more"
+    return f" The agent returned, but its first line was not APPROVE: {again}."
 
 
 def plain(name):

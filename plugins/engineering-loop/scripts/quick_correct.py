@@ -69,7 +69,8 @@ def say(ctx):
     found = on_file(ctx)
     print("Only if it answers a [behaviour] finding or a TEST DISPUTE does someone who did not write it approve it.",
           *(f"On file: {row}" for row in found), sep="\n")
-    agent_seal_ask.ask(ctx.spec, "T01", ctx.repo, names, model=ctx.models.get("review", "[the review model]"))
+    if agent_seal_ask.ask(ctx.spec, "T01", ctx.repo, names, model=ctx.models.get("review", "[the review model]")):
+        return True  # no agent may be asked: the person's
     print("On REFUSE stop and ask the person. On APPROVE, first record the red run of a new test (red --test), then "
           "run these, in order; [why] names the finding's file and row, or the dispute. The lock counts only that "
           "call's APPROVE, for the files as they are now:")

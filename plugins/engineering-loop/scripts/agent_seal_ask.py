@@ -33,6 +33,10 @@ def ask(spec_dir, task, repo, files, agent="reviewer-agent", model="[the review 
     if not changes:
         print("nothing to approve: none of these files is locked with other content")
         return 1
+    barred = agent_seal.barred(spec_dir, changes)
+    if barred:
+        print(f"refused already, change the test or ask a person: {', '.join(barred)}")
+        return 1
     path = os.path.join(spec_dir, ".run", "prompts", "correction.md").replace("\\", "/")
     words = " ".join(shlex.quote(name) for name in sorted(changes))
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_git.py").replace("\\", "/")

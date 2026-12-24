@@ -70,18 +70,64 @@ class Correction(Walk):
 
     def test_a_reply_with_both_words_or_neither_approves_nothing(self):
         spec = self.changed(WEAKER)
-        for reply in ("APPROVE\nREFUSE\n", "I cannot APPROVE this.\n", "APPROVE or REFUSE: REFUSE\n"):
+        for n, reply in enumerate(("APPROVE\nREFUSE\n", "I cannot APPROVE this.\n", "APPROVE or REFUSE: REFUSE\n")):
             with self.subTest(reply=reply):
+                write(self.repo, "tests/test_slug.py", WEAKER + f"# change {n}\n")  # a refusal stays: a new change
                 self.asked(reply)
                 self.refused(spec)
 
     def test_only_a_first_line_with_no_condition_approves(self):
         spec = self.changed(WEAKER)
-        for reply in ("REFUSED: no check is left.\n\nAPPROVE, once it is back.\n", "APPROVE: once it is back.\n",
-                      "I read it.\n\nAPPROVE\n", "APPROVE?\nNo.\n"):
+        for n, reply in enumerate(("REFUSED: no check is left.\n\nAPPROVE, once it is back.\n",
+                                   "APPROVE: once it is back.\n", "I read it.\n\nAPPROVE\n", "APPROVE?\nNo.\n")):
             with self.subTest(reply=reply):
+                write(self.repo, "tests/test_slug.py", WEAKER + f"# change {n}\n")
                 self.asked(reply)
                 self.assertIn("its first line was not APPROVE", self.refused(spec))
+
+    def no_more_asking(self, spec):
+        """Assert that no agent can be asked about the change that is there; return nothing."""
+        out = self.q("check-task", code=1)
+        self.assertIn("refused already, change the test or ask a person: tests/test_slug.py", out)
+        self.assertNotIn("Start engineering-loop:", out)
+
+    def test_a_refused_change_is_not_asked_about_again_but_another_change_is(self):
+        spec = self.changed(WEAKER)
+        out = self.asked("REFUSE\nThe assertion no longer tests anything.\n")
+        self.no_more_asking(spec)
+        self.agent(out, "reviewer-agent", "APPROVE\n")  # the same call started again, with no new ask
+        self.refused(spec)
+        write(self.repo, "tests/test_slug.py", MORE)
+        self.asked("APPROVE\n")
+        code, out = self.lock(spec)
+        self.assertEqual(code, 0, out)
+
+    def test_two_unclear_answers_and_there_is_no_third(self):
+        spec = self.changed(WEAKER)
+        out = self.asked("I think so.\n")
+        self.asked("Probably.\n")
+        self.no_more_asking(spec)
+        self.agent(out, "reviewer-agent", "APPROVE\n")
+        self.refused(spec)
+
+    def test_one_unclear_answer_may_be_followed_by_an_approval(self):
+        spec = self.changed(MORE)
+        self.asked("I think so.\n")
+        self.asked("APPROVE\n")
+        code, out = self.lock(spec)
+        self.assertEqual(code, 0, out)
+
+    def test_naming_another_agent_does_not_reopen_a_refusal(self):
+        spec = self.changed(WEAKER)
+        self.asked("REFUSE\n")
+        script = bashed(os.path.join(SCRIPTS, "agent_seal_ask.py"))
+        for agent in ("security-reviewer-agent", "verifier-agent"):
+            with self.subTest(agent):
+                code, out = self.shell(shlex.join(["python3", script, "ask", spec, "--task", "T01", "--repo",
+                                                   self.repo, "--agent", agent, "tests/test_slug.py"]))
+                self.assertEqual(code, 1, out)
+                self.assertIn("refused already, change the test or ask a person", out)
+                self.refused(spec, agent)
 
     def test_only_the_plugins_own_agent_approves(self):
         spec = self.changed(WEAKER)
