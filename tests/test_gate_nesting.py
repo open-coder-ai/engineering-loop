@@ -67,8 +67,10 @@ def ran_by_bash(line, folder):
     log = os.path.join(folder, "log")
     with open(log, "w", encoding="utf-8"):
         pass
-    script = f"exec 9>>'{log.replace(os.sep, '/')}'\n{PRELUDE}PATH=/nowhere\n{line}\n"
-    subprocess.run([BASH, "--norc", "--noprofile", "-c", script], cwd=folder, capture_output=True, timeout=30)
+    script = os.path.join(folder, "script")  # a file: Git Bash on Windows rewrites backslashes of a -c argument
+    with open(script, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"exec 9>>'{log.replace(os.sep, '/')}'\n{PRELUDE}PATH=/nowhere\n{line}\n")
+    subprocess.run([BASH, "--norc", "--noprofile", "script"], cwd=folder, capture_output=True, timeout=30)
     with open(log, encoding="utf-8", errors="replace") as handle:
         return {name for name in handle.read().split("\n") if MARK.fullmatch(name)}
 
