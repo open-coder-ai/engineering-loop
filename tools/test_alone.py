@@ -30,6 +30,7 @@ CLOCK = re.compile(r"time\.(?:monotonic|perf_counter|process_time)\(\)\s*-\s*[a-
 LISTED = frozenset({  # judges a time, or fails when a limit of seconds runs out, in a way JUDGES does not see
     "test_gate_judging_time.ReadInTime.test_a_sixty_four_kibibyte_command_is_allowed",  # the gate's own clock
     "test_input_limits.PassClause.test_adversarial_reading_scales_linearly",
+    "test_lean_check.Check.test_a_slow_suite_is_waited_for_and_never_checked_twice",  # what has run after one wait
     "test_project_stall.Watchdog",  # a session silent for some seconds is stopped
     "test_project_step.SignalWindows",  # counts the waits over 5 s
     "test_scrub_content.FailClosed.test_reference_lines_scale_linearly",

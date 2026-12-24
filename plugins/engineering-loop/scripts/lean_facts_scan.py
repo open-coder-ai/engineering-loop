@@ -64,3 +64,13 @@ def signals(repo, base, commit, settings, added):
     if added:
         found.add("package")
     return [name for name in ("public", "data", "security", "package") if name in found]
+
+
+def added_lines(repo, base, commit, changed):
+    """Return the words of the lines the change adds outside its tests."""
+    paths = [path for path in changed if not is_side(path)]
+    if not paths:
+        return set()
+    out = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", base, commit, "--",
+              *(f":(top,literal){path}" for path in paths[:500]))
+    return set(re.findall(r"[A-Za-z_]\w*", "\n".join(line[1:] for line in out.splitlines() if line.startswith("+"))))

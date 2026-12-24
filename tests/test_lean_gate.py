@@ -175,7 +175,7 @@ class Record(LeanBase):
             self.assertNotIn("own steps", self.said(command), command)
 
     def test_our_own_file_of_such_a_name_stays_refused_by_its_path(self):
-        for command in ("python3 -c \"import lean_kept\"", "python3 -c \"import lean_commands\"",
+        for command in ("python3 -c \"import lean_kept\"", "python3 -c \"import lean_drop\"", "python3 -c \"import lean_runs\"", "python3 -c \"import lean_commands\"",
                         f"python3 -c \"exec(open('{SCRIPTS}/lean_setup.py').read())\"",
                         f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
                         f"python3 -c \"import sys; sys.path.insert(0, '{SCRIPTS}'); import lean_tests\""):
@@ -618,6 +618,19 @@ class NamedPaths(LeanBase):
                      "git commit -i -s -m x -- slug.py", "git commit -s -m x -- .", "git commit -s -m x -- other.py"):
             self.assertIn("the person's before the run", self.said(line), line)
         self.assertEqual(self.said("git commit -s -m x -- slug.py"), "")
+
+    def test_the_printed_line_from_a_subfolder_takes_its_files_and_the_persons_env_stays_out(self):
+        write(self.repo, "old.py", "x = 0\n")
+        write(self.repo, "sub/keep.py", "x = 0\n")
+        self.commit("old")
+        self.git("rm", "-q", "old.py")  # a deletion staged already stands only after commit's --
+        write(self.repo, ".env", "a=b\n")
+        self.git("add", "-f", ".env")
+        write(self.repo, "slug.py", "x = 1\n")
+        self.begun((".env",))
+        line = f"git -C '{self.repo}' add -- slug.py && git -C '{self.repo}' commit -s -m 'a title' -- slug.py old.py"
+        self.assertEqual(self.said(line, os.path.join(self.repo, "sub")), "")
+        self.assertIn("secret", self.said("git commit -s -m x", os.path.join(self.repo, "sub")))
 
     def test_what_the_request_forbade_is_refused_to_the_agent_and_left_to_the_person(self):
         found = self.built()

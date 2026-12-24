@@ -4,6 +4,7 @@ import re
 
 import lean_facts_points as points
 import lean_facts_red as red
+import lean_kinds as kinds
 from check_sizing import is_test
 from lean_facts_tree import is_side
 
@@ -70,7 +71,7 @@ def compare(base, after, texts):
     elsewhere = next((run["why"] for run in [*base.runs, *after.runs] if run.get("outside")), "")
     why = elsewhere or base.silent()
     if why:
-        return "not-run", why, [], []
+        return "not-run", why if elsewhere else kinds.before_words(why, texts), [], []
     before = base.statuses()
     red_before = sorted({label(base, key) for key, status in before.items()
                          if status == "fail" and key[2] != "(exit code)"})
@@ -84,7 +85,8 @@ def compare(base, after, texts):
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
     ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"]
     if "pass" not in ran:
-        return "not-run", "no test passed before the change" if ran else "no tests ran", broken, red_before
+        why = "no test passed before the change" if ran else kinds.before_words("no tests ran", texts)
+        return "not-run", why, broken, red_before
     return "fail" if broken else "pass", "", broken, red_before
 
 
