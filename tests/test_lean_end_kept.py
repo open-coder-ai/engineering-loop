@@ -83,10 +83,12 @@ class Kept(LeanCase):
                     self.assertNotIn(word, said)
 
     def test_a_home_folder_in_an_unusual_place_is_not_published(self):
-        with mock.patch.dict(os.environ, {"HOME": "/data/people/somebody"}):
-            said = lean_end_facts.safe("see /data/people/somebody/notes/a.md and /data/people/somebody now")
-        self.assertNotIn("somebody", said)
-        self.assertIn("a.md", said)
+        for home in ("/data/people/somebody", "D:\\data\\people\\somebody"):
+            both = {"HOME": home, "USERPROFILE": home}  # Windows reads the second
+            with self.subTest(home), mock.patch.dict(os.environ, both):
+                said = lean_end_facts.safe(f"see {home}/notes/a.md and {home} now")
+                self.assertNotIn("somebody", said)
+                self.assertIn("a.md", said)
 
     def test_a_hosted_address_loses_what_signs_in_to_it(self):
         for address, kept in (("https://user:secret@github.com/o/specs.git", "github.com/o/specs.git"),
