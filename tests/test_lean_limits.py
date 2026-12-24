@@ -143,6 +143,8 @@ class CutFrom(LeanWalk):
         out = self.step(self.first())
         self.assertIn("Your 2 commits on feature/x are not in it.", out)
         self.assertIn("ask the person", out)
+        self.assertIn("bring that work into origin's main first (merge it, push it), or the run goes on without it", out)
+        self.assertNotIn("name it as the base", out)  # `next` has no option for a base
         self.assertIn(self.step(self.first()), out)  # the same call twice says the same step
 
     def test_at_a_commit_and_no_branch(self):
@@ -194,6 +196,21 @@ class Unfinished(LeanWalk):
         self.assertNotIn("old test", again)
         self.git("merge", "--abort")
         self.assertIn("DO:", self.step(next_line(again)))
+
+
+class NoRemote(LeanWalk):
+    """Without a remote there is nothing to push: the work only has to be in the default branch."""
+
+    remote = False
+
+    def test_commits_on_another_branch_need_only_the_merge(self):
+        self.git("checkout", "-q", "-b", "feature/x")
+        write(self.repo, "f.py", "F = 1\n")
+        self.commit("feature")
+        out = self.step(self.first())
+        self.assertIn("Your 1 commit on feature/x is not in it.", out)
+        self.assertIn("they merge that work into main first, or the run goes on without it", out)
+        self.assertNotIn("push it", out)
 
 
 class Words(unittest.TestCase):
@@ -331,7 +348,9 @@ class Left(Limited):
         for number in (1, 2):
             write(self.repo, f"f{number}.py", "F = 1\n")
             self.commit(f"local {number}")
-        self.assertIn("Your 2 commits on main are not in it.", self.step(self.first()))
+        out = self.step(self.first())
+        self.assertIn("Your 2 commits on main are not in it.", out)
+        self.assertIn("bring that work into origin's main first (merge it, push it)", out)
 
     def test_an_edit_in_a_file_origin_changed_too_gets_a_step_and_not_gits_words(self):
         self.git("checkout", "-q", "-b", "elsewhere")
