@@ -67,7 +67,7 @@ import suite_clone
 import toolchain
 import verify_folder
 import verify_sweep
-from loop_md import console_replace, shell_command, split_command, write_atomic
+from loop_md import console_replace, remove_waiting, shell_command, split_command, write_atomic
 from project_run_base import (
     FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
     sha256_lf, note_tip, spec_dir, stop_entry)
@@ -547,11 +547,9 @@ def take_lock(ctx):
     """Take the driver lock for this project, or raise Refused when a live driver holds it.
 
     The lock is a file with this process's pid and start time, created whole and atomically (a hard link of a
-    finished temporary file, which fails if the lock exists). A stale lock is moved aside with one rename and
-    removed only when what was moved is the stale content that was judged; a lock another driver just created is put
-    back and respected.
+    finished temporary file, which fails if the lock exists). Only break_stale removes another driver's lock.
     """
-    folder = os.path.dirname(ctx["lock"])
+    folder, denied = os.path.dirname(ctx["lock"]), None  # denied: Windows' "access denied", a delete not yet done
     os.makedirs(folder, exist_ok=True)
     me = {"pid": os.getpid(), "start": start_time(os.getpid()), "at": now()}
     handle, mine = tempfile.mkstemp(dir=folder, prefix=".lock-")
@@ -562,14 +560,17 @@ def take_lock(ctx):
             try:
                 os.link(mine, ctx["lock"])
                 return
-            except FileExistsError:
-                pass
+            except OSError as error:
+                if not loop_paths.lock_busy(error):
+                    raise
+                denied = error if isinstance(error, PermissionError) else None
             held = read_json(ctx["lock"]) or {}
             if holder_alive(held):
                 raise Refused(f"another driver (process {held['pid']}) holds the lock for this project; if no driver "
                               f"is running (the process id was reused), delete {ctx['lock']} and run the command again")
             break_stale(ctx["lock"], read(ctx["lock"]))
-        raise Refused(f"could not take the driver lock {ctx['lock']}")
+            time.sleep(0.05 if denied else 0)
+        raise Refused(loop_paths.lock_message(ctx["lock"], denied, f"could not take the driver lock {ctx['lock']}"))
     finally:
         with contextlib.suppress(OSError):
             os.remove(mine)
@@ -578,10 +579,9 @@ def take_lock(ctx):
 def break_stale(path, judged):
     """Remove a lock judged stale, holding a breaker lock, so no two processes ever break and take it at once.
 
-    Only a breaker removes a lock it did not take, and breakers go one at a time: while this one holds the breaker,
-    the lock file can be replaced by nobody (a new holder's link fails while it exists), so what is removed is what
-    was judged. A breaker left by a process that died is removed after BREAKER_SECONDS.
-    """
+    Only a breaker removes a lock it did not take, one at a time: while it holds the breaker nobody can replace the
+    lock (a new holder's link fails while it exists), so what goes is what was judged. A dead process's breaker is
+    removed after BREAKER_SECONDS."""
     breaker = path + ".break"
     try:
         os.close(os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -609,7 +609,7 @@ def drop_lock(ctx):
     held = read_json(ctx["lock"]) or {}
     if held.get("pid") == os.getpid() and held.get("start") == start_time(os.getpid()):
         with contextlib.suppress(OSError):
-            os.remove(ctx["lock"])
+            remove_waiting(ctx["lock"])  # a second run reading it holds the delete up on Windows
 
 
 def render(status):

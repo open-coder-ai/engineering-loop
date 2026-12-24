@@ -16,7 +16,7 @@ Version 0.3.154.
 - A guard scan no longer loads the gate, and a git file is read in pieces of its own size. One `resume` took 48 s
   instead of 89 s on Windows, and 17.6 s instead of 23 s on Linux (three runs a side).
 - A step of a person on Windows is no longer refused now and then because of a reused process number.
-- A project run on Windows no longer stops with "Permission denied" when two drivers clear an old lock at once.
+- A project run on Windows no longer stops with "Permission denied" when two drivers take or clear the lock at once.
 
 Version 0.3.153.
 

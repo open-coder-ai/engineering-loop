@@ -17,13 +17,18 @@ def read(path):
 REPLACE_TRIES, REPLACE_WAIT = 100, 0.02  # about 2 seconds
 
 
+def remove_waiting(path):
+    """os.remove with replace_waiting's wait: a reader that has the file open refuses a delete on Windows too."""
+    return replace_waiting(path, None)
+
+
 def replace_waiting(source, target):
-    """os.replace, and on Windows wait out "access denied": a reader that has the target open at that moment (the
-    baseline is read without a lock) makes the replace fail until it closes it. Any other system, and a denial that
-    lasts the whole wait, raise as os.replace does."""
+    """os.replace (os.remove of the source with no target), and on Windows wait out "access denied": a reader that has
+    the file open at that moment (the baseline is read without a lock) makes the call fail until it closes it. Any
+    other system, and a denial that lasts the whole wait, raise as the call does."""
     for attempt in range(REPLACE_TRIES):
         try:
-            return os.replace(source, target)
+            return os.remove(source) if target is None else os.replace(source, target)
         except PermissionError:
             if os.name != "nt" or attempt == REPLACE_TRIES - 1:
                 raise
