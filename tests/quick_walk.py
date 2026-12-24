@@ -275,7 +275,7 @@ class Walk(RepoCase):
         self.assertIn("quick_build check: pass", out)
         self.assertIn("new dependencies: pass", out)
         given = self.agent(out, "reviewer-agent", reply)
-        self.assertIn("git diff", given)
+        self.assertRegex(given, r"loop_git\.py\S* diff ")
         return self.q("review")
 
     def commit_reviewed(self, reply=CLEAN):

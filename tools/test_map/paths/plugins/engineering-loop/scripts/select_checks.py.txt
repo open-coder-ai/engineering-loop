@@ -7,10 +7,12 @@ test_folder_mode_e2e
 test_folder_scripts
 test_git_routing
 test_lazy_fetch_direct
+test_printed_names
 test_quick_run
 test_select_checks
 test_select_checks_layout2
 test_select_tests
 test_skill_commands
 test_specs_routing
+test_true_diff
 test_yagni_sm2

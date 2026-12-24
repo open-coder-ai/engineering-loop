@@ -68,8 +68,9 @@ def say(ctx):
     found = on_file(ctx)
     print("Only if it answers a [behaviour] finding or a TEST DISPUTE does someone who did not write it approve it.",
           *(f"On file: {row}" for row in found), sep="\n")
+    look = context.command("loop_git.py", "diff", context.path_word(ctx.repo), "HEAD")
     print("Send the reviewer agent (the same one where there is one, SendMessage): Run "
-          f"`git diff HEAD -- {files}` and read new files. Reply APPROVE or REFUSE and why: is each change right, with "
+          f"`{look}` for {files} and read new files. Reply APPROVE or REFUSE and why: is each change right, with "
           "no check weakened?")
     print("On REFUSE stop and ask the person. On APPROVE, first record the red run of a new test (red --test), then "
           "run these, in order; [why] names the finding's file and row, or the dispute:")

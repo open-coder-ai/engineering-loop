@@ -17,3 +17,4 @@ test_safe_git
 test_skill_commands
 test_special_git_files
 test_specs_hooks
+test_true_diff
