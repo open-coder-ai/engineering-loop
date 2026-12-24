@@ -216,6 +216,7 @@ class Walks(Walking):
         self.to_end()
         write(self.repo, "slug.py", BUG)
         out = self.step(self.first())
+        self.assertIn("to fix", out, self.facts_said())
         for used in range(3):
             self.build(out, code=BUG + f"# {used}\n")
             out = self.step(next_line(out))
