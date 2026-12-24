@@ -160,5 +160,28 @@ class PersonsFiles(LeanCase):
         self.assertNotIn("git commit", said)
 
 
+
+class LeftOut(unittest.TestCase):
+    """New files left out of the change because their names say they hold a secret."""
+
+    def said(self, **more):
+        return lean_end.block(data.facts(**more), data.SMALL, None).splitlines()
+
+    def test_they_are_named_once_right_after_the_first_line(self):
+        lines = self.said(left_out=[".env.local", "a.pem", "b.key", "c.key", "d.key"])
+        self.assertEqual(lines[2], "Not part of the change: .env.local, a.pem, b.key and 2 more "
+                                   "(each name says it holds a secret).")
+        self.assertEqual("\n".join(lines).count(".env.local"), 1)
+        self.assertEqual(lines[1], "All 5 points done and shown.")
+
+    def test_one_is_said_in_the_singular(self):
+        self.assertEqual(self.said(left_out=[".env.local"])[2],
+                         "Not part of the change: .env.local (its name says it holds a secret).")
+
+    def test_none_says_nothing_and_refuses_nothing(self):
+        for held in (self.said(), self.said(left_out=[])):
+            self.assertNotIn("Not part of the change", "\n".join(held))
+        self.assertFalse(lean_end_facts.no_pull_request(data.facts(left_out=[".env"])))
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,12 +59,15 @@ def point_lines(facts):
 
 
 def changed_lines(facts):
-    """Return the line that stands right after the first: the old tests the request asked to change."""
+    """Return the lines right after the first: old tests changed to fit, and new files left out of the change."""
     rows = changed_tests(facts)
     said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
                  point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
-    return [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    out = [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    if left := facts.get("left_out"):
+        out.append(fill("left_one" if len(left) == 1 else "left_many", names=listed(left)))
+    return out
 
 
 def old_lines(facts):

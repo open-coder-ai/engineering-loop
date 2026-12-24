@@ -1,6 +1,8 @@
 {
   "open": "<!-- checked result __ID__ -->",
   "close": "<!-- end of checked result __ID__ -->",
+  "left_one": "Not part of the change: __NAMES__ (its name says it holds a secret).",
+  "left_many": "Not part of the change: __NAMES__ (each name says it holds a secret).",
   "all": "All __N__ points done and shown",
   "one": "The one point is done and shown",
   "some": "__DONE__ of __N__ done and shown",
