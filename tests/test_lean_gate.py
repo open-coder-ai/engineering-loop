@@ -1,7 +1,9 @@
 """The gate on a lean run: the attacks it refuses and the honest work it lets through."""
+import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from test_gate_source_checkout import make_source
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog_scope  # noqa: E402
+import gate_mcp_lean  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
@@ -164,6 +167,12 @@ class Record(LeanBase):
                         "python3 -m unittest && git commit -s -m 'fix lean_record'",
                         "python3 tools/build.py && grep lean_record notes.md",
                         "git commit -F - <<'EOF'\nabout lean_record\nEOF"):
+            self.assertNotIn("own steps", self.said(command), command)
+
+    def test_a_project_of_the_lean_language_keeps_its_module_names(self):
+        for command in ("python3 -m lean_check proofs/", "python3 -m lean_tests proofs/",
+                        "python3 -c \"import lean_check\"", "python3 -c \"import lean_tests\"",
+                        "PYTHONPATH=src python3 lean_check.py proofs/", "PYTHONPATH=src python3 lean_tests.py"):
             self.assertNotIn("own steps", self.said(command), command)
 
     def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
@@ -403,8 +412,20 @@ class PullRequest(LeanBase):
         self.reader("not-read", looks=2)
         self.assertEqual(self.check("pr"), [])
         self.facts(signals=["security"])
-        self.assert_finds(self.check("pr"), "blocking row")
-        self.assertEqual(self.accept(lean_record.row_id(lean_record.NOT_READ)), 0)
+        self.assert_finds(self.check("pr"), "no reader has read this tree")
+        self.assertEqual(self.accept("not-read"), 0)
+        self.assertEqual(self.check("pr"), [])
+
+    def test_security_needs_a_look_at_this_very_tree_even_after_two(self):
+        self.built(signals=["security"])
+        self.reader(looks=2)
+        self.assertEqual(self.check("pr"), [])
+        self.assertEqual(self.accept("not-read"), 1)  # there is nothing to accept
+        self.build("x = 8\n")
+        self.facts(signals=["security"])
+        self.push()
+        self.assert_finds(self.check("pr"), "no reader has read this tree")
+        self.assertEqual(self.accept("not-read"), 0)
         self.assertEqual(self.check("pr"), [])
 
     def test_security_named_in_the_points_counts_too(self):
@@ -425,6 +446,104 @@ class PullRequest(LeanBase):
         self.assertIn("row a", person_step.ask_reason("lean_record.py", person_step.step_of(tokens)[1]))
         self.assertNotIn("own steps", self.said(f"python3 {SCRIPTS}/lean_record.py accept-row s --row a --reason b"))
 
+
+class Connector(LeanBase):
+    """The same rules for a code host's MCP tools, and a lean run found by its pull request's number."""
+
+    OPEN, EDIT = "mcp__github__create_pull_request", "mcp__github__update_pull_request"
+
+    def call(self, tool, **given):
+        loop_gate.known.cache_clear()
+        return gate_mcp_lean.refusal(tool, {"owner": "o", "repo": "r", **given}, self.repo)
+
+    def test_opening_it_is_judged_as_gh_pr_create_is(self):
+        found = self.built()
+        good = block(found, None, None)
+        for tool in (self.OPEN, "mcp__gitlab__create_merge_request"):
+            self.assertEqual(self.call(tool, title="slugs", body=good, head=f"loop/{self.NAME}", base="main"), "")
+            for body in ("mine", "", good.replace("shown", "done"), "<!--\n" + good):
+                self.assertIn("end block", self.call(tool, title="t", body=body, head=f"o:loop/{self.NAME}"), body)
+        lean_record.put(self.spec, "step", "build")
+        self.assertIn("at the end of the run", self.call(self.OPEN, title="t", body=good))
+
+    def test_editing_it_is_title_and_text_only_and_the_number_finds_the_run(self):
+        found = self.built()
+        good = block(found, None, None)
+        lean_record.put(self.spec, "pr", "https://github.com/o/r/pull/7")
+        for branch in (f"loop/{self.NAME}", "main"):
+            self.git("checkout", "-q", branch)
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, body=good), "")
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, title="slugs"), "")
+            self.assertIn("end block", self.call(self.EDIT, pullNumber=7, body="mine"))
+            self.assertIn("pull request's base", self.call(self.EDIT, pullNumber=7, base="other"))
+            self.assertIn("change a pull request's state", self.call(self.EDIT, pullNumber=7, state="closed"))
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, labels=["a"], reviewers=["b"]), "")
+        self.assertIn("end block", self.said("gh pr edit 7 --body x"))
+        self.assertTrue(self.said("gh api -X PATCH repos/o/r/pulls/7 -f body=x"))
+        for command in ("gh pr edit 8 --body x", "gh api -X PATCH repos/o/r/pulls/8 -f body=x"):
+            self.assertNotIn("lean:", self.said(command), command)
+        self.assertEqual(self.call(self.EDIT, pullNumber=8, body="mine"), "")
+
+    def test_other_runs_and_other_tools_are_left_alone(self):
+        self.git("checkout", "-q", "-b", "feature", "main")
+        self.assertEqual(self.call(self.OPEN, title="t", body="mine", head="feature"), "")
+        self.assertEqual(self.call("mcp__github__list_pull_requests"), "")
+
+    def hook(self, tool, cwd=None, **given):
+        """Send the call to the hook's own program, with this file's stand-ins for the parts others write."""
+        parts = "".join(inspect.getsource(part) for part in (blocking, block, refused))
+        wrapper = (f"import runpy, sys, types\nEND = {END!r}\n{parts}\n"
+                   "for name, held in (('lean_facts', (blocking,)), ('lean_end', (block, refused))):\n"
+                   "    sys.modules[name] = types.ModuleType(name)\n"
+                   "    vars(sys.modules[name]).update({part.__name__: part for part in held})\n"
+                   f"sys.path.insert(0, {SCRIPTS!r})\nsys.argv = ['loop_gate.py', 'hook']\n"
+                   f"runpy.run_path({os.path.join(SCRIPTS, 'loop_gate.py')!r}, run_name='__main__')\n")
+        write(self.home, "wrapper.py", wrapper)
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or self.repo,
+                   "tool_input": {"owner": "o", "repo": "r", **given}}
+        done = subprocess.run([sys.executable, os.path.join(self.home, "wrapper.py")], input=json.dumps(payload),
+                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, **self.env},
+                              check=False, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)["permissionDecisionReason"] if done.stdout.strip() else ""
+
+    TOOLS = ("mcp__github__create_pull_request", "mcp__github__update_pull_request",
+             "mcp__gitlab__create_merge_request", "mcp__gitlab__update_merge_request")
+
+    def test_hook_an_unknown_folder_and_a_branch_with_no_lean_run_are_silent(self):
+        unknown = self.folder_()
+        self.git("init", "-q", repo=unknown)
+        for tool in self.TOOLS:
+            self.assertEqual(self.hook(tool, unknown, title="All done", body="x", pullNumber=1, base="main"), "")
+        self.git("checkout", "-q", "-b", "feature", "main")
+        for tool in self.TOOLS:
+            self.assertEqual(self.hook(tool, title="t", body="x", head="feature", pullNumber=1), "", tool)
+
+    def test_hook_a_lean_run_is_held_to_the_rule_of_gh_pr(self):
+        found = self.built()
+        good, head = block(found, None, None), f"loop/{self.NAME}"
+        lean_record.put(self.spec, "pr", {"number": 7})
+        create, update, merge, change = self.TOOLS
+        self.assertEqual(self.hook(create, title="t", body=good, head=head, base="main"), "")
+        self.assertEqual(self.hook(merge, title="t", description=good, source_branch=head, target_branch="main"), "")
+        self.assertEqual(self.hook(update, pullNumber=7, body=good), "")
+        self.assertEqual(self.hook(change, merge_request_iid=7, description=good), "")
+        for body in ({"body": 5}, {"body": None}, {}, {"body": ["x"]}, {"body": "mine"}):
+            self.assertIn("prints the block", self.hook(create, title="t", head=head, **body), body)
+        self.assertIn("prints the block", self.hook(update, pull_number=7, body={"a": 1}))
+        lean_record.put(self.spec, "step", "build")
+        self.assertIn("at the end of the run", self.hook(update, pullNumber=7, body=good))
+        self.assertIn("at the end of the run", self.said("gh pr edit 7 --body x"))
+        self.end()
+        self.reader(rows=[{"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}])
+        self.assertIn("blocking row", self.hook(update, pullNumber=7, body=good))
+
+    def test_hook_a_head_of_another_branch_is_judged_only_when_a_record_names_it(self):
+        self.built()
+        self.git("checkout", "-q", "main")
+        create = self.TOOLS[0]
+        self.assertIn("prints the block", self.hook(create, title="t", body="x", head=f"loop/{self.NAME}"))
+        self.assertEqual(self.hook(create, title="t", body="x", head="loop/none"), "")
 
 class Twins(LeanBase):
     """Honest work that must pass."""
