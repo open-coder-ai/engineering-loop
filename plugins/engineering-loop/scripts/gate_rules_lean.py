@@ -1,5 +1,4 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
-import os
 import re
 
 import lean_record
