@@ -1,0 +1,103 @@
+"""The printed steps of a lean run: a text of lean_steps/ with its tokens filled, the DO lines and one NEXT line."""
+import hashlib
+import os
+
+import interpreter
+import lean_open
+from loop_md import read_text
+
+STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+
+
+def text(name, **tokens):
+    """Return a step's text with each __TOKEN__ filled."""
+    body = read_text(os.path.join(STEPS, name + ".txt"))
+    for key, value in tokens.items():
+        body = body.replace(f"__{key.upper()}__", str(value))
+    return body.strip("\n")
+
+
+def again_line(ctx):
+    """Return the NEXT line that asks for the step after this one."""
+    return lean_open.q("next", ctx.feature)
+
+
+def step(name, next_line, code=0, **tokens):
+    """Return (exit code, the printed step): what happened, the DO lines and one NEXT line."""
+    return code, f"{text(name, **tokens)}\nNEXT: {next_line}"
+
+
+def ordered(said):
+    """Return a helper's order as DO lines, with no NEXT line of its own."""
+    lines = [line for line in said.strip().splitlines() if not line.startswith("NEXT:")]
+    body = "\n".join(lines)
+    return body if body.startswith("DO") else "DO: " + body
+
+
+def at(ctx, name):
+    """Return a file of the run folder."""
+    return lean_open.shown(ctx.run, name)
+
+
+def read(path):
+    """Return a file's text, or None when there is none."""
+    return read_text(path) if os.path.isfile(path) else None
+
+
+def digest(body):
+    """Return the hash of a text."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def stamp(path):
+    """Return what changes when a file is written again, or '' when there is none."""
+    return f"{os.stat(path).st_mtime_ns} {digest(read_text(path))}" if os.path.isfile(path) else ""
+
+
+def points(ctx, code=0, name="points", **tokens):
+    """Return the step that asks for points.md."""
+    said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
+    quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
+        else ""
+    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, **tokens)
+
+
+def changed(ctx):
+    """Return the step that has the recorded points.md put back."""
+    words = " ".join(interpreter.path_word(at(ctx, name)) for name in ("points.kept.md", "points.md"))
+    return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run)
+
+
+def build(ctx, held, choice):
+    """Return the step that has the builder build."""
+    import lean_builder
+    size = "Small: the small model builds" if choice["small"] else "The middle model builds"
+    line = f"{size} ({choice['why']})" if choice.get("why") else size
+    return step("build", again_line(ctx), count=len(held["points"]), line=line,
+                order=ordered(lean_builder.order(ctx, choice)))
+
+
+def fix(ctx, rows, what, choice):
+    """Return the step that sends rows to the same builder."""
+    import lean_builder
+    return step("fix", again_line(ctx), what=what,
+                order=ordered(lean_builder.again(ctx, choice, rows)))
+
+
+def reader(ctx, why):
+    """Return the step that has one reader read the change."""
+    import lean_reader
+    return step("reader", again_line(ctx), why=why, run=ctx.run, order=ordered(lean_reader.order(ctx, why)))
+
+
+def said_by(row):
+    """Return a reader's row as one line for the builder."""
+    return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
+
+
+def setup(repo, name, words):
+    """Return the step for a project with no setup: one question for the person and one command."""
+    specs, tests, command = lean_open.setup_offer(repo)
+    said = f"`{tests}`, run once and saved" if tests else "which command runs them?"
+    return 1, (text("setup", specs=lean_open.shown(specs), tests=said)
+               + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")

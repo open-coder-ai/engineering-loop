@@ -1,0 +1,2 @@
+shown.md does not read: __WHY__.
+DO: have the builder write __RUN__/shown.md again: `P1: file::test, file::test`, `P2: not done: why` or `P3: no test: why`.

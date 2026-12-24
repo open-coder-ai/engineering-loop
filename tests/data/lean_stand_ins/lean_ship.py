@@ -1,0 +1,26 @@
+"""Stand-in for the end: commit, push, pull request, then done, one printed line each."""
+import os
+import subprocess
+
+import lean_open
+import lean_record
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False).stdout
+
+
+def ship(ctx):
+    """Return (what to say, the next line or '')."""
+    after = lean_open.q("next", ctx.feature)
+    if _git(ctx.repo, "status", "--porcelain").strip():
+        return "Commit the work.", f"git add -A && git commit -q -s -m 'feat: {ctx.feature}' && {after}"
+    pushed = _git(ctx.repo, "rev-parse", f"refs/remotes/origin/{ctx.branch}").strip()
+    if pushed != _git(ctx.repo, "rev-parse", "HEAD").strip():
+        return "Push.", f"git push -q -u origin {ctx.branch} && {after}"
+    opened = os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "opened-" + os.path.basename(ctx.repo))
+    if not os.path.exists(opened):
+        return "Open the pull request.", f"gh pr create --fill && {after}"
+    left = lean_record.get(ctx.spec, "facts")
+    undone = f" Not done: {', '.join(left['undone'])}." if left["undone"] else ""
+    return "Done: a pull request is open." + undone, ""

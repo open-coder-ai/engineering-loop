@@ -1,0 +1,192 @@
+"""A lean run that types nothing but printed lines and writes the files they name, the helpers stood in.
+
+`python3 tests/lean_walk.py` walks a small task and prints its calls and tokens."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from helpers import PY, SCRIPTS, SH, RepoCase, allow_remote, bashed, fake_gh, run_script, stand_in, write
+
+try:
+    from context_report.produce.cost import estimate
+except ImportError:
+    estimate = None
+
+PLUGIN = os.path.dirname(SCRIPTS)
+STAND_INS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lean_stand_ins")
+SESSION = "s-lead"
+AGENT = {"CLAUDE" + "CODE": "1", "CLAUDE" + "_CODE_SESSION_ID": SESSION}
+MOST = 220  # tokens a printed step may have, the person's own words left out
+SETTINGS = """# engineering-loop.md
+
+- Production repo: {key}
+- Default branch: main
+- Unit tests: `python3 -m unittest discover -s tests -t .`
+- Merge policy: pr-only
+- Models: explore [unset] · write [unset] · review [unset] · lead [unset]
+- Commit subjects: conventional
+- Budget per run: 40 agent runs · none tokens
+"""
+REQUEST = "Make slugify join the words with a hyphen. Thanks!"
+POINTS = ("Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: slug.py, tests/test_slug.py\n"
+          "Touches: {touches}\nAssumed: none\n")
+CODE = "def slugify(text):\n    return '-'.join(text.lower().split())\n"
+TEST = "from slug import slugify\n"
+
+
+def count(text):
+    """Return context-report's estimate of a text, else its words times 1.4."""
+    return estimate(text, "claude-code") if estimate else int(len(text.split()) * 1.4 + 0.999)
+
+
+def plugin_copy(case):
+    """Return the scripts folder of a copy of the plugin with the stand-ins in the helpers' places."""
+    home = tempfile.TemporaryDirectory()
+    case.addCleanup(home.cleanup)
+    plugin = os.path.join(home.name, "engineering-loop")
+    shutil.copytree(PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+    scripts = os.path.join(plugin, "scripts")
+    for name in os.listdir(STAND_INS):
+        if name.endswith(".py"):
+            shutil.copy(os.path.join(STAND_INS, name), os.path.join(scripts, name))
+    return scripts
+
+
+def next_line(out):
+    """Return the one NEXT line of a step."""
+    found = [line[len("NEXT: "):] for line in out.splitlines() if line.startswith("NEXT: ")]
+    assert len(found) == 1, f"{len(found)} NEXT lines in:\n{out}"
+    return found[0]
+
+
+def named(out, name):
+    """Return the path a step names for a file, or None."""
+    found = re.search(rf"(\S+/\.run/{re.escape(name)})", out)
+    return found.group(1) if found else None
+
+
+class LeanWalk(RepoCase):
+    """A project set up for the loop, and the lead that walks it."""
+
+    def setUp(self):
+        super().setUp()
+        self.scripts = plugin_copy(self)
+        write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
+        write(self.repo, "tests/__init__.py", "")
+        write(self.repo, ".gitignore", "__pycache__/\n")
+        self.commit("slug as it is")
+        self.specs, self.project = self.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
+        stand_in(fake_gh(self, self.env), "gh", "#!{python}\nimport os\n"
+                 "open(os.path.join(os.environ['ENGINEERING_LOOP_HOME'], 'opened-' + os.path.basename(os.getcwd())), "
+                 "'w').close()\nprint('https://github.com/acme/tool/pull/7')\n")
+        for repo in (self.repo, self.specs):
+            for name, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
+                self.git("config", name, value, repo=repo)
+        remote = tempfile.TemporaryDirectory()
+        self.addCleanup(remote.cleanup)
+        bare = os.path.join(remote.name, os.path.basename(self.repo))
+        os.mkdir(bare)
+        self.git("init", "-q", "--bare", repo=bare)
+        self.git("remote", "add", "origin", allow_remote(bare, home.name))
+        self.git("push", "-q", "origin", "main")
+        code, out, err = run_script("loop_paths.py", "show", env=self.env, cwd=self.repo)
+        self.assertEqual(code, 0, out + err)
+        key = re.search(r"production key: (.+)", out).group(1)
+        write(self.project, "engineering-loop.md", SETTINGS.format(key=key))
+        self.typed, self.printed, self.wrote = [], [], []
+
+    def first(self, *words, name="slug"):
+        """Return the line a run starts with: the only one the lead has from its own text."""
+        script = bashed(os.path.join(self.scripts, "lean_step.py"))
+        return " ".join([PY, f"'{script}'", "next", name, *words])
+
+    def judge(self, line, folder):
+        """Assert the gate's hook lets the lead run a line."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line},
+                   "cwd": folder, "session_id": SESSION}
+        code, out, err = run_script(os.path.join(self.scripts, "loop_gate.py"), "hook", env={**self.env, **AGENT},
+                                    cwd=folder, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('"deny"', out, line)
+
+    def shell(self, line, code=0, folder=None):
+        """Type one line in sh, in the project; return what it printed."""
+        folder = folder or self.repo
+        self.typed.append(line)
+        if "lean_step.py" in line and not line.startswith(("git ", "gh ")):  # NEXT's own lines, not the end's
+            self.judge(line, folder)
+        done = subprocess.run([SH, "-c", line], cwd=folder, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=300, env={**os.environ, **self.env, **AGENT})
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, code, f"{line}\n{out}")
+        self.printed.append(out)
+        return out
+
+    def step(self, line, code=0, folder=None):
+        """Type a line that prints one step; assert its shape; return it."""
+        out = self.shell(line, code, folder)
+        next_line(out)
+        own = "\n".join(row for row in out.splitlines() if not row.startswith('  "'))
+        self.assertLessEqual(count(own), MOST, out)
+        return out
+
+    def put(self, path, text):
+        """Write a file a step names."""
+        self.assertIsNotNone(path, "the step named no such file")
+        self.wrote.append(text)
+        write(os.path.dirname(path), os.path.basename(path), text)
+
+    def points(self, out, request=REQUEST, touches="none"):
+        """Write points.md where the step says."""
+        self.put(named(out, "points.md"), POINTS.format(request=request, touches=touches))
+
+    def build(self, out, folder=None, code=CODE, shown="P1: tests/test_slug.py::test_words\n"):
+        """Do the builder's work: code, test and shown.md."""
+        folder = folder or self.repo
+        write(folder, "slug.py", code)
+        write(folder, "tests/test_slug.py", TEST)
+        self.put(named(out, "shown.md"), shown)
+
+    def walk(self, out, folder=None, limit=8):
+        """Type NEXT lines until the run says it is over; return the last step."""
+        for _ in range(limit):
+            line = next_line(out)
+            if line.startswith("nothing"):
+                return out
+            out = self.shell(line, folder=folder)
+            if "NEXT: " not in out:
+                self.fail(out)
+        self.fail(f"not over after {limit} lines:\n{out}")
+
+    def small_task(self):
+        """Walk a small task from the first line to its end; return the last step."""
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        return self.walk(self.step(next_line(out)))
+
+
+def report():
+    """Walk a small task and print what the lead typed and read."""
+    case = LeanWalk("small_task")
+    case.setUp()
+    try:
+        case.small_task()
+        how = "context-report estimate" if estimate else "words x 1.4"
+        read, typed, wrote = (count("\n".join(part)) for part in (case.printed, case.typed, case.wrote))
+        print(f"calls {len(case.typed)}; tokens ({how}): read {read}, typed {typed}, written {wrote}, "
+              f"all {read + typed + wrote}")
+    finally:
+        case.doCleanups()
+
+
+if __name__ == "__main__":
+    sys.exit(report())
