@@ -28,6 +28,9 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
 Say it in plain English: "no pull request", "don't push", "don't commit". The loop reads these forms and keeps to them;
 other words are only as good as the model's reading, so look at the `Limits:` line it shows you.
 
+A limit said in plain words, like "do not push", stays for the run. Only words like "You may push now" in a later wish
+lift it, and the end of the run quotes them. The program can't tell whether the agent copied those words from you.
+
 ## What it does not protect you against
 
 The loop has a guard. It reads each command and file change before it happens and stops the known wrong ones: a forced
