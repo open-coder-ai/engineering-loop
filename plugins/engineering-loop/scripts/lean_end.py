@@ -109,6 +109,10 @@ def change_lines(facts):
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
+    if theirs := facts.get("from_before"):
+        out += [fill("from_before", name=listed([name])) for name in theirs[:ROWS]]
+    if left := facts.get("left_as_is"):
+        out.append(fill("left_as_is", n=len(left), names=listed(left[:5])))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
     packages = facts.get("packages") or []

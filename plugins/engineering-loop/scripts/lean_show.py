@@ -62,11 +62,12 @@ def stamp(path):
 def points(ctx, code=0, name="points", **tokens):
     """Return the step that asks for points.md."""
     said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
-    quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
+    quiet = "\nDO: ask nothing; choices go under Assumed." if ctx.flags.get("no_questions") \
         else ""
     cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
     return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
-                begun=lean_kept.begun(ctx.spec), remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
+                begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")),
+                remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
 
 
 def changed(ctx):
@@ -131,13 +132,9 @@ def unsaid_limits(ctx, held):
 
 
 def told(ctx, said):
-    """Return the last words with what was kept out of the run added."""
-    import lean_kept
-    import lean_limits
-    import lean_record
-    changed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
-    committed = [] if lean_limits.stop(ctx.spec) == "no commit" else changed
-    return said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
+    """Return the last words, the run over: its own file in the loop's home goes."""
+    lean_kept.forget(ctx.spec)
+    return said.rstrip()
 
 
 def said_by(row):

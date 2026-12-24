@@ -80,7 +80,7 @@ class Kinds(Day):
 
     def test_d02_no_test_before(self):
         self.project_is({"slug.py": PLAIN})
-        out = self.day({**WORK, "tests/__init__.py": ""}, SHOWN)
+        out = self.day({**WORK, "tests/__init__.py": ""}, SHOWN + "Also: tests/__init__.py\n")
         self.over(out, "done, shown by", "There were no tests before")
         self.assertNotIn("reported no result", out)
 

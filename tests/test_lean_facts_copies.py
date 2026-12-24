@@ -98,6 +98,8 @@ class OwnCode(unittest.TestCase):
         project.ctx.base = git(project.repo, "rev-parse", "HEAD")
         with open(os.path.join(project.repo, "lib", "lib.go"), "w", encoding="utf-8") as handle:
             handle.write(lib.replace("a + b", "a - b"))
+        with open(os.path.join(project.run, "shown.md"), "a", encoding="utf-8") as handle:
+            handle.write("Also: lib/lib.go\n")
         facts = project.take()
         self.assertTrue(any("TestAdd" in name for name in facts["old_tests"]["broken"]), facts)
 

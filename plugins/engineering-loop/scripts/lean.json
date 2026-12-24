@@ -44,6 +44,7 @@
     "P1: tests/test_x.py::test_a, tests/test_x.py::test_b",
     "P2: not done: <why>",
     "P3: no test: <why>",
+    "Then one line `Also: FILE, FILE` for every other file you changed for this request (tests included).",
     "Only when needed, after the tests of a point, or after its no test: reason:",
     "P1: <tests>; changes: <old test>; removes: <old test>",
     "",
