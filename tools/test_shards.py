@@ -210,6 +210,14 @@ def main(argv):
                 logs.append(handle.read())
         print(json.dumps(times_from_logs(logs), indent=1))
         return 0
+    if True:  # try branch only, never merged: each Windows shard runs one test, 15 times
+        if os.name != "nt":
+            return 0
+        one = "test_dry_run_fix2.CatchUp.test_a_catch_up_session_that_merges_the_branch_in_by_hand_passes_too"
+        passed, seconds = run_parallel([f"{one}#{number}" for number in range(1, 16)], {}, os.cpu_count() or 1)
+        report(seconds)
+        print(f"tries: {len(seconds)} of 15, all passed: {passed}", file=sys.stderr)
+        return 0 if passed and len(seconds) == 15 else 1
     try:
         wanted = argv[2:] or None
         unknown = sorted(set(wanted or []) - set(modules()))

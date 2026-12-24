@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import tempfile
 from unittest import mock
 
@@ -340,10 +341,13 @@ class Stepper(Layout2):
     def step(self, name, *extra, split="tally"):
         """Run one step through the wrapper; return (exit code, output)."""
         write(self.sandbox, "plan.json", json.dumps(getattr(self, "how", {})))
+        began = time.monotonic()
         done = subprocess.run([sys.executable, self.wrapper, name, "--repo", self.production, "--specs", self.specs,
                                "--split", split, *MODEL_FLAGS, *extra], capture_output=True, text=True,
                               check=False,
                               env={**os.environ, **self.env}, timeout=300)
+        print(f"step {name} {' '.join(extra)}: {done.returncode} after {time.monotonic() - began:.1f} s",
+              file=sys.stderr, flush=True)
         return done.returncode, done.stdout + done.stderr
 
     def judge(self):
