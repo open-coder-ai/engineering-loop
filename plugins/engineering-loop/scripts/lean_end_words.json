@@ -1,6 +1,8 @@
 {
   "open": "<!-- checked result __ID__ -->",
   "close": "<!-- end of checked result __ID__ -->",
+  "left_one": "Not part of the change: __NAMES__ (its name says it holds a secret).",
+  "left_many": "Not part of the change: __NAMES__ (each name says it holds a secret).",
   "all": "All __N__ points done and shown",
   "one": "The one point is done and shown",
   "some": "__DONE__ of __N__ done and shown",
@@ -26,6 +28,8 @@
   "old_fail": "- Old tests: they fail. __WHY__",
   "old_norun": "- Old tests: not run. __WHY__",
   "red_before": "- Already failing before this change: __NAMES__.",
+  "red_in_copy": "- Red in a clean copy of the project, which lacks __N__ file(s) git ignores; they say nothing here: __NAMES__.",
+  "new_red": "- Red on the change: __NAMES__. No pull request is opened and the commits stay on the branch: you decide, with a new wish or your own pull request. A new test may fail on the code as it is because it found the bug it was asked to find.",
   "secret": "- A secret was found at __NAMES__. It must be taken out before anything is published.",
   "guard": "- The project's own rules flag: __SAYS__",
   "lint": "- The lint check fails. __WHY__",
@@ -70,6 +74,13 @@
   "read_open": "- One more reader read the change; still open: __ROWS__.",
   "no_pr_reader": "No pull request was opened: a second reader's finding is still open: __ROWS__. It opens after that is fixed or a person accepts it. The work is on branch __BRANCH__.",
   "step_commit": "The change is checked and not committed yet.\nDO: __LINE__",
+  "step_unmade": "The commit didn't happen. Read what git or the project's hook said: if it names something in the change, have it fixed and run NEXT; else tell the person the hook's words.\nDO: __LINE__",
+  "step_unmade_stop": "The commit didn't happen, three times for the same change.\nDO: tell the person that the change is checked and not committed, with what git or the project's hook said, word for word.\nDO: stop here.",
+  "step_merged": "Pull request #__N__ was merged. The run is over: nothing more is committed or pushed.\nDO: tell the person.",
+  "step_closed": "Pull request #__N__ was closed. The run stops here.\nDO: tell the person: #__N__ was closed; say if you want a new pull request.",
+  "step_nothing": "Nothing was changed, so there is no pull request.\nDO: tell the person.",
+  "also_commits": "Also on this branch: __NAMES__.\nDO: before the push, name them to the person. Ask the person whether it goes along.",
+  "closed_before": "Pull request #__N__ of this run was closed before.",
   "step_merge": "The default branch moved by __N__ commit(s); it is merged in, never rebased.\nDO: __LINE__\nDO: on a conflict, stop and ask the person.",
   "step_push": "Committed.\nDO: __LINE__",
   "step_publish": "Pushed. The pull request's text is written from what was checked.\nDO: __LINE__\nDO: run that line on its own, with nothing chained to it.\nDO: if the repository has a pull request template, add its headings above the checked result in that file first; leave the result as it is.",
@@ -83,5 +94,9 @@
   "broke_one": "1 old test broke",
   "broke_many": "__N__ old tests broke",
   "say_missing": "The run ended with something open and your last message does not name it: __WHAT__.\nTell the person this, whole and as it is:\n__WORDS__",
-  "cannot_gh": "Could not check: __WHY__. Nothing was changed."
+  "cannot_gh": "Could not check: __WHY__. Nothing was changed.",
+  "point_changed_during": "__ID__ changed during the run; before: __BEFORE__",
+  "point_added_during": "__ID__ was added during the run.",
+  "point_dropped_during": "Taken out during the run (was __ID__): __BEFORE__",
+  "background": "- Read as background, not as a wish: __SENTENCES____MORE__."
 }

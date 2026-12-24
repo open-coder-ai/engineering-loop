@@ -12,9 +12,11 @@ from test_gate_source_checkout import make_source
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog_scope  # noqa: E402
+import gate_mcp_lean  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
+import lean_kept  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_push  # noqa: E402
@@ -165,6 +167,20 @@ class Record(LeanBase):
                         "python3 tools/build.py && grep lean_record notes.md",
                         "git commit -F - <<'EOF'\nabout lean_record\nEOF"):
             self.assertNotIn("own steps", self.said(command), command)
+
+    def test_a_project_of_the_lean_language_keeps_its_module_names(self):
+        for command in ("python3 -m lean_check proofs/", "python3 -m lean_tests proofs/",
+                        "python3 -c \"import lean_check\"", "python3 -c \"import lean_tests\"",
+                        "PYTHONPATH=src python3 lean_check.py proofs/", "PYTHONPATH=src python3 lean_tests.py"):
+            self.assertNotIn("own steps", self.said(command), command)
+
+    def test_our_own_file_of_such_a_name_stays_refused_by_its_path(self):
+        for command in ("python3 -c \"import lean_kept\"", "python3 -c \"import lean_commands\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_setup.py').read())\"",
+                        f"python3 -c \"exec(open('{SCRIPTS}/lean_check.py').read())\"",
+                        f"python3 -c \"import sys; sys.path.insert(0, '{SCRIPTS}'); import lean_tests\""):
+            self.assertIn("own steps", self.said(command), command)
+        self.assertNotIn("own steps", self.said("python3 -c 'import lean_check; lean_check.main()'"))
 
     def test_the_plugins_own_source_checkout_is_left_alone_off_a_lean_run(self):
         make_source(self.repo)
@@ -403,8 +419,20 @@ class PullRequest(LeanBase):
         self.reader("not-read", looks=2)
         self.assertEqual(self.check("pr"), [])
         self.facts(signals=["security"])
-        self.assert_finds(self.check("pr"), "blocking row")
-        self.assertEqual(self.accept(lean_record.row_id(lean_record.NOT_READ)), 0)
+        self.assert_finds(self.check("pr"), "no reader has read this tree")
+        self.assertEqual(self.accept("not-read"), 0)
+        self.assertEqual(self.check("pr"), [])
+
+    def test_security_needs_a_look_at_this_very_tree_even_after_two(self):
+        self.built(signals=["security"])
+        self.reader(looks=2)
+        self.assertEqual(self.check("pr"), [])
+        self.assertEqual(self.accept("not-read"), 1)  # there is nothing to accept
+        self.build("x = 8\n")
+        self.facts(signals=["security"])
+        self.push()
+        self.assert_finds(self.check("pr"), "no reader has read this tree")
+        self.assertEqual(self.accept("not-read"), 0)
         self.assertEqual(self.check("pr"), [])
 
     def test_security_named_in_the_points_counts_too(self):
@@ -424,6 +452,189 @@ class PullRequest(LeanBase):
         self.assertEqual(person_step.step_of(tokens)[0], "lean_record.py")
         self.assertIn("row a", person_step.ask_reason("lean_record.py", person_step.step_of(tokens)[1]))
         self.assertNotIn("own steps", self.said(f"python3 {SCRIPTS}/lean_record.py accept-row s --row a --reason b"))
+
+
+class Connector(LeanBase):
+    """The same rules for a code host's MCP tools, and a lean run found by its pull request's number."""
+
+    OPEN, EDIT = "mcp__github__create_pull_request", "mcp__github__update_pull_request"
+
+    def call(self, tool, **given):
+        loop_gate.known.cache_clear()
+        return gate_mcp_lean.refusal(tool, {"owner": "o", "repo": "r", **given}, self.repo)
+
+    def test_opening_it_is_judged_as_gh_pr_create_is(self):
+        found = self.built()
+        good = self.block(found)
+        for tool in (self.OPEN, "mcp__gitlab__create_merge_request"):
+            self.assertEqual(self.call(tool, title="slugs", body=good, head=f"loop/{self.NAME}", base="main"), "")
+            for body in ("mine", "", good.replace("shown", "done"), "<!--\n" + good):
+                self.assertIn("end block", self.call(tool, title="t", body=body, head=f"o:loop/{self.NAME}"), body)
+        lean_record.put(self.spec, "step", "build")
+        self.assertIn("at the end of the run", self.call(self.OPEN, title="t", body=good))
+
+    def test_editing_it_is_title_and_text_only_and_the_number_finds_the_run(self):
+        found = self.built()
+        good = self.block(found)
+        lean_record.put(self.spec, "pr", "https://github.com/o/r/pull/7")
+        for branch in (f"loop/{self.NAME}", "main"):
+            self.git("checkout", "-q", branch)
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, body=good), "")
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, title="slugs"), "")
+            self.assertIn("end block", self.call(self.EDIT, pullNumber=7, body="mine"))
+            self.assertIn("pull request's base", self.call(self.EDIT, pullNumber=7, base="other"))
+            self.assertIn("change a pull request's state", self.call(self.EDIT, pullNumber=7, state="closed"))
+            self.assertEqual(self.call(self.EDIT, pullNumber=7, labels=["a"], reviewers=["b"]), "")
+        self.assertIn("end block", self.said("gh pr edit 7 --body x"))
+        self.assertTrue(self.said("gh api -X PATCH repos/o/r/pulls/7 -f body=x"))
+        for command in ("gh pr edit 8 --body x", "gh api -X PATCH repos/o/r/pulls/8 -f body=x"):
+            self.assertNotIn("lean:", self.said(command), command)
+        self.assertEqual(self.call(self.EDIT, pullNumber=8, body="mine"), "")
+
+    def test_other_runs_and_other_tools_are_left_alone(self):
+        self.git("checkout", "-q", "-b", "feature", "main")
+        self.assertEqual(self.call(self.OPEN, title="t", body="mine", head="feature"), "")
+        self.assertEqual(self.call("mcp__github__list_pull_requests"), "")
+
+    def hook(self, tool, cwd=None, **given):
+        """Send the call to the hook's own program."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or self.repo,
+                   "tool_input": {"owner": "o", "repo": "r", **given}}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+
+    TOOLS = ("mcp__github__create_pull_request", "mcp__github__update_pull_request",
+             "mcp__gitlab__create_merge_request", "mcp__gitlab__update_merge_request")
+
+    def test_hook_an_unknown_folder_and_a_branch_with_no_lean_run_are_silent(self):
+        unknown = self.folder_()
+        self.git("init", "-q", repo=unknown)
+        for tool in self.TOOLS:
+            self.assertEqual(self.hook(tool, unknown, title="All done", body="x", pullNumber=1, base="main"), "")
+        self.git("checkout", "-q", "-b", "feature", "main")
+        for tool in self.TOOLS:
+            self.assertEqual(self.hook(tool, title="t", body="x", head="feature", pullNumber=1), "", tool)
+
+    def test_hook_a_lean_run_is_held_to_the_rule_of_gh_pr(self):
+        found = self.built()
+        good, head = self.block(found), f"loop/{self.NAME}"
+        lean_record.put(self.spec, "pr", {"number": 7})
+        create, update, merge, change = self.TOOLS
+        self.assertEqual(self.hook(create, title="t", body=good, head=head, base="main"), "")
+        self.assertEqual(self.hook(merge, title="t", description=good, source_branch=head, target_branch="main"), "")
+        self.assertEqual(self.hook(update, pullNumber=7, body=good), "")
+        self.assertEqual(self.hook(change, merge_request_iid=7, description=good), "")
+        for body in ({"body": 5}, {"body": None}, {}, {"body": ["x"]}, {"body": "mine"}):
+            self.assertIn("prints the block", self.hook(create, title="t", head=head, **body), body)
+        self.assertIn("prints the block", self.hook(update, pull_number=7, body={"a": 1}))
+        lean_record.put(self.spec, "step", "build")
+        self.assertIn("at the end of the run", self.hook(update, pullNumber=7, body=good))
+        self.assertIn("at the end of the run", self.said("gh pr edit 7 --body x"))
+        self.end()
+        self.reader(rows=[{"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}])
+        self.assertIn("blocking row", self.hook(update, pullNumber=7, body=good))
+
+    def test_hook_a_call_for_another_repository_is_silent_and_one_for_this_is_judged(self):
+        self.built()
+        lean_record.put(self.spec, "pr", 12)
+        self.git("config", "remote.origin.url", "git@github.com:Acme/Prod.git")
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+        update = self.TOOLS[1]
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            for names in ({"owner": "other", "repo": "prod"}, {"project_id": "group%2Fprod"},
+                          {"owner": "acme", "repo": "prod2"}):
+                self.assertEqual(gate_mcp_lean.refusal(update, {**names, "pullNumber": 12, "body": "mine"},
+                                                       self.repo), "", names)
+            for names in ({"owner": "acme", "repo": "prod"}, {"project_id": "acme/prod"}, {"project_id": 77}, {}):
+                self.assertIn("prints the block", gate_mcp_lean.refusal(
+                    update, {**names, "pullNumber": 12, "body": "mine"}, self.repo), names)
+
+    def linked(self, url, upstream=None):
+        self.git("config", "remote.origin.url", url)
+        if upstream:
+            self.git("config", "remote.upstream.url", upstream)
+        write(self.project, ".production-key", loop_paths.project_key(self.repo) + "\n")
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.project), "--repo",
+                   self.repo, env=self.env)
+
+    def says(self, tool, **given):
+        with mock.patch.object(gate_mcp_lean, "known", return_value=True):
+            return gate_mcp_lean.refusal(tool, given, self.repo)
+
+    def test_hook_a_forks_call_into_the_project_is_judged_with_an_upstream_remote_and_without(self):
+        self.built()
+        lean_record.put(self.spec, "pr", "https://github.com/acme/prod/pull/12")
+        head, create, update = f"loop/{self.NAME}", self.TOOLS[0], self.TOOLS[1]
+        for upstream in (None, "https://github.com/acme/prod.git"):
+            self.linked("git@github.com:me/prod.git", upstream)
+            for mine in (f"me:{head}", head):
+                self.assertIn("prints the block", self.says(create, owner="acme", repo="prod", head=mine, body="x"))
+            self.assertIn("prints the block", self.says(update, owner="acme", repo="prod", pullNumber=12, body="x"))
+            self.assertEqual(self.says(create, owner="acme", repo="other", head="feature", body="x"), "")
+            self.assertEqual(self.says(create, owner="acme", repo="other", head=f"else:{head}", body="x"), "")
+            self.assertEqual(self.says(update, owner="other", repo="prod", pullNumber=12, body="x"), "")
+
+    def test_hook_a_head_of_another_branch_is_judged_only_when_a_record_names_it(self):
+        self.built()
+        self.git("checkout", "-q", "main")
+        create = self.TOOLS[0]
+        self.assertIn("prints the block", self.hook(create, title="t", body="x", head=f"loop/{self.NAME}"))
+        self.assertEqual(self.hook(create, title="t", body="x", head="loop/none"), "")
+
+class NamedPaths(LeanBase):
+    """A commit of named paths takes those alone; a commit of everything must not take the person's files."""
+
+    def begun(self, mine=("notes.py",)):
+        """Note, as the opening does, the files that were the person's before the run."""
+        patch = mock.patch.object(lean_kept, "theirs", return_value=set(mine))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_secret_in_what_the_commit_does_not_take_refuses_nothing(self):
+        write(self.repo, "settings.py", "KEY = 1\n")
+        self.commit("settings")
+        write(self.repo, "settings.py", "KEY = 'AKIA" + "QWERTYUIOP234567'\n")  # the person's own, uncommitted
+        write(self.repo, ".env", "a=b\n")
+        self.git("add", "-f", ".env")
+        write(self.repo, "slug.py", "x = 1\n")
+        self.begun(("settings.py", ".env"))
+        for line in ("git add -- slug.py && git commit -s -m x -- slug.py", "git commit -s -m x slug.py"):
+            self.assertEqual(self.said(line), "", line)
+        write(self.repo, "slug.py", "KEY = 'AKIA" + "QWERTYUIOP234567'\n")
+        self.assertIn("lean: slug.py", self.said("git commit -s -m x -- slug.py"))
+        self.assertIn(".env", self.said("git commit -s -m x -- .env"))
+
+    def test_a_commit_that_takes_more_is_judged_by_all_it_takes_and_keeps_the_persons_files_out(self):
+        write(self.repo, "other.py", "x = 0\n")
+        self.commit("other")
+        write(self.repo, "other.py", "x = 2\n")
+        write(self.repo, "slug.py", "x = 1\n")
+        self.git("add", "other.py", "slug.py")
+        self.begun(("other.py",))
+        for line in ("git commit -s -m x", "git commit -a -s -m x", "git add -A && git commit -s -m x",
+                     "git commit -i -s -m x -- slug.py", "git commit -s -m x -- .", "git commit -s -m x -- other.py"):
+            self.assertIn("the person's before the run", self.said(line), line)
+        self.assertEqual(self.said("git commit -s -m x -- slug.py"), "")
+
+    def test_what_the_request_forbade_is_refused_to_the_agent_and_left_to_the_person(self):
+        found = self.built()
+        path = self.body(self.block(found))
+        push, create = f"git push origin loop/{self.NAME}", self.create(path)
+        for limits, refused in ((["no commit", "no push", "no pull request"], ("commit", "push", "create")),
+                                (["no push", "no pull request"], ("push", "create")),
+                                (["no pull request"], ("create",)), ([], ())):
+            lean_record.put(self.spec, "points", {"points": [], "limits": limits})
+            write(self.repo, "slug.py", "x = 9\n")
+            said = {"commit": self.said("git commit -s -m x -- slug.py")}
+            self.git("checkout", "-q", "--", "slug.py")
+            said.update(push=self.said(push), create=self.said(create))
+            for name, text in said.items():
+                self.assertEqual("the request says" in text, name in refused, (limits, name, text))
+        lean_record.put(self.spec, "points", {"limits": ["no push", "no pull request"]})
+        self.assertEqual(self.check("push"), [])  # the person's own push, past the git hook
 
 
 class Twins(LeanBase):

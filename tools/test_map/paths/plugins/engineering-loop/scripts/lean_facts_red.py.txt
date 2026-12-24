@@ -1,2 +1,4 @@
 test_figure
+test_lean_facts_kept
+test_lean_facts_little
 test_skill_commands

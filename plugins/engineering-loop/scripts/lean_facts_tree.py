@@ -9,9 +9,10 @@ import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
+import lean_points
 from check_sizing import is_test
-from gate_base import git, names
-from loop_md import is_build_output, read_text, stop, tracked_at, untracked
+from gate_base import git, names, secret_paths
+from loop_md import is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 AT_OPEN = "untracked-at-open"  # in the run folder: the untracked files there when the run opened, NUL-separated
 RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspace)\..*|\.mocharc.*|karma\.conf\..*)$")
@@ -31,13 +32,37 @@ def written(repo, env, *args):
     return done.stdout
 
 
-def left_alone(repo, run):
-    """Return the untracked files that are not the run's: build output and what was there when it opened."""
+def note_untracked(run, repo):
+    """Keep, once, the names of all untracked files there when the run opens; the run folder is never committed."""
+    held = os.path.join(run, AT_OPEN)
+    if not os.path.exists(held):
+        os.makedirs(run, exist_ok=True)
+        write_atomic(held, "\0".join(untracked(repo)))
+
+
+def there_at_open(run):
+    """Return the names note_untracked kept; none when nothing was kept."""
     held = os.path.join(run, AT_OPEN) if run else ""
-    before = set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
-    tracked = tracked_at(repo)
-    return {name for name in untracked(repo, build_output=True)
-            if name in before or is_build_output(name, tracked=tracked)}
+    return set(read_text(held).split("\0")) if held and os.path.exists(held) else set()
+
+
+def left_alone(repo, run):
+    """Return the untracked files that are not the run's: build output, what was there when it opened and the points
+    do not name, and a
+    secret-named file nobody added (it is the run's once `git add` took it)."""
+    before, tracked = there_at_open(run), tracked_at(repo)
+    points = os.path.join(run, "points.md") if run else ""
+    if before and os.path.isfile(points):  # one the points name is the run's to finish
+        before -= lean_points.named_files(read_text(points))
+    found = untracked(repo, build_output=True)
+    return set(secret_paths(found)) | {name for name in found
+                                       if name in before or is_build_output(name, tracked=tracked)}
+
+
+def left_out(repo, run):
+    """Return the secret-named files left out of the change that were not there at open, to be said."""
+    before = there_at_open(run)
+    return sorted(name for name in secret_paths(untracked(repo)) if name not in before)
 
 
 def tree_id(repo, run=""):
@@ -55,6 +80,17 @@ def tree_id(repo, run=""):
         return written(repo, env, "write-tree").strip()
 
 
+def present_base(repo, recorded, default):
+    """Return the run's base now: where HEAD left origin's default branch when the recorded base lies before that,
+    else the recorded one. So only what origin's default branch already holds ever leaves the run's change."""
+    ref = f"refs/remotes/origin/{default}"
+    if not git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
+        return recorded
+    merged = (git(repo, "merge-base", "HEAD", ref, check=False) or "").strip()
+    before = merged and (git(repo, "merge-base", recorded, merged, check=False) or "").strip() == recorded
+    return merged if before else recorded
+
+
 def commit_of(repo, tree, base):
     """Return a commit of the tree on the base, on no branch."""
     who = {f"GIT_{kind}_{what}": value for kind in ("AUTHOR", "COMMITTER")
@@ -69,17 +105,20 @@ def changes(repo, base, commit):
     return {path: kind[0] for kind, path in zip(out[::2], out[1::2])}
 
 
-def copy(repo, commit, folder):
+def copy(repo, commit, folder, also=""):
     """Return a fresh clone of the commit under a new folder, cut off from the repository, dependencies linked."""
     place = tempfile.mkdtemp(prefix="copy-", dir=folder)
     try:
         tree = suite_clone.checkout(repo, place, commit)
         links = verify_checkout.refuse_outside_the_commit(tree, commit)
         verify_checkout.refuse_escaping_links(tree, links)
+        if also and suite_clone.git(tree, "cat-file", "-e", f"{also}^{{commit}}")[0] != 0:
+            suite_clone.git(tree, "fetch", "--quiet", "--update-shallow", repo, also)  # a shallow source: not copied
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
         stop(f"cannot make a clean copy: {error}")
     origin.link_dependencies(repo, tree)
+    origin.link_settings(repo, tree)
     origin.redirect(repo, tree)
     return tree
 

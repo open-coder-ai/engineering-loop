@@ -3,6 +3,8 @@ import json
 import os
 
 import lean_check
+import lean_kept
+import lean_next_points
 import lean_points
 import lean_show as show
 from loop_md import write_atomic
@@ -10,8 +12,7 @@ from loop_md import write_atomic
 TRIES = 3
 
 
-class Changed(Exception):
-    """points.md was edited after the builder was chosen."""
+Changed = type("Changed", (Exception,), {"__doc__": "points.md was edited after the builder was chosen."})
 
 
 def recorded(ctx):
@@ -22,38 +23,6 @@ def recorded(ctx):
     if body is None or show.digest(body) != held["sha256"]:
         raise Changed
     return held
-
-
-def choose(ctx, held):
-    """Ask who builds, record it and return the build step."""
-    import lean_builder
-    import lean_record
-    choice = lean_builder.choose(held["points"], held["files"], held["touches"], ctx.settings, ctx.flags,
-                                 lean_builder.session_model(ctx))
-    lean_record.put(ctx.spec, "choice", choice)
-    lean_record.put(ctx.spec, "tries", 0)
-    lean_record.put(ctx.spec, "step", "build")
-    return show.build(ctx, held, choice)
-
-
-def on_points(ctx):
-    """Read points.md: every sentence of the request in a point, then choose the builder."""
-    import lean_record
-    body = show.read(show.at(ctx, "points.md"))
-    if body is None:
-        return show.points(ctx)
-    request = show.read(show.at(ctx, "request.md")) if ctx.flags.get("issue") else ""
-    try:
-        held = lean_points.parse_points(body, request or "")
-    except lean_points.Wrong as wrong:
-        return show.points(ctx, 1, "points-wrong", why=wrong)
-    lacking = lean_points.missing(held["request"], held["points"])
-    if lacking:
-        named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
-        return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
-    write_atomic(show.at(ctx, "points.kept.md"), body)
-    lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
-    return choose(ctx, held)
 
 
 def on_build(ctx):
@@ -89,6 +58,7 @@ def send_back(ctx, rows):
 
 def judge(ctx):
     """Have the facts taken and go where they lead; say "still checking" while the check is at work."""
+    lean_kept.unstage(ctx.spec, ctx.run, ctx.repo)
     facts, state, note, seconds, said = lean_check.check(ctx)
     if facts is None:
         name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
@@ -172,21 +142,12 @@ def on_reader(ctx):
     return end(ctx)
 
 
-def waiting_rows(ctx):
-    """Return the rows the builder was sent and has not answered yet: the facts', else the reader's."""
-    import lean_facts
-    import lean_record
-    rows = lean_facts.blocking(lean_record.get(ctx.spec, "facts"), True)
-    reader = lean_record.get(ctx.spec, "reader") or {"rows": []}
-    return rows or [show.said_by(row) for row in show.blocking_rows(reader["rows"])]
-
-
 def on_fix(ctx):
     """After the builder wrote shown.md again: take the facts. Before that, say the same fix step again."""
     held = recorded(ctx)
     body = show.read(show.at(ctx, "shown.md"))
     if body is None or show.stamp(show.at(ctx, "shown.md")) == show.read(show.at(ctx, "fix.mark")):
-        return fix_step(ctx, waiting_rows(ctx))
+        return fix_step(ctx, show.waiting_rows(ctx))
     try:
         lean_points.parse_shown(body, held["points"])
     except lean_points.Wrong as wrong:
@@ -201,7 +162,8 @@ def ship(ctx):
         said, next_line = lean_ship.ship(ctx)
     except lean_ship.CannotShip as why:
         return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
-    return 0, f"{said.rstrip()}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
+    said = said if next_line else show.told(ctx, said)  # the run is over
+    return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
 
 
 def end(ctx):
@@ -223,6 +185,7 @@ def on_end(ctx):
     return judge(ctx)
 
 
+on_points = lean_next_points.on_points
 STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "end": on_end}
 
 
@@ -232,7 +195,7 @@ def rechoose(ctx, before):
     changed = any(ctx.flags.get(name) != before.get(name) for name in ("model_write", "model_review"))
     if not changed or lean_record.get(ctx.spec, "step") != "build" or os.path.exists(show.at(ctx, "shown.md")):
         return None
-    return choose(ctx, recorded(ctx))
+    return lean_next_points.choose(ctx, recorded(ctx))
 
 
 def advance(ctx, before=None):
