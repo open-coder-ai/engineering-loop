@@ -1,11 +1,12 @@
 """Ordinary kinds of work, walked whole: tests in the source file, only a test asked, and why nothing ran."""
 import json
 import os
+import re
 import shutil
 import unittest
 
 from helpers import write
-from lean_walk import CODE, TEST, named
+from lean_walk import CODE, TEST
 from test_lean_days_2 import BASE, PLAIN, SHOWN, WORK, Day
 
 LINT = "- Lint / format / type check:"
@@ -67,7 +68,7 @@ class Kinds(Day):
 
     def test_the_builder_is_not_asked_for_a_red_test_where_only_a_test_is_wanted(self):
         out = self.build_step("Add a test for slugify.", "tests/test_slug.py")
-        with open(os.path.join(os.path.dirname(named(out, "shown.md")), "prompts", "build.md"), encoding="utf-8") as handle:
+        with open(re.search(r'[^\s"\']+/build\.md', out).group(0), encoding="utf-8") as handle:
             order = handle.read()
         self.assertIn("A point that only asks for a test of what works already: it may pass", order)
         self.assertIn("or after its no test: reason", order)
