@@ -1,0 +1,10 @@
+I read the diff and followed both callers. One thing stood out.
+
+```
+- **ROW | block | ./src/pager.py:3 | size=0 | raises ZeroDivisionError**
+```
+
+The rest looks sensible to me.
+
+**END**
+Happy to look again after a fix.
