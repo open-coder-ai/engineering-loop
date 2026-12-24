@@ -23,6 +23,9 @@ from gate_rules_refs import (  # noqa: F401
     rule_final_pr,
 )
 from gate_rules_lean import lean_run, rule_lean_commit, rule_lean_mixed, rule_lean_pr, rule_lean_push
+from gate_rules_quick import (
+    quick_rule, rule_quick_approved, rule_quick_build, rule_quick_seal, rule_quick_trigger,
+)
 from gate_rules_specs import rule_final_pr2, rule_specs_recorded  # noqa: F401
 
 
@@ -57,8 +60,10 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     except check_tests_locked.HistoryUnreadable as error:
         raise CannotCheck(str(error)) from error
     item, fixed = item_of(folder, paths, history)
+    # a quick run's brief and scope rules say what the loop-file, spec-first and tests-commit rules say
     lean = lean_run(folder)  # its facts stand for the spec, the plan, the tests lock and verify.md
     other = rule_lean_mixed(folder, item) if lean else []
+    quick = not (item or lean) and bool(quick_rule(folder, lambda: [True]))
     layout2 = paths.get("layout") == 2
     if item:
         fixed += rule_project_approved2(folder) if layout2 else rule_project_approved(paths)
@@ -73,9 +78,13 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         pending = names(git(repo, "diff", *cached, "--name-only", "--no-renames",
                             "--ignore-submodules=dirty", "-z", "HEAD"))
         pending += [] if staged else names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = fixed + rule_no_loop_files(pending, paths)
-        findings += [] if lean else rule_spec_first(folder, number, pending)
+        findings = fixed + ([] if quick else
+                            rule_no_loop_files(pending, paths)
+                            + ([] if lean else rule_spec_first(folder, number, pending)))
         findings += rule_no_secret_files(repo)
+        findings += [] if item else rule_quick_approved(folder)
+        if not item and not merging(repo, tip):  # a merge's own files are judged by the push check, base..head
+            findings += rule_quick_build(repo, folder, pending, staged=staged)
         findings += rule_lean_commit(repo, folder, pending, merging(repo, tip), staged) if lean else []
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
@@ -83,7 +92,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False, staged=staged)
-        elif message_known and not (lean or tests_commit
+        elif message_known and not (quick or lean or tests_commit
                                     or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])):
             findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip), staged=staged)
         return findings
@@ -91,10 +100,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                         "-z", base, head))
     findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
-                 else [] if lean else rule_tests_locked(repo, base, True, head, tip))
-    findings += rule_no_loop_files(changed, paths)
+                 else [] if quick or lean else rule_tests_locked(repo, base, True, head, tip))
+    findings += [] if quick else rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
-    findings += [] if lean else rule_spec_first(folder, number, changed)
+    findings += [] if item else rule_quick_approved(folder)
+    findings += [] if item else rule_quick_build(repo, folder, changed, base, head)
+    findings += [] if quick or lean else rule_spec_first(folder, number, changed)
     if item:
         findings += rule_project_lock2(repo, paths, folder, name, changed, head, True) if layout2 \
             else rule_project_lock(repo, folder, item_number(name), changed, head, unparked=True)
@@ -107,16 +118,18 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_item_base(item, target() if callable(target) else target, event)
         wire = gate_has_project.load("gate_project_wire") if agent and event == "pr" else None
         findings += [wire.ITEM_PR.format(base=item["base"])] if wire else []
+    unsealed = rule_quick_seal(repo, folder, head) if quick and changed else []
     findings += rule_lean_pr(repo, folder, head) if lean else \
-        rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
+        unsealed or rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
     if event == "pr" and not item and changed and folder:  # a standalone run's close security review
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
-    # a lean run's branch pushed without -u is pushed: its remote-tracking ref is read, not an upstream
+        findings += rule_quick_trigger(repo, folder, head, base)
+    # a quick run's branch pushed without -u is pushed: its remote-tracking ref is read, not an upstream
     remote_ref = f"refs/remotes/origin/loop/{name}"
-    tracked = lean and git(repo, "rev-parse", "--verify", "--quiet", remote_ref, check=False)
-    # a lean run in a repository with no remote ends on its branch: the loop's own check asks for no push there (a
+    tracked = (quick or lean) and git(repo, "rev-parse", "--verify", "--quiet", remote_ref, check=False)
+    # a quick run in a repository with no remote ends on its branch: the loop's own check asks for no push there (a
     # command the hook judges, agent, and a repository with a remote are judged as before)
-    if not (lean and event == "pr" and not agent and not git(repo, "remote").strip()):
+    if not ((quick or lean) and event == "pr" and not agent and not git(repo, "remote").strip()):
         findings += rule_pushed(repo, changed, head, f"loop/{name}" if branch is not None or tracked else None)
     if event == "merge":
         findings += rule_base(repo, paths, changed, item, head) + rule_specs_recorded(paths, folder)

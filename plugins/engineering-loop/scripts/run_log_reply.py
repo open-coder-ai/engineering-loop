@@ -1,4 +1,4 @@
-"""Save what a read-only agent of a lean run reports, in either form a client returns it."""
+"""Save what a read-only agent of a quick run reports, in either form a client returns it."""
 import hashlib
 import json
 import os
@@ -87,7 +87,7 @@ def reply_of(call):
 
 
 def critic_counts(call):
-    """Return (blocking, non-blocking) counts of the critic's JSON report, or None when it is not one."""
+    """Return (blocking, non-blocking) counts of the quick critic's JSON report, or None when it is not one."""
     found = re.search(r"\{.*\}", reply_of(call), re.DOTALL)
     try:
         findings = json.loads(found.group(0))["findings"] if found else None
@@ -155,11 +155,11 @@ def refresh(spec, reply):
 
 
 def save(fields, text, transcript=None):
-    """On a lean run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
-    import lean_record
+    """On a quick run only, write a read-only agent's report to `[spec]/.run/reply-*`; return the lines to print."""
+    import quick_record
     from loop_md import write_atomic
     spec = fields["spec"]
-    if not lean_record.is_lean(spec):
+    if not quick_record.is_quick(spec):
         return []
     name = "reply-" + (os.path.basename(fields["findings"]) if fields.get("findings") else f"{fields['agent']}.md")
     note(spec, name, transcript, text)

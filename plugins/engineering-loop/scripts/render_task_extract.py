@@ -6,6 +6,7 @@ import os
 import re
 import sys
 
+import quick_record
 from check_coverage import task_entry
 from loop_md import console_replace, read_text, stop, write_atomic
 
@@ -57,6 +58,8 @@ def main(argv=None):
     except OSError:
         stop(f"{os.path.join(args.spec_dir, 'plan.md')} cannot be read")
     why = sealed(args.spec_dir, plan_text)
+    if why and quick_record.is_quick(args.spec_dir):  # the quick path seals the critic's review, not a plan review
+        why = "; ".join(quick_record.approval_findings(args.spec_dir)) or None
     if why:
         print(f"task extract: REFUSED ({why})")
         return 1

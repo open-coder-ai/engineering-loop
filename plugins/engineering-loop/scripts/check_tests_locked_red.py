@@ -164,9 +164,12 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
     """Return 1 after printing the files with no red record, or None when every locked file has one, is a pin or
     holds no test (data, configuration or a helper, locked by its hash alone: read(name) gives its bytes).
 
-    A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked.
+    A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked,
+    except on the quick path, which requires the red run.
     """
-    if not os.path.exists(log_path(spec_dir)):
+    import quick_record  # here, not at the top: quick_record imports modules that import this one
+
+    if not os.path.exists(log_path(spec_dir)) and not quick_record.is_quick(spec_dir):
         return None
     stray = sorted(set(pins) - set(files))
     if stray:
