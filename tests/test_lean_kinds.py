@@ -173,7 +173,7 @@ class Kinds(Day):
 
     def test_d16_a_service_that_is_not_there(self):
         needs = ("import socket, unittest\n\n\nclass Needs(unittest.TestCase):\n    def test_service(self):\n"
-                 "        socket.create_connection(('127.0.0.1', 1), 2)\n")
+                 "        socket.create_connection(('127.0.0.1', 1), 20)\n")  # Windows takes seconds to say refused
         self.project_is({**BASE, "tests/test_needs.py": needs})
         out = self.day(WORK, SHOWN)
         self.over(out, "Already failing before this change", "test_service: connection refused")

@@ -42,7 +42,7 @@ push, a push to your main branch, skipping your git checks. It is built for an a
 - **Your tests and your code.** They run on your machine, as you. They can read your files and use your network and
   your sign-ins.
 - **Every secret.** A secret split into parts or encoded can pass.
-- **Every package.** A package whose name is an ordinary word of your request passes.
+- **Every package.** A package whose name is an ordinary word of your request can be installed without a refusal.
 - **Text that tries to steer the agent.** An issue, a comment or a file can carry instructions. The loop treats them as
   things to read and cleans some hidden text. That lowers the risk; it does not remove it.
 - **You, or someone at your keyboard.** The guard does not stop a person, and git hooks can be switched off.

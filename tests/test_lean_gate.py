@@ -732,7 +732,7 @@ class SingleBranch(LeanBase):
         self.facts()
         self.assertIn("local and remote differ", self.asked()[0])
         self.push()
-        shutil.rmtree(self.origin)
+        rmtree(self.origin)
         self.assertIn("no upstream", self.asked()[0])
 
     def test_a_normal_clone_asks_no_network(self):

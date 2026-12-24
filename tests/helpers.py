@@ -30,9 +30,14 @@ def hermetic_environment():
     for name in ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM", "GIT_DIR",
                  "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL"):
         os.environ.pop(name, None)
-    if os.name != "nt" and "RUSTUP_HOME" not in os.environ:  # rustup looks for its toolchain under HOME
-        import pwd
-        rustup = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".rustup")
+    if "RUSTUP_HOME" not in os.environ:  # rustup looks for its toolchain under the account's home, not this one
+        if os.name == "nt":  # USERPROFILE may already be a test runner's own folder here
+            account = os.path.join(os.environ.get("SystemDrive", "C:") + os.sep, "Users",
+                                   os.environ.get("USERNAME", ""))
+        else:
+            import pwd
+            account = pwd.getpwuid(os.getuid()).pw_dir
+        rustup = os.path.join(account, ".rustup")
         if os.path.isdir(rustup):
             os.environ["RUSTUP_HOME"] = rustup
     os.environ.update({"HOME": root, "USERPROFILE": root, "XDG_CONFIG_HOME": os.path.join(root, ".config"),
