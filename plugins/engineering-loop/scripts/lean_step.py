@@ -2,6 +2,7 @@
 import argparse
 import sys
 
+import lean_beside
 import lean_commands
 import lean_next
 import lean_open
@@ -74,6 +75,9 @@ def next_step(args):
     if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given))
     paths = loop_paths.locate(repo)
+    beside = lean_beside.stopped(repo, name)  # before anything is made or switched
+    if beside:
+        return 1, beside
     seen, changed = lean_commands.compare(repo, paths["settings"], name)
     if changed:
         return 1, changed
