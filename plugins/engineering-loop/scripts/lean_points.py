@@ -98,8 +98,9 @@ def demands(request):
 def headed(request, found):
     """Return the headings that ask for something no sentence says again."""
     lines = request.replace(MARKER, " ")
-    return [said for _, said in lean_points_text.headings(lines)
-            if content(said) - FILLED and not any(content(said) <= content(one) for one in found)]
+    return [said for _, said in lean_points_text.headings(lines)  # one word such as `Export` asks nothing
+            if (WISHFUL.search(said) or len(content(said) - FILLED) > 1)
+            and not any(content(said) <= content(one) for one in found)]
 
 
 def held(demand, points):
