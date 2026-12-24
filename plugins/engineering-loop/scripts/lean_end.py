@@ -6,7 +6,7 @@ import lean_end_claims
 import lean_end_title
 import lean_limits
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, new_red, no_pull_request,
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, new_red, no_pull_request,
                             old_state, safe, scrub, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
@@ -118,22 +118,7 @@ def change_lines(facts):
         out.append(fill("unchecked", names=listed(unread)))
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
-    return out + kind_lines(facts)
-
-
-def kind_lines(facts):
-    """Return the lines of ordinary cases: a lint that passed, the time limit, why old tests are red, a package."""
-    old, lint = facts.get("old_tests") or {}, facts.get("lint") or {}
-    out = [fill("lint_pass")] if lint.get("state") == "pass" else []
-    if timed_out(facts) is not None:
-        out.append(fill("slow_setting"))
-    if reasons := [f"{safe(name, 100)}: {safe(why, 100)}" for name, why in (old.get("reasons") or {}).items()]:
-        more = f"; and {len(reasons) - NAMES} more" if len(reasons) > NAMES else ""
-        out.append(fill("red_why", names="; ".join(reasons[:NAMES]) + more))
-    if missing := facts.get("missing_package"):
-        how = fill("install_with", line=safe(missing["install"], 100)) if missing.get("install") else ""
-        out.append(fill("not_installed", name=safe(missing["name"], 80), how=how))
-    return out
+    return out + kind_lines(facts, NAMES)
 
 
 def block(facts, choice, reader):

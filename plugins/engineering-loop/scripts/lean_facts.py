@@ -29,16 +29,6 @@ LINT = ("Lint / format / type check",)
 RED_BEFORE = "it was red before the change too"
 
 
-def added_lines(repo, base, commit, changed):
-    """Return the words of the lines the change adds outside its tests."""
-    paths = [path for path in changed if not trees.is_side(path)]
-    if not paths:
-        return set()
-    out = git(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", base, commit, "--",
-              *(f":(top,literal){path}" for path in paths[:500]))
-    return set(re.findall(r"[A-Za-z_]\w*", "\n".join(line[1:] for line in out.splitlines() if line.startswith("+"))))
-
-
 def old_tests(copies, base, changed, now_tree, endless):
     """Return (the facts' old_tests, the broken rows with their files), the two sides run at once."""
     base_tree = copies.tree("base", base)
@@ -154,7 +144,7 @@ def evidence_for(copies, ctx, changed, names, texts):
     green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)
     found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
-                            added_lines(ctx.repo, ctx.base, copies.commit, changed),
+                            scan.added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)
     found.stopped = stopped
     found.changed, found.side = {path for path, kind in changed.items() if kind != "D"}, trees.is_side
