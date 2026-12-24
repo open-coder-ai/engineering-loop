@@ -49,7 +49,7 @@ class Starts(Judged):
         self.allowed_within("git status", 4)
 
     def test_a_commit_of_named_files(self):
-        self.allowed_within(COMMIT, 26)
+        self.allowed_within(COMMIT, 24)
 
 
 class FirstLook(RepoCase):
@@ -100,6 +100,19 @@ class FirstLook(RepoCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         return os.path.realpath(folder.name)
+
+
+class OneJudgement(unittest.TestCase):
+    """The settings reader's answer is kept for the command being judged, and for no other."""
+
+    def test_each_judgement_asks_again(self):
+        asked = []
+        read = gate_once.asked_once(lambda folder, *args: asked.append(args) or (0, str(len(asked)), ""))
+        with mock.patch.object(gate_first, "look"):
+            for expected in ("1", "2"):
+                with gate_once.judgement("."):
+                    self.assertEqual([read(".", "config")[1], read(".", "config")[1]], [expected, expected])
+        self.assertEqual([read(".", "config")[1], read(".", "config")[1]], ["3", "4"])
 
 
 class Refusals(Judged):

@@ -21,12 +21,19 @@ def once(key, compute):
     return CACHE[key]
 
 
-def primed(ask):
-    """Return ask(folder, *args), answered without a start when the first look (gate_first) already asked."""
+def asked_once(ask):
+    """Return ask(folder, *args), a read, asked once while one command is judged (gate_first's answers count). A call
+    that raises keeps nothing; a kept answer still looks at the clock; the next command asks again."""
     @functools.wraps(ask)
     def answer(folder, *args):
-        found = None if JUDGED is None else JUDGED.get((folder, args, os.getcwd()))
-        return ask(folder, *args) if found is None else found
+        if JUDGED is None:
+            return ask(folder, *args)
+        key = (folder, args, os.getcwd())
+        if key not in JUDGED:
+            JUDGED[key] = ask(folder, *args)
+        else:
+            check_clock()
+        return JUDGED[key]
     return answer
 
 

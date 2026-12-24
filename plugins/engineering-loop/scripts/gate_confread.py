@@ -63,7 +63,7 @@ def pending(folder):
                 "first"]
 
 
-@gate_once.primed
+@gate_once.asked_once
 def ask(folder, *args):
     """Run git in a folder with the cleaned environment; return (exit code, output, error)."""
     try:
