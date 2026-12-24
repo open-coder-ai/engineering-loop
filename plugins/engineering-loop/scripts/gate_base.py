@@ -1,5 +1,4 @@
 """Shared constants, errors, the clock and the git and file readers of the loop gate."""
-import contextlib
 import fnmatch
 import json
 import os
@@ -26,40 +25,6 @@ from gate_base_git import (  # noqa: F401
     git, head_branch, names, item_number, spec_folder, specs_paths, committed_file, subprocess_ok,
 )
 from gate_base_files import read, write_json_atomically  # noqa: F401
-
-
-TIMEOUT_ADVICE = ("Do not send this command again: the same command takes the same time. Write the text it carries "
-                  "(a heredoc body or a long argument) to a file with the Write tool and pass the file (a path, or "
-                  "stdin from it with <), or split the command into shorter ones.")
-
-
-def spent_note(budget):
-    """Return the words that say where the hook's time went, for a timeout refusal (empty when nothing was counted)."""
-    line = spent_line()
-    return f" Where the hook's {budget} s went: {line}." if line else ""
-
-
-def late_note():
-    """Return the words for a refusal where one question ran into its own limit and the hook's time is not spent, else
-    "": sending the command again may then answer."""
-    late, deadline = CLOCK["late"], CLOCK["deadline"]
-    if not late or deadline is None or time.monotonic() >= deadline:
-        return ""
-    return (f"One question the gate asked did not answer in time ({late}), so it could not finish checking. Try the "
-            "command once more; if it stays so, run the question yourself and see why.")
-
-
-@contextlib.contextmanager
-def more_time(seconds):
-    """Give a check that must still be asked at least these seconds, though the hook's own time may be spent."""
-    held, kept = dict(CLOCK), list(loop_paths.DEADLINE)
-    CLOCK.update(deadline=max(CLOCK["deadline"] or 0, time.monotonic() + seconds), expired=False, late=None)
-    loop_paths.DEADLINE[:] = [CLOCK["deadline"]]
-    try:
-        yield
-    finally:
-        CLOCK.update(held)
-        loop_paths.DEADLINE[:] = kept
 
 
 class RefMatcher:

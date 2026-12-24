@@ -16,10 +16,8 @@ import gate_trust
 import gate_unread
 import gate_values
 import loop_paths
-from gate_base import (
-    CLOCK, TIMEOUT_ADVICE, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, late_note, more_time, phase, spent_note,
-    within,
-)
+from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, phase, within
+from gate_last_net import TIMEOUT_ADVICE, late_note, more_time, spent_note
 from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
