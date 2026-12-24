@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_facts_red as red
+import lean_kinds as kinds
 from loop_md import read_text
 
 POINT = re.compile(r"(?m)^(P\d+):[ \t]*(.*)$")
@@ -84,6 +85,8 @@ class Evidence:
         self.now, self.before, self.texts, self.old_texts = now, before, texts, old_texts
         self.names, self.added, self.green = names, added, green
         self.stopped = {}  # file -> why its named run says nothing
+        self.changed, self.side, self.only = set(), None, False  # set by the taker; `asks`: the point names a test
+        self.asks, self.notes = False, {}
 
     def found(self, suite, name):
         """Return the results of one named test."""
@@ -114,6 +117,13 @@ class Evidence:
             return f"{name}: no such test ran"
         if any(result["status"] != "pass" for result in results):
             return f"{name}: it does not pass now ({results[0]['status']})"
+        if self.only and self.asks and not (old and red.text_of(file, old, chain) is not None):
+            self.notes[name] = kinds.ASKED
+            return ""
+        if file in self.changed and not self.side(file):
+            files = kinds.sources(self.changed, self.side, file, self.texts, self.old_texts)
+            why, self.notes[name] = kinds.in_file(name, files, old, body, chain)
+            return why
         return self.was_red(name, file, source, body)
 
     def was_red(self, name, file, source, body):
@@ -167,10 +177,13 @@ def judged(points, shown, evidence, silent):
             elif not evidence.stopped and evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
                 whole(row, value, evidence)
             else:
+                evidence.asks = bool(kinds.ASKS_TEST.search(text))
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))
                 row["state"] = "not-shown" if row["why"] else "shown"
-                if row["state"] == "shown" and all(map(evidence.little, value)):
-                    row["why"] = LITTLE
+                if row["state"] == "shown":
+                    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, value))))
+                    little = [LITTLE] if all(map(evidence.little, value)) else []
+                    row["why"] = "; ".join(notes + little)
         found.append(row)
     return found
 
