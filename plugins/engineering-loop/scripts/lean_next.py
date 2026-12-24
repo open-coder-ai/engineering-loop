@@ -43,7 +43,8 @@ def on_build(ctx):
 def fix_step(ctx, rows):
     """Return the fix step: the same words whether the rows are sent now or said again."""
     import lean_record
-    tries = lean_record.get(ctx.spec, "tries") or 0
+    mark = show.repair(ctx)  # after the end, the rounds are counted in the repair's own mark
+    tries = mark["sent"] if mark else lean_record.get(ctx.spec, "tries") or 0
     what = f"{len(rows)} to fix (tries used: {min(tries, TRIES)} of {TRIES})"
     return show.fix(ctx, rows, what, lean_record.get(ctx.spec, "choice"), min(tries, TRIES))
 
