@@ -5,10 +5,10 @@ import project_trust
 
 
 def zombie(pid):
-    """Say whether a process has ended and only waits to be reaped (Linux; else False): it is no live session."""
+    """Say whether a process has ended: a zombie or dead (Linux; else False): it is no live session."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-            return handle.read().rpartition(")")[2].split()[0] == "Z"
+            return handle.read().rpartition(")")[2].split()[0] in ("Z", "X", "x")
     except (OSError, IndexError):
         return False
 

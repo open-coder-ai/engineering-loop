@@ -1,0 +1,83 @@
+"""Tests for the snapshot's file read: every byte each time, no more asked for than the file needs, the cap held."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
+import loop_paths_below as below  # noqa: E402
+
+FLAGS = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+
+
+class ReadBelow(unittest.TestCase):
+    """read_below returns what the file holds now, whatever its size."""
+
+    def setUp(self):
+        """Hold a folder open as the snapshot does."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.realpath(folder.name)
+        self.held = below.open_dir(self.folder)
+        self.addCleanup(below.close, self.held)
+
+    def put(self, data):
+        """Write the file the tests read."""
+        with open(os.path.join(self.folder, "f"), "wb") as handle:
+            handle.write(data)
+
+    def read(self):
+        """Read it as the snapshot does."""
+        return loop_paths.read_below(self.held, "f", "f")
+
+    def test_every_size_comes_back_whole(self):
+        for size in (0, 1, 4095, 4096, 4097, (1 << 20) + 5, (3 << 20) + 1):
+            data = os.urandom(size)
+            self.put(data)
+            self.assertEqual(self.read(), data, size)
+
+    def test_a_small_file_is_not_asked_for_with_the_whole_cap(self):
+        self.put(b"x" * 100)
+        real, asked = os.read, []
+        with mock.patch.object(below.os, "read", side_effect=lambda d, n: asked.append(n) or real(d, n)):
+            self.assertEqual(self.read(), b"x" * 100)
+        self.assertLessEqual(max(asked), 4096)
+
+    def test_a_changed_file_of_the_same_size_and_time_is_read_anew(self):
+        self.put(b"first")
+        path = os.path.join(self.folder, "f")
+        before = os.stat(path)
+        self.assertEqual(self.read(), b"first")
+        self.put(b"other")
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(self.read(), b"other")
+
+    def test_a_file_that_grows_after_its_size_was_taken_is_read_to_its_end(self):
+        self.put(b"x" * 10000)
+        real = os.fstat
+
+        def smaller(descriptor):
+            """Say the file is shorter than it is, as when it grew since."""
+            found = list(real(descriptor))
+            found[6] = 3
+            return os.stat_result(found)
+        descriptor = os.open(os.path.join(self.folder, "f"), FLAGS)
+        self.addCleanup(os.close, descriptor)
+        with mock.patch.object(below.os, "fstat", smaller):
+            self.assertEqual(below.read_up_to(descriptor, 1 << 20), b"x" * 10000)
+
+    def test_a_file_over_the_cap_is_refused_and_one_at_the_cap_is_read(self):
+        with mock.patch.object(loop_paths, "COPY_LIMIT", 5000):
+            self.put(b"x" * 5000)
+            self.assertEqual(len(self.read()), 5000)
+            self.put(b"x" * 5001)
+            with self.assertRaisesRegex(loop_paths.NotSet, "larger than 5000 bytes"):
+                self.read()
+
+
+if __name__ == "__main__":
+    unittest.main()

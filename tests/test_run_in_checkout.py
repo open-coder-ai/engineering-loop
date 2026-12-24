@@ -207,15 +207,23 @@ class Helper(RepoCase):
         self.assertFalse(os.path.exists(os.path.join(self.checkout, "ran")))
 
     def alive(self, pid):
-        """Say whether a process of this user still runs (a zombie of ours counts as gone)."""
+        """Say whether a process of this user still runs (a zombie or a dead one counts as gone)."""
         try:
             os.kill(pid, 0)
             with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-                return handle.read().rsplit(")", 1)[1].split()[0] != "Z"
+                return handle.read().rsplit(")", 1)[1].split()[0] not in ("Z", "X", "x")
         except FileNotFoundError:
             return os.path.isdir("/proc") is False  # no /proc: the signal found it
         except OSError:
             return False
+
+    @unittest.skipIf(os.name == "nt", "a made /proc state line; Windows has none")
+    def test_alive_counts_a_dead_or_zombie_state_as_gone(self):
+        for state, running in (("Z", False), ("X", False), ("x", False), ("R", True), ("S", True)):
+            line = f"4242 (a) name) {state} 1 1\n"
+            made = mock.patch("builtins.open", lambda *a, line=line, **k: io.StringIO(line))
+            with self.subTest(state=state), mock.patch("os.kill"), made:
+                self.assertIs(self.alive(4242), running)
 
     def bounded(self, code, seconds=1):
         """Run python -c code through main with a lowered deadline; return (exit code, error text, seconds taken)."""

@@ -20,5 +20,6 @@ test_readme_contracts
 test_select_tests
 test_skill_commands
 test_specs_routing
+test_two_runs
 test_windows_audit
 test_windows_portability

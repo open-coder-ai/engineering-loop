@@ -82,6 +82,7 @@ test_loop_paths_init
 test_loop_paths_lock
 test_loop_paths_nits
 test_loop_paths_nits_b
+test_loop_paths_read
 test_loop_paths_sparse
 test_loop_paths_syncback
 test_loop_paths_untrusted
@@ -132,6 +133,7 @@ test_specs_round7
 test_specs_routing
 test_state_gate_branches
 test_state_integrity
+test_two_runs
 test_verify_checkouts_p5c
 test_verify_fix2_folder
 test_verify_fix2_tree

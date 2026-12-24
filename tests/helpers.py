@@ -453,6 +453,13 @@ def assert_linear(case, work, size, label=None, **options):
                                          f"quadratic about 16)")
 
 
+class GitFailed(subprocess.CalledProcessError):
+    """A test's git that failed: its message ends with what git wrote on stderr."""
+
+    def __str__(self):
+        return f"{super().__str__()}\n{self.stderr}"
+
+
 class RepoCase(unittest.TestCase):
     """A test case with a temporary git repository in self.repo."""
 
@@ -473,8 +480,10 @@ class RepoCase(unittest.TestCase):
                     "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
         result = subprocess.run(
             ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True,
-            encoding="utf-8", errors="replace", check=True, input=input_text,
+            encoding="utf-8", errors="replace", check=False, input=input_text,
         )
+        if result.returncode != 0:
+            raise GitFailed(result.returncode, result.args, result.stdout, result.stderr)
         return result.stdout.strip()
 
     def specs_repo(self):
