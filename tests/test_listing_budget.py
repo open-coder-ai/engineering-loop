@@ -13,6 +13,10 @@ TOKEN = re.compile(rf"[{WORD}]+|[^{WORD}\s]")
 CEILING = 666
 
 
+# run's own text, read at every run: 660 for clear sentences and the hook's refusal, 700 for two new commands and one rule
+RUN_MARK = 700
+
+
 def estimate(text):
     """Return the estimate for one listed line; a word over 16 characters counts again for every 3 more."""
     sizes = (len(found) for found in TOKEN.findall(text))
@@ -46,6 +50,12 @@ class Listing(unittest.TestCase):
     def test_the_listing_is_no_larger_than_measured(self):
         total = sum(estimate(line) for line in listed())
         self.assertLessEqual(total, CEILING, f"{total} tokens in every session")
+
+    def test_the_run_skills_text_stays_within_its_mark(self):
+        with open(os.path.join(PLUGIN, "skills", "run", "SKILL.md"), encoding="utf-8") as handle:
+            body = handle.read().split("\n---\n", 1)[1]
+        total = estimate(body)
+        self.assertLessEqual(total, RUN_MARK, f"{total} tokens in run's text")
 
     def test_run_is_the_one_skill_a_model_may_start(self):
         skills = [line.split(":")[1] for line in listed() if "(Tools: " not in line]
