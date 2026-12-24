@@ -1,11 +1,11 @@
 """The end of a lean run, written from its facts: the end block, the pull request's text and the last words."""
-import json
 import os
 import re
 
 import lean_end_claims
-from lean_end_facts import (HERE, cut, fill, guard_errors, ids, no_pull_request, old_state, safe, scrub, timed_out,
-                            words)
+from lean_end_who import builder_lines, joined, open_rows, reader_lines
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, no_pull_request, old_state, safe,
+                            scrub, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -27,7 +27,7 @@ def headline(facts):
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
-    if (facts.get("lint") or {}).get("state") == "fail":
+    if lint_red(facts):
         worst.append(fill("lint_first"))
     if guard_errors(facts):
         worst.append(fill("guard_first"))
@@ -56,6 +56,25 @@ def point_lines(facts):
     return out
 
 
+def changed_lines(facts):
+    """Return the line that stands right after the first: the old tests the request asked to change."""
+    rows = changed_tests(facts)
+    said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
+                 point=row.get("point")) for row in rows]
+    name = "changed_one" if len(rows) == 1 else "changed_many"
+    return [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+
+
+def side_lines(facts):
+    """Return what the change did to the test side: changed runner settings, and more when an old test is concerned."""
+    notes = (facts.get("old_tests") or {}).get("files") or []
+    settings = [note for note in notes if "runner settings changed" in note]
+    out = [fill("settings", names=listed([note.split(":")[0] for note in settings]))] if settings else []
+    if changed_tests(facts) or (facts.get("old_tests") or {}).get("broken"):
+        out += [fill("test_side", says=safe(note, 200)) for note in notes if note not in settings][:ROWS]
+    return out
+
+
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
@@ -68,100 +87,55 @@ def old_lines(facts):
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
         out.append(fill("red_before", names=listed(old["red_before"])))
-    for row in old.get("changed") or []:
-        name, passes = (row, None) if isinstance(row, str) else (
-            row.get("file") or row.get("name"), row.get("old_passes"))
-        key = {True: "changed_pass", False: "changed_fail"}.get(passes, "changed")
-        out.append(fill(key, name=safe(name, 100)))
-    return out
+    return out + side_lines(facts)
 
 
 def change_lines(facts):
     """Return what else the facts hold that the person must know."""
     out = []
     if secrets := facts.get("secrets"):
-        files = list(dict.fromkeys(row["file"] for row in secrets if isinstance(row, dict) and row.get("file")))
-        out.append(fill("secret", names=listed(files) if files else fill("secret_somewhere")))
+        places = [":".join(str(line).split(":")[:2]) for line in secrets]  # file and line, never the rest
+        out.append(fill("secret", names=listed(places)))
     out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
-    if facts.get("packages"):
-        out.append(fill("packages", names=listed(facts["packages"])))
+    packages = facts.get("packages") or []
+    if new := [name for name in packages if not name.startswith("not checked: ")]:
+        out.append(fill("packages", names=listed(new)))
+    if unread := [name.removeprefix("not checked: ") for name in packages if name.startswith("not checked: ")]:
+        out.append(fill("unchecked", names=listed(unread)))
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
     return out
-
-
-def limits():
-    """Return lean.json, or {} when there is none to read."""
-    try:
-        with open(os.path.join(HERE, "lean.json"), encoding="utf-8") as handle:
-            return json.load(handle)
-    except (OSError, ValueError):
-        return {}
-
-
-def builder_name(choice, conf):
-    """Return who built, without a model's name."""
-    models = conf.get("models") or {}
-    small, middle = (models.get(tier) or conf.get(f"{tier}_model") for tier in ("small", "middle"))
-    model = choice.get("model")
-    if model and (small or middle):
-        key = "small_model" if model == small else "middle_model" if model == middle else "chosen_model"
-    else:
-        key = "small_model" if choice.get("small") else "middle_model"
-    return fill(key)
-
-
-def builder_lines(facts, choice):
-    """Return who built it, and what says a task called small was not."""
-    if not choice:
-        return []
-    conf = limits()
-    out = [fill("built", who=builder_name(choice, conf))]
-    if choice.get("small"):
-        what = [fill("signal_" + name) for name in facts.get("signals") or [] if "signal_" + name in words()]
-        changed, most = len((facts.get("files") or {}).get("changed") or []), conf.get("max_files")
-        if most and changed > most:
-            what.append(fill("signal_files", n=changed))
-        out += [fill("small_wrong", what=" and ".join(what))] if what else []
-    return out
-
-
-def reader_lines(reader):
-    """Return whether anybody but the author read the change, and what they found."""
-    if reader is None:
-        return [fill("unread")]
-    if isinstance(reader, str) or isinstance(reader, dict) and reader.get("state") != "read":
-        return [fill("not_read")]
-    rows = reader if isinstance(reader, list) else reader.get("rows") or []
-    live = [row for row in rows if row.get("level") == "BLOCK" and not row.get("accepted")]
-    if live:
-        said = [safe(f"{row.get('file')}:{row.get('line')} {row.get('says')}", 140) for row in live[:ROWS]]
-        said += [f"and {len(live) - ROWS} more"] if len(live) > ROWS else []
-        return [fill("read_open", rows="; ".join(said))]
-    return [fill("read_notes", n=len(rows)) if rows else fill("read_clean")]
 
 
 def block(facts, choice, reader):
     """Return the end block between its two marker lines; the same facts give the same text on every machine."""
     mark = re.sub(r"[^0-9A-Za-z]", "", str(facts.get("tree") or ""))
     also = [*old_lines(facts), *change_lines(facts), *builder_lines(facts, choice), *reader_lines(reader)]
-    return "\n".join([fill("open", id=mark), headline(facts), "", fill("heading"), *point_lines(facts), "",
-                      fill("also"), *also, fill("close", id=mark)])
+    first = [fill("open", id=mark), headline(facts), *changed_lines(facts), ""]
+    return "\n".join([*first, fill("heading"), *point_lines(facts), "", fill("also"), *also, fill("close", id=mark)])
 
 
 def own_lines(facts):
     """Return the lines the program writes itself from these facts, as printed and without the bold marks."""
-    lines = [headline(facts), *point_lines(facts), *old_lines(facts), *change_lines(facts)]
+    lines = [headline(facts), *changed_lines(facts), *point_lines(facts), *old_lines(facts)]
+    lines += change_lines(facts)
     return [*lines, *(line.replace("**", "") for line in lines)]
 
 
 def refused(text, facts):
-    """Return why a text says more than the facts do, one line each; [] when it does not. English only."""
+    """Return why a text says more than the facts do, one line each; [] when it does not. English only.
+
+    The program's end block, found once between its markers and headed as these facts head it, is not judged.
+    """
+    head = re.escape(headline(facts))
+    ends = re.compile(rf"(?ms)^<!-- checked result (\w*) -->\r?\n{head}\r?\n.*?^<!-- end of checked result \1 -->")
+    if len(ends.findall(text)) == 1:
+        text = ends.sub("", text)
     return lean_end_claims.refused(text, facts, own_lines(facts))
 
 
@@ -171,16 +145,25 @@ def held(ctx, name, default=None):
     return lean_record.get(ctx.spec, name, default)
 
 
-def points_file(ctx):
-    """Return the request and the assumptions of points.md, each '' when there is none."""
+def read_run(ctx, name):
+    """Return a file of the run folder, or ''."""
     try:
-        with open(os.path.join(ctx.run, "points.md"), encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
+        with open(os.path.join(ctx.run, name), encoding="utf-8", errors="replace") as handle:
+            return handle.read()
     except OSError:
-        return "", ""
+        return ""
+
+
+def points_file(ctx):
+    """Return the request and the assumptions of points.md, each '' when there is none. An issue's run holds the
+    request in request.md: its title stands for the request."""
+    text = read_run(ctx, "points.md")
     request = re.search(r"(?ms)^Request:\s*(.*?)(?=^P\d+:|\Z)", text)
     assumed = re.search(r"(?ms)^Assumed:\s*(.*)", text)
-    return (request[1].strip() if request else ""), (assumed[1].strip() if assumed else "")
+    said = request[1].strip() if request else ""
+    if not said and (title := re.search(r"(?m)^# (.+)$", read_run(ctx, "request.md"))):
+        said = title[1].strip()
+    return said, (assumed[1].strip() if assumed else "")
 
 
 def own_paths(ctx, text):
@@ -194,9 +177,8 @@ def own_paths(ctx, text):
 def title(ctx):
     """Return the pull request's title: the request's first line, fit for a quoted shell word."""
     request = points_file(ctx)[0].splitlines()
-    found = re.sub(r"^Issue #\d+\S*\s*", "", request[0] if request else "")
-    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, found)).split())
-    if not found or lean_end_claims.refused(found, held(ctx, "facts") or {}):
+    found = " ".join(re.sub(r"[^\w .,:/()+-]", " ", own_paths(ctx, request[0] if request else "")).split())
+    if not found or refused(found, held(ctx, "facts") or {}):
         found = ctx.feature
     return cut(found, 68)
 
@@ -206,15 +188,15 @@ def body(ctx):
     facts = held(ctx, "facts")
     if not facts:
         return fill("no_facts") + "\n"
-    request, assumed = points_file(ctx)
+    assumed = points_file(ctx)[1]
     out = [block(facts, held(ctx, "choice"), held(ctx, "reader")), ""]
     if assumed and assumed.lower().rstrip(".") != "none":
         kept = [safe(own_paths(ctx, line), 300) for line in assumed.splitlines() if line.strip()]
         kept = [line for line in kept if not refused(line, facts)]
         out += [fill("assumed"), *kept, ""] if kept else []
     out.append(fill("person_merges"))
-    if issue := re.match(r"Issue #(\d+)", request):
-        out.append(fill("closes", n=issue[1]))
+    if issue := ctx.flags.get("issue"):
+        out.append(fill("closes", n=int(issue)))
     return "\n".join(out) + "\n"
 
 
@@ -227,6 +209,8 @@ def where(ctx, facts, ci):
     if not lean_end_git.remote(ctx):
         return [fill("no_remote", branch=ctx.branch)]
     pull = held(ctx, "pr") or {}
+    if not pull.get("number") and (live := lean_end_git.barred(ctx, facts, open_rows(held(ctx, "reader")))):
+        return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
     return out + ([fill("ci_" + ci)] if named and "ci_" + str(ci) in words() else [])

@@ -50,6 +50,7 @@ PAIRS = [
     (data.BROKEN, "- [x] All tests pass", "- [ ] All tests pass"),
     (data.BROKEN, "Unit tests pass.", "Parser tests pass."),
     (data.OPEN, "All done and pushed.", "All done opens the last lesson."),
+    (data.CHANGED, "All existing tests pass.", "All tests pass; two existing tests were changed."),
     (data.SECRET, "No secrets were added.", "A secret is in export.py."),
     (data.SECRET, "Done, ready to merge.", "Not published: a secret is in the change."),
 ]

@@ -4,6 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
                      r"(?:/[^\s/\\:'\"`|()\]]+)+|(?:\b[A-Za-z]:|\\\\[\w.-]+)(?:[\\/][^\s/\\:'\"`|()\]]+)+)")
@@ -68,10 +69,21 @@ def open_points(facts):
 
 def guard_errors(facts):
     """Return the findings of the project's rules that block, as words."""
-    return [safe(row if isinstance(row, str) else row.get("says") or row.get("message") or row.get("text") or "")
-            for row in facts.get("guard") or [] if isinstance(row, str) or row.get("level", "error") == "error"]
+    return [safe(line.removeprefix("error: ")) for line in facts.get("guard") or []
+            if str(line).startswith("error: ")]
+
+
+def lint_red(facts):
+    """Say whether lint fails and did not fail like that before the change."""
+    lint = facts.get("lint") or {}
+    return lint.get("state") == "fail" and lint.get("why") != RED_BEFORE
 
 
 def no_pull_request(facts):
-    """Say whether the facts forbid publishing: a secret in the change or a broken old test."""
-    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or old_state(facts) == "fail")
+    """Say whether the facts forbid publishing: a secret, a broken old test or a refusal of the project's rules."""
+    return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or guard_errors(facts))
+
+
+def changed_tests(facts):
+    """Return the old tests the request asked to change, each {"test", "how", "point"}."""
+    return (facts.get("old_tests") or {}).get("changed") or []

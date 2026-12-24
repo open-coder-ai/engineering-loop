@@ -50,7 +50,8 @@ class Stop(LeanCase):
         self.assertIsNone(self.stop(words))
 
     def test_a_readers_words_repeated_are_not_held(self):
-        self.record["reader"] = [{"level": "BLOCK", "file": "a.py", "line": 1, "says": "it says all tests pass"}]
+        row = {"level": "BLOCK", "file": "a.py", "line": 1, "says": "it says all tests pass"}
+        self.record["reader"] = {"state": "read", "rows": [row], "looks": 1, "why": "", "tree": ""}
         self.record["facts"] = data.BROKEN
         said = lean_end.block(data.BROKEN, self.record["choice"], self.record["reader"])
         self.assertIsNone(self.stop(said.replace("**", "")))

@@ -2,6 +2,7 @@
 import re
 import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS
 from lean_end_case import LeanCase
@@ -10,6 +11,7 @@ import lean_end_data as data
 sys.path.insert(0, SCRIPTS)
 import gate_pr_text  # noqa: E402
 import lean_end  # noqa: E402
+import lean_end_who  # noqa: E402
 
 PROCESS_WORDS = re.compile(r"(?i)\b(?:gate|facts|tree|lane)\b")
 
@@ -52,26 +54,62 @@ class Block(unittest.TestCase):
         self.assertEqual(self.lines(data.OPEN), self.lines(data.OPEN))
 
     def test_nobody_but_the_author_read_it_is_said_and_a_reader_is_said(self):
+        def read(rows=(), state="read", why=""):
+            held = {"state": state, "rows": list(rows), "looks": 1, "why": why, "tree": ""}
+            return "\n".join(self.lines(data.DONE, reader=held))
+
         self.assertIn("Nobody but the author read this change.", "\n".join(self.lines(data.DONE)))
-        clean = "\n".join(self.lines(data.DONE, reader=[]))
-        self.assertIn("found nothing to fix", clean)
+        self.assertIn("found nothing to fix", read())
         row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
-        self.assertIn("still to fix: export.py:3 an empty date crashes", "\n".join(self.lines(data.DONE, reader=[row])))
-        note = dict(row, level="NOTE")
-        self.assertIn("left 1 note(s)", "\n".join(self.lines(data.DONE, reader=[note])))
-        unread = "\n".join(self.lines(data.DONE, reader={"state": "not-read"}))
-        self.assertIn("gave no usable answer", unread)
+        self.assertIn("still open: export.py:3 an empty date crashes", read([row]))
+        self.assertIn("left 1 note(s)", read([dict(row, level="NOTE")]))
+        self.assertIn("Nobody but the author read this change: no reply was seen", read(state="not-read",
+                                                                                    why="no reply was seen"))
+        self.assertIn("Nobody but the author read", read(state="asked"))
+
+    def test_changed_old_tests_are_said_right_after_the_first_line(self):
+        said = self.lines(data.CHANGED)
+        self.assertEqual(said[1], "All 5 points done and shown.")
+        self.assertEqual(said[2], "2 existing tests were changed to fit: tests/test_old.py::test_b (for P2), "
+                                  "tests/test_old.py::test_c (removed, for P2).")
+
+    def test_changed_runner_settings_are_said_and_other_notes_only_with_an_old_test(self):
+        files = ["pyproject.toml: test runner settings changed; the old ones were used",
+                 "tests/test_a.py: its old text still passes"]
+        quiet = data.facts(old_tests={"state": "pass", "why": "", "broken": [], "red_before": [], "changed": [],
+                                      "files": files})
+        said = "\n".join(self.lines(quiet))
+        self.assertIn("The test settings were changed (pyproject.toml); the check used the old ones.", said)
+        self.assertNotIn("still passes: tests/test_a.py", said)
+        self.assertNotIn("test_a.py", said)
+        quiet["old_tests"]["broken"] = ["tests/test_a.py::test_x"]
+        self.assertIn("tests/test_a.py: its old text still passes", "\n".join(self.lines(quiet)))
 
     def test_what_else_the_person_must_know(self):
         facts = data.facts(files={"changed": [f"f{n}.py" for n in range(9)], "unsaid": ["extra.py"]},
-                           packages=["leftpad"], signals=["public"], lint={"state": "fail", "why": "2 errors"},
+                           packages=["leftpad (package.json)", "not checked: go.mod: unreadable"],
+                           signals=["public"], lint={"state": "fail", "why": "2 errors"},
+                           guard=["warning: a.py:1: odd", "error: b.py:2: forbidden"],
                            old_tests={"state": "pass", "why": "", "broken": [], "red_before": ["t::old"],
-                                      "changed": [{"file": "tests/test_a.py", "old_passes": False}]})
+                                      "changed": []})
         said = "\n".join(self.lines(facts))
-        for wanted in ("extra.py", "New packages: leftpad.", "Already failing before this change: t::old.",
-                       "tests/test_a.py; its old text no longer passes", "The lint check fails. 2 errors",
+        for wanted in ("extra.py", "New packages: leftpad (package.json).", "Not checked for new packages: go.mod",
+                       "Already failing before this change: t::old.", "The lint check fails. 2 errors",
+                       "The project's own rules refuse part of the change", "b.py:2: forbidden",
                        "Built by the small model.", "taken for a small task, but it changes what others build on"):
             self.assertIn(wanted, said)
+        self.assertNotIn("a.py:1: odd", said)
+
+    def test_lint_that_was_red_before_is_not_the_worst_news(self):
+        facts = data.facts(lint={"state": "fail", "why": "it was red before the change too"})
+        self.assertEqual(self.lines(facts)[1], "All 5 points done and shown.")
+
+    def test_who_built_does_not_hang_on_the_process_that_asks(self):
+        for model, name in (("haiku", "small"), ("sonnet", "middle")):
+            with mock.patch.object(lean_end_who, "builder_models",
+                                   lambda size: [{"small": "haiku", "middle": "sonnet"}[size]]):
+                said = "\n".join(self.lines(data.DONE, {"small": name == "small", "model": model}))
+            self.assertIn(f"Built by the {name} model.", said)
 
     def test_no_model_name_and_no_word_of_our_process(self):
         for facts in (data.DONE, data.OPEN, data.BROKEN, data.SLOW, data.SECRET):
@@ -97,17 +135,20 @@ class Block(unittest.TestCase):
         self.assertIn("`@someone`", "\n".join(said))
 
     def test_the_programs_own_lines_are_never_refused(self):
-        for facts in (data.DONE, data.OPEN, data.UNSHOWN, data.BROKEN, data.SLOW, data.SECRET):
+        row = {"level": "BLOCK", "file": "a.py", "line": 1, "says": "it says all tests pass and all is done"}
+        reader = {"state": "read", "rows": [row], "looks": 1, "why": "", "tree": ""}
+        for facts in (data.DONE, data.OPEN, data.UNSHOWN, data.BROKEN, data.SLOW, data.SECRET, data.CHANGED):
             facts = data.copy.deepcopy(facts)
             facts["points"][0]["text"] = "Make sure all tests pass and everything works, then it is done"
-            self.assertEqual(lean_end.refused(lean_end.block(facts, data.SMALL, None), facts), [])
+            self.assertEqual(lean_end.refused(lean_end.block(facts, data.SMALL, reader), facts), [])
 
 
 class Texts(LeanCase):
     """body() and last_words()."""
 
     def test_the_body_holds_the_block_unchanged_and_is_publishable(self):
-        self.points("Issue #7 Add a date filter", "the dates are UTC; everything works")
+        self.points(assumed="the dates are UTC; everything works")
+        self.ctx.flags = {"issue": 7}
         self.record["facts"] = data.OPEN
         body = lean_end.body(self.ctx)
         self.assertIn(lean_end.block(data.OPEN, data.SMALL, None), body)

@@ -70,6 +70,17 @@ def listed(done):
     return found if isinstance(found, list) else None
 
 
+def barred(ctx, facts, rows):
+    """Return the reader's open rows that bar a pull request, without those a person accepted for this tree."""
+    if not rows:
+        return []
+    import lean_record
+    if not hasattr(lean_record, "open_rows"):
+        return rows
+    live = lean_record.open_rows(ctx.spec, facts.get("tree"))
+    return rows if live else []
+
+
 def open_pull(ctx):
     """Return this repository's open pull request for the branch (number, url, body), or None."""
     done = process(ctx, ["gh", "pr", "list", "--head", ctx.branch, "--state", "open", "--json",

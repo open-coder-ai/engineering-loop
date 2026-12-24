@@ -35,7 +35,11 @@ SLOW = facts(("not-shown",) * 5,
              old_tests={"state": "not-run", "why": "the tests did not end in 600 s", "broken": [], "red_before": [],
                         "changed": []},
              commands=[{"line": "python -m unittest", "seconds": 600, "end": "time"}])
-SECRET = facts(secrets=[{"file": "export.py", "line": 3}])
+SECRET = facts(secrets=["export.py:3: a credential"])
+CHANGED = facts(signals=["old-test"], old_tests={
+    "state": "pass", "why": "", "broken": [], "red_before": [], "files": [],
+    "changed": [{"test": "tests/test_old.py::test_b", "how": "altered", "point": 2},
+                {"test": "tests/test_old.py::test_c", "how": "removed", "point": 2}]})
 
 SMALL = {"small": True, "model": "cheap-one", "who": "helper", "why": "few files"}
 MIDDLE = {"small": False, "model": "middle-one", "who": "self", "why": "public interface"}

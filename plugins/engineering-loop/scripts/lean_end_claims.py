@@ -155,6 +155,8 @@ def refused(text, facts, own=()):
         say(claim(sentences, TESTS[-1:]), "the lint check fails")
     if old_bad:
         say(claim(sentences, OLD), "old tests are broken" if broken else "the old tests were not seen to pass")
+    elif old.get("changed"):
+        say(claim(sentences, OLD[:1]), "existing tests were changed to fit")
     if secrets or broken or "not-done" in still.values():
         say(claim([part for part in sentences if not LATER.search(part)], MERGE), worst)
     if secrets:

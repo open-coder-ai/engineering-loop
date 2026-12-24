@@ -17,10 +17,10 @@ import lean_ship  # noqa: E402
 class Ship(LeanCase):
     """step()."""
 
-    def step(self, code=0):
-        got, out = self.printed(lean_ship.step, self.ctx)
-        self.assertEqual(got, code, out)
-        return out
+    def step(self):
+        text, following = lean_ship.ship(self.ctx)
+        self.following = following
+        return text
 
     def do(self, out):
         return [line[4:] for line in out.splitlines() if line.startswith("DO: ")]
@@ -45,6 +45,7 @@ class Ship(LeanCase):
         self.change()
         line = self.do(self.step())[0]
         self.assertTrue(line.startswith("git add -- export.py tests/test_export.py && git commit -s -m "), line)
+        self.assertIn('next since-date', self.following.replace("'", ""))
         env = dict(os.environ, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="T",
                    GIT_COMMITTER_EMAIL="t@example.com")
         for part in line.split(" && "):
@@ -68,6 +69,8 @@ class Ship(LeanCase):
         words = shlex.split(line)
         self.assertEqual(words[:3], ["gh", "pr", "create"])
         path = words[words.index("--body-file") + 1]
+        self.assertIn("on its own", out)
+        self.assertNotIn("&&", line)
         with open(path, encoding="utf-8") as handle:
             written = handle.read()
         self.assertEqual(written, lean_end.body(self.ctx))
@@ -82,11 +85,30 @@ class Ship(LeanCase):
         self.pull = {"number": 9, "url": "u", "body": "older text"}
         self.assertTrue(self.do(self.step())[0].startswith("gh pr edit 9 --title "))
 
+    def test_an_open_finding_of_the_reader_opens_no_pull_request(self):
+        row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes"}
+        self.record["reader"] = {"state": "read", "rows": [row], "looks": 2, "why": "security", "tree": ""}
+        self.pushed()
+        out = self.step()
+        self.assertEqual(self.following, "")
+        self.assertIn("a second reader's finding is still open", out)
+        self.assertNotIn("gh pr create", out)
+
+    def test_an_issue_run_closes_its_issue(self):
+        self.pushed()
+        self.ctx.flags = {"issue": 12}
+        self.points(request="")
+        with open(os.path.join(self.run, "request.md"), "w", encoding="utf-8") as handle:
+            handle.write("Issue #12\n\n# Filter the export by date\n\nbody\n")
+        self.assertIn("Closes #12", lean_end.body(self.ctx))
+        self.assertEqual(lean_end.title(self.ctx), "Filter the export by date")
+
     def test_a_secret_or_a_broken_old_test_opens_no_pull_request(self):
         for facts in (data.SECRET, data.BROKEN):
             self.record["facts"] = facts
             self.committed() if facts is data.SECRET else None
             out = self.step()
+            self.assertEqual(self.following, "")
             self.assertIn("No pull request was opened", out)
             self.assertNotIn("gh pr create", out)
             self.assertNotIn("git push", out)
@@ -108,6 +130,7 @@ class Ship(LeanCase):
         self.check_rows = ["pass", "skipping"]
         out = self.step()
         self.assertIn("The checks on the pull request pass.", out)
+        self.assertEqual(self.following, "")
         self.assertEqual(self.record["pr"]["ci"], "passed")
 
     def test_running_checks_are_waited_for(self):
@@ -139,11 +162,13 @@ class Ship(LeanCase):
     def test_gh_that_does_not_answer_is_could_not_check(self):
         self.pushed()
         self.gh_error = "HTTP 502"
-        self.assertIn("Could not check", self.step(code=2))
+        self.assertIn("Could not check", self.step())
+        self.assertIn("next", self.following)
 
     def test_nothing_checked_is_could_not_check(self):
         self.record.pop("facts")
-        self.assertIn("Could not check", self.step(code=2))
+        self.assertIn("Could not check", self.step())
+        self.assertIn("next", self.following)
 
     def test_a_step_is_short(self):
         self.pushed()
