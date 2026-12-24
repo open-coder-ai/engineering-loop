@@ -6,10 +6,14 @@ import signal
 import subprocess
 import tempfile
 import time
+import sys
 import unittest
 
 from helpers import SCRIPTS, SH, run_script, write
 from lean_walk import CODE, LeanWalk, named, next_line
+
+sys.path.insert(0, SCRIPTS)
+import lean_check  # noqa: E402
 
 
 SLOW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lean_slow_facts", "lean_facts.py")
@@ -73,6 +77,20 @@ class Check(LeanWalk):
             self.assertLess(time.monotonic(), until, "the check never said anything")
             time.sleep(0.05)
 
+    def kill(self, run, nth):
+        """Kill the nth check once it has counted itself, and wait until it has let go of its lock."""
+        until = time.monotonic() + 60
+        while self.taken() < nth:
+            self.assertLess(time.monotonic(), until, f"check {nth} never began")
+            time.sleep(0.05)
+        os.kill(self.pid(run), signal.SIGTERM)
+        lock = lean_check.try_lock(os.path.join(run, "check.alive"))
+        while not lock:
+            self.assertLess(time.monotonic(), until, f"check {nth} did not end")
+            time.sleep(0.05)
+            lock = lean_check.try_lock(os.path.join(run, "check.alive"))
+        lock.close()
+
     def test_a_slow_suite_is_waited_for_and_never_checked_twice(self):
         line, run = self.built()
         self.short()
@@ -96,17 +114,17 @@ class Check(LeanWalk):
         line, run = self.built()
         self.short()
         self.setting("facts-sleep", 60)
+        self.setting("facts-late", 2)
         self.step(line)
-        os.kill(self.pid(run), signal.SIGTERM)
-        time.sleep(0.5)
+        self.kill(run, 1)
         out = self.step(line)
         self.assertIn("ended without a result; started once more", out)
-        os.kill(self.pid(run), signal.SIGTERM)
-        time.sleep(0.5)
+        self.kill(run, 2)
         for _ in range(2):
             self.assertIn("Could not check", self.step(line, code=2))
         self.assertEqual(self.taken(), 2)
         self.setting("facts-sleep", 0)
+        self.setting("facts-late", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
         self.assertIn("not committed yet", self.step(line))

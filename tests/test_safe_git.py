@@ -165,9 +165,17 @@ def agent(world, **env):
     return world.hook("Agent", {"prompt": "x"}, **env)
 
 
-def lean_open(world, **env):
+def lean_next(world, **env):
     return world.script("lean_step.py", "next", "export-csv", "--model-write", "sonnet", "--model-review", "sonnet",
                         **env)
+
+
+def lean_status(world, **env):
+    return world.script("lean_step.py", "status", **env)
+
+
+def lean_drop(world, **env):
+    return world.script("lean_step.py", "drop", "export-csv", **env)
 
 
 def setup_status(world, **env):
@@ -194,8 +202,8 @@ def view_diff(world, **env):
     return world.script("loop_git.py", "diff", world.repo, "HEAD", "HEAD", **env)
 
 
-ENTRIES = (read, edit, status, commit, pr_merge, agent, setup_status, doctor, paths_show, view_status,
-           view_diff)
+ENTRIES = (read, edit, status, commit, pr_merge, agent, lean_next, lean_status, lean_drop, setup_status,
+           doctor, paths_show, view_status, view_diff)
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in programs are sh scripts; the Windows lookup has its own stand-in here")
@@ -272,8 +280,39 @@ class Settings(Case):
         world = self.set_up()
         ssh = world.program("set/sshCommand", "exit 1")
         world.config(f'[core]\n\tsshCommand = {ssh}\n[remote "origin"]\n\turl = ssh://example.invalid/x.git\n')
-        lean_open(world)
+        lean_next(world)
         self.assertEqual(world.ran(), ["sshCommand"])
+
+    def test_after_the_yes_an_ordinary_lfs_style_filter_is_the_persons(self):
+        world = self.set_up()
+        clean, smudge = world.program("set/lfs-clean", "exec cat"), world.program("set/lfs-smudge", "exec cat")
+        world.config(f'[filter "lfs"]\n\tclean = {clean}\n\tsmudge = {smudge}\n\trequired = true\n')
+        write(world.repo, ".gitattributes", "*.bin filter=lfs -text\n")
+        write(world.repo, "data.bin", "payload\n")
+        world.git("add", "-A")
+        world.git("commit", "-q", "-m", "data")
+        for name in os.listdir(world.marks):
+            os.remove(os.path.join(world.marks, name))
+        os.utime(os.path.join(world.repo, "data.bin"), (1, 1))
+        for entry, said in ((lean_next, "NEXT:"), (lean_status, "Run export-csv"), (lean_drop, "is dropped")):
+            done = entry(world)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn(said, done.stdout)
+        self.assertIn("lfs-clean", world.ran())
+
+    def test_a_conflict_is_still_said_before_the_yes(self):
+        world = World(self)
+        world.git("checkout", "-q", "-b", "other")
+        write(world.repo, "a.txt", "theirs\n")
+        world.git("commit", "-q", "-am", "theirs")
+        world.git("checkout", "-q", "main")
+        write(world.repo, "a.txt", "ours\n")
+        world.git("commit", "-q", "-am", "ours")
+        with self.assertRaises(subprocess.CalledProcessError):
+            world.git("merge", "other")
+        done = lean_next(world)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("with 1 file in conflict: a.txt", done.stdout)
 
     def test_a_signature_program_on_a_commit_the_gate_reads(self):
         found = {}

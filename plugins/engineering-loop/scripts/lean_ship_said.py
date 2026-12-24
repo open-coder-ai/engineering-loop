@@ -1,10 +1,21 @@
 """What the end of a lean run says beside its own steps: a commit that did not happen, commits no printed line made,
-and a pull request a person merged or closed."""
+and a pull request a person merged or closed or added words to."""
+import re
 import lean_end
 import lean_end_git as ask
 from lean_end_facts import fill
 
 TRIES = 3
+BLOCK = re.compile(r"(?ms)^<!-- checked result (\w*) -->\n.*?^<!-- end of checked result \1 -->")
+
+
+def with_theirs(theirs, written):
+    """Return a pull request's text with the program's own block made new and every other word of it as it was."""
+    theirs, written = theirs.replace("\r\n", "\n"), written.rstrip("\n")
+    if not BLOCK.search(theirs):
+        return f"{written}\n\n{theirs}"
+    first = BLOCK.sub(lambda found: "\0", theirs, count=1)
+    return BLOCK.sub("", first).replace("\0", written)
 
 
 def put(ctx, **values):
@@ -23,7 +34,7 @@ def unmade(ctx, facts, names, ordered):
     on = {"tree": facts.get("tree"), "head": ask.head(ctx)}
     held = (lean_end.held(ctx, "pr") or {}).get("commit") or {}
     if any(held.get(name) != value for name, value in on.items()):
-        put(ctx, commit={**on, "title": lean_end.title(ctx), "tries": 0})
+        put(ctx, commit={**on, "title": lean_end.title(ctx), "files": sorted(names), "tries": 0})
         return ordered
     status = ask.git(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     if any(entry[1] != " " and entry[3:] in names for entry in status.split("\0") if entry):
@@ -42,16 +53,21 @@ def keep_own(ctx):
         put(ctx, ours=[*ours, made])
 
 
-def push(ctx):
-    """Return the push step, with the branch's commits that no printed line made named first."""
-    ours = (lean_end.held(ctx, "pr") or {}).get("ours") or []
-    other = [subject for made, subject in ask.unpushed_commits(ctx) if made not in ours]
-    said = fill("step_push", line=f"git push -u origin {ctx.branch}")
-    if other:
-        named = ", ".join(repr(subject[:70]) for subject in other[:3]) + (f" (and {len(other) - 3} more)"
+def push(ctx, facts):
+    """Return the push step; before it, once and by itself, the question about commits no printed line made.
+
+    A commit that changes exactly the change's files is the run's own, as a builder's is; one that changes no
+    file brings nothing to ask about."""
+    held = lean_end.held(ctx, "pr") or {}
+    ours, changed = held.get("ours") or [], sorted((facts.get("files") or {}).get("changed") or [])
+    other = [(made, subject) for made, subject in ask.unpushed_commits(ctx)
+             if made not in ours and ask.files_of(ctx, made) not in ([], changed)]
+    if not other or held.get("asked") == [made for made, _ in other]:
+        return fill("step_push", line=f"git push -u origin {ctx.branch}")
+    put(ctx, asked=[made for made, _ in other])
+    named = ", ".join(repr(subject[:70]) for _, subject in other[:3]) + (f" (and {len(other) - 3} more)"
                                                                          if len(other) > 3 else "")
-        said = f"{fill('also_commits', names=named)}\n{said}"
-    return said
+    return fill("also_commits", names=named, sha=other[-1][0][:12], branch=ctx.branch, feature=ctx.feature)
 
 
 def settled(ctx, facts, following):

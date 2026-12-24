@@ -23,10 +23,22 @@ def pending(ctx, body):
     return bool(lean_record.get(ctx.spec, "wishes")) and body == show.read(show.at(ctx, "points.kept.md"))
 
 
+def closed_by_hand(ctx):
+    """Say whether a finished run's pull request was closed, which lets a new wish open the run again; a merged one
+    does not."""
+    import lean_end
+    import lean_ship_said
+    ended = lean_ship_said.settled(ctx, lean_end.held(ctx, "facts") or {}, "")
+    if not (ended and ended[1]):
+        return False
+    lean_ship_said.put(ctx, over=None)
+    return True
+
+
 def open_again(ctx):
     """Keep the points that stood, open the points step and return it. What was built stays."""
     import lean_record
-    if (lean_record.get(ctx.spec, "pr") or {}).get("over"):
+    if (lean_record.get(ctx.spec, "pr") or {}).get("over") and not closed_by_hand(ctx):
         return show.step("wish-over", show.again_line(ctx), 1)
     if lean_record.get(ctx.spec, "step") in (None, "points"):
         return step(ctx) if lean_record.get(ctx.spec, "wishes") else show.points(ctx)

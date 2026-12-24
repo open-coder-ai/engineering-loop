@@ -18,6 +18,7 @@ import gate_rules  # noqa: E402
 import gate_rules_refs  # noqa: E402
 import gate_trust  # noqa: E402
 import lean_end  # noqa: E402
+import lean_facts  # noqa: E402
 import lean_kept  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
@@ -694,6 +695,136 @@ class SingleBranch(LeanBase):
         self.assertEqual(asked, 0)
         self.push()
         self.assertEqual(self.asked(), ("", 0))
+
+
+class CarriedCommits(LeanBase):
+    """A run's commits on another branch are judged by the run's rules, through the hook's own program."""
+
+    def hooked(self, command):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": self.repo, "session_id": "s-1"}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+
+    def broken(self, limits=()):
+        """A run whose work the rules hold back: not at its end, so neither pushed nor asked to be merged."""
+        lean_record.put(self.spec, "points", {"points": [], "limits": list(limits)})
+        self.build()
+        self.git("checkout", "-q", "-b", "other")
+
+    def test_a_branch_from_the_runs_branch_is_held_by_the_run(self):
+        self.broken()
+        for command in ("git push -u origin other", "git push", "git push origin HEAD:elsewhere",
+                        f"git push origin {self.git('rev-parse', 'HEAD')}:refs/heads/x", "gh pr create --fill"):
+            said = self.hooked(command)
+            self.assertIn(f"commits of the run {self.NAME}", said, command)
+            self.assertIn("lean_step.py next", said, command)
+        opened = gate_mcp_lean.refusal("mcp__github__create_pull_request", {"head": "other", "title": "t"}, self.repo)
+        self.assertIn("commits of the run", opened)
+
+    def test_an_edit_or_create_that_names_the_runs_branch_is_the_runs_wherever_the_shell_stands(self):
+        found = self.built()
+        lean_record.put(self.spec, "pr", 7)
+        good = self.body(self.block(found))
+        for branch in ("main", "other"):
+            self.git("checkout", "-q", "-B", branch, "main")
+            for named in (f"loop/{self.NAME}", f"me:loop/{self.NAME}", "7", "https://github.com/o/r/pull/7"):
+                self.assertIn("lean:", self.hooked(f"gh pr edit {named} --body x"), (branch, named))
+            self.assertIn("lean", self.hooked(f"gh pr edit --body x loop/{self.NAME}"), branch)
+            self.assertTrue(self.hooked(f"gh pr ready loop/{self.NAME}"))
+            self.assertTrue(self.hooked(f"gh pr create --head loop/{self.NAME} --title t --body x"))
+            self.assertEqual(self.hooked(f"gh pr edit loop/{self.NAME} --body-file {good}"), "", branch)
+            for command in ("gh pr edit loop/none --body x", "gh pr edit feature --body x", "gh pr edit --body x"):
+                self.assertEqual(self.hooked(command), "", command)
+
+    def connector(self):
+        """Open the stacked branch's pull request through the MCP tool, by the hook's own program."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__github__create_pull_request", "cwd": self.repo,
+                   "tool_input": {"owner": "o", "repo": "r", "head": "stacked", "base": "main", "title": "more"}}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+
+    def stacked(self, over=True, limits=(), ci="passed", **changes):
+        """A run that ran to its end, and a branch of the person's follow-up cut from it, one commit on top."""
+        lean_record.put(self.spec, "points", {"points": [], "limits": list(limits)})
+        found = self.built(**changes)
+        if over:
+            lean_record.put(self.spec, "pr", {"number": 7, "over": found["tree"], "ci": ci})
+        self.git("checkout", "-q", "-b", "stacked")
+        write(self.repo, "more.txt", "x\n")
+        self.commit("the follow-up")
+
+    LINES = ("git push -u origin stacked", "gh pr create --fill")
+
+    def test_a_change_stacked_on_a_finished_green_run_goes_out_and_only_the_runs_limits_hold(self):
+        self.stacked()
+        for command in self.LINES:
+            self.assertEqual(self.hooked(command), "", command)
+        self.assertEqual(self.connector(), "")
+        lean_record.put(self.spec, "points", {"points": [], "limits": ["no pull request"]})
+        self.assertIn("the request says no pull request", self.connector())
+        self.assertEqual(self.hooked(self.LINES[0]), "")
+        self.assertIn("the request says no pull request", self.hooked(self.LINES[1]))
+
+    def test_a_change_stacked_on_a_run_that_did_not_finish_green_stays_the_runs(self):
+        row = {"level": "BLOCK", "file": "slug.py", "line": 1, "says": "x", "input": "y"}
+        broken = {"state": "fail", "why": "", "broken": ["t::a"], "red_before": [], "changed": []}
+        lint = {"state": "fail", "why": "x"}
+        undone = [{"id": "P1", "text": "", "state": "not-done", "tests": [], "why": "no"}]
+        for name, how in (("not over", {"over": False}), ("broken", {"old_tests": broken}), ("row", {}),
+                          ("ci", {"ci": "failed"}), ("lint", {"lint": lint}), ("point", {"points": undone})):
+            with self.subTest(name):
+                self.setUp()
+                self.stacked(**how)
+                if name == "row":
+                    self.git("checkout", "-q", f"loop/{self.NAME}")
+                    self.reader(rows=[row])
+                    self.git("checkout", "-q", "stacked")
+                for command in self.LINES if name != "row" else self.LINES[1:]:
+                    self.assertIn("commits of the run", self.hooked(command), command)
+                self.assertIn("commits of the run", self.connector())
+
+    def test_lint_that_was_red_before_the_change_holds_nothing(self):
+        self.stacked(lint={"state": "fail", "why": lean_facts.RED_BEFORE})
+        for command in self.LINES:
+            self.assertEqual(self.hooked(command), "", command)
+        self.assertEqual(self.connector(), "")
+
+    def test_a_commit_the_finished_run_made_after_its_checked_head_is_still_the_runs(self):
+        self.stacked()
+        self.git("checkout", "-q", f"loop/{self.NAME}")
+        self.build("x = 2\n")
+        self.git("checkout", "-q", "-B", "stacked")
+        self.assertIn("commits of the run", self.hooked(self.LINES[0]))
+
+    def test_copied_commits_are_still_the_runs(self):
+        self.broken()
+        self.git("checkout", "-q", "-B", "picked", "main")
+        write(self.repo, "mine.txt", "x\n")
+        self.commit("mine first")
+        self.git("cherry-pick", f"loop/{self.NAME}")
+        self.assertIn("commits of the run", self.hooked("git push -u origin picked"))
+
+    def test_the_runs_limits_go_with_its_commits(self):
+        self.broken(limits=["no push", "no pull request"])
+        self.assertIn("the request says no push", self.hooked("git push -u origin other"))
+
+    def test_branches_without_a_runs_commits_are_judged_as_before(self):
+        self.build()
+        self.git("checkout", "-q", "-b", "mine", "main")
+        write(self.repo, "mine.txt", "x\n")
+        self.commit("mine")
+        for command in ("git push -u origin mine", "gh pr create --fill"):
+            self.assertEqual(self.hooked(command), "", command)
+        self.git("merge", "-q", "--no-ff", "-m", "the run is merged", f"loop/{self.NAME}")
+        self.git("push", "-q", "origin", "mine:main")
+        self.git("checkout", "-q", "-b", "after", "mine")
+        write(self.repo, "after.txt", "x\n")
+        self.commit("after the merged run")
+        for command in ("git push -u origin after", "gh pr create --fill"):
+            self.assertEqual(self.hooked(command), "", command)
 
 
 class ShallowClone(RepoCase):

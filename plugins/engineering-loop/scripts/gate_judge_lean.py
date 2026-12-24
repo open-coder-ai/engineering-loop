@@ -160,16 +160,17 @@ def target(repo, number=None, branch=None):
     return (run, branch or head_branch(repo)) if run else (None, None)
 
 
-def number_of(args):
-    """Return the pull request number a gh pr edit names, by number or link, else None."""
+def named_by(args):
+    """Return (pull request number, run branch) a gh pr edit names: by number, link or branch; None for what is not."""
     skip = False
     for token in args:
         if skip or token.startswith("-"):
             skip = token in VALUES
             continue
         found = re.search(r"(?:^|/pull/)(\d+)/?$", token)
-        return found.group(1) if found else None
-    return None
+        branch = token.rpartition(":")[2]
+        return (found.group(1), None) if found else (None, branch if BRANCH.match(branch) else None)
+    return None, None
 
 
 def said_findings(repo, run, branch, titles, bodies):
@@ -195,8 +196,8 @@ def body_findings(repo, kind, args, folder, source):
                  if token.partition("=")[0] in ("--head", "-H") and (token.partition("=")[2] or args[at + 1:])), None)
 
     def judged():
-        run, branch = target(repo, number_of(args) if kind == "edit" else None,
-                             head.rpartition(":")[2] if head else None)
+        number, named = named_by(args) if kind == "edit" else (None, None)
+        run, branch = target(repo, number, named or (head.rpartition(":")[2] if head else None))
         if not run:
             return []
         odd = odd_option(args)

@@ -17,13 +17,15 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
-    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_beside.py",
+    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "lean_beside.py",
     "lean_builder.py", "lean_check.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
     "lean_end_git.py", "lean_end_held.py", "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
     "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py",
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
     "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_kept.py", "lean_kinds.py",
-    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py", "lean_place.py", "lean_points.py",
+    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_place.py", "lean_points.py", "lean_points_text.py",
     "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
     "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",
     # RULES-FINDER: no hook or skill runs project_rules.py yet; the others are imported by it
@@ -40,11 +42,8 @@ HELPERS = {
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
-    "onboard_short.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
-    # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
-    "quick_runs.py", "onboard_rules.py", "quick_seal.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "approved_commands.py",
-    "quick_ship.py",
+    "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_rules.py", "agent_seal.py", "agent_identity.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
@@ -404,8 +403,8 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_the_extractor_finds_invocations_of_every_runnable_script(self):
         invoked = {script for _, script, words in self.found if words}
-        # C0: the quick path's lead no longer types these; quick_step.py runs them. They still answer --help below.
-        by_stages = {"check_size.py", "check_new_dependencies.py", "quick_build.py"}
+        # no skill types these: check_coverage.py and check_task.py run them. They still answer --help below.
+        by_stages = {"check_size.py", "check_new_dependencies.py"}
         self.assertEqual(invoked, set(shipped_scripts()) - HELPERS - by_stages)
         self.assertGreater(len(self.found), 25)
 

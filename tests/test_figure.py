@@ -28,9 +28,10 @@ LEAN_AGENTS = {"skills/run/agents/coder-agent.md", "skills/run/agents/reader-age
 
 LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
-    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_beside.py",
+    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "lean_beside.py",
     "lean_builder.py", "lean_check.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
-    "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py", "lean_end_title.py",
+    "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py", "lean_end_title.py", "lean_points_text.py",
     "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py",
     "lean_facts_old.py", "lean_facts_origin.py", "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py",
     "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py",
@@ -49,14 +50,8 @@ LIBRARIES = (
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
-    # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
-    "check_coverage_quick.py", "check_size_quick.py",
-    # L5b: scripts of the quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
-    "quick_record.py", "quick_build.py", "check_new_dependencies.py",
-    # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
-    "quick_runs.py", "onboard_rules.py", "quick_seal.py",
-    "quick_ship.py", "quick_step.py",
+    "check_new_dependencies.py",  # run by gate_installs.py and check_task.py; the figure draws neither call
+    "onboard_rules.py",  # read by the short setup; no CLI
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
@@ -84,7 +79,7 @@ LIBRARIES = (
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
-    "onboard_short.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
+    "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
       # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
@@ -134,7 +129,7 @@ LIBRARIES = (
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
-    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py", "gate_rules_quick.py",
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
@@ -241,7 +236,7 @@ LIBRARIES = (
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
-    "agent_seal.py", "agent_seal_review.py", "agent_identity.py", "approved_commands.py",  # read by the Agent hook and the quick path: no CLI
+    "agent_seal.py", "agent_identity.py",  # read by the Agent hook: no CLI
     "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI

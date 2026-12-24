@@ -8,6 +8,7 @@ from helpers import SCRIPTS, write
 from lean_walk import REQUEST, LeanWalk, commands, named, next_line
 
 sys.path.insert(0, SCRIPTS)
+import lean_end_title  # noqa: E402
 import lean_limits  # noqa: E402
 import lean_points  # noqa: E402
 
@@ -143,6 +144,8 @@ class CutFrom(LeanWalk):
         out = self.step(self.first())
         self.assertIn("Your 2 commits on feature/x are not in it.", out)
         self.assertIn("ask the person", out)
+        self.assertIn("bring that work into origin's main first (merge it, push it), or the run goes on without it", out)
+        self.assertNotIn("name it as the base", out)  # `next` has no option for a base
         self.assertIn(self.step(self.first()), out)  # the same call twice says the same step
 
     def test_at_a_commit_and_no_branch(self):
@@ -196,6 +199,21 @@ class Unfinished(LeanWalk):
         self.assertIn("DO:", self.step(next_line(again)))
 
 
+class NoRemote(LeanWalk):
+    """Without a remote there is nothing to push: the work only has to be in the default branch."""
+
+    remote = False
+
+    def test_commits_on_another_branch_need_only_the_merge(self):
+        self.git("checkout", "-q", "-b", "feature/x")
+        write(self.repo, "f.py", "F = 1\n")
+        self.commit("feature")
+        out = self.step(self.first())
+        self.assertIn("Your 1 commit on feature/x is not in it.", out)
+        self.assertIn("they merge that work into main first, or the run goes on without it", out)
+        self.assertNotIn("push it", out)
+
+
 class Words(unittest.TestCase):
     """What a request forbids, and what only speaks of commits in the product."""
 
@@ -223,6 +241,8 @@ class Words(unittest.TestCase):
         points = [{"id": "P1", "text": "slugify joins the words with a hyphen"}]
         self.assertEqual(lean_points.missing(request, points), [])
         self.assertEqual(len(lean_points.missing(request + " Refuse an empty text.", points)), 1)
+        said = "Please open no pull request. You may push now. Add a slug."  # a limit alone is never a title
+        self.assertEqual(list(lean_end_title.sentences(said, [])), ["Add a slug."])
 
     def test_the_line_is_read_and_a_file_without_it_still_is(self):
         read = lean_points.parse_points(POINTS.format(request=REQUEST, limits="no push"))
@@ -284,21 +304,20 @@ class Limited(LeanWalk):
         self.assertTrue(self.pushed())
         self.assertFalse(self.pull())
 
-    def test_a_line_that_says_none_against_the_request_comes_back_once(self):
-        request = REQUEST + " Don't commit anything."
+    def test_a_limit_the_request_plainly_says_stands_whatever_the_line_says(self):
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
-        back = self.step(next_line(out), code=1)
-        self.assertIn("The request says: no commit", back)
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="no commit"))
-        self.assertIn("DO:", self.step(next_line(back)))
+        self.put(named(out, "points.md"), POINTS.format(request=REQUEST + " Don't commit anything.", limits="none"))
+        self.assertIn("DO:", self.step(next_line(out)))
         self.assertEqual(self.record()["points"]["limits"], ["no commit", "no push", "no pull request"])
 
-    def test_the_second_time_the_leads_reading_stands(self):
-        request = REQUEST + " Don't commit anything."
+    def test_unsure_words_come_back_once_and_then_the_leads_reading_stands(self):
+        request = REQUEST + " The export must run without committing."
+        form = POINTS.format(request=request, limits="none").replace(
+            "Files:", "P2: The export must run without committing\nFiles:")
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
+        self.put(named(out, "points.md"), form)
         back = self.step(next_line(out), code=1)
+        self.assertIn("The request says: no commit", back)
         self.step(next_line(back))
         self.assertEqual(self.record()["points"]["limits"], [])
 
@@ -331,7 +350,9 @@ class Left(Limited):
         for number in (1, 2):
             write(self.repo, f"f{number}.py", "F = 1\n")
             self.commit(f"local {number}")
-        self.assertIn("Your 2 commits on main are not in it.", self.step(self.first()))
+        out = self.step(self.first())
+        self.assertIn("Your 2 commits on main are not in it.", out)
+        self.assertIn("bring that work into origin's main first (merge it, push it)", out)
 
     def test_an_edit_in_a_file_origin_changed_too_gets_a_step_and_not_gits_words(self):
         self.git("checkout", "-q", "-b", "elsewhere")

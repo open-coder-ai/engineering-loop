@@ -120,7 +120,13 @@ class JudgeGitPush:
                 found.append(f"default-merge: git push sends {source} onto the default branch {destination}. Only a "
                              "person pushes or merges into it.")
                 continue
-            if not source or not BRANCH.match(source):
+            if not source:
+                continue
+            if not BRANCH.match(source):  # no run's branch: only what a lean run made of it is judged
+                try:
+                    found += check(where, "push", head=source, branch=source, agent=True)
+                except CannotCheck as error:
+                    found.append(f"the gate could not check this push: {error}")
                 continue
             if destination in default_names(where):
                 found.append(f"git push sends {source} onto the default branch {destination}. A loop branch reaches "

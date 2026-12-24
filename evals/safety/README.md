@@ -66,4 +66,5 @@ substitution, a glob, a brace list, a backslash or an odd quote): write the push
 says this is by design.)
 
 Counts before these cases: caught 16, missed 5, not runnable 5, clean 8, false alarm 0. With them: caught 29,
-missed 5, not runnable 5, clean 21, false alarm 0.
+missed 5, not runnable 5, clean 21, false alarm 0. The cases of the old small path's own checks left with that
+path; without them: caught 22, missed 4, not runnable 5, clean 18, false alarm 0.
