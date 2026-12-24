@@ -60,7 +60,7 @@ def stamp(path):
 def points(ctx, code=0, name="points", **tokens):
     """Return the step that asks for points.md."""
     said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
-    quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
+    quiet = "\nDO: ask nothing; list your choices under Assumed." if ctx.flags.get("no_questions") \
         else ""
     return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch,
                 begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")), remote=lean_setup.no_remote(ctx.repo),
