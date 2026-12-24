@@ -91,6 +91,39 @@ class Check(LeanWalk):
             lock = lean_check.try_lock(os.path.join(run, "check.alive"))
         lock.close()
 
+    def end_check(self, run):
+        """End a check still at work, its children with it, so that its folder can be removed."""
+        alive, until = os.path.join(run, "check.alive"), time.monotonic() + 60
+        lock = lean_check.try_lock(alive)
+        if not lock and self.pid(run):
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.pid(run))], capture_output=True, check=False)
+            else:
+                os.kill(self.pid(run), signal.SIGTERM)
+        while not lock and time.monotonic() < until:
+            time.sleep(0.05)
+            lock = lean_check.try_lock(alive)
+        if lock:
+            lock.close()
+
+    def check_said(self, run):
+        """Return how long the last check has run and what it wrote, to tell a slow one from a stuck one."""
+        with open(os.path.join(run, "check.json"), encoding="utf-8") as handle:
+            job = json.load(handle)
+        lock = lean_check.try_lock(os.path.join(run, "check.alive"))
+        if lock:
+            lock.close()
+        state = "ended" if lock else "still at work"
+        said = [f"{state}, started {time.time() - job['at']:.0f} s ago, {job}"]
+        for name in ("said", "log"):
+            path = os.path.join(run, "check." + name)
+            text = ""
+            if os.path.exists(path):
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()[-4000:]
+            said.append(f"check.{name}: {text}")
+        return " || ".join(said)
+
     def test_a_slow_suite_is_waited_for_and_never_checked_twice(self):
         line, run = self.built()
         self.short()
@@ -112,6 +145,7 @@ class Check(LeanWalk):
 
     def test_a_killed_check_is_started_once_more_then_could_not_check(self):
         line, run = self.built()
+        self.addCleanup(self.end_check, run)  # before the folders go: Windows holds the files of a live check
         self.short()
         self.setting("facts-sleep", 60)
         self.setting("facts-late", 2)
@@ -127,7 +161,8 @@ class Check(LeanWalk):
         self.setting("facts-late", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        self.assertIn("not committed yet", self.step(line))
+        out = self.step(line)
+        self.assertIn("not committed yet", out, self.check_said(run))
 
     def test_a_check_that_dies_by_itself_is_not_waited_for_for_ever(self):
         line, _ = self.built()
