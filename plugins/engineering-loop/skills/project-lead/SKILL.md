@@ -2,12 +2,13 @@
 name: project-lead
 description: Lead or resume an approved split's run.
 argument-hint: "[project]/[split] [--repo production repo]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: project lead
 
 Lead an approved split from this session in place of the driver's long process: Python checks and launches; you orchestrate.
-Not for a split nobody approved: intake and approval are `engineering-loop:idea-to-pr`.
+Not for a split nobody approved: intake and approval are the person's `/engineering-loop:idea-to-pr`.
 
 Input: $ARGUMENTS
 
@@ -44,9 +45,9 @@ Input: $ARGUMENTS
   production main are the person's.
 - Say one line when each stage starts and ends: intake, plan, each item, judging, finish.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
-Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it.
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, then `project-mode.md` and `project-split.md` beside it.
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
 Layout 2 (a project folder with a `.layout` file) is what this skill leads: a split `[project]/[split]` holding one

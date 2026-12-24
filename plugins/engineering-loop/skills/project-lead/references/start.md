@@ -1,6 +1,6 @@
 # Step 1: approve, check and start
 
-Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10: follow them there when the split or a
+Intake and approval are steps 1 to 10 of `[plugin scripts path]/../skills/idea-to-pr/SKILL.md`: follow them there when the split or a
 feature has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
 `python "[plugin scripts path]/check_backlog.py" verify-approval [project]/[split]`, the same for each
 approved `[project]/[split]/[feature]`, and
