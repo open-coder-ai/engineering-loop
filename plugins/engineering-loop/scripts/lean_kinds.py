@@ -1,5 +1,8 @@
 """Kinds of ordinary work the facts must say rightly: tests in source files, only tests, and why nothing ran."""
+import bisect
+import collections
 import difflib
+import functools
 import os
 import re
 
@@ -11,6 +14,8 @@ ASKS_TEST = re.compile(r"(?i)\b(?:tests?|specs?|coverage|cover)\b")
 ASKED = "the test asked for is there and passes"
 STANDS = "it can't be run without the change, because it stands in the changed file"
 NOTHING = "and it names nothing the change adds or changes"
+TOO_LARGE = "and a changed file is too large to tell what the change does in it"
+MOST_PAIRS = 500_000  # equal line pairs between a file's first and last change: what a comparison costs
 NO_TESTS = "There were no tests before"
 SLOW = "the tests did not end"
 DEFINED = re.compile(r"^\s*(?:export\s+(?:default\s+)?)?(?:pub(?:\([\w:\s]+\))?\s+)?(?:(?:async|static|unsafe)\s+)*"
@@ -34,25 +39,53 @@ def outside_tests(source):
     return source[:found.start()] if found else source
 
 
+def stretch(was, new):
+    """Return how many lines two texts share at the start and, after those, at the end."""
+    most = min(len(was), len(new))
+    head = next((at for at in range(most) if was[at] != new[at]), most)
+    tail = next((at for at in range(most - head) if was[-1 - at] != new[-1 - at]), most - head)
+    return head, tail
+
+
+@functools.lru_cache(maxsize=128)
+def attributed(source, old):
+    """Return ((changed line, its definition's line, name), ...) of a file, or None when too costly to compare."""
+    new, was = outside_tests(source).splitlines(), outside_tests(old).splitlines()
+    head, tail = stretch(was, new)
+    before, after = was[head:len(was) - tail], new[head:len(new) - tail]
+    held_before = collections.Counter(before)
+    if sum(held_before[line] for line in after) > MOST_PAIRS:
+        return None
+    wanted = set()
+    for tag, _, _, start, end in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if tag != "equal":
+            wanted.update(range(head + start, head + max(end, start + 1)))
+    found, depths, held = [], [], []  # the definitions still open, their indents rising
+    for at, line in enumerate(new):
+        bare = line.lstrip()
+        indent = len(line) - len(bare)
+        if named := DEFINED.match(line) or ASSIGNED.match(line):
+            while depths and depths[-1] >= indent:
+                depths.pop()
+                held.pop()
+            depths.append(indent)
+            held.append((at, next(filter(None, named.groups()))))
+        if at in wanted and bare and not bare.startswith(COMMENT):
+            if above := bisect.bisect_right(depths, indent):
+                found.append((at, *held[above - 1]))
+    return tuple(found)
+
+
 def changed_definitions(source, old, test):
-    """Return the names of the functions and values whose lines differ, the test's own text left out."""
-    new, was = outside_tests(source).replace(test, "").splitlines(), outside_tests(old).splitlines()
-    found = set()
-    for tag, _, _, start, end in difflib.SequenceMatcher(None, was, new, autojunk=False).get_opcodes():
-        if tag == "equal":
-            continue
-        for at in range(start, max(end, start + 1)):
-            if at >= len(new) or not new[at].strip() or new[at].lstrip().startswith(COMMENT):
-                continue
-            indent = len(new[at]) - len(new[at].lstrip())
-            for above in range(at, -1, -1):
-                line = new[above]
-                if len(line) - len(line.lstrip()) > indent:
-                    continue
-                if named := DEFINED.match(line) or ASSIGNED.match(line):
-                    found.add(next(filter(None, named.groups())))
-                    break
-    return found
+    """Return the names of the functions and values whose lines differ, the test's own lines left out.
+
+    None when the file is too large to compare."""
+    found = attributed(source, old)
+    if found is None:
+        return None
+    first = source[:source.find(test)].count("\n") if test and test in source else -1
+    own = range(first, first + test.count("\n") + 1) if first >= 0 else range(0)
+    return {name for at, defined, name in found if at not in own and defined not in own}
 
 
 def in_file(name, files, old, body, chain):
@@ -62,9 +95,10 @@ def in_file(name, files, old, body, chain):
     how = "changed" if old and red.text_of(name.partition("::")[0], old, chain) is not None else "new"
     said = f"{how}, and it passes; {STANDS}"
     used = set(red.WORD.findall("\n".join(body.splitlines()[1:]))) - set(chain)
-    if used & set().union(*(changed_definitions(now, was, body) for now, was in files)):
+    changed = [changed_definitions(now, was, body) for now, was in files]
+    if used & set().union(*filter(None, changed)):
         return "", said
-    return f"{name}: {said}, {NOTHING}", ""
+    return f"{name}: {said}, {TOO_LARGE if None in changed else NOTHING}", ""
 
 
 def text_at(read, path):

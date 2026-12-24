@@ -3,8 +3,13 @@ import json
 import os
 import re
 import shutil
+import sys
 import unittest
 
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import lean_kinds  # noqa: E402
 from helpers import write
 from lean_walk import CODE, TEST
 from test_lean_days_2 import BASE, PLAIN, SHOWN, WORK, Day
@@ -115,9 +120,46 @@ class Kinds(Day):
         self.assertEqual(self.record()["tries"], 0)
 
 
+class Large(unittest.TestCase):
+    """A source file of 20,000 lines is judged in one pass, or less is said of it."""
+
+    def setUp(self):
+        lines = ["}" if at % 3 else "    x += 1;" for at in range(20_000)]
+        lines[::500] = [f"pub fn f{at}() {{" for at in range(40)]
+        self.lines, self.test = lines, "fn t() {\n    let got = f39();\n}"
+
+    def source(self, lines):
+        """Return the lines with one test after them."""
+        return "\n".join(lines) + "\n" + self.test + "\n"
+
+    def test_a_new_file_is_read_in_one_pass(self):
+        found = lean_kinds.changed_definitions(self.source(self.lines), "", self.test)
+        self.assertEqual(found, {f"f{at}" for at in range(40)})
+
+    def test_one_change_in_a_large_file_is_found(self):
+        changed = list(self.lines)
+        changed[10_001] = "    y += 1;"
+        found = lean_kinds.changed_definitions(self.source(changed), self.source(self.lines), self.test)
+        self.assertEqual(found, {"f20"})
+
+    def test_a_long_stretch_of_one_repeated_line_is_not_compared(self):
+        was = ["}"] * 4_000
+        new = ["x", *was[1:-1], "y"]
+        self.assertIsNone(lean_kinds.changed_definitions("\n".join(new), "\n".join(was), ""))
+
+    def test_changes_all_over_a_large_file_are_not_guessed(self):
+        changed = list(self.lines)
+        changed[50::100] = ["    y += 1;"] * 200
+        files = [(self.source(changed), self.source(self.lines))]
+        self.assertIsNone(lean_kinds.changed_definitions(*files[0], self.test))
+        why, note = lean_kinds.in_file("src/lib.rs::t", files, files[0][1], self.test, ["t"])
+        self.assertEqual(note, "")
+        self.assertIn("too large to tell", why)
+
+
 def load_tests(loader, tests, pattern):
     """Run this module's days, not the ones it imports."""
-    return loader.loadTestsFromTestCase(Kinds)
+    return unittest.TestSuite(map(loader.loadTestsFromTestCase, (Kinds, Large)))
 
 
 if __name__ == "__main__":
