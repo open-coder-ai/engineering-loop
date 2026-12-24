@@ -41,6 +41,15 @@ class Close(Walk):
         self.assertIn("Fix each blocking row", out)
         self.assertNotIn("gh pr create", out)
 
+    def test_a_rewritten_close_findings_file_does_not_open_the_pull_request(self):
+        spec, out = self.to_close_review()
+        self.agent(out, "close-security-reviewer-agent", BLOCKING)
+        self.q("ship", code=1)
+        write(spec, ".run/handoff/close/findings-close-security.md", CLEAN)
+        out = self.q("ship", code=1)
+        self.assertNotIn("gh pr create", out)
+        self.assertIn("Start engineering-loop:close-security-reviewer-agent", out)
+
     def test_a_clean_close_review_reaches_the_pull_request_and_is_listed_in_it(self):
         spec, out = self.to_close_review()
         self.agent(out, "close-security-reviewer-agent", CLEAN)

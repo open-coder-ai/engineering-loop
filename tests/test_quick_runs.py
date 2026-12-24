@@ -113,10 +113,12 @@ class Runs(Walk):
         return spec
 
     def settings(self, label, value):
-        """Change one line of the settings file, as the person does."""
+        """Change one line of the settings file, as the person does, and approve it at the next stage's refusal."""
         path = os.path.join(self.project, "engineering-loop.md")
         lines = [line for line in read(path).splitlines() if not line.startswith(f"- {label}:")]
         write(self.project, "engineering-loop.md", "\n".join([*lines, f"- {label}: {value}"]) + "\n")
+        out = self.q("build", code=2)
+        self.allow(next(line.strip() for line in out.splitlines() if "check_backlog.py" in line))
 
     def test_a_test_that_does_not_fail_is_never_recorded(self):
         self.built()

@@ -49,3 +49,11 @@ class Sealing(Walk):
         """Assert `sealed` and the gate's pull request check refuse the table."""
         self.assertIn(says, self.q("sealed", code=2))
         self.assertIn(says, self.shell(f"{self.gate_script()} check pr")[1])
+
+
+def forget_seals(home):
+    """Remove the seals of the agents' returns from the loop's home: a run of the version before has none."""
+    name = "close-review-accepted.json"
+    record = json.loads(read(home, name))
+    record.pop("agent_seals", None)
+    write(home, name, json.dumps(record))

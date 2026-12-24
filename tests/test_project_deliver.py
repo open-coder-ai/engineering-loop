@@ -12,6 +12,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
 from helpers import person_only  # noqa: E402
+from seal_helpers import approve_for  # noqa: E402
 
 
 def shell_of(approver):
@@ -192,6 +193,7 @@ class ProjectLock(DeliverCase):
         """Edit the earlier locked test and record a correction approved by the given name."""
         write(self.repo, "tests/test_export.py", "assert True  # corrected\n")
         self.commit(f"[{self.number}] T01 tests: corrected")
+        approve_for(self, self.second_spec, self.repo, ["--approved-by", approver], env=self.env)
         code, out, err = run_script("check_tests_locked.py", "lock", self.second_spec, "--task", "T01", "--also",
                                     "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
                                     "--approved-by", approver, env={**self.env, **shell_of(approver)})

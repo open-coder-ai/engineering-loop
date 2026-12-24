@@ -9,6 +9,8 @@ import os
 import shlex
 import re
 
+import agent_seal_review
+import approved_commands
 import check_coverage_quick as critic
 import quick_build
 import quick_correct
@@ -22,20 +24,20 @@ from gate_base import git
 from loop_md import read_text, section, stop, write_atomic
 
 
-def critic_reply(ctx):
-    """Save the critic's reply as critic-review.json and seal it; a reply that is not its JSON is never saved."""
+def critic_reply(ctx, sealed=None):
+    """Save the critic's sealed report (in a run with no seals, the reply file) as critic-review.json and bind it to
+    spec.md and plan.md; a report that is not its JSON is never saved."""
     path = quick_prompt.reply_path(ctx, "critic")
-    text = read_text(path).strip()
+    text = sealed or read_text(path).strip()
     found = re.search(r"\{.*\}", text, re.DOTALL)
     try:
         review = json.loads(found.group(0) if found else "")
         critic.parse(review)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        stop(f"REFUSED: the critic's reply ({context.shown_path(path)}) is not its JSON review; nothing was saved. "
-             "Send the same critic agent this line (SendMessage) and run brief again; only if it is refused "
-             "unchanged, write its new reply to that file first")
+        agent_seal_review.refuse_critic(ctx, sealed, path)
     write_atomic(critic.review_path(ctx.spec), json.dumps(review) + "\n")
-    os.remove(path)
+    if os.path.exists(path):
+        os.remove(path)
     code, out = context.run("check_coverage.py", ctx.spec, "--seal-critic", repo=ctx.repo)
     if code:
         stop(out.strip())
@@ -72,15 +74,19 @@ def brief(args):
               "Allow): " + full
               + "\nthen load the engineering-loop:run skill and take its steps 2 to 6. Otherwise stop.")
         return 1
-    if not current_review(ctx):
-        if os.path.exists(quick_prompt.reply_path(ctx, "critic")):
-            run_log_reply.refresh(ctx.spec, quick_prompt.reply_path(ctx, "critic"))
-        if not os.path.exists(quick_prompt.reply_path(ctx, "critic")):
-            if quick_late.running(ctx.spec, os.path.basename(quick_prompt.reply_path(ctx, "critic"))):
+    sealed = agent_seal_review.critic(ctx)
+    if sealed:
+        critic_reply(ctx, sealed)
+    elif sealed == "" or not current_review(ctx):
+        reply = quick_prompt.reply_path(ctx, "critic")
+        if sealed is None and os.path.exists(reply):
+            run_log_reply.refresh(ctx.spec, reply)
+        if sealed == "" or not os.path.exists(reply):
+            if quick_late.running(ctx.spec, os.path.basename(reply)):
                 print("The critic is still in the background: wait for its completion notice, then: "
                       + context.stage_command("brief"))
                 return 0
-            quick_prompt.agent(ctx, "critic")
+            agent_seal_review.agent(ctx, "critic")
             print(f"then: {context.stage_command('brief')}")
             return 0
         critic_reply(ctx)
@@ -127,6 +133,7 @@ def show(ctx):
         if held:
             print(f"## {title}", *held, sep="\n")
     print("## Files declared", *sorted(quick_build.declared_files(plan_text)), sep="\n")
+    approved_commands.show(ctx)
     said = critic.critic_said(ctx.spec)
     if said:
         print("## The critic's findings (show every one; they do not stop an approval)", *(f"- {x}" for x in said),
@@ -147,6 +154,7 @@ def build(args):
     refused = quick_record.approval_findings(ctx.spec)
     if refused:
         stop("REFUSED: " + "; ".join(refused))
+    approved_commands.require(ctx)
     write_atomic(os.path.join(ctx.spec, ".run", "task-T01.md"),
                  f"T01 is the only task: its entry, approach and coverage are in {context.shown_path(ctx.plan)}\n")
     context.progress(ctx, "build")
@@ -172,6 +180,7 @@ def build(args):
 def red(args):
     """Run the tests and record a red run for each named test; with --output, record that one line as given."""
     ctx = context.load(args.repo)
+    approved_commands.require(ctx)
     stubs = [word for stub in args.stub or () for word in ("--stub", stub)]
     tests = args.test or quick_runs.new_tests(ctx)
     if not args.test:

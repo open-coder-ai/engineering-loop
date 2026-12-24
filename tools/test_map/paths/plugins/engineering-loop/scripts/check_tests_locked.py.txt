@@ -48,6 +48,7 @@ test_quick_correct
 test_quick_run
 test_record_placeholders
 test_repin_gate_layout2
+test_seal_correction
 test_skill_commands
 test_skill_eval_commands
 test_specs_hooks

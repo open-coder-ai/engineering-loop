@@ -8,11 +8,12 @@ import json
 import os
 import tempfile
 
+import agent_seal_review
+import approved_commands
 import quick_context as context
 import quick_correct
 import quick_prompt
 import quick_runs
-import run_log_reply
 import quick_record
 from check_sizing import changed_files, is_test
 from collect_run_summary_findings import blocking_lines
@@ -141,6 +142,7 @@ def fix_message(ctx, name, text):
 def check(args):
     """Run the tests, lint and every check of the task's diff; on a pass, ask for the reviewers."""
     ctx = context.load(args.repo)
+    approved_commands.require(ctx)
     results = quick_runs.run(ctx, ctx.repo, quick_runs.TESTS + quick_runs.LINT)
     ran, red = quick_runs.judge_runs(results, os.path.join(ctx.spec, ".run", "handoff", "baseline.md"))
     if not ran and not args.tests:
@@ -168,40 +170,17 @@ def check(args):
             return 1
         return fix_message(ctx, "fix-checks", said) if asked is None else quick_correct.spend(ctx, ROUNDS)
     unread = [line for line in said.splitlines() if line.startswith("new dependencies: NOT CHECKED")]
-    quick_prompt.agent(ctx, "review", "\n".join([note, *unread]))
+    agent_seal_review.agent(ctx, "review", "\n".join([note, *unread]))
     expected = ["review"]
     if "security reviewer agent: yes" in said:
-        quick_prompt.agent(ctx, "security")
+        agent_seal_review.agent(ctx, "security")
         print("Start both in one message; give neither the other's findings.")
         expected.append("security")
     write_atomic(os.path.join(ctx.spec, ".run", "prompts", "expected"), " ".join(expected) + "\n")
+    agent_seal_review.expect(ctx.spec, expected)
     take_snapshot(ctx)
     print(f"then: {context.stage_command('review')}")
     return 0
-
-
-def save_reply(ctx, role):
-    """Save a reviewer's reply as its findings file; return the file. A refused or missing reply stops here, and
-    nothing is saved: the reply file stays to be read and the same agent answers again."""
-    path = quick_prompt.target_path(ctx, role)
-    reply = quick_prompt.reply_path(ctx, role)
-    if os.path.exists(reply) or not os.path.exists(path):
-        run_log_reply.refresh(ctx.spec, reply)
-    if os.path.exists(path) and not os.path.exists(reply):
-        return path
-    if not os.path.exists(reply):
-        stop(f"no reply of the {role} agent is saved ({context.shown_path(reply)}). Still running: wait for its "
-             "notice and run this again. Ended: ask the same agent for its whole reply again (SendMessage), write it "
-             "there unchanged, and run this command again")
-    code, out = context.run("collect_run_summary.py", "save-findings", ctx.spec, path, "--file", reply,
-                            repo=ctx.repo)
-    print(out.strip())
-    if code:
-        stop(f"REFUSED: nothing saved. The reply is {context.shown_path(reply)}; send the same {role} agent the "
-             "refusal above (SendMessage) and run this command again; only if it is refused unchanged, write "
-             "the corrected reply to that file first")
-    os.remove(reply)
-    return path
 
 
 def commit_commands(ctx):
@@ -221,7 +200,9 @@ def review(args):
         context.record(ctx, "finding-check", "--task", "T01", "--reproduced", str(args.reproduced), *counts)
         return 0
     roles = read_text(os.path.join(ctx.spec, ".run", "prompts", "expected")).split()
-    files = [save_reply(ctx, role) for role in roles]
+    if agent_seal_review.hooked(ctx.spec):  # the file above is one an agent can write
+        roles = agent_seal_review.expected(ctx.spec) or ["review"]
+    files = [agent_seal_review.save_reply(ctx, role) for role in roles]
     blocking = [(path, row) for path in files for row in blocking_lines(read_text(path))]
     if args.fix:
         if not blocking:

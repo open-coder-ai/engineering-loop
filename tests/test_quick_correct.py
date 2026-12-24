@@ -32,6 +32,7 @@ class ChangedLockedTest(Walk):
         self.assertNotIn("Send the same builder agent (SendMessage): Read", out)
         lock, specs, commit = self.lines(out)
         self.assertIn("--approved-by reviewer-agent", lock)
+        self.agent(out, "reviewer-agent", "APPROVE\nThe new case is the same requirement.\n")
         for line in (lock.replace("[why]", "a second case of the same requirement"), specs, commit):
             self.run_line(line, line.split()[0])
         changes = json.loads(read(spec, "tests-lock.json"))["changes"]

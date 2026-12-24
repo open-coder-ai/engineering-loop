@@ -5,6 +5,7 @@ import os
 import tempfile
 
 from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
+from seal_helpers import approve_for
 
 TEST = "tests/test_export.py"
 BODY = "assert export() == 1\n"
@@ -48,6 +49,7 @@ class ChainedChanges(LockCase):
         """Rewrite the test and lock it again with an approved change; return the exit code and output."""
         write(self.repo, TEST, body)
         self.commit("edit the test")
+        approve_for(self, self.spec, self.repo, ["--approved-by", approver])
         return run_script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--also", TEST, "--repo",
                           self.repo, "--reason", reason, "--approved-by", approver)
 

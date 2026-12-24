@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from helpers import SCRIPTS, RepoCase, fake_gh, review_plan, run_script, seal, write, allow_remote
+from seal_helpers import approve_for
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -549,6 +550,7 @@ class WrongMoves(RepoCase):
         head = self.commit("[001] T04 tests: sign-in accepts the right token")
         self.refused(run, "check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head,
                      says="already locked with other content")
+        approve_for(self, run.folder, self.repo, ["--approved-by", "reviewer-agent"], env=run.env)
         run.ok("check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head, "--reason",
                "R3 had no accepting case", "--approved-by", "reviewer-agent")
         self.git("push", "-q", "origin", "HEAD")

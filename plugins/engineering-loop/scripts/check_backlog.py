@@ -11,7 +11,7 @@ import stat
 import sys
 
 import loop_paths
-import person_step, quick_record  # noqa: E401
+import approved_commands, person_step, quick_record  # noqa: E401
 from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
 from check_backlog_scope import (
     Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature,
@@ -715,7 +715,7 @@ def main(argv=None):
         if names is not None and not all(names):
             print("REFUSED: --features names a feature as a,b,c; an empty name is not one")
             return 1
-        return (quick_record.approve if quick_record.is_brief(args.project) else approve)(
+        return (approved_commands.approve_brief if quick_record.is_brief(args.project) else approve)(
             args.project, args.by, list(sys.argv[1:] if argv is None else argv), names)
     return verify(args.project)
 
