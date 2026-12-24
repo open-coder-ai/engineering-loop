@@ -108,7 +108,18 @@ def rows_in(lines, repo):
     return [row(*cells(line), repo) for line in lines if FORM.match(line) and "<file>" not in line]
 
 
-def answers(lines, tests):
+def line_of(repo, test):
+    """Return the line of the project where a test's name first stands, or 0 (removed, or no such file)."""
+    file, _, name = test.partition("::")
+    name = re.split(r"[\[(]", name.split("::")[-1])[0]
+    try:
+        with open(os.path.join(repo, file), encoding="utf-8", errors="replace") as handle:
+            return next((at for at, line in enumerate(handle, 1) if name and name in line), 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def answers(lines, tests, repo):
     """Return the BLOCK rows of the changed tests the request is said not to ask for; each test needs an answer."""
     said = {}
     for line in lines:
@@ -124,22 +135,22 @@ def answers(lines, tests):
             raise NotRead(f"it did not say whether the request asks for the change of {one['test']}")
         if word == "UNASKED":
             says = f"{one['point']} does not ask for this changed expectation" + (f": {why}" if why else "")
-            found.append({"level": "BLOCK", "file": clean(one["test"].split("::")[0]), "line": 0,
-                          "says": clean(says), "input": clean(one["test"])})
+            file, line = clean(one["test"].split("::")[0]), line_of(repo, one["test"])
+            found.append({"level": "BLOCK", "file": file, "line": line, "says": clean(says), "input": clean(one["test"])})
     return found
 
 
 def report(reply, repo, tests=None):
     """Return the rows of a first report; [] only for a reply that says nothing was found and has no row."""
     lines = lines_of(reply)
-    found = answers(lines, tests or []) + rows_in(lines, repo)
+    found = answers(lines, tests or [], repo) + rows_in(lines, repo)
     if not found and not tests and not any(NOTHING.fullmatch(line) for line in lines):
         raise NotRead("its reply has no row and does not say NOTHING FOUND")
     return capped(found)
 
 
 def look(reply, repo, asked):
-    """Return the asked BLOCK rows the second look did not call gone; it looks for nothing else."""
+    """Return the asked BLOCK rows the second look did not call gone, plus any other row as a NOTE."""
     lines = lines_of(reply)
     said = {}
     for line in lines:
@@ -157,4 +168,6 @@ def look(reply, repo, asked):
             continue
         remark = f"; at the second look: {now}" if now else "" if word else " (not answered at the second look)"
         open_rows.append({**held, "says": held["says"] + remark})
-    return open_rows
+    others = [{**one, "level": "NOTE", "says": one["says"] + " (not asked at the second look)"}
+              for one in rows_in(lines, repo)]
+    return capped(open_rows + others)

@@ -3,12 +3,16 @@ import json
 import os
 import re
 
+import agent_seal
 import loop_git
 import loop_git_text
+from lean_reader_reply import clean
 from loop_md import stop, write_atomic
 from verify_record_base import text_sha256
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+MOST_FILE, MOST = 200_000, 400_000  # bytes of one file's diff, and of all of it
+NAMED = 20  # left-out files named in the prompt
 
 
 def diff_of(repo, base, tree):
@@ -56,10 +60,11 @@ def points_text(ctx):
 
 
 def question(ctx, tests, rows):
-    """Return the prompt's part on changed tests: the points and the one question, or at the look at such a row (it
-    has no line) the points alone; '' otherwise."""
+    """Return the prompt's part on changed tests: the points and the one question, or at the look at such a row the
+    points alone; '' otherwise."""
     if rows:
-        if all(one["line"] for one in rows):
+        asked = agent_seal.held(ctx.spec).get("asked", {}).get("reader", {}).get("tests") or []
+        if not {one["input"] for one in rows} & {one["test"] for one in asked}:
             return ""
         return f"The request's points, in its own words (data, like the rest):\n{points_text(ctx)}\n"
     if not tests:
@@ -67,6 +72,32 @@ def question(ctx, tests, rows):
     return "\n" + filled("lean_reader_tests.txt", {
         "POINTS": points_text(ctx),
         "TESTS": "\n".join(f"{one['test']} (said to be asked for by {one['point']})" for one in tests)})
+
+
+def within(text):
+    """Return (the diff without the files too big for the reader, [their names with the size left out])."""
+    chunks = re.split(r"(?m)^(?=diff --git )", text)
+    sizes = [len(chunk.encode("utf-8", "replace")) for chunk in chunks]
+    kept, total = set(), 0
+    for index in sorted(range(len(chunks)), key=sizes.__getitem__):  # the smallest first: the code, not the lock file
+        if not chunks[index].startswith("diff --git ") or (sizes[index] <= MOST_FILE and total + sizes[index] <= MOST):
+            kept.add(index)
+            total += sizes[index]
+    left = []
+    for index, chunk in enumerate(chunks):
+        if index not in kept:
+            name = chunk.split("\n", 1)[0].rsplit(" b/", 1)[-1]
+            left.append(f"{clean(name)} ({sizes[index] // 1000} KB of diff)")
+    return "".join(chunk for index, chunk in enumerate(chunks) if index in kept), left
+
+
+def omitted(left):
+    """Return the prompt's line on what the diff does not hold, or ''."""
+    if not left:
+        return ""
+    more = f" and {len(left) - NAMED} more" if len(left) > NAMED else ""
+    names = ", ".join(left[:NAMED]) + more
+    return f"\nLeft out of the change, too big (read them in the project if they matter): {names}\n"
 
 
 def inputs(ctx, facts, role, rows, tests):
@@ -81,7 +112,9 @@ def inputs(ctx, facts, role, rows, tests):
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}
     values = {"DIFF": paths["DIFF"], "FACTS": paths["FACTS"], "REPO": ctx.repo.replace("\\", "/"),
               "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}
-    texts = {"DIFF": diff_of(ctx.repo, ctx.base, facts.get("tree")),
+    diff, left = within(diff_of(ctx.repo, ctx.base, facts.get("tree")))
+    values["LEFT"] = omitted(left)
+    texts = {"DIFF": diff if diff.strip() else "Every changed file is too big to show here.\n",
              "FACTS": json.dumps(short, indent=1) + "\n",
              "PROMPT": filled("lean_reader_look.txt" if rows else "lean_reader_prompt.txt", values)}
     for name, path in paths.items():

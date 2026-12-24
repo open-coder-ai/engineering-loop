@@ -1,10 +1,9 @@
 """The lean run's one reader: when it is wanted, the one Agent call that starts it, and what its reply says.
 
 `order` writes the diff, the facts and the prompt into the run folder and notes the call in the loop's home. The Agent
-hook keeps what the agent of exactly that call returns (agent_seal) and writes it to reader-reply.md; `take` trusts
-only what is sealed.
+hook keeps what the agent of exactly that call returns in the loop's home (agent_seal); `take` reads only that, never
+a file.
 """
-import json
 import os
 import re
 
@@ -18,23 +17,11 @@ from loop_md import read_text, stop
 from run_log_notice import blocks
 
 FIRST, LOOK, AGENT = "reader", "reader-look", "reader-agent"
-LIMITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean.json")
 SIGNALS = ("public", "data", "security")
 OLD_TEST = "old-test"  # FACTS: an existing test was altered or removed, and a point is said to ask for it
-MAX_FILES = 5  # when lean.json says no other: the small path's size
 DOCS = re.compile(r"(?i)(^|/)(readme|changelog|contributing|license|notice)(\.[a-z]+)?$"
                   r"|^docs/.*\.(md|rst|txt|png|svg)$")
 TESTS = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+$|(_test|\.test|\.spec)\.[A-Za-z0-9]+$")
-
-
-def limits():
-    """Return lean.json, or {} when it cannot be read."""
-    try:
-        with open(LIMITS, encoding="utf-8") as handle:
-            found = json.load(handle)
-    except (OSError, ValueError):
-        return {}
-    return found if isinstance(found, dict) else {}
 
 
 def listed(points, name):
@@ -79,24 +66,33 @@ def wanted(points, facts, settings, flags):
     signals = [name for name in SIGNALS if name in declared or name in (facts.get("signals") or [])]
     if signals:
         return f"the change touches {', '.join(signals)}"
-    most = limits().get("max_files", MAX_FILES)
-    if not declared and len(listed(points, "files")) <= most < len(changed):
+    if not declared and called_small(points) and len(changed) > small()["files"]:
         return f"taken for a small task, but {len(changed)} files changed"
     return ""
 
 
+def small():
+    """Return the builder's size of a small task: {"points", "files"}."""
+    import lean_builder  # here: the size and the models' names are its own
+    return lean_builder.table()["small"]
+
+
+def called_small(points):
+    """Say whether the points as recorded, with no Touches, were of a small task."""
+    asked = points.get("points") if isinstance(points, dict) else None
+    return len(listed(points, "files")) <= small()["files"] and len(asked or []) <= small()["points"]
+
+
 def model(ctx):
-    """Return the reader's model: the person's flag, the settings file's review group, then the middle one."""
+    """Return the reader's model: the person's flag, the settings file's review group, then the middle one; "" for a
+    client whose sessions keep their own."""
     found = re.search(r"\breview\b\s*[:=]?\s*\[?([^\]\s·,]+)", setting(ctx.settings, "Models"))
     for name in ((ctx.flags or {}).get("model_review"), found and found.group(1)):
         chosen = model_choice.clean({"review": name or ""}).get("review")
         if chosen and model_choice.VALUE.fullmatch(chosen):
             return chosen
-    import lean_builder  # here: the names of the models are its own (lean.json)
-    middle = lean_builder.default_model("middle")
-    if not middle:
-        stop("could not check: no middle model is named and none is set for the review group")
-    return middle
+    import lean_builder
+    return lean_builder.default_model("middle")
 
 
 def open_blocks(rows):
@@ -105,13 +101,13 @@ def open_blocks(rows):
 
 
 def order(ctx, why, rows=None):
-    """Return the DO text that starts the reader. With its own BLOCK rows, given or in the record, it is the one look
-    at the repair; `why` is for the caller's own line."""
+    """Return the DO text that starts the reader. With its own open BLOCK rows it is the one look at the repair;
+    `why` is for the caller's own line."""
     import lean_record  # here: the record is only needed to order, never to judge or read
     facts = lean_record.get(ctx.spec, "facts")
     if not facts:
         stop("could not check: no facts are recorded for the reader")
-    rows = open_blocks(rows if rows is not None else (lean_record.get(ctx.spec, "reader") or {}).get("rows"))
+    rows = open_blocks(rows)
     role = LOOK if rows else FIRST
     tests = written.changed_tests(facts) if OLD_TEST in (facts.get("signals") or []) else []
     path, files = written.inputs(ctx, facts, role, rows, tests)
@@ -121,12 +117,10 @@ def order(ctx, why, rows=None):
     if role == FIRST:  # a new first reading: an earlier look is no longer the one to take
         agent_seal.update(ctx.spec, lambda record: [record.get(key, {}).pop(LOOK, None)
                                                     for key in ("asked", "returned")])
-    kept = os.path.join(ctx.spec, ".run", agent_seal.REPLY)
-    if os.path.lexists(kept):
-        os.remove(kept)  # an earlier reading's: the hook writes this one's
     agent_seal.ask(ctx.spec, role, AGENT, prompt, path, files=files, rows=rows, tests=tests)
-    return (f"DO: start engineering-loop:{AGENT}, model {model(ctx)}, in the foreground, with exactly this prompt:\n"
-            f"{prompt}")
+    named = model(ctx)
+    named = f", model {named}" if named else ""
+    return f"DO: start engineering-loop:{AGENT}{named}, in the foreground, with exactly this prompt:\n{prompt}"
 
 
 def reports(transcript):
@@ -140,7 +134,7 @@ def reports(transcript):
                 yield str(block.get("text") or "")
 
 
-def received(ctx, role):
+def returned(ctx, role):
     """Return what the hook kept of the reader's return, or None when it has kept nothing. Of a background reader,
     whose end no hook sees, the first whole report in its transcript: a later one could have been asked for."""
     entry = agent_seal.held(ctx.spec).get("returned", {}).get(role)
@@ -157,47 +151,49 @@ def received(ctx, role):
     return None
 
 
-def strays(ctx, kept, reply):
-    """Return words when a reply is offered or lies there that is not the reader's own: the hook writes one file."""
-    plain = " ".join((kept or "").split())
-    offered = [reply] if reply and reply.strip() else []
+def current(ctx):
+    """Return (the role last ordered, what was asked of it or None)."""
+    asked = agent_seal.held(ctx.spec).get("asked", {})
+    role = LOOK if LOOK in asked else FIRST
+    return role, asked.get(role)
+
+
+def received(ctx):
+    """Say whether the hook has kept a return of the reader last ordered; a background one only once it is whole."""
+    role, one = current(ctx)
+    return bool(one) and returned(ctx, role) is not None
+
+
+def strays(ctx):
+    """Return words when a reply file for the reader lies in the run folder: nothing of the program writes one."""
     try:
         names = os.listdir(ctx.run)
     except OSError:
-        names = []
-    foreign = any(name.startswith("reply-") and "reader" in name for name in names)
-    path = os.path.join(ctx.run, agent_seal.REPLY)
-    if os.path.lexists(path):
-        try:
-            offered.append(read_text(path))
-        except (OSError, UnicodeError, SystemExit):
-            foreign = True
-    if foreign or any(" ".join(one.split()) != plain for one in offered):
-        return "a reply the hook did not get from the reader was offered or written, and was not used"
+        return ""
+    if any(name.startswith(("reply-", "reader-reply")) and "reader" in name for name in names):
+        return "a reply file lies in the run folder; the hook writes none, and it was not read"
     return ""
 
 
-def take(ctx, reply=None):
-    """Return {"read", "why", "rows"} from the sealed return of the reader, never from `reply` alone. A look's rows
-    are the asked BLOCK rows still open; one that cannot be read leaves them all open."""
-    asked = agent_seal.held(ctx.spec).get("asked", {})
-    role = LOOK if LOOK in asked else FIRST
-    one = asked.get(role)
-    kept = received(ctx, role) if one else None
-    stray = strays(ctx, kept, reply)
+def take(ctx):
+    """Return {"read", "why", "rows"} from the sealed return of the reader. A look's rows are the asked BLOCK rows
+    still open, anything else it says a NOTE; one that cannot be read leaves them all open."""
+    role, one = current(ctx)
+    kept = returned(ctx, role) if one else None
+    stray = strays(ctx)
     before = one["rows"] if one and role == LOOK else []
     try:
         if not one:
             raise NotRead("no reader was asked for")
         if kept is None:
-            raise NotRead("the hook has seen no whole reply from it")
+            raise NotRead("no reply of the reader was seen")
         if role == LOOK:
             rows = replies.look(kept, ctx.repo, before)
         else:
             rows = replies.report(kept, ctx.repo, one.get("tests"))
     except NotRead as why:
         return {"read": False, "why": "; ".join(filter(None, [str(why), stray])), "rows": before}
-    if stray and role == FIRST:
+    if stray:
         rows.append(replies.note(stray))
     return {"read": True, "why": stray, "rows": rows}
 

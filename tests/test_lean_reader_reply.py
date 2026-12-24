@@ -91,6 +91,11 @@ class ChangedTests(Case):
                          [("BLOCK", "tests/test_pager.py", "tests/test_pager.py::test_zero")])
         self.assertIn("P2 does not ask", rows[0]["says"])
 
+    def test_the_row_names_the_tests_line_when_it_still_stands(self):
+        write(self.repo, "tests/test_pager.py", "import pager\n\n\ndef test_zero():\n    pass\n")
+        rows = replies.report("UNASKED | tests/test_pager.py::test_zero | no\nEND", self.repo, self.TESTS)
+        self.assertEqual(rows[0]["line"], 4)
+
     def test_a_yes_is_no_row(self):
         for text in ("ASKED | tests/test_pager.py::test_zero\nNOTHING FOUND\nEND",
                      "| ASKED | `tests/test_pager.py::test_zero` |\nEND"):
@@ -117,9 +122,10 @@ class Look(Case):
         rows = replies.look("GONE | 1\nEND", self.repo, self.asked())
         self.assertIn("not answered", rows[0]["says"])
 
-    def test_a_new_row_at_the_look_is_not_taken(self):
-        self.assertEqual(replies.look("GONE | 1\nGONE | 2\nROW | BLOCK | src/pager.py | 2 | total='x' | ValueError\nEND",
-                                      self.repo, self.asked()), [])
+    def test_a_new_row_at_the_look_is_a_note_and_does_not_block(self):
+        rows = replies.look("GONE | 1\nGONE | 2\nROW | BLOCK | src/pager.py | 2 | total='x' | ValueError\nEND",
+                            self.repo, self.asked())
+        self.assertEqual([one["level"] for one in rows], ["NOTE"])
 
     def test_a_look_that_answers_nothing_is_not_read(self):
         for text in ("All good now.\nEND", "GONE | 1\nGONE | 2", ""):

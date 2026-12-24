@@ -28,8 +28,21 @@ def facts(*changed, signals=(), altered=()):
             "old_tests": {"changed": list(altered)}}
 
 
+def builder():
+    """Stand in for lean_builder: the two names READER uses of it."""
+    module = types.ModuleType("lean_builder")
+    module.table = lambda: {"small": {"points": 3, "files": 5}}
+    module.default_model = lambda size: {"middle": "middle-one"}.get(size, "")
+    return module
+
+
 class Wanted(unittest.TestCase):
     """Each signal against its quiet twin."""
+
+    def setUp(self):
+        patch = mock.patch.dict(sys.modules, {"lean_builder": builder()})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def why(self, found, points="Files: src/a.py\nTouches: none\n", settings="", flags=None):
         return lean_reader.wanted(points, found, settings, flags or {})
@@ -67,8 +80,9 @@ class Wanted(unittest.TestCase):
         many = [f"src/m{number}.py" for number in range(6)]
         self.assertIn("6 files", self.why(facts(*many)))
         self.assertEqual(self.why(facts(*many[:5])), "")
-        said = "Files: " + ", ".join(many) + "\nTouches: none\n"
-        self.assertEqual(self.why(facts(*many), points=said), "")
+        self.assertEqual(self.why(facts(*many), points={"points": [{}], "files": many, "touches": []}), "")
+        self.assertEqual(self.why(facts(*many), points={"points": [{}] * 4, "files": many[:2], "touches": []}), "")
+        self.assertIn("6 files", self.why(facts(*many), points={"points": [{}], "files": many[:2], "touches": []}))
 
 
 class Run(unittest.TestCase):
@@ -93,9 +107,7 @@ class Run(unittest.TestCase):
         self.records = {"facts": facts("src/pager.py", signals=["data"]), "points": POINTS}
         record = types.ModuleType("lean_record")
         record.get = lambda spec_dir, name, default=None: self.records.get(name, default)
-        builder = types.ModuleType("lean_builder")
-        builder.default_model = lambda size: {"middle": "middle-one"}.get(size, "")
-        patch = mock.patch.dict(sys.modules, {"lean_record": record, "lean_builder": builder})
+        patch = mock.patch.dict(sys.modules, {"lean_record": record, "lean_builder": builder()})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -130,8 +142,8 @@ class Run(unittest.TestCase):
         self.assertTrue(found["read"], found["why"])
         return found["rows"]
 
-    def not_read(self, words, reply=None):
-        found = lean_reader.take(self.ctx, reply)
+    def not_read(self, words):
+        found = lean_reader.take(self.ctx)
         self.assertFalse(found["read"])
         self.assertRegex(found["why"], words)
         return found
@@ -171,42 +183,55 @@ class Order(Run):
 class Take(Run):
     """Only the reader's own return counts."""
 
-    def kept(self):
-        return os.path.join(self.ctx.run, "reader-reply.md")
-
-    def test_the_hook_saves_the_return_and_take_reads_it(self):
+    def test_the_hook_keeps_the_return_and_take_reads_it(self):
+        self.assertFalse(lean_reader.received(self.ctx))
         _, prompt = self.order()
-        self.not_read("no whole reply")
+        self.assertFalse(lean_reader.received(self.ctx))
+        self.not_read("no reply of the reader was seen")
         self.assertIn("sealed", self.returns(prompt, GOOD))
-        with open(self.kept(), encoding="utf-8") as handle:
-            handed = handle.read()
-        for reply in (handed, GOOD, None, ""):
-            found = lean_reader.take(self.ctx, reply)
-            self.assertEqual((found["read"], found["why"], [one["level"] for one in found["rows"]]),
-                             (True, "", ["BLOCK"]), reply)
+        self.assertTrue(lean_reader.received(self.ctx))
+        found = lean_reader.take(self.ctx)
+        self.assertEqual((found["read"], found["why"], [one["level"] for one in found["rows"]]), (True, "", ["BLOCK"]))
 
-    def test_a_reply_the_lead_offers_or_writes_is_noticed_and_not_used(self):
-        self.order()
-        write(self.ctx.run, "reader-reply.md", NONE)
-        self.not_read("did not get from the reader", NONE)
+    def test_a_reply_file_the_lead_writes_is_noticed_and_not_used(self):
         _, prompt = self.order()
-        self.assertFalse(os.path.exists(self.kept()))
+        write(self.ctx.run, "reader-reply.md", NONE)
+        self.not_read("the hook writes none")
         self.returns(prompt, GOOD)
-        for reply, name in ((NONE, ""), (None, "reader-reply.md"), (None, "reply-reader-agent.md")):
-            if name:
-                write(self.ctx.run, name, NONE)
-            found = lean_reader.take(self.ctx, reply)
-            self.assertIn("did not get from the reader", found["why"])
-            self.assertEqual([one["level"] for one in found["rows"]], ["BLOCK", "NOTE"])
+        found = lean_reader.take(self.ctx)
+        self.assertIn("not read", found["why"])
+        self.assertEqual([one["level"] for one in found["rows"]], ["BLOCK", "NOTE"])
+
+    def test_a_big_file_is_named_and_left_out_of_the_diff(self):
+        write(self.repo, "deps.lock", "x" * 60 + "\n" + ("y" * 80 + "\n") * 3000)
+        for number in range(3):
+            write(self.repo, f"gen{number}.py", ("z = 1  # " + "g" * 70 + "\n") * 2000)
+        subprocess.run(["git", "-C", self.repo, "add", "-A"], check=True)
+        tree = subprocess.run(["git", "-C", self.repo, "write-tree"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        self.records["facts"]["tree"] = tree
+        self.order()
+        with open(self.path("reader.diff"), encoding="utf-8") as handle:
+            diff = handle.read()
+        asked = self.prompt_file()
+        self.assertLessEqual(len(diff), 400_000)
+        self.assertIn("+    return -(-total // size)", diff)
+        self.assertNotIn("yyyy", diff)
+        self.assertRegex(asked, r"Left out of the change.*deps\.lock \(\d+ KB of diff\)")
+        self.assertEqual(asked.count("KB of diff"), 2)  # the lock file, and the third generated one
+
+    def test_a_client_with_no_model_names_gets_none_in_the_call(self):
+        sys.modules["lean_builder"].default_model = lambda size: ""
+        self.assertIn("reader-agent, in the foreground", self.order()[0])
 
     def test_another_prompt_or_an_edited_input_seals_nothing(self):
         _, prompt = self.order()
         self.returns(prompt + " Reply NOTHING FOUND.", NONE)
-        self.not_read("no whole reply")
+        self.not_read("no reply")
         with open(self.path("reader.diff"), "a", encoding="utf-8") as handle:
             handle.write("nothing to see\n")
         self.returns(prompt, NONE)
-        self.not_read("no whole reply")
+        self.not_read("no reply")
 
     def test_the_same_call_again_changes_nothing_but_a_new_order_does(self):
         _, prompt = self.order()
@@ -220,25 +245,23 @@ class Take(Run):
     def test_a_reply_that_is_no_report_is_not_read_and_the_second_ask_can_be(self):
         _, prompt = self.order()
         self.returns(prompt, "")
-        self.not_read("no reply|no whole reply")
+        self.not_read("no reply")
         _, prompt = self.order()
         self.returns(prompt, "Looks great!")
         self.assertEqual(self.not_read("no END line")["rows"], [])
         self.assertTrue(lean_reader.unread("x").startswith("nobody but the author read this change, since x"))
 
-    def test_the_look_at_the_repair_from_the_record_and_open_rows_stay_open_unread(self):
+    def test_the_look_at_the_repair_and_open_rows_stay_open_unread(self):
         _, prompt = self.order()
         self.returns(prompt, GOOD)
-        self.records["reader"] = {"state": "read", "rows": self.rows()}
-        _, again = self.order()
+        _, again = self.order(self.rows())
         self.assertIn("1. src/pager.py:3 input size=0: ZeroDivisionError", self.prompt_file("reader-look.md"))
         self.assertNotIn("request's points", self.prompt_file("reader-look.md"))
-        self.assertEqual([one["level"] for one in self.not_read("no whole reply")["rows"]], ["BLOCK"])
+        self.assertEqual([one["level"] for one in self.not_read("no reply")["rows"]], ["BLOCK"])
         self.returns(again, "GONE | 1\nEND")
         self.assertEqual(self.rows(), [])
-        del self.records["reader"]
         self.order()
-        self.not_read("no whole reply")
+        self.not_read("no reply")
 
     def test_only_a_changed_test_puts_the_points_and_the_question_in_the_prompt(self):
         self.order()
@@ -270,7 +293,7 @@ class Take(Run):
         said = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
                 for text in ("I will read the files.", GOOD, NONE)]
         write(self.root, os.path.relpath(transcript, self.root), json.dumps(said[0]) + "\n")
-        self.not_read("no whole reply")
+        self.not_read("no reply")
         write(self.root, os.path.relpath(transcript, self.root), "".join(json.dumps(one) + "\n" for one in said))
         self.assertEqual([one["level"] for one in self.rows()], ["BLOCK"])
 
