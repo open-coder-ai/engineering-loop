@@ -1,7 +1,9 @@
 test_figure
 test_gate_c_g3b_nits
+test_gate_clock_places
 test_gate_config_write_rules
 test_gate_layout2
+test_gate_speed
 test_project_item_driver_layout2
 test_skill_commands
 test_specs_hooks

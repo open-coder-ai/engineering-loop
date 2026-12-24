@@ -1,4 +1,5 @@
 test_figure
+test_gate_clock
 test_gate_deep_nesting
 test_gate_split
 test_skill_commands

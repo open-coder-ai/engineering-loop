@@ -1,11 +1,11 @@
 """Shell environment: wrappers, assignments, env settings and the folder a command runs in."""
-import glob
 import os
 import re
 import shlex
+import gate_folders
 import gate_layout2
 import gate_wrappers
-from gate_base import GIT_VALUE_FLAGS, WRAPPED
+from gate_base import GIT_VALUE_FLAGS, WRAPPED, OutOfTime
 from gate_readings import git_bash_word
 from gate_shell_words import ASSIGN, program_name, words, expand, subcommand, drive_path
 
@@ -82,21 +82,30 @@ def settled(tokens, variables, env=None):
 
 
 def git_bash_words(tokens):
-    """Return a command's words as git_bash_word reads each, but an awk or sed program stays as written: the /d/ of
-    awk '/d/' is a pattern, no path."""
-    patterned = tokens and program_name(tokens[0]) in ("awk", "gawk", "mawk", "nawk", "sed")
-    text = script_word(tokens) if patterned else None
+    """Return a command's words as git_bash_word reads each, but the program of awk or sed and the pattern of grep or rg
+    stay as written: the /d/ of awk '/d/' or grep /d/ is a pattern, no path."""
+    text = pattern_word(tokens) if tokens else None
     return [token if at == text else git_bash_word(token) for at, token in enumerate(tokens)]
 
 
-def script_word(tokens):
-    """Return the index of the program an awk or sed command is given as a word, or None when a file or -e holds it."""
+def pattern_word(tokens):
+    """Return the index of the word a command reads as a program or a pattern, or None when it takes none as a word
+    (another command, or one that reads it from a file)."""
+    values = PATTERN_VALUES.get(program_name(tokens[0]))
+    if values is None:
+        return None
     at = 1
     while at < len(tokens) and tokens[at].startswith("-") and tokens[at] != "--":
-        if tokens[at].startswith(("-f", "-e", "--file", "--expression")):
-            return at + 1 if tokens[at] in ("-e", "--expression") else None
-        at += 2 if tokens[at] in ("-v", "-F") else 1
+        if tokens[at].startswith(("-f", "-e", "--file", "--expression", "--regexp")):
+            return at + 1 if tokens[at] in ("-e", "--expression", "--regexp") else None
+        at += 2 if tokens[at] in values else 1
     return at + 1 if tokens[at:at + 1] == ["--"] else at
+
+
+# the programs that take a program or a pattern as a word, with their options whose next word is a value
+PATTERN_VALUES = {name: values for names, values in (
+    (("awk", "gawk", "mawk", "nawk"), ("-v", "-F")), (("sed",), ()),
+    (("grep", "egrep", "fgrep", "rg"), ("-m", "-A", "-B", "-C", "-d", "-D"))) for name in names}
 
 
 def carried(tokens):
@@ -156,14 +165,19 @@ def moved_to(cwd, target):
     """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set.
 
     A target with a glob goes where the glob leads when it matches one folder (bash hands cd the matches: two or more
-    are an error and it stays where it is)."""
+    are an error and it stays where it is). One that cannot be listed in time may lead anywhere: OutOfTime."""
     path = drive_path(os.path.expanduser(os.path.expandvars(target)))
     if "$" in path:
         return cwd
     where = os.path.join(cwd, path)
     if gate_layout2.GLOB.search(path):
-        matches = glob.glob(where)
-        return matches[0] if len(matches) == 1 else cwd
+        try:
+            matches = gate_folders.listing(where, 1)
+        except gate_folders.TooMany:
+            return cwd
+        except gate_folders.Unlisted:
+            raise OutOfTime(f"the folder `cd {target}` leads to could not be listed in time") from None
+        return matches[0] if matches else cwd
     return where
 
 

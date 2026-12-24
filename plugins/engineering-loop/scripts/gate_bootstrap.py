@@ -22,7 +22,7 @@ import re
 import gate_unread
 import loop_paths
 import person_step
-from gate_base import git
+from gate_base import check_clock, git
 from gate_gitrepo import default_names, known
 
 # one line: spaces and tabs between the words, never a newline (the shell would run two commands)
@@ -44,6 +44,7 @@ def approved(top):
     try:
         folder = loop_paths.locate(top, owners=False)["folder"]
         for root, dirs, files in os.walk(folder):
+            check_clock()  # a very wide project is not walked past the hook's time: it then counts as approved
             dirs[:] = [name for name in dirs if not name.startswith(".")]
             if any(name in files for name in STATE):
                 return True
