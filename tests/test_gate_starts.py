@@ -5,8 +5,11 @@ import subprocess
 import sys
 import unittest
 
-from helpers import write
+from helpers import SCRIPTS, write
 from test_lean_gate import LeanBase
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate_starts_child.py")
 COMMIT = "git commit -m x -- slug.py"
@@ -31,13 +34,21 @@ class Starts(LeanBase):
         self.assertLessEqual(len(started), most, "\n".join(" ".join(argv) for argv in started))
 
     def test_a_command_that_is_no_git(self):
-        self.allowed_within("ls", 6)
+        self.allowed_within("ls", 5)
 
     def test_git_status(self):
-        self.allowed_within("git status", 9)
+        self.allowed_within("git status", 8)
 
     def test_a_commit_of_named_files(self):
-        self.allowed_within(COMMIT, 36)
+        self.allowed_within(COMMIT, 35)
+
+
+class Transports(unittest.TestCase):
+    def test_reading_an_address_gets_no_transport(self):
+        for argv in (["git", "remote", "get-url", "origin"], ["git", "-C", ".", "remote", "get-url", "--push", "o"]):
+            self.assertEqual(loop_paths.git_transports(argv, None)["GIT_ALLOW_PROTOCOL"], "", argv)
+        for argv in (["git", "remote", "update"], ["git", "-C", "remote", "remote", "show", "origin"]):
+            self.assertTrue(loop_paths.git_transports(argv, None)["GIT_ALLOW_PROTOCOL"], argv)
 
 
 if __name__ == "__main__":

@@ -40,8 +40,8 @@ from loop_paths_layout import (
     run_key, approved_content,
 )
 from loop_paths_gitargs import (
-    VALUE_OPTIONS, CLONE_VALUES, clone_destination, git_target, TRANSPORTS, NO_LAZY_FETCH, CONTACTS, LOCAL_ONLY,
-    REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
+    VALUE_OPTIONS, CLONE_VALUES, clone_destination, git_target, reads_url, TRANSPORTS, NO_LAZY_FETCH, CONTACTS,
+    LOCAL_ONLY, REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
     NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
     MOVERS, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
@@ -560,10 +560,10 @@ def transport_list(argv, cwd):
 
 def git_transports(argv, cwd):
     """Return the variables that bound what a git argv may fetch: no lazy fetch, and the transports of transport_list
-    for a command that contacts a remote (CONTACTS), none for any other (a git that does not know GIT_NO_LAZY_FETCH
-    cannot reach a remote then either)."""
+    for a command that contacts a remote (CONTACTS, not `remote get-url`, which reads the config), none for any other
+    (a git that does not know GIT_NO_LAZY_FETCH cannot reach a remote then either)."""
     word = git_target(argv, cwd)[1]
-    if word in CONTACTS and (word != "archive" or any(str(a).startswith("--remote") for a in argv)):
+    if word in CONTACTS and not reads_url(argv) and (word != "archive" or any("--remote" in str(a) for a in argv)):
         return {"GIT_ALLOW_PROTOCOL": transport_list(argv, cwd), **NO_LAZY_FETCH}
     return dict(LOCAL_ONLY)
 

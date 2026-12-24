@@ -55,6 +55,14 @@ def git_target(argv, cwd):
         at += 2 if word in VALUE_OPTIONS else 1
     return folder, (str(argv[at]) if at < len(argv) else "")
 
+def reads_url(argv):
+    """Say whether a git argv is `remote get-url`, which prints an address from the config and contacts nothing."""
+    at = 1
+    while at < len(argv) and str(argv[at]).startswith("-"):
+        at += 2 if str(argv[at]) in VALUE_OPTIONS else 1
+    return [str(word) for word in argv[at:at + 2]] == ["remote", "get-url"]
+
+
 TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
 
 # a missing object is never fetched from the remote the repo's config names; git's messages are English, so a caller
