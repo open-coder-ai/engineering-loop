@@ -60,11 +60,18 @@ def old_tests(copies, base, changed, now_tree, endless):
     return facts, broken
 
 
+def no_lint(settings):
+    """Say why no lint command is set: none was found, or setup saw the one it found fail and did not record it."""
+    text = read_text(settings) if os.path.isfile(settings) else ""
+    failed = re.search(rf"(?m)^-[ \t]*{re.escape(LINT[0])}:.*<!--.*`([^`]+)` failed", text)
+    return f"`{failed.group(1)}` failed at the setup, so it is not set" if failed else "the project has no lint command"
+
+
 def lint(copies, ctx):
     """Return the facts' lint: red only counts against the change when the base was green."""
     commands = settings_commands(ctx.settings, LINT)
     if not commands:
-        return {"state": "not-run", "why": "the project has no lint command"}
+        return {"state": "not-run", "why": no_lint(ctx.settings)}
     for command in commands:
         result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
         if result["end"] == "time" or not result["ran"]:

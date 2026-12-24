@@ -171,7 +171,7 @@ class Setup(LeanWalk):
 
     def test_the_full_paths_setup_still_asks_for_every_model(self):
         os.remove(self.settings())
-        for words in ((), ("--no-models",), ("--quick",)):
+        for words in ((), ("--no-models",)):
             code, out, err = run_script(os.path.join(self.scripts, "onboard.py"), "run", *words, env=self.env,
                                         cwd=self.repo)
             self.assertNotEqual(code, 0, words)

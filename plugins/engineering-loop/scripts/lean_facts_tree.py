@@ -78,6 +78,8 @@ def taken(repo, run):
     said, built = somebody_named(run)
     opened = there_at_open(run)
     theirs = opened | changed_before(repo, run)
+    import lean_kept  # here: it imports this module
+    said = lean_kept.counted(run, said, theirs)
     secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(theirs)]))  # staged or not
     found = differing(repo) - secret
     mine = {name for name in found if name in said or name in built and name not in theirs}

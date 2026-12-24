@@ -697,16 +697,14 @@ def main(argv=None):
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="refuse a project folder with any fault").add_argument(
-        "project", help="the project folder in the specs repo (or its project/ folder)")
+    where = "the project folder in the specs repo (or its project/ folder)"
+    commands.add_parser("check", help="refuse a project folder with any fault").add_argument("project", help=where)
     approving = commands.add_parser("approve", allow_abbrev=False,
                                     help="check, then write approval.json (a person, in their own terminal)")
-    approving.add_argument("project", help="the project folder in the specs repo (or its project/ folder)")
+    approving.add_argument("project", help=where)
     approving.add_argument("--by", required=True, help="the name of the person approving")
-    approving.add_argument("--features", help="with a split: the features approved in the same step, a,b,c (a feature "
-                                              "not named is not approved)")
-    commands.add_parser("verify-approval", help="refuse a folder edited after approval").add_argument(
-        "project", help="the project folder in the specs repo (or its project/ folder)")
+    approving.add_argument("--features", help="with a split: the features approved in this step, a,b,c (no other is)")
+    commands.add_parser("verify-approval", help="refuse a changed folder").add_argument("project", help=where)
     args = parser.parse_args(argv)
     if args.command == "check":
         return run_check(args.project)[0]

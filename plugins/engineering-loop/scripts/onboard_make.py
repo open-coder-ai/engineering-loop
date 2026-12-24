@@ -73,7 +73,9 @@ def first_run_lines(text, plan):
                         onboard_detect.MARK_DEFAULT + ": a cap, so a first run cannot spend without limit")
     for key, label in (("install", "Install"), ("unit", "Unit tests"), ("lint", "Lint / format / type check")):
         one = found["commands"].get(key)
-        if key == "lint" and plan.get("short") and (not one or one["state"] == "failed"):
+        if key == "lint" and plan.get("no_models") and one and one["state"] == "failed":  # a lean run judges it
+            text = set_line(text, label, f"`{one['command']}`", f"detected from {one['source']}; it fails today")
+        elif key == "lint" and plan.get("short") and (not one or one["state"] == "failed"):
             why = f": `{one['command']}` {one['said']}" if one else ""
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT + why)
         elif one and one["state"] != "failed":

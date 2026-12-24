@@ -146,7 +146,8 @@ def checked(args):
                                   "--project-remote github")
     onboard_short.need_identity(plan, args.short)
     plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
-                hooks=args.git_hooks == "yes", branch="main", short=args.short)
+                 hooks=args.git_hooks == "yes", branch="main", short=args.short,
+                 no_models=getattr(args, "no_models", False))
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
@@ -202,13 +203,8 @@ def run(args):
         print("onboard: " + project_line)
     if not args.short:
         print(make.next_line(paths["settings"]))
-    elif later:
-        print(onboard_short.SIGN_IN)
-    if args.short and args.no_models:  # the person sees the commands here, so the first run says nothing
-        import lean_commands
-        commands = lean_commands.now(paths["settings"])
-        lean_commands.remember(plan["root"], commands)
-        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
+    else:
+        onboard_short.say_end(plan, later, args.no_models, paths["settings"])
     return 0
 
 

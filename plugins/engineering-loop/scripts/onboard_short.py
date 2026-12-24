@@ -37,6 +37,20 @@ def say_fixes(results, quick):
     return later
 
 
+def say_end(plan, later, no_models, settings):
+    """Print what follows a short setup: what GitHub will need and, for a lean run's, the commands it will run."""
+    if later:
+        print(SIGN_IN)
+    lint = (plan.get("detected") or {}).get("commands", {}).get("lint") or {}
+    if no_models and lint.get("state") == "failed":
+        print(f"The lint command `{lint['command']}` fails today; it is kept.\nDO: tell the person once.")
+    if no_models:  # the person sees the commands here, so the first run says nothing
+        import lean_commands  # here: its imports lead back to this module
+        commands = lean_commands.now(settings)
+        lean_commands.remember(plan["root"], commands)
+        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
+
+
 def python_word():
     """Return the word that starts Python in a project's own command."""
     return "python3" if shutil.which("python3") else "python"
