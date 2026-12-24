@@ -16,7 +16,7 @@ import lean_end_git as ask
 import lean_limits
 import loop_paths
 from gate_base import CannotCheck
-from lean_end_facts import HERE, fill, no_pull_request
+from lean_end_facts import HERE, fill, no_pull_request, unrun_words
 from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
 from loop_md import clean_text, read_text, write_atomic
 
@@ -79,7 +79,8 @@ def commit(ctx, names):
     there = [name for name in names if os.path.lexists(os.path.join(ctx.repo, name)) or name in held]
     add = f"{top} add -- {' '.join(map(shlex.quote, there))} && " if there else ""
     files = " ".join(map(shlex.quote, names))
-    return fill("step_commit", line=f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}"), again(ctx)
+    return fill("step_commit", line=f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}",
+                unrun=unrun_words(lean_end.held(ctx, "facts") or {})), again(ctx)
 
 
 def publish(ctx, pull, written):

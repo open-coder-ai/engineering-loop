@@ -27,7 +27,8 @@ a program runs the tests and writes down what is proven. It takes the place of t
 - **While it runs** you can change your wish, drop the run (its uncommitted files are saved as a patch), or say "no
   commit", "no push" or "no pull request". Files you had begun stay out of the commit unless the request names them.
 - **Test and lint commands run without asking.** You see them the first time, and a change to them waits for your Allow.
-  `- Command time limit: SECONDS` in `engineering-loop.md` sets how long one may take.
+  `- Command time limit: SECONDS` in `engineering-loop.md` sets how long one may take. One that needs a shell now runs
+  on Windows from Git Bash too.
 - **Two new steps are a person's:** accepting a second reader's blocking finding, and accepting changed test or lint
   commands.
 - **A pull request or merge request** that a connector's tool opens or edits now goes through the gate too.

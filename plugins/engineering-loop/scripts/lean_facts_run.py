@@ -135,7 +135,8 @@ def lint(copies, ctx):
     for command in commands:  # every one: a new error in a later command is not hidden by an earlier red one
         result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
         if result["end"] == "time" or not result["ran"]:
-            unrun = unrun or f"`{command}`: {result['why']}"
+            why = result["why"].removeprefix("NoShell: ").replace(f"`{command}` ", "")  # the command once
+            unrun = unrun or f"`{command}`: {why}"
         elif result["end"] == "fail":
             was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
             if was["end"] == "pass":
@@ -143,5 +144,5 @@ def lint(copies, ctx):
                 return {"state": "fail", "why": f"`{command}`: {tail}"}
             red_before = True
     if unrun:
-        return {"state": "not-run", "why": unrun}
+        return {"state": "not-run", "why": unrun, "unrun": True}  # a command is set and nothing was checked by it
     return {"state": "fail", "why": RED_BEFORE} if red_before else {"state": "pass", "why": ""}
