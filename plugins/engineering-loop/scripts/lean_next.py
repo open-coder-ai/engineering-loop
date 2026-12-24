@@ -4,6 +4,7 @@ import os
 
 import lean_check
 import lean_kept
+import lean_limits
 import lean_points
 import lean_show as show
 from loop_md import write_atomic
@@ -51,6 +52,10 @@ def on_points(ctx):
     if lacking:
         named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
         return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
+    unsaid = [name for name in lean_limits.said(held["request"]) if name not in held["limits"]]
+    if unsaid and show.read(show.at(ctx, "limits.asked")) is None:  # once: then the lead's reading stands
+        write_atomic(show.at(ctx, "limits.asked"), unsaid[0])
+        return show.points(ctx, 1, "points-limits", limits=unsaid[0], line=", ".join(unsaid))
     write_atomic(show.at(ctx, "points.kept.md"), body)
     lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
     return choose(ctx, held)
@@ -205,6 +210,7 @@ def ship(ctx):
     if not next_line:  # the run is over
         import lean_record
         committed = (lean_record.get(ctx.spec, "facts") or {}).get("files", {}).get("changed", [])
+        committed = [] if lean_limits.stop(ctx.spec) == "no commit" else committed
         said = said.rstrip() + lean_kept.told(ctx.spec, ctx.run, ctx.repo, committed)
     return 0, f"{said}\nNEXT: {next_line or 'nothing: the run is over; say the words above to the person.'}"
 

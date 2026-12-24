@@ -1,0 +1,177 @@
+"""Two ordinary days: a second run beside an unfinished one, and a person who says what the run must not do."""
+import os
+import shlex
+import sys
+import unittest
+
+from helpers import SCRIPTS, write
+from lean_walk import REQUEST, LeanWalk, commands, named, next_line
+
+sys.path.insert(0, SCRIPTS)
+import lean_limits  # noqa: E402
+import lean_points  # noqa: E402
+
+OVER = "The run is over."
+POINTS = ("Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: slug.py, tests/test_slug.py\n"
+          "Touches: none\nLimits: {limits}\nAssumed: none\n")
+
+
+class Beside(LeanWalk):
+    """A second run started in the folder of an unfinished one."""
+
+    def half_built(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out)
+        return next_line(out)
+
+    def branch(self, repo=None):
+        return self.git("rev-parse", "--abbrev-ref", "HEAD", repo=repo)
+
+    def test_the_second_run_stops_before_it_takes_the_first_ones_files(self):
+        go_on = self.half_built()
+        out = self.step(self.first(name="other"), code=1)
+        self.assertIn("Run slug is not finished and its files are not committed", out)
+        self.assertEqual((self.branch(), next_line(out)), ("loop/slug", go_on))
+        self.assertEqual(self.git("branch", "--list", "loop/other"), "")
+        line = next(row for row in out.splitlines() if "git worktree add" in row)
+        line = line[line.index("git worktree add"):]
+        folder = shlex.split(line)[4]
+        self.addCleanup(self.git, "worktree", "remove", "--force", folder)
+        opened = self.step(line)
+        self.assertIn("Run open on loop/other", opened)
+        self.assertEqual((self.branch(), self.branch(folder)), ("loop/slug", "loop/other"))
+        self.assertFalse(os.path.exists(os.path.join(folder, "tests", "test_slug.py")))
+
+    def test_a_run_resumed_by_name_from_the_unfinished_one_stops_too(self):
+        self.step(self.first(name="other"))
+        go_on = self.half_built()
+        out = self.step(self.first(name="other"), code=1)
+        self.assertIn("Run slug is not finished", out)
+        self.assertEqual((self.branch(), next_line(out)), ("loop/slug", go_on))
+
+    def test_the_unfinished_run_itself_goes_on(self):
+        go_on = self.half_built()
+        self.assertIn("not committed yet", self.step(go_on))
+
+    def test_a_finished_run_stops_nothing(self):
+        self.small_task()
+        write(self.repo, "notes.txt", "mine\n")
+        self.assertIn("Run open on loop/other", self.step(self.first(name="other")))
+
+    def test_an_opened_run_with_nothing_changed_stops_nothing_and_a_file_from_before_it_does_not_count(self):
+        write(self.repo, "todo.txt", "mine, from before\n")
+        self.step(self.first())
+        self.assertIn("Run open on loop/other", self.step(self.first(name="other")))
+
+
+class Words(unittest.TestCase):
+    """What a request forbids, and what only speaks of commits in the product."""
+
+    def test_the_plain_forms_are_limits(self):
+        for text, limit in (("Don't commit anything.", "no commit"), ("Do not commit, I want to look.", "no commit"),
+                            ("Fix it without committing.", "no commit"), ("No commits please", "no commit"),
+                            ("Leave the changes uncommitted.", "no commit"), ("Please don’t push.", "no push"),
+                            ("Commit it but do not push to origin.", "no push"),
+                            ("Do not open a pull request.", "no pull request"), ("No PR for now.", "no pull request"),
+                            ("Change it, without creating a PR.", "no pull request"),
+                            ("- don't raise a merge request yet", "no pull request")):
+            self.assertEqual(lean_limits.said(text), lean_limits.expand([limit]), text)
+
+    def test_words_about_the_product_are_no_limit(self):
+        for text in ("Show the commit's author.", "The tool must not push when the queue is empty.",
+                     "Do not push the item onto a full stack.", "Don't commit the API key to the file.",
+                     "Users don't commit often, so save drafts.", "Do not open a pull request if the diff is empty.",
+                     "Make the bot open no pull request for docs.", "Print `do not commit` in the header.",
+                     'Rename the label "No PR" to "Draft".', "```\ngit commit # don't push\n```\nFix the parser.",
+                     "Don't use a transaction without committing it first."):
+            self.assertEqual(lean_limits.said(text), [], text)
+
+    def test_a_sentence_that_is_only_a_limit_is_no_point_of_the_request(self):
+        request = REQUEST + " Don't commit anything. Please do not open a pull request."
+        points = [{"id": "P1", "text": "slugify joins the words with a hyphen"}]
+        self.assertEqual(lean_points.missing(request, points), [])
+        self.assertEqual(len(lean_points.missing(request + " Refuse an empty text.", points)), 1)
+
+    def test_the_line_is_read_and_a_file_without_it_still_is(self):
+        read = lean_points.parse_points(POINTS.format(request=REQUEST, limits="no push"))
+        self.assertEqual((read["limits"], read["touches"]), (["no push", "no pull request"], []))
+        old = POINTS.format(request=REQUEST, limits="none").replace("Limits: none\n", "")
+        self.assertEqual(lean_points.parse_points(old)["limits"], [])
+        for text in (POINTS.format(request=REQUEST, limits="later"),
+                     POINTS.format(request=REQUEST, limits="none").replace(
+                         "Files:", "P2: Don't commit anything.\nFiles:")):
+            with self.assertRaises(lean_points.Wrong):
+                lean_points.parse_points(text)
+
+
+class Limited(LeanWalk):
+    """Whole walks: the run stops where the person said."""
+
+    def walk(self, request, limits):
+        out = self.step(self.first())
+        self.put(named(out, "points.md"), POINTS.format(request=request, limits=limits))
+        out = self.step(next_line(out))
+        self.build(out)
+        out = self.step(next_line(out))
+        for _ in range(8):
+            if OVER in out:
+                return out
+            self.assertFalse([line for line in commands(out) if self.forbidden(line, limits)], out)
+            out = self.follow(out)
+        self.fail(out)
+
+    def forbidden(self, line, limit):
+        kinds = {"git commit": "no commit", "git push": "no push", "gh pr ": "no pull request"}
+        return any(word in line and kind in lean_limits.expand([limit]) for word, kind in kinds.items())
+
+    def commits(self):
+        return int(self.git("rev-list", "--count", "origin/main..HEAD"))
+
+    def pushed(self):
+        return self.git("ls-remote", "origin", "refs/heads/loop/slug")
+
+    def pull(self):
+        return os.path.exists(os.path.join(self.env["ENGINEERING_LOOP_HOME"],
+                                           f"pr-{os.path.basename(self.repo)}.json"))
+
+    def test_no_commit_leaves_the_files_in_the_folder_and_says_how_to_go_on(self):
+        out = self.walk(REQUEST + " Don't commit anything.", "no commit")
+        self.assertIn("Not committed, as you asked: the files are in your folder", out)
+        self.assertIn("git commit -s -m", out)
+        self.assertEqual((self.commits(), self.pushed(), self.pull()), (0, "", False))
+        self.assertIn("slug.py", self.git("status", "--porcelain"))
+
+    def test_no_push_commits_and_stops(self):
+        out = self.walk(REQUEST + " Do not push.", "no push")
+        self.assertIn("Not pushed, as you asked", out)
+        self.assertEqual((self.commits(), self.pushed(), self.pull()), (1, "", False))
+
+    def test_no_pull_request_pushes_and_stops(self):
+        out = self.walk(REQUEST + " Do not open a pull request.", "no pull request")
+        self.assertIn("No pull request, as you asked", out)
+        self.assertTrue(self.pushed())
+        self.assertFalse(self.pull())
+
+    def test_a_line_that_says_none_against_the_request_comes_back_once(self):
+        request = REQUEST + " Don't commit anything."
+        out = self.step(self.first())
+        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
+        back = self.step(next_line(out), code=1)
+        self.assertIn("The request says: no commit", back)
+        self.put(named(out, "points.md"), POINTS.format(request=request, limits="no commit"))
+        self.assertIn("DO:", self.step(next_line(back)))
+        self.assertEqual(self.record()["points"]["limits"], ["no commit", "no push", "no pull request"])
+
+    def test_the_second_time_the_leads_reading_stands(self):
+        request = REQUEST + " Don't commit anything."
+        out = self.step(self.first())
+        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
+        back = self.step(next_line(out), code=1)
+        self.step(next_line(back))
+        self.assertEqual(self.record()["points"]["limits"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_end_claims
+import lean_limits
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, no_pull_request, old_state, safe,
                             scrub, timed_out, words)
@@ -203,6 +204,9 @@ def where(ctx, facts, ci):
     if no_pull_request(facts):
         dirty = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
         return [fill("no_pr_bad", branch=ctx.branch, uncommitted=dirty)]
+    limited = lean_limits.where(ctx, facts, title(ctx))
+    if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
+        return [limited]
     if not lean_end_git.remote(ctx):
         return [fill("no_remote", branch=ctx.branch)]
     pull = held(ctx, "pr") or {}
