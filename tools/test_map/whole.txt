@@ -1,3 +1,4 @@
+tools/test_alone.py
 tools/test_shards.py
 tools/select_tests.py
 tools/test_map/**
