@@ -16,9 +16,10 @@ import lean_limits
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request
+from lean_ship_said import keep_own, push, put, settled, unmade
 from loop_md import read_text, write_atomic
 
-ROUNDS, REGISTER_SECONDS, TRIES = 3, 60, 3
+ROUNDS, REGISTER_SECONDS = 3, 60
 
 
 class CannotShip(CannotCheck):
@@ -33,12 +34,6 @@ def word(path):
 def again(ctx):
     """Return the command that asks for the next step."""
     return interpreter.script_command(os.path.join(HERE, "lean_step.py").replace("\\", "/"), "next", ctx.feature)
-
-
-def put(ctx, **values):
-    """Add to the record of the pull request."""
-    import lean_record  # here: the record loads the gate's own modules
-    lean_record.put(ctx.spec, "pr", {**(lean_end.held(ctx, "pr") or {}), **values})
 
 
 def commit_specs(ctx, path):
@@ -83,38 +78,21 @@ def commit(ctx, names):
     return fill("step_commit", line=line), again(ctx)
 
 
-def unmade(ctx, facts, names, ordered):
-    """Return the commit step, saying so when its line was run and no commit came of it.
-
-    A line that was run leaves no named file unstaged; one that was not is said again as it was. After TRIES failed
-    commits of the same tree the step stops for the person; the next call orders the commit anew.
-    """
-    said, following = ordered
-    on = {"tree": facts.get("tree"), "head": ask.head(ctx)}
-    held = (lean_end.held(ctx, "pr") or {}).get("commit") or {}
-    if any(held.get(name) != value for name, value in on.items()):
-        put(ctx, commit={**on, "tries": 0})
-        return ordered
-    status = ask.git(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
-    if any(entry[1] != " " and entry[3:] in names for entry in status.split("\0") if entry):
-        return ordered
-    tries = held["tries"] + 1
-    put(ctx, commit={**on, "tries": tries % TRIES})
-    if tries >= TRIES:
-        return fill("step_unmade_stop"), f"nothing until the person has answered; after that: {following}"
-    return fill("step_unmade", line=said.split("DO: ", 1)[1]), following
-
-
 def publish(ctx, pull, written):
     """Write the body file and return the line that opens or updates the pull request with exactly that file."""
     path = os.path.join(ctx.run, "pr-body.md")
-    if not os.path.isfile(path) or written not in read_text(path):
-        write_atomic(path, lean_end.body(ctx))
+    closed = (lean_end.held(ctx, "pr") or {}).get("closed")
+    note = fill("closed_before", n=closed["number"]) if closed else ""
+    if not os.path.isfile(path) or written not in (text := read_text(path)) or note not in text:
+        write_atomic(path, lean_end.body(ctx) + (f"{note}\n" if note else ""))
     title = lean_end.title(ctx)
     held = gate_pr_text.findings(["--title", title, "--body-file", path], ctx.repo, "")
     if held:
         return held[0], again(ctx)
     opening = f"gh pr edit {pull['number']}" if pull else "gh pr create"
+    marks = (lean_end.held(ctx, "pr") or {}).get("published") or []
+    if (mark := written.split("\n", 1)[0]) not in marks:
+        put(ctx, published=[*marks, mark])
     return fill("step_publish", line=f"{opening} --title '{title}' --body-file {word(path)}"), again(ctx)
 
 
@@ -164,15 +142,22 @@ def ship(ctx):
     if not facts:
         raise CannotShip(fill("no_facts"))
     try:
+        keep_own(ctx)
+        if ended := settled(ctx, facts, again(ctx)):  # a merge or a close by hand counts, a limit or not
+            return ended
         limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
-        if (names := ask.uncommitted(ctx, facts)) and not facts.get("secrets") and limit != "no commit":
+        names = ask.uncommitted(ctx, facts)
+        if not names and not (facts.get("files") or {}).get("changed") and ask.unchanged(ctx):
+            put(ctx, over=facts.get("tree"))
+            return fill("step_nothing"), ""
+        if names and not facts.get("secrets") and limit != "no commit":
             return unmade(ctx, facts, names, commit(ctx, names))
         if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
             return done(ctx, "not-run")
         if moved := ask.behind(ctx):
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
-            return fill("step_push", line=f"git push -u origin {ctx.branch}"), again(ctx)
+            return push(ctx), again(ctx)
         if limit:
             return done(ctx, "not-run")
         pull = ask.open_pull(ctx)
