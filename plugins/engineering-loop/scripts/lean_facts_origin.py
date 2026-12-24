@@ -1,4 +1,4 @@
-"""What a clean copy takes from the repository's folder, by link: dependencies and small settings files git ignores."""
+"""What a clean copy takes from the repository's folder: links to dependencies, copies of ignored settings files."""
 import os
 import re
 
@@ -92,8 +92,9 @@ def ignored(repo):
     return found
 
 
-def link_settings(repo, tree):
-    """Link the small ignored settings files into the copy, never copying them."""
+def copy_settings(repo, tree):
+    """Copy the small ignored settings files into the copy, for this user only: a test writes its own, never the
+    person's. The copy lies in the check's private folder and goes with it."""
     linked = 0
     for name in ignored(repo):
         source, target = os.path.join(repo, name), os.path.join(tree, name)
@@ -102,8 +103,16 @@ def link_settings(repo, tree):
             continue
         if not os.path.islink(source) and os.path.isfile(source) and os.path.getsize(source) <= SMALL \
                 and os.path.isdir(os.path.dirname(target)) and not os.path.lexists(target):
-            join(source, target)
+            private_copy(source, target)
             linked += 1
+
+
+def private_copy(source, target):
+    """Write the file's bytes to a new file only this user may read; the source is opened for reading alone."""
+    with open(source, "rb") as handle:
+        data = handle.read(SMALL + 1)
+    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+        handle.write(data)
 
 
 def missing(repo, tree):

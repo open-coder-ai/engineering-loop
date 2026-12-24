@@ -17,6 +17,15 @@ def row(file, path, name, status, err=""):
     return {"file": file, "path": path, "name": name, "status": status, "err": err}
 
 
+def cut(path):
+    """Say whether a reporter saw its runner stop at a failure before every test had run."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return any(line.startswith('{"cut"') for line in handle)
+    except OSError:
+        return False
+
+
 def reported(path, tree):
     """Read the reporters' file: (tests, {file or module: load error}, whether every started run ended)."""
     tests, loads, noise, started, ended = [], {}, {}, 0, 0
@@ -29,6 +38,8 @@ def reported(path, tree):
         try:
             found = json.loads(line)
         except (ValueError, RecursionError):
+            continue
+        if "cut" in found:
             continue
         if "start" in found:
             started += 1

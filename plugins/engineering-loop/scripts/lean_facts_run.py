@@ -6,6 +6,10 @@ import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
 import lean_tests
+from onboard_rules import settings_commands
+
+LINT = ("Lint / format / type check",)
+RED_BEFORE = "it was red before the change too"
 
 
 class Copies:
@@ -99,3 +103,24 @@ class Before:
     def __getattr__(self, name):
         """Answer as the suite does: tests, runs, silent."""
         return getattr(self.suite(), name)
+
+
+def lint(copies, ctx):
+    """Return the facts' lint: red only counts against the change when the base was green."""
+    commands = settings_commands(ctx.settings, LINT)
+    if not commands:
+        return {"state": "not-run", "why": "the project has no lint command"}
+    red_before, unrun = False, ""
+    for command in commands:  # every one: a new error in a later command is not hidden by an earlier red one
+        result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
+        if result["end"] == "time" or not result["ran"]:
+            unrun = unrun or f"`{command}`: {result['why']}"
+        elif result["end"] == "fail":
+            was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
+            if was["end"] == "pass":
+                tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
+                return {"state": "fail", "why": f"`{command}`: {tail}"}
+            red_before = True
+    if unrun:
+        return {"state": "not-run", "why": unrun}
+    return {"state": "fail", "why": RED_BEFORE} if red_before else {"state": "pass", "why": ""}

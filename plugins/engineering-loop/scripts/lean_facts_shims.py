@@ -34,7 +34,7 @@ def own(path):
 def outside():
     for module in list(sys.modules.values()):
         found = getattr(module, "__file__", None)
-        if found and not os.path.islink(found) and own(found):  # a linked settings file
+        if found and own(found):
             with open(os.environ.get("LEAN_OUTSIDE", os.devnull), "a", encoding="utf-8") as handle:
                 handle.write(found + "\\n")
             return
@@ -88,6 +88,8 @@ def run(self, test):
     claim()
     say({"start": "unittest"})
     result = real_start(self, test)
+    if getattr(result, "failfast", False) and result.shouldStop:
+        say({"cut": "unittest"})
     say({"end": "unittest"})
     return result
 
@@ -118,6 +120,8 @@ def pytest_sessionstart(session):
     say({"start": "pytest"})
 
 def pytest_sessionfinish(session):
+    if session.shouldfail or session.shouldstop:
+        say({"cut": "pytest"})
     say({"end": "pytest"})
 
 def pytest_collectreport(report):

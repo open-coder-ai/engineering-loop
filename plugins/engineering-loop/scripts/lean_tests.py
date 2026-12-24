@@ -27,6 +27,7 @@ OUTSIDE = "the tests used the project's installed code, not this copy"
 MAX_OUTPUT = 40 * 1024 * 1024
 NONE_RAN = re.compile(r"(?i)\bno tests? (?:ran|found|were found|to run|files? found)\b|\bran 0 tests\b|"
                       r"\bcollected 0 items\b|\b0 passing\b|\[no test files\]")
+STOPS = re.compile(r"(?<![\w-])(?:--bail|-failfast|--failfast|--fail-fast)(?![\w-])")  # runners with no reporter
 FAILED = re.compile(r"(?m)\b[1-9]\d* (?:failed|failing|failures?)\b|^(?:FAIL|FAILED|not ok)\b")
 
 
@@ -161,7 +162,8 @@ def read_results(run, text, tree, report_file, json_file):
         tests, loads, named = report.cargo_text(run["out"])
     wanted = re.search(r"(?<![\w-])(pytest|unittest|jest|vitest)(?![\w-])|node\s+--test|\bgo test\b|\bcargo test\b",
                        text)
-    run.update(tests=tests, loads=loads, read=named, whole=whole, expected=bool(wanted))
+    stopped = report.cut(report_file) or bool(STOPS.search(text)) and any(one["status"] == "fail" for one in tests)
+    run.update(tests=tests, loads=loads, read=named, whole=whole, expected=bool(wanted), cut=stopped)
 
 
 def judge(run, code):

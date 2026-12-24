@@ -20,13 +20,11 @@ import lean_kinds as kinds
 import lean_tests
 import loop_paths
 from gate_base import git
-from lean_facts_run import Before, Copies
+from lean_facts_run import RED_BEFORE, Before, Copies, lint
 from loop_md import clean_text, console_replace, read_text, stop
 from onboard_rules import settings_commands
 
 TESTS = ("Unit tests", "Integration tests", "End-to-end tests")
-LINT = ("Lint / format / type check",)
-RED_BEFORE = "it was red before the change too"
 
 
 def old_tests(copies, base, changed, now_tree, endless):
@@ -58,22 +56,6 @@ def old_tests(copies, base, changed, now_tree, endless):
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
     return facts, broken
-
-
-def lint(copies, ctx):
-    """Return the facts' lint: red only counts against the change when the base was green."""
-    commands = settings_commands(ctx.settings, LINT)
-    if not commands:
-        return {"state": "not-run", "why": "the project has no lint command"}
-    for command in commands:
-        result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
-        if result["end"] == "time" or not result["ran"]:
-            return {"state": "not-run", "why": f"`{command}`: {result['why']}"}
-        if result["end"] == "fail":
-            was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
-            tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
-            return {"state": "fail", "why": RED_BEFORE if was["end"] != "pass" else f"`{command}`: {tail}"}
-    return {"state": "pass", "why": ""}
 
 
 def take(ctx, said=None):

@@ -156,7 +156,7 @@ def copy(repo, commit, folder, also=""):
     except suite_clone.Failed as error:
         stop(f"cannot make a clean copy: {error}")
     origin.link_dependencies(repo, tree)
-    origin.link_settings(repo, tree)
+    origin.copy_settings(repo, tree)
     origin.redirect(repo, tree)
     return tree
 
