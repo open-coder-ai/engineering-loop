@@ -105,5 +105,7 @@
   "point_changed_during": "__ID__ changed during the run; before: __BEFORE__",
   "point_added_during": "__ID__ was added during the run.",
   "point_dropped_during": "Taken out during the run (was __ID__): __BEFORE__",
-  "background": "- Read as background, not as a wish: __SENTENCES____MORE__."
+  "background": "- Read as background, not as a wish: __SENTENCES____MORE__.",
+  "lifted": "- A limit was lifted by these words: \"__SENTENCE__\"",
+  "unheld": "- Not read as a limit: \"__SENTENCE__\""
 }

@@ -100,6 +100,8 @@ def change_lines(facts):
         more = f" and {len(background) - NAMES} more" if len(background) > NAMES else ""
         out.append(fill("background", sentences=", ".join(f'"{safe(one, POINT)}"' for one in background[:NAMES]),
                         more=more))
+    for name in ("lifted", "unheld"):
+        out += [fill(name, sentence=safe(one, POINT)) for one in (facts.get(name) or [])[:ROWS]]
     if secrets := facts.get("secrets"):
         places = [":".join(str(line).split(":")[:2]) for line in secrets]  # file and line, never the rest
         out.append(fill("secret", names=listed(places)))

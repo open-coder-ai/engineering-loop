@@ -301,21 +301,20 @@ class Limited(LeanWalk):
         self.assertTrue(self.pushed())
         self.assertFalse(self.pull())
 
-    def test_a_line_that_says_none_against_the_request_comes_back_once(self):
-        request = REQUEST + " Don't commit anything."
+    def test_a_limit_the_request_plainly_says_stands_whatever_the_line_says(self):
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
-        back = self.step(next_line(out), code=1)
-        self.assertIn("The request says: no commit", back)
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="no commit"))
-        self.assertIn("DO:", self.step(next_line(back)))
+        self.put(named(out, "points.md"), POINTS.format(request=REQUEST + " Don't commit anything.", limits="none"))
+        self.assertIn("DO:", self.step(next_line(out)))
         self.assertEqual(self.record()["points"]["limits"], ["no commit", "no push", "no pull request"])
 
-    def test_the_second_time_the_leads_reading_stands(self):
-        request = REQUEST + " Don't commit anything."
+    def test_unsure_words_come_back_once_and_then_the_leads_reading_stands(self):
+        request = REQUEST + " The export must run without committing."
+        form = POINTS.format(request=request, limits="none").replace(
+            "Files:", "P2: The export must run without committing\nFiles:")
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
+        self.put(named(out, "points.md"), form)
         back = self.step(next_line(out), code=1)
+        self.assertIn("The request says: no commit", back)
         self.step(next_line(back))
         self.assertEqual(self.record()["points"]["limits"], [])
 

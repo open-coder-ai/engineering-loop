@@ -106,6 +106,15 @@ class Evidence:
                                                                 (lambda _: "") if asked else self.old_texts)
         return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
+    def guard(self, name):
+        """Say whether the named test is seen to pass both with the change and without it."""
+        file, chain = parts(name)
+        if not chain or file in self.stopped:
+            return False
+        now = self.found(self.now, name)
+        was = self.found(self.before.of(file), name) if now else []
+        return bool(was) and all(result["status"] == "pass" for result in [*now, *was])
+
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
         file, chain = parts(name)
@@ -186,14 +195,24 @@ def judged(points, shown, evidence, silent):
                 whole(row, value, evidence)
             else:
                 evidence.asks = bool(kinds.ASKS_TEST.search(text))
-                row["why"] = "; ".join(filter(None, map(evidence.one, value)))
-                row["state"] = "not-shown" if row["why"] else "shown"
-                if row["state"] == "shown":
-                    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, value))))
-                    little = list(map(evidence.little, value))  # the words why a test tells little, "" for none
-                    row["why"] = "; ".join(notes + (little[:1] if all(little) else []))
+                named(row, value, evidence)
         found.append(row)
     return found
+
+
+def named(row, names, evidence):
+    """Judge a point by the tests named under it: one that shows it is enough when every other one is a guard."""
+    reasons = {name: evidence.one(name) for name in names}
+    showing = [name for name in names if not reasons[name]]
+    guards = [name for name in names if reasons[name] and evidence.guard(name)]
+    if not showing or len(showing) + len(guards) < len(reasons):
+        row["why"] = "; ".join(filter(None, reasons.values()))
+        return
+    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, showing))))
+    little = list(map(evidence.little, showing))  # said when every showing test has some
+    notes += little[:1] if all(little) else []
+    notes += [f"also passes without the change: {', '.join(guards)}"] if guards else []
+    row.update(state="shown", tests=showing, why="; ".join(notes))
 
 
 def whole(row, names, evidence):
