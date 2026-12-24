@@ -54,10 +54,21 @@ def came_from(spec, repo):
     lean_kept.keep(FROM, real, hashlib.sha256(data.encode("utf-8")).hexdigest())
 
 
+def lost(spec):
+    """Say whether lean_kept's own file is gone or is not the one written: what was there before is not known."""
+    wanted = lean_kept.held(lean_kept.BEFORE, os.path.realpath(spec))
+    if not wanted:
+        return False
+    if not os.path.isfile(lean_kept.store(spec)):
+        return True
+    with open(lean_kept.store(spec), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest() != wanted
+
+
 def came(spec):
     """Return {branch, changed} as kept at the run's open, or None when that is not known: nothing was kept, or the
     run's file is gone or is not the one written."""
-    wanted = lean_kept.held(FROM, os.path.realpath(spec))
+    wanted = None if lost(spec) else lean_kept.held(FROM, os.path.realpath(spec))
     data = read_text(from_file(spec)) if os.path.isfile(from_file(spec)) else ""
     if hashlib.sha256(data.encode("utf-8")).hexdigest() != wanted:
         return None

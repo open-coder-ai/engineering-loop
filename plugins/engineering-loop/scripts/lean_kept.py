@@ -72,13 +72,14 @@ def record(spec):
     wanted = held(BEFORE, os.path.realpath(spec))
     if not wanted:
         return {}
+    out = "the way out: `lean_step.py drop " + os.path.basename(spec) + "`, then a new run"
     try:
         with open(store(spec), "rb") as handle:
             data = handle.read()
     except OSError as error:
-        stop(f"cannot read the run's list of the files that were there before it ({error}); a person restores it")
+        stop(f"cannot read the run's list of the files that were there before it ({error}); {out}")
     if hashlib.sha256(data).hexdigest() != wanted:
-        stop(f"{store(spec)} is not the file written when the run opened; a person looks at it and removes it")
+        stop(f"{store(spec)} is not the file written when the run opened; {out}")
     return json.loads(data)
 
 
