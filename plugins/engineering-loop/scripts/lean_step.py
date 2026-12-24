@@ -2,11 +2,13 @@
 import argparse
 import sys
 
+import lean_beside
 import lean_commands
 import lean_next
 import lean_open
 import lean_setup
 import lean_show
+import lean_wish
 import loop_paths
 import model_choice
 from gate_base import CannotCheck
@@ -30,6 +32,7 @@ def parser():
     step.add_argument("--no-questions", action="store_true", help="ask the person nothing")
     step.add_argument("--model-write", help="the model that builds")
     step.add_argument("--model-review", help="the model that reads")
+    step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
     return made
 
 
@@ -74,10 +77,15 @@ def next_step(args):
     if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given))
     paths = loop_paths.locate(repo)
+    beside = lean_beside.stopped(repo, name)  # before anything is made or switched
+    if beside:
+        return 1, beside
     seen, changed = lean_commands.compare(repo, paths["settings"], name)
     if changed:
         return 1, changed
     spec = loop_paths.feature_dir(paths, name)
+    if args.wish and not (spec and lean_record.is_lean(spec)):
+        return refusal(f"there is no run named {name} to give a new wish to", name)
     before = None
     if spec and lean_record.is_lean(spec):
         before = lean_open.resume(repo, spec, given)
@@ -85,7 +93,7 @@ def next_step(args):
         lean_open.open_run(repo, name, given)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
-    code, said = lean_next.advance(ctx, before)
+    code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
     if seen:  # remembered only once they are printed
         lean_commands.remember(repo, lean_commands.now(paths["settings"]))
         said = f"{seen}\nDO: show the person these lines, once.\n{said}"

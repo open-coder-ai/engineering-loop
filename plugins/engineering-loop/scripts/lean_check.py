@@ -15,6 +15,7 @@ import time
 import lean_facts_tree
 import lean_kept
 import lean_open
+import lean_wish
 from gate_base import git
 from loop_md import console_replace, read_text, write_atomic
 
@@ -66,6 +67,9 @@ def key(ctx):
         elif os.path.isfile(path):
             with open(path, "rb") as handle:
                 seen.update(f"{os.stat(path).st_mode} ".encode() + hashlib.sha256(handle.read()).digest())
+    points = os.path.join(ctx.run, "points.md")
+    if os.path.isfile(points):  # new points are a new check, whatever the tree
+        seen.update(read_text(points).encode("utf-8"))
     shown = os.path.join(ctx.run, "shown.md")
     if os.path.isfile(shown):
         seen.update(f"{os.stat(shown).st_mtime_ns} {read_text(shown)}".encode("utf-8"))
@@ -180,8 +184,13 @@ def take(ctx, wanted):
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
         return
     left = lean_kept.plain(lean_facts_tree.taken(ctx.repo, ctx.run)[1])
-    facts["from_before"] = lean_kept.held_before(ctx.spec, facts["files"]["changed"])
+    import lean_limits
+    if lean_limits.stop(ctx.spec) != "no commit":  # nothing is in a commit then
+        facts["from_before"] = lean_kept.held_before(ctx.spec, facts["files"]["changed"])
     facts["left_as_is"] = left
+    if wishes := lean_record.get(ctx.spec, "wishes"):  # every change of the points is said at the end
+        versions = [wish["points"] for wish in wishes] + [lean_record.get(ctx.spec, "points")["points"]]
+        facts["rewished"] = lean_wish.changes(versions)
     lean_record.put(ctx.spec, "facts", {**facts, "checked": wanted})
 
 

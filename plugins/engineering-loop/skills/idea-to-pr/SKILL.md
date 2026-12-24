@@ -2,6 +2,7 @@
 name: idea-to-pr
 description: Split a big idea or documents into approved features; amend or finish a split.
 argument-hint: "[idea | path to documents | finish [split] | amend [split]]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: idea-to-pr
@@ -27,16 +28,16 @@ Input: $ARGUMENTS
 - Any edit to the folder after approval needs a new approval (`project-mode.md`).
 - Do not start the driver's own loop, `project_run.py start`, and start no feature session's work yourself.
   Do not run the guard scan in a feature session.
-- Load `engineering-loop:project-lead` only after the approvals were verified and preflight passed (step 11).
+- Read `${CLAUDE_SKILL_DIR}/../project-lead/SKILL.md` only after the approvals were verified and preflight passed (step 11).
 - The summary you show for approval (step 10) tells the person:
   - that nothing merges into the default branch;
   - that at the end `finish` prints the final pull request command, and only the person opens and merges that pull request.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
 ## Steps
 
-Load `engineering-loop:rules` first, then read `project-mode.md`, `project-split.md` and `findings-format.md` beside it
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, then read `project-mode.md`, `project-split.md` and `findings-format.md` beside it
 now (and `models.md` before the agent starts).
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 
@@ -89,7 +90,7 @@ the templates'. Ask in batches, one recommendation with every question; an answe
    person gets exactly one message of questions before the intake's own, and the split is one of its questions
    (setup lists it last; its place in the batch does not matter): which split this work belongs to, with `release-1`
    as the recommended answer (else `release-N`, the next free number; several open splits: the person chooses).
-   - Exit 1 (setup has not run): follow the `engineering-loop:setup` skill now. Its one message carries the split
+   - Exit 1 (setup has not run): read and follow `${CLAUDE_SKILL_DIR}/../setup/SKILL.md` now. Its one message carries the split
      question and the four models, so ask neither again.
    - Exit 0, and the settings file's "Models" line names all four groups: use them; the split question is the one
      message, asked alone, unless the person's input already named an open split.
@@ -131,4 +132,4 @@ Steps 7 to 11: read the step's file first. Commands:
    `engineering-loop:runs-on-reviewer-agent`, each as the step's file says.
 10. **Approval, at two levels.** `python [plugin scripts path]/check_backlog.py approve [specs repo]/[project]/[split] --features [a,b] --by [name]`.
 11. **Lead the project.** `python [plugin scripts path]/check_backlog.py verify-approval [specs repo]/[project]/[split]`, then
-    `python [plugin scripts path]/preflight.py check [specs repo]/[project]/[split]`, then `engineering-loop:project-lead`.
+    `python [plugin scripts path]/preflight.py check [specs repo]/[project]/[split]`, then `${CLAUDE_SKILL_DIR}/../project-lead/SKILL.md`.

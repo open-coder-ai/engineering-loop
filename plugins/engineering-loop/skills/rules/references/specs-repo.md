@@ -13,7 +13,7 @@ Two repos, never mixed:
 
 `python "[plugin scripts path]/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the production key. If it says no specs repo is
-set, run `onboard.py status` (beside it) and follow the setup skill: it runs by itself, the person types no
+set, run `onboard.py status` (beside it) and follow `../setup/SKILL.md`, from the rules folder: it runs by itself, the person types no
 command for it. If it says the folder belongs to another production repo, or that two spec folders
 share a number, stop and tell the user: never pick one. In the specs repo:
 - `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it

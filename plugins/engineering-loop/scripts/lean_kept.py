@@ -8,6 +8,7 @@ import re
 
 import close_witness
 import gate_records
+import lean_points
 import loop_paths
 import person_step
 from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blob, taken
@@ -115,9 +116,8 @@ def begun(spec, silent=False):
     said = ""
     changed, loose = plain(record(spec).get("changed", {})), plain(untracked_then(spec))
     if changed:
-        ask = ("With --no-questions, naming one stops the run." if silent else "Name one under Files: only after "
-               "asking once whether those changes may go into the pull request.")
-        said += f"\nChanged before the run and not committed: {some(changed)}. {ask}"
+        ask = "Naming one stops the run." if silent else "Ask once before naming one: it goes into the pull request."
+        said += f"\nUncommitted before the run: {some(changed)}. {ask}"
     if loose:
         said += (f"\nThere before the run and not in git: {some(loose)}. Name one under Files: if the request is about "
                  "it.")
@@ -155,6 +155,13 @@ def wanted(spec, run, repo, changed, rows):
         return (f"{word} {why}, so the change is checked without it. Ask the person if it belongs to the change; if "
                 "yes, they commit it.\n")
     return ""
+
+
+def theirs(spec, run):
+    """Return what was there at the open and not committed, without what the points name: not this run's files."""
+    points = os.path.join(run, "points.md")
+    named = lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
+    return (untracked_then(spec) | set(record(spec).get("changed", {}))) - named
 
 
 def held_before(spec, committed):

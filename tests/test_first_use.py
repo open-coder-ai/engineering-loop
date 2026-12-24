@@ -463,12 +463,10 @@ class Text(unittest.TestCase):
         self.assertIn(f"{walk['commands']} shell commands", text)
         self.assertIn(f"{walk['still_ask']} still ask", text)
 
-    def test_the_lead_text_and_the_run_skill_say_where_setup_comes_from(self):
+    def test_the_lead_text_says_where_setup_comes_from(self):
         flat = " ".join(read(SKILLS, "quick", "SKILL.md").split())
         self.assertIn("No setup yet", flat)
         self.assertIn("one message", flat)
-        run = " ".join(read(SKILLS, "run", "SKILL.md").split())
-        self.assertIn("prints the one setup command", run[:run.index("Load the `engineering-loop:rules` skill")])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """The change is what somebody named: a person's own work stays theirs, staged or not, from opening to pull request."""
 import os
+import re
 import subprocess
 import unittest
 
@@ -71,8 +72,8 @@ class TheirWork(Mine):
     def test_the_points_step_names_it_and_asks_once(self):
         self.work()
         out = self.step(self.first())
-        self.assertIn("Changed before the run and not committed: gone.py, new.py, old.py, other.py, run.sh.", out)
-        self.assertIn("after asking once whether those changes may go into the pull request", out)
+        self.assertIn("Uncommitted before the run: gone.py, new.py, old.py, other.py, run.sh.", out)
+        self.assertIn("Ask once before naming one: it goes into the pull request.", out)
 
     def test_with_no_questions_it_stops_only_when_the_points_name_such_a_file(self):
         self.work()
@@ -129,8 +130,7 @@ class MadeDuringTheRun(Mine):
 
     def test_the_builder_is_asked_for_that_line(self):
         out = self.to_build()
-        with open(os.path.join(os.path.dirname(named(out, "shown.md")), "prompts", "build.md"),
-                  encoding="utf-8") as handle:
+        with open(re.search(r"[^\s\"']+/build\.md", out).group(0), encoding="utf-8") as handle:
             self.assertIn("Also: FILE, FILE", handle.read())
 
 

@@ -32,7 +32,7 @@ def without_commands(out):
 
 def with_prompts(out):
     """Return a step and the prompt files it names: the builder's order keeps its rows there."""
-    for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
+    for path in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):
         with open(path, encoding="utf-8") as handle:
             out += handle.read()
     return out
@@ -416,7 +416,7 @@ class Walks(Walking):
         out = self.finish(out)
         self.assertIn(PULL, out)
         facts = self.record()["facts"]
-        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "the run's base is its base now")
+        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "what main holds leaves the change")
         self.assertNotIn("other.py", facts["files"]["changed"])
 
     def test_status_changes_nothing(self):
