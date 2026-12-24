@@ -1,0 +1,3 @@
+__NOTE__
+Still checking: __SECONDS__ s so far. __SAID__
+DO: run the NEXT line again; the check goes on meanwhile.

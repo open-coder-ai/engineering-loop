@@ -1,0 +1,119 @@
+"""The printed steps of a lean run: a text of lean_steps/ with its tokens filled, the DO lines and one NEXT line."""
+import hashlib
+import json
+import os
+
+import interpreter
+import lean_open
+import lean_setup
+from loop_md import read_text
+
+STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+
+
+def text(name, **tokens):
+    """Return a step's text with each __TOKEN__ filled."""
+    body = read_text(os.path.join(STEPS, name + ".txt"))
+    for key, value in tokens.items():
+        body = body.replace(f"__{key.upper()}__", str(value))
+    return body.strip("\n")
+
+
+def again_line(ctx):
+    """Return the NEXT line that asks for the step after this one."""
+    return lean_open.q("next", ctx.feature)
+
+
+def step(name, next_line, code=0, **tokens):
+    """Return (exit code, the printed step): what happened, the DO lines and one NEXT line."""
+    return code, f"{text(name, **tokens)}\nNEXT: {next_line}"
+
+
+def ordered(said):
+    """Return a helper's order as DO lines, with no NEXT line of its own."""
+    lines = [line for line in said.strip().splitlines() if not line.startswith("NEXT:")]
+    body = "\n".join(lines)
+    return body if body.startswith("DO") else "DO: " + body
+
+
+def at(ctx, name):
+    """Return a file of the run folder."""
+    return lean_open.shown(ctx.run, name)
+
+
+def read(path):
+    """Return a file's text, or None when there is none."""
+    return read_text(path) if os.path.isfile(path) else None
+
+
+def digest(body):
+    """Return the hash of a text."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def stamp(path):
+    """Return what changes when a file is written again, or '' when there is none."""
+    return f"{os.stat(path).st_mtime_ns} {digest(read_text(path))}" if os.path.isfile(path) else ""
+
+
+def points(ctx, code=0, name="points", **tokens):
+    """Return the step that asks for points.md."""
+    said = text("request-issue" if ctx.flags.get("issue") else "request-words", run=ctx.run)
+    quiet = "\nDO: ask nothing: take each open choice and name it under Assumed." if ctx.flags.get("no_questions") \
+        else ""
+    return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch,
+                remote=lean_setup.no_remote(ctx.repo), **tokens)
+
+
+def changed(ctx):
+    """Return the step that has the recorded points.md put back."""
+    words = " ".join(interpreter.path_word(at(ctx, name)) for name in ("points.kept.md", "points.md"))
+    return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run)
+
+
+def build(ctx, held, choice):
+    """Return the step that has the builder build."""
+    import lean_builder
+    return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
+                order=ordered(lean_builder.order(ctx, choice)))
+
+
+def fix(ctx, rows, what, choice, tries):
+    """Return the step that sends rows to the same builder."""
+    import lean_builder
+    return step("fix", again_line(ctx), what=what,
+                order=ordered(lean_builder.again(ctx, choice, rows, tries)))
+
+
+def reader(ctx, asked, note=""):
+    """Return the step that has one reader read the change, from the order kept when it was made."""
+    return step("reader", again_line(ctx), note=note, why=asked["why"], order=ordered(asked["order"]))
+
+
+def repair(ctx):
+    """Return the mark of a repair made after the end was reached: {"sent", "pending"}, else {}."""
+    try:
+        return json.loads(read(at(ctx, "repair.json")) or "{}")
+    except ValueError:
+        return {}
+
+
+def blocking_rows(rows):
+    """Return the rows of a reader that block."""
+    return [row for row in rows if row["level"] == "BLOCK"]
+
+
+def said_by(row):
+    """Return a reader's row as one line for the builder."""
+    return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
+
+
+def setup(repo, name, words):
+    """Return the step for a project with no setup: one question for the person and one command."""
+    specs, tests, command, unnamed = lean_setup.setup_offer(repo)
+    notes = lean_setup.no_remote(repo).strip()
+    notes = f"{notes}\n" if notes else ""
+    notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
+    said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
+    return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
+               + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")

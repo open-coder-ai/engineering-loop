@@ -146,9 +146,22 @@ def handle(event):
         return before(event, path, record)
     if name == "PostToolUse" and record:
         after(event, path, record)
-    elif name == "Stop" and record:
-        return stop(event, path, record)
+    elif name == "Stop":
+        return lean(event, stop(event, path, record) if record else None)
     return None
+
+
+def lean(event, answer):
+    """Add to a Stop answer what a lean run's last message says beyond its facts; any doubt adds nothing."""
+    try:
+        import lean_end_say
+        reason = lean_end_say.check(event)
+    except BaseException:  # noqa: BLE001 - nothing that cannot be read holds a session
+        return answer
+    if not reason:
+        return answer
+    held = answer or {}
+    return {**held, "decision": "block", "reason": "\n\n".join(filter(None, [held.get("reason"), reason]))}
 
 
 def main():

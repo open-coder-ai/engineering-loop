@@ -1,0 +1,3 @@
+Not set up for the loop; nothing was started.
+__NOTES__DO: ask once: "Set up? Up to 80 agent runs a run; tests: __TESTS__; git hooks here; specs in __SPECS__."
+DO: on yes, run NEXT. --no-questions: stop.

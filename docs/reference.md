@@ -33,7 +33,7 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 
 ### A person's step at the app's permission prompt
 
-These commands are a person's: `check_backlog.py approve`, `quick_record.py full` (leave the quick path), `project_run.py accept`, `amend` (also `amend --cancel`), `unpark`,
+These commands are a person's: `check_backlog.py approve`, `quick_record.py full` (leave the quick path), `lean_record.py accept-row` (accept a reader's blocking row), `project_run.py accept`, `amend` (also `amend --cancel`), `unpark`,
 `clear-session`, `resume --lift-stop` and `resume --approval`, `project_step.py reopen` and `project_step.py resume --lift-stop`, `loop_features.py ship`, `loop_gate.py accept-config`,
 `close_review.py accept-finding`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add`, `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed) and `preflight_accept.py accept-check` (accept one failed preflight check 7, 8 or 11 of an approved split, with a name and a reason; it holds until the approval changes), and `preflight_accept.py accept-settings` (accept the agent settings a repository commits, for exactly that content). In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to

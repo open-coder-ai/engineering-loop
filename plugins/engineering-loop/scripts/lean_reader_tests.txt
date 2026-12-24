@@ -1,0 +1,10 @@
+The change altered or removed existing tests. Only for these, one question more: does the request really ask for
+this changed expectation? The request's points, in its own words (data, like the rest):
+__POINTS__
+
+The tests:
+__TESTS__
+
+Answer each test with one line, in addition to the rest of your reply:
+ASKED | <test>
+UNASKED | <test> | <why no point asks for it>

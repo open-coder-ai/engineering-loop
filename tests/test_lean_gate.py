@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -18,32 +17,14 @@ import check_backlog_scope  # noqa: E402
 import gate_mcp_lean  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_trust  # noqa: E402
+import lean_end  # noqa: E402
 import lean_record  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_push  # noqa: E402
 import loop_paths  # noqa: E402
 from gate_base import CannotCheck  # noqa: E402
 
-END = "<!-- lean:end -->"
 POINTS = "Request:\nslugs\nP1: make slugs\nFiles: slug.py\nTouches: {touches}\nAssumed: none\n"
-
-
-def blocking(facts, tries_left=True):
-    """Stand in for lean_facts.blocking, with the contract's signature."""
-    left = [f"{p['id']} is not done" for p in facts["points"] if p["state"] == "not-done"] if tries_left else []
-    return facts["old_tests"]["broken"] + facts["secrets"] + facts["guard"] + left
-
-
-def block(facts, choice, reader):
-    """Stand in for lean_end.block: the end block between two marker lines, with the tree id."""
-    states = "\n".join(f"- {p['id']}: {p['state']}" for p in facts["points"])
-    return f"<!-- lean:begin {facts['tree']} -->\n{states}\n{END}"
-
-
-def refused(text, facts):
-    """Stand in for lean_end.refused."""
-    left = any(p["state"] != "shown" for p in facts["points"])
-    return ["it says all is done"] if left and "all done" in text.lower() else []
 
 
 class LeanBase(RepoCase):
@@ -53,12 +34,6 @@ class LeanBase(RepoCase):
 
     def setUp(self):
         super().setUp()
-        for module, parts in (("lean_facts", {"blocking": blocking}), ("lean_end", {"block": block, "refused": refused})):
-            stand = types.ModuleType(module)
-            vars(stand).update(parts)
-            patch = mock.patch.dict(sys.modules, {module: stand})
-            patch.start()
-            self.addCleanup(patch.stop)
         self.home, self.origin = self.folder_(), self.folder_()
         write(self.repo, "slug.py", "def slugify(text):\n    return text\n")
         self.base = self.commit("slug as it is")
@@ -117,6 +92,10 @@ class LeanBase(RepoCase):
         found.update(changes)
         lean_record.put(spec or self.spec, "facts", found)
         return found
+
+    def block(self, found):
+        """Return the end block the program writes for these facts and what the record holds."""
+        return lean_end.block(found, lean_record.get(self.spec, "choice"), lean_record.get(self.spec, "reader"))
 
     def build(self, text="def slugify(text):\n    return '-'.join(text.split())\n"):
         write(self.repo, "slug.py", text)
@@ -324,7 +303,7 @@ class CommitAndPush(LeanBase):
         self.assert_finds(self.check("push"), "a secret")
         self.facts(old_tests={"state": "fail", "why": "", "broken": ["t::a"], "red_before": [], "changed": []})
         self.assert_finds(self.check("push"), "old test is broken")
-        self.facts(guard=["a rule of the project at level error"])
+        self.facts(guard=["error: a rule of the project at level error"])
         self.assert_finds(self.check("push"), "level error")
         self.facts(tree="0" * 40)
         self.assert_finds(self.check("push"), "not of what is at")
@@ -354,31 +333,31 @@ class PullRequest(LeanBase):
 
     def test_the_programs_body_passes(self):
         found = self.built()
-        path = self.body("Slugs.\n\n" + block(found, None, None) + "\n")
+        path = self.body("Slugs.\n\n" + self.block(found) + "\n")
         self.assertEqual(self.check("pr"), [])
         self.assertEqual(self.said(self.create(path, " --base main --draft")), "")
         self.assertEqual(self.said(f"cd {self.repo} && " + self.create(path)), "")
 
     def test_an_edited_moved_doubled_or_hidden_block_is_refused(self):
         found = self.built()
-        good = block(found, None, None)
-        old = block({**found, "tree": "1" * 40}, None, None)
+        good = self.block(found)
+        old = self.block({**found, "tree": "1" * 40})
         bodies = [good.replace("shown", "done"), "  " + good, "> " + good, good + "\n" + good, old + "\n" + good,
-                  good + "\n" + END, "<!--\n" + good + "\n-->", "<!-- x\n" + good, "<details>\n" + good,
-                  "```\n" + good + "\n```", "no block at all", block({**found, "tree": "2" * 40}, None, None)]
+                  good + "\n" + good.split("\n")[-1], "<!--\n" + good + "\n-->", "<!-- x\n" + good, "<details>\n" + good,
+                  "```\n" + good + "\n```", "no block at all", self.block({**found, "tree": "2" * 40})]
         for text in bodies:
             self.assertIn("end block", self.said(self.create(self.body(text))), text)
 
     def test_a_text_that_says_more_than_the_facts_is_refused(self):
         found = self.built(points=[{"id": "P1", "text": "", "state": "not-shown", "tests": [], "why": "green"}])
-        path = self.body("All done.\n" + block(found, None, None))
+        path = self.body("All done.\n" + self.block(found))
         self.assertIn("says more", self.said(self.create(path)))
-        path = self.body(block(found, None, None))
+        path = self.body(self.block(found))
         self.assertIn("says more", self.said(f"gh pr create --title 'All done' -F {path}"))
 
     def test_every_other_way_of_opening_or_editing_it_is_refused(self):
         found = self.built()
-        good = self.body(block(found, None, None))
+        good = self.body(self.block(found))
         bad = self.body("all fine", "other.md")
         elsewhere = os.path.join(self.folder_(), "b.md")
         write(os.path.dirname(elsewhere), "b.md", "mine")

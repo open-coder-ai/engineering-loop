@@ -239,6 +239,11 @@ def body_findings(repo, kind, args, folder, source):
     return asked(judged)
 
 
+def text_findings(repo, kind, args, folder, source):
+    """Refuse what gh pr create or edit says: its text on any run, and on a lean run all but the program's own."""
+    return gate_pr_text.findings(args, folder, source) + body_findings(repo, kind, args, folder, source)
+
+
 def api_findings(repo, args, blob_text):
     """Refuse a gh api write of a lean run's pull request: it is opened and edited with the printed gh pr line."""
     def check():

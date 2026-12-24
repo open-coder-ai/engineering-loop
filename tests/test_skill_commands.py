@@ -15,6 +15,14 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
+    "gate_judge_lean.py", "gate_rules_lean.py", "lean_builder.py", "lean_check.py", "lean_end.py",
+    "lean_end_claims.py", "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py",
+    "lean_end_who.py", "lean_facts.py", "lean_facts_named.py", "lean_facts_old.py", "lean_facts_origin.py",
+    "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
+    "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_next.py", "lean_open.py",
+    "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py",
+    "lean_ship.py", "lean_show.py", "lean_step.py", "lean_tests.py",
     # RULES-FINDER: no hook or skill runs project_rules.py yet; the others are imported by it
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
@@ -259,8 +267,9 @@ def shipped_scripts():
 def interface(script, subcommand=None):
     """Return what a script (or one of its subcommands) accepts, read from its own --help."""
     command = [sys.executable, os.path.join(SCRIPTS, script), *([subcommand] if subcommand else []), "--help"]
-    result = subprocess.run(
-        command, capture_output=True, text=True, check=False, env={**os.environ, "COLUMNS": "200"}
+    result = subprocess.run(  # no input: a hook script reads stdin and would wait for ever on an open one
+        command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        env={**os.environ, "COLUMNS": "200"}
     )
     flags, positionals, section = {}, [], None
     for line in result.stdout.splitlines():
