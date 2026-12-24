@@ -64,10 +64,85 @@ class Limits(Walking):
         out = self.step(next_line(out))
         self.assertIn("builds", out)
 
-    def test_with_none_named_it_is_asked_about(self):
+    def test_with_none_named_it_stands_all_the_same(self):
         out = self.step(self.first())
         self.put(named(out, "points.md"), FORM.format(request=f"{REQUEST} {NO_PR}", limits="none"))
-        self.assertIn("The request says: no pull request", self.step(next_line(out), code=1))
+        self.assertIn("builds", self.step(next_line(out)))
+        self.assertEqual(self.record()["points"]["limits"], ["no pull request"])
+
+
+class Standing(Walking):
+    """A limit the program itself reads in the request stands, whatever the lead writes."""
+
+    def points(self, out, request, limits):
+        self.put(self.file, FORM.format(request=request, limits=limits))
+        return self.step(next_line(out))
+
+    def opened(self, request, limits="none"):
+        out = self.step(self.first())
+        self.file = named(out, "points.md")
+        return self.points(out, request, limits)
+
+    def ended(self, out, code=None):
+        """Build and go to the end; return the last words."""
+        write(self.repo, "slug.py", "def slugify(text):\n    return '-'.join(text.lower().split())\n")
+        write(self.repo, "tests/test_slug.py", TEST)
+        self.put(named(out, "shown.md"), "P1: tests/test_slug.py::test_words\n")
+        return self.finish(self.step(next_line(out)))
+
+    def pushed(self):
+        return any(line.startswith("git push") for line in self.typed)
+
+    def test_the_lead_leaving_the_line_out_or_saying_none_changes_nothing(self):
+        out = self.opened(f"{REQUEST} Do not push.")
+        self.assertIn("builds", out)
+        self.assertEqual(self.record()["points"]["limits"], ["no push", "no pull request"])
+        self.build(out)
+        self.step(next_line(out))
+        self.shell("git add -A && git commit -q -s -m x")
+        self.refused("git push -u origin loop/slug", "no push")
+
+    def test_the_end_says_it_kept_to_the_limit_and_counts_no_point_for_it(self):
+        last = self.ended(self.opened(f"{REQUEST} {NO_PR}"))
+        self.assertIn("The one point is done and shown", last)
+        self.assertIn("No pull request, as you asked", last)
+        self.assertFalse(any(line.startswith("gh pr create") for line in self.typed))
+
+    def test_a_wish_that_writes_none_carries_it_over(self):
+        out = self.opened(f"{REQUEST} Do not push.", "no push")
+        out = self.step(self.first("--wish"))
+        last = self.ended(self.points(out, f"{REQUEST} Do not push. Thanks again.", "none"))
+        self.assertIn("Not pushed, as you asked", last)
+        self.assertFalse(self.pushed())
+
+    def test_the_persons_plain_words_in_a_wish_lift_it_and_that_is_said(self):
+        self.opened(f"{REQUEST} Do not push.", "no push")
+        out = self.step(self.first("--wish"))
+        out = self.points(out, f"{REQUEST} Do not push. You may push now.", "none")
+        self.assertEqual(self.record()["points"]["limits"], ["no pull request"])
+        last = self.ended(out)
+        self.assertIn('A limit was lifted by these words: "You may push now."', last)
+        self.assertTrue(self.pushed())
+
+    def test_words_the_program_cannot_be_sure_of_are_asked_about_and_then_named(self):
+        request = f"{REQUEST} The export must run without committing."
+        out = self.step(self.first())
+        self.file = named(out, "points.md")
+        form = FORM.replace("Files:", "P2: The export must run without committing\nFiles:")
+        self.put(self.file, form.format(request=request, limits="none"))
+        back = self.step(next_line(out), code=1)
+        self.assertIn("The request says: no commit", back)
+        out = self.step(next_line(back))
+        self.assertEqual(self.record()["points"]["limits"], [])
+        self.assertEqual(self.record()["points"]["unheld"], ["The export must run without committing."])
+
+    def test_the_product_is_no_limit_and_is_not_asked_about(self):
+        out = self.step(self.first())
+        self.file = named(out, "points.md")
+        form = FORM.replace("Files:", "P2: Do not push the item\nFiles:")
+        self.put(self.file, form.format(request=f"{REQUEST} Do not push the item.", limits="none"))
+        self.assertIn("builds", self.step(next_line(out)))
+        self.assertEqual(self.record()["points"]["limits"], [])
 
 
 class Sentences(unittest.TestCase):
@@ -87,7 +162,7 @@ class Sentences(unittest.TestCase):
     def test_a_limit_not_named_is_not_held(self):
         self.assertFalse(lean_limits.says_only(NO_PR, []))
         self.assertFalse(lean_limits.says_only("Please do not push.", ["no pull request"]))
-        self.assertEqual(lean_points.missing(NO_PR, [], limits=["no pull request"]), [])
+        self.assertEqual(lean_points.missing(NO_PR + " You may push now.", []), [])
 
 
 if __name__ == "__main__":

@@ -122,9 +122,9 @@ def waiting_rows(ctx):
 
 
 def unsaid_limits(ctx, held):
-    """Return the step that asks once for a limit the request says and the points do not, else None."""
+    """Return the step that asks once for a limit the request may say and the program cannot be sure of, else None."""
     import lean_limits
-    unsaid = [name for name in lean_limits.said(held["request"]) if name not in held["limits"]]
+    unsaid = [name for name in held["ask"] if name not in held["limits"]]
     if not unsaid or read(at(ctx, "limits.asked")) is not None:  # asked once: then the lead's reading stands
         return None
     write_atomic(at(ctx, "limits.asked"), unsaid[0])

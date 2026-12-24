@@ -69,7 +69,7 @@ def lacking(ctx, held):
     A sentence that takes something back needs no point, when a point was in fact changed or taken out: that is said.
     """
     import lean_record
-    missed = lean_points.missing(held["request"], held["points"], held["background"], held["limits"])
+    missed = lean_points.missing(held["request"], held["points"], held["background"])
     if not lean_record.get(ctx.spec, "wishes"):
         return missed
     last = lean_record.get(ctx.spec, "wishes")[-1]

@@ -11,7 +11,7 @@ import gate_records
 import lean_points
 import loop_paths
 import person_step
-from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blob, taken
+from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blobs, taken, unmoved
 from gate_base import git, names as parted, secret_paths
 from loop_md import clean_text, read_text, stop, write_atomic
 
@@ -42,7 +42,8 @@ def before(repo):
     for staged in ((), ("--cached",)):  # a change may be in the index alone
         found |= set(parted(git(repo, "diff", *staged, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z",
                                "HEAD")))
-    return {name: head_blob(repo, name) for name in sorted(found)}
+    held = head_blobs(repo) if found else {}
+    return {name: held.get(name, "") for name in sorted(found)}
 
 
 def store(spec):
@@ -125,8 +126,16 @@ def begun(spec, silent=False):
     return said
 
 
+def imported(said):
+    """Return (the words that stand after an import on a line or in a missing module's name, those lines)."""
+    lines = re.findall(r"(?m)\b(?:import|from|require|include)\b([^\n]*)", said)
+    lines += re.findall(r"No module named '([\w.]+)", said)
+    rest = "\n".join(lines)
+    return set(re.findall(r"\w+", rest)), rest
+
+
 def asked_for(spec, run, repo, changed, rows):
-    """Return the left-out files that the change or a red row asks for."""
+    """Return the left-out files that the change or a red row asks for; the text is read through once."""
     texts = list(rows)
     for name in changed[:200]:
         path = os.path.join(repo, name)
@@ -134,10 +143,15 @@ def asked_for(spec, run, repo, changed, rows):
             with open(path, encoding="utf-8", errors="replace") as handle:
                 texts.append(handle.read())
     said, found = "\n".join(texts), []
+    words = {word.strip(".") for word in re.findall(r"[\w.\-]+", said)}
+    words |= {word for word in re.findall(r"[\w.\-]+", said) if word.startswith(".")}
+    stems, rest = imported(said)
     for name in plain(taken(repo, run)[1]):
-        stem = os.path.splitext(os.path.basename(name))[0]
-        asks = r"\b(?:import|from|require|include)\b[^\n]*\b|No module named '(?:[\w.]*\.)?"
-        if os.path.basename(name) in said or re.search(rf"(?m)(?:{asks}){re.escape(stem)}\b", said):
+        base = os.path.basename(name)
+        stem = os.path.splitext(base)[0]
+        named_in = base in words if re.fullmatch(r"[\w.\-]+", base) else base in said
+        used = stem in stems if re.fullmatch(r"\w+", stem) else re.search(rf"\b{re.escape(stem)}\b", rest)
+        if named_in or used:
             found.append(name)
     return found
 
@@ -164,16 +178,21 @@ def named(run):
     return lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
 
 
-def names(spec):
-    """Return what was there at the open and not committed."""
-    return untracked_then(spec) | set(record(spec).get("changed", {}))
+def changed_still(spec, repo):
+    """Return the tracked files changed at the open that the person has not committed since."""
+    return unmoved(repo, record(spec).get("changed", {}))
 
 
-def theirs(spec, run):
+def names(spec, repo):
+    """Return what was there at the open and is still not committed."""
+    return untracked_then(spec) | changed_still(spec, repo)
+
+
+def theirs(spec, run, repo):
     """Return what was there at the open and is not this run's: without what the points name."""
-    return names(spec) - named(run)
+    return names(spec, repo) - named(run)
 
 
-def held_before(spec, committed):
+def held_before(spec, repo, committed):
     """Return the committed files that held changes from before the run."""
-    return sorted(set(committed) & (untracked_then(spec) | set(record(spec).get("changed", {}))))
+    return sorted(set(committed) & names(spec, repo))

@@ -107,6 +107,23 @@ class TheirWork(Mine):
         self.assertIn("`notes.py` was there before the run", out)
 
 
+    def test_the_guard_refuses_a_commit_of_their_tracked_change(self):
+        self.work()
+        self.to_build()
+        answer = self.gate("git commit -m theirs -- other.py")
+        self.assertIn("other.py was the person's before the run", answer)
+
+    def test_what_the_person_committed_themselves_since_is_no_longer_theirs(self):
+        write(self.repo, "other.py", OWN.replace("X = 1", "X = 10"))
+        out = self.to_build()
+        self.git("commit", "-q", "-m", "their own", "--", "other.py")
+        write(self.repo, "other.py", OWN.replace("X = 1", "X = 10").replace("Y = 2", "Y = 3"))
+        self.assertNotIn("was the person's", self.gate("git commit -m builder -- other.py"), "the guard agrees")
+        out = self.finish(self.built(out, shown="P1: tests/test_slug.py::test_words\nAlso: other.py\n"))
+        self.assertIn("other.py", self.git("log", "-1", "--name-only", "--format=").split())
+        self.assertNotIn("held changes from before the run", out)
+
+
 class TheMovedBranch(Mine):
     """The default branch moved over a file the person has not committed: git refuses, and the step says what to do."""
 

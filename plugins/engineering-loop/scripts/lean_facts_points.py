@@ -101,9 +101,10 @@ class Evidence:
             return ""
         if red.checks_little(file, body):
             return LITTLE
+        asked = self.notes.get(name) == kinds.ASKED  # nothing is new then: what the test imports is what it is about
         said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
-                                                                self.old_texts)
-        return f"shown, but {said}" if said else ""
+                                                                (lambda _: "") if asked else self.old_texts)
+        return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
     def guard(self, name):
         """Say whether the named test is seen to pass both with the change and without it."""

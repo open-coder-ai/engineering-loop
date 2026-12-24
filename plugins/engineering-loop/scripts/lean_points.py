@@ -84,6 +84,12 @@ def blocks(request):
             held.append(line[item.end():].strip() if item else bare)
 
 
+def limit_alone(sentence):
+    """Say whether a sentence says only a limit, or only lifts one: never a point, neither demanded nor counted."""
+    return (lean_limits.only_a_limit(sentence) or lean_limits.says_only(sentence, lean_limits.NAMES)
+            or bool(lean_limits.ALLOWS.match(sentence)))
+
+
 def demands(request):
     """Return the sentences and demands of a request that a point must hold."""
     found = []
@@ -94,7 +100,7 @@ def demands(request):
             part = part.strip()
             asks = content(part)
             intro = part.endswith(":") and len(asks) <= 3 and index == len(parts) - 1
-            if asks - FILLED and not intro and not lean_limits.only_a_limit(part):
+            if asks - FILLED and not intro and not limit_alone(part):
                 found.append(part)
     return found
 
@@ -121,12 +127,11 @@ def within(part, whole):
     return bool(part) and any(whole[at:at + len(part)] == part for at in range(len(whole) - len(part) + 1))
 
 
-def missing(request, points, background=(), limits=()):
+def missing(request, points, background=()):
     """Return the demands of the request that stand in no point and were not named as background."""
     texts = [point["text"] for point in points]
     return [demand for demand in demands(request)
-            if not held(demand, texts) and not any(within(demand, one) for one in background)
-            and not lean_limits.says_only(demand, limits)]
+            if not held(demand, texts) and not any(within(demand, one) for one in background)]
 
 
 def wishful(background):
@@ -173,7 +178,7 @@ def parse_points(text, request=""):
     for number, found in enumerate(points, 1):
         if int(found.group(1)) != number or not found.group(2):
             raise Wrong(f"point {number} must read `P{number}: <the sentence>`")
-        if lean_limits.only_a_limit(found.group(2)):
+        if limit_alone(found.group(2)):
             raise Wrong(f"P{number} is a limit, not a point: put it on the `Limits:` line and number the rest")
     said = "\n".join(lines[1:at + 1]).strip()
     if not said and not request:

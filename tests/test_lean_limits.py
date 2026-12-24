@@ -284,23 +284,68 @@ class Limited(LeanWalk):
         self.assertTrue(self.pushed())
         self.assertFalse(self.pull())
 
-    def test_a_line_that_says_none_against_the_request_comes_back_once(self):
-        request = REQUEST + " Don't commit anything."
+    def test_a_limit_the_request_plainly_says_stands_whatever_the_line_says(self):
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
-        back = self.step(next_line(out), code=1)
-        self.assertIn("The request says: no commit", back)
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="no commit"))
-        self.assertIn("DO:", self.step(next_line(back)))
+        self.put(named(out, "points.md"), POINTS.format(request=REQUEST + " Don't commit anything.", limits="none"))
+        self.assertIn("DO:", self.step(next_line(out)))
         self.assertEqual(self.record()["points"]["limits"], ["no commit", "no push", "no pull request"])
 
-    def test_the_second_time_the_leads_reading_stands(self):
-        request = REQUEST + " Don't commit anything."
+    def test_unsure_words_come_back_once_and_then_the_leads_reading_stands(self):
+        request = REQUEST + " The export must run without committing."
+        form = POINTS.format(request=request, limits="none").replace(
+            "Files:", "P2: The export must run without committing\nFiles:")
         out = self.step(self.first())
-        self.put(named(out, "points.md"), POINTS.format(request=request, limits="none"))
+        self.put(named(out, "points.md"), form)
         back = self.step(next_line(out), code=1)
+        self.assertIn("The request says: no commit", back)
         self.step(next_line(back))
         self.assertEqual(self.record()["points"]["limits"], [])
+
+
+class Left(Limited):
+    """What a finished or an earlier run, or the person, leaves in the folder."""
+
+    def ended_uncommitted(self):
+        self.walk(REQUEST + " Don't commit anything.", "no commit")
+
+    def test_a_run_ended_by_no_commit_keeps_the_next_one_off_its_files(self):
+        self.ended_uncommitted()
+        out = self.step(self.first(name="other"), code=1)
+        self.assertIn("Run slug ended without a commit and its files are still uncommitted: slug.py", out)
+        self.assertIn("git worktree add", out)
+        self.assertEqual((self.git("rev-parse", "--abbrev-ref", "HEAD"), self.git("branch", "--list", "loop/other")),
+                         ("loop/slug", ""))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "mine now")
+        self.assertIn("Run open on loop/other", self.step(self.first(name="other")))
+
+    def test_status_of_a_finished_run_says_it_is_over(self):
+        self.ended_uncommitted()
+        out = self.shell(self.first().replace(" next slug", " status"))
+        self.assertIn("Run slug is over.", out)
+        self.assertNotIn("step end", out)
+        self.assertTrue(next_line(out).startswith("nothing"), out)
+
+    def test_commits_on_the_local_default_branch_that_are_not_pushed_are_said(self):
+        for number in (1, 2):
+            write(self.repo, f"f{number}.py", "F = 1\n")
+            self.commit(f"local {number}")
+        self.assertIn("Your 2 commits on main are not in it.", self.step(self.first()))
+
+    def test_an_edit_in_a_file_origin_changed_too_gets_a_step_and_not_gits_words(self):
+        self.git("checkout", "-q", "-b", "elsewhere")
+        write(self.repo, "slug.py", "def slugify(text):\n    return text.strip()\n")
+        self.git("commit", "-q", "-am", "theirs")
+        self.git("push", "-q", "origin", "elsewhere:main")
+        self.git("checkout", "-q", "main")
+        write(self.repo, "slug.py", "def slugify(text):\n    return text.title()\n")
+        out = self.step(self.first(), code=1)
+        self.assertIn("slug.py", out)
+        self.assertIn("DO: ask the person", out)
+        self.assertEqual(self.git("branch", "--list", "loop/slug"), "")
+        self.assertIn("title()", self.git("diff"))
+        self.git("stash", "-q")
+        self.assertIn("Run open on loop/slug", self.step(next_line(out)))
 
 
 if __name__ == "__main__":

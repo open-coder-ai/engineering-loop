@@ -111,14 +111,14 @@ def order(ctx, why, rows=None):
     rows = open_blocks(rows)
     role = LOOK if rows else FIRST
     tests = written.changed_tests(facts) if OLD_TEST in (facts.get("signals") or []) else []
-    path, files = written.inputs(ctx, facts, role, rows, tests)
+    path, files, blind = written.inputs(ctx, facts, role, rows, tests)
     spec = lean_place.folder(ctx.spec)
     spec = f'"{spec}"' if " " in spec else spec
     prompt = f"RUN-LOG: spec={spec} stage=verify agent={AGENT}\nRead {path} and do what it says."
     if role == FIRST:  # a new first reading: an earlier look is no longer the one to take
         agent_seal.update(ctx.spec, lambda record: [record.get(key, {}).pop(LOOK, None)
                                                     for key in ("asked", "returned")])
-    agent_seal.ask(ctx.spec, role, AGENT, prompt, path, files=files, rows=rows, tests=tests)
+    agent_seal.ask(ctx.spec, role, AGENT, prompt, path, files=files, rows=rows, tests=tests, blind=blind)
     named = model(ctx)
     named = f", model {named}" if named else ""
     return f"DO: start engineering-loop:{AGENT}{named}, in the foreground, with exactly this prompt:\n{prompt}"
@@ -210,6 +210,8 @@ def take(ctx):
             rows = replies.look(kept, ctx.repo, before)
         else:
             rows = replies.report(kept, ctx.repo, one.get("tests"))
+            if not rows and one.get("blind"):  # "nothing found" in a change it never saw is no reading
+                raise NotRead("it was shown none of the change: every changed file is too big, or nothing differs")
     except NotRead as why:
         return {"read": False, "why": "; ".join(filter(None, [str(why), stray])), "rows": before}
     if stray:
