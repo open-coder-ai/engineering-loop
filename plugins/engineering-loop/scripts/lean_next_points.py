@@ -1,5 +1,6 @@
 """The points step of a lean run: read points.md, ask once what needs asking, record it and choose who builds."""
 import lean_kept
+import lean_limits
 import lean_points
 import lean_show as show
 import lean_wish
@@ -66,6 +67,7 @@ def on_points(ctx):
         held = lean_wish.parsed(ctx, body) if again else lean_points.parse_points(body, request or "")
     except lean_points.Wrong as wrong:
         return show.points(ctx, 1, "points-wrong", why=wrong)
+    lean_limits.stand(ctx, held)
     lacking = lean_wish.lacking(ctx, held)
     if lacking:
         named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])

@@ -1,0 +1,142 @@
+"""The short setup (`onboard.py run --short`): the one command a lean run offers, the test command it finds and runs."""
+import glob
+import os
+import re
+import shutil
+
+import loop_paths
+import onboard_detect
+import onboard_doctor
+import onboard_make
+from onboard_rules import facts, script_line
+
+CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
+NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
+               'git config --global user.email "you@example.com"')
+SIGN_IN = "Before the pull request: sign in with `gh auth login`."
+
+
+def no_identity(root, specs):
+    """Say whether git cannot name an author or committer for the project or for the specs repository."""
+    other = specs if os.path.isdir(os.path.join(specs, ".git")) else os.path.dirname(specs)
+    return any(loop_paths.run_git(folder, "var", f"GIT_{role}_IDENT")[0] != 0
+               for folder in (root, other) for role in ("AUTHOR", "COMMITTER"))
+
+
+def need_identity(plan, quick):
+    """Stop a short setup before anything runs or is made when git cannot name the person."""
+    if quick and no_identity(plan["root"], plan["specs"]):
+        raise onboard_make.StepFailed(NO_IDENTITY)
+
+
+def say_fixes(results, quick):
+    """Print each doctor fix that stops nothing, once; return those a short setup leaves for its last line."""
+    fixes = [one for one in results if one["state"] == "fix"]
+    later = [one for one in fixes if quick and one["scope"] == onboard_doctor.GITHUB]
+    onboard_doctor.show([one for one in fixes if one not in later])
+    return later
+
+
+def say_end(plan, later, no_models, settings):
+    """Print what follows a short setup: what GitHub will need and, for a lean run's, the commands it will run."""
+    if later:
+        print(SIGN_IN)
+    lint = (plan.get("detected") or {}).get("commands", {}).get("lint") or {}
+    if no_models and lint.get("state") == "failed":
+        print(f"The lint command `{lint['command']}` fails today; it is kept.\nDO: tell the person once.")
+    if no_models:  # the person sees the commands here, so the first run says nothing
+        import lean_commands  # here: its imports lead back to this module
+        commands = lean_commands.now(settings)
+        lean_commands.remember(plan["root"], commands)
+        print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
+
+
+def python_word():
+    """Return the word that starts Python in a project's own command."""
+    return "python3" if shutil.which("python3") else "python"
+
+
+def matches(root, rule):
+    """Return the file that makes a test rule hold in a project, else None."""
+    if "with" in rule and not os.path.exists(os.path.join(root, rule["with"])):
+        return None
+    if "recipe" in rule:
+        text = onboard_detect.text_of(root, "justfile") or onboard_detect.text_of(root, "Justfile")
+        return "justfile" if re.search(rf"^@?{re.escape(rule['recipe'])}\b[^:=\n]*:(?!=)", text, re.M) else None
+    if "glob" in rule:
+        found = sorted(glob.glob(os.path.join(glob.escape(root), rule["glob"])))
+        return os.path.relpath(found[0], root).replace("\\", "/") if found else None
+    return onboard_detect.holds(root, rule)
+
+
+def candidates(root):
+    """Return [{command, source}] of every test command the project's own files offer, one per group of rules."""
+    found, seen = [], set()
+    for rule in facts()["tests"]:
+        source = None if rule["group"] in seen else matches(root, rule)
+        if source:
+            seen.add(rule["group"])
+            found.append({"command": rule["command"].replace("{py}", python_word()), "source": source})
+    return found
+
+
+def detected(plan, args):
+    """Run the found test command (the first, or the one --test-command picks) and the lint command once, say how each
+    ended, and return what the settings file is written from. Raises ValueError when there is no test command to save.
+
+    Only a command found in the project's own files is run. The gate does not read a command inside another command's
+    argument, so one the caller typed is saved unrun and first runs where the gate reads it."""
+    root = plan["root"]
+    found = candidates(root)
+    chosen = args.test_command or (found[0]["command"] if found else None)
+    if not chosen:
+        raise ValueError("no test command was found: ask the person which command runs the tests, then run this "
+                         "command again with --test-command '<command>'")
+    source = next((one["source"] for one in found if one["command"] == chosen), None)
+    others = onboard_detect.commands(root)
+    commands = {"unit": {"command": chosen, "source": source or "the person's answer"}}
+    commands.update({label: others[label] for label in ("install", "lint") if label in others})
+    seconds = onboard_detect.table()["run_timeout_seconds"]
+    for label, one in commands.items():
+        tail = []
+        if label == "install":
+            one.update(state="unrun", said="not run here: it changes this machine")
+            continue
+        if label == "unit" and source is None:
+            one.update(state="unrun", said="not run by setup: run it yourself once and show the person the result")
+            print(f"onboard: `{one['command']}` {one['said']}")
+            continue
+        passed, said = onboard_detect.run_once(one["command"], root, seconds, tail, CLEAN_RUN)
+        one.update(state="passed" if passed else "failed", said=said)
+        print(f"onboard: ran `{one['command']}` once: {said}")
+        print("".join(f"    {line}\n" for line in tail), end="")
+    if commands["unit"]["state"] == "failed":
+        if not args.save_failing:
+            raise ValueError(f"the test command `{chosen}` {commands['unit']['said']}. Show the person that; then run "
+                             "this command again with --test-command '<one that works>' (saved, not run by "
+                             "setup), or, when the project's tests fail today and they want this one saved, with "
+                             "--save-failing")
+        commands["unit"]["state"] = "saved"
+    branch, origin = onboard_detect.git_facts(root, plan["branch"])
+    result = {"commands": commands, "branch": branch, "origin": origin, "ci": onboard_detect.ci_names(root)}
+    print("\n".join("onboard: " + line for line in onboard_detect.report(result)))
+    return result
+
+
+def setup_command(root):
+    """Return the one setup command, with its defaults filled in; no model is asked and none written."""
+    words = ["run", "--short", "--no-models", "--runs", "80", "--tokens",
+             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
+    if not candidates(root):
+        words += ["--test-command", "'[command]'"]
+    return script_line("onboard.py", *words)
+
+
+def set_up(repo):
+    """Return False when the project has no specs repo or no settings file; else True."""
+    try:
+        return os.path.isfile(loop_paths.locate(repo)["settings"])
+    except loop_paths.NoSpecs:
+        return False
+    except loop_paths.NotSet:
+        return True  # something else is wrong: the settings check says what

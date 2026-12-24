@@ -7,6 +7,7 @@ import lean_kept
 import lean_next_points
 import lean_points
 import lean_show as show
+from lean_end_facts import timed_out
 from loop_md import write_atomic
 
 TRIES = 3
@@ -66,24 +67,42 @@ def judge(ctx):
 
 
 def follow(ctx, facts):
-    """Go where the facts lead: a fix while tries are left, else the reader or the end."""
+    """Go where the facts lead: a fix while tries are left, else the person's word, the reader or the end."""
+    import lean_asked
     import lean_facts
     import lean_kinds
     import lean_record
+    lean_asked.weigh(ctx, facts)
     mark = show.repair(ctx)
     if mark:  # after the end, the rounds are the CI repairs' own
-        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, mark["sent"] < TRIES))
-        write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + bool(rows), "pending": False}))
-        if rows and mark["sent"] < TRIES:
+        sent = TRIES if lean_kinds.hopeless(facts) else mark["sent"]
+        rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, sent < TRIES))
+        again = bool(rows and sent < TRIES)
+        write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + again, "pending": False}))
+        if again:
             return send_back(ctx, rows)
+        if facts["answers"]:
+            return on_answer(ctx)
         return end(ctx) if rows else read_or_end(ctx, facts)
     tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
     rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, tries < TRIES))
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
+    if facts["answers"]:  # nothing is committed until the person says which
+        return on_answer(ctx)
     said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
     return said or (end(ctx) if rows else read_or_end(ctx, facts))
+
+
+def on_answer(ctx):
+    """Say the red test that was asked for, as often as asked: only a new wish goes on from here."""
+    import lean_asked
+    import lean_facts
+    import lean_kinds
+    import lean_record
+    facts = lean_record.get(ctx.spec, "facts")
+    return lean_asked.question(ctx, facts, lean_kinds.worth_sending(facts, lean_facts.blocking(facts, False)))
 
 
 def unnamed(ctx, facts):
@@ -191,13 +210,18 @@ def on_end(ctx):
     mark = show.repair(ctx)
     facts = lean_record.get(ctx.spec, "facts")
     if not mark.get("pending") and lean_facts_tree.tree_id(ctx.repo, ctx.run) == facts["tree"]:
-        return ship(ctx)
+        over = (lean_record.get(ctx.spec, "pr") or {}).get("over") == facts["tree"]
+        outside = facts.get("missing_package") or timed_out(facts) is not None  # what the person can set right
+        if not (over and outside and os.path.isfile(show.at(ctx, "shown.md"))):
+            return ship(ctx)
+        os.utime(show.at(ctx, "shown.md"))  # asked again: a new check of the same tree
     write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark.get("sent", 0), "pending": True}))
     return judge(ctx)
 
 
 on_points = lean_next_points.on_points
-STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader, "end": on_end}
+STATES = {None: on_points, "points": on_points, "build": on_build, "fix": on_fix, "reader": on_reader,
+          "answer": on_answer, "end": on_end}
 
 
 def rechoose(ctx, before):

@@ -46,9 +46,9 @@ class Picture(unittest.TestCase):
     def test_the_skills_are_numbered_in_the_order_a_person_meets_them(self):
         names = [b["name"] for b in picture()["skills"]]
         self.assertEqual([b["n"] for b in picture()["skills"]], list(range(1, len(names) + 1)))
-        self.assertEqual(names[:10], ["setup", "idea-to-pr", "run", "quick", "project-lead",
+        self.assertEqual(names[:9], ["setup", "idea-to-pr", "run", "project-lead",
                                       "spec", "plan", "build", "verify", "ship"])
-        self.assertEqual(names[10:], ["dry-run", "retro", "import-spec", "rules"])
+        self.assertEqual(names[9:], ["dry-run", "retro", "import-spec", "rules"])
 
     def test_each_agent_stands_under_the_skill_it_lives_in_with_the_group_the_models_file_gives(self):
         groups = gen.groups_of_agents()
@@ -80,7 +80,7 @@ class Words(unittest.TestCase):
         said = {box["name"]: " ".join(box["lines"]) for box in picture()["skills"]}
         self.assertEqual(said["spec"], "Write or repair a testable spec.md")
         self.assertEqual(said["project-lead"], "Lead or resume an approved split's run")
-        self.assertEqual(said["run"], "Deliver a feature, fix or issue end to end, to a pull request")
+        self.assertEqual(said["run"], "Deliver a feature, fix or issue to a pull request")
         self.assertEqual(said["retro"], "How the loop is doing, why a run went wrong, what to tune")
 
     def test_the_rule_cuts_before_a_comma_then_before_a_joining_word_and_never_mid_phrase(self):

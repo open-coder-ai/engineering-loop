@@ -1,10 +1,10 @@
-<picture><source media="(max-width: 600px)" srcset="docs/assets/hero-narrow.svg"><img src="docs/assets/hero.svg" width="100%" alt="Open Coder Engineering Loop, a plugin for coding agents. Agents build it. You merge it. On a small task you approve a short brief first. Then tests, code, review and one pull request. Four labels: You approve, Tests first, Fresh review, You merge. An example card. One small task: Join words with hyphens. YOU APPROVE: A short brief: what changes, how it is tested. YOU GET: One pull request, tested and reviewed. Start with /engineering-loop:run"></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/hero-narrow.svg"><img src="docs/assets/hero.svg" width="100%" alt="Open Coder Engineering Loop, a plugin for coding agents. Agents build it. You merge it. Ask for a change. It is built without stopping. A program checks it, then one pull request. Four labels: You ask, Old tests run, Proof shown, You merge. An example card. One small task: Join words with hyphens. YOU ASK: For the change, in your own words. YOU GET: One pull request that says what is proven. Start with /engineering-loop:run"></picture>
 
 # Open Coder Engineering Loop
 
-**Give a coding agent one small task. Approve a short brief. Merge one pull request.**
+**Ask a coding agent for a change. A program checks what was built. You merge one pull request.**
 
-A plugin for coding agents. Agents write the brief, the tests and the code. Fresh agents review and verify them, and scripts check the steps. Pre-release.
+A plugin for coding agents. A model builds; a program runs the tests and writes down what is proven. Pre-release.
 
 ## Quick start
 
@@ -15,7 +15,7 @@ Today it runs in Claude Code. Packages for ten other agents are included, but no
 
     /engineering-loop:run make slugify join words with hyphens
 
-You need Claude Code on Linux or Windows via WSL (native Windows: small tasks only; macOS is untested), `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, setup starts by itself and sends you one message with its questions.
+You need Claude Code on Linux or Windows via WSL, `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, it asks you once to set up.
 
 > **Is it a stranger's code?** Take care before you use this plugin on it. Code you don't know can hold text and files made to trick tools and AI agents, not only people. The loop works in the project: it runs the project's tests and commands with your rights. Its guard stops many dangerous commands, not all of them.
 > - Know where the code comes from and what it is, before you start.
@@ -24,37 +24,32 @@ You need Claude Code on Linux or Windows via WSL (native Windows: small tasks on
 
 ## What happens
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You approve a brief. What changes, how it is tested. Nothing is built before that. 2, Agents: Agents build it. Tests first, then the code. Fresh agents review it. 3, You: You merge. One pull request. The merge is yours."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You ask. In your own words. No brief to approve. 2, Agents: It builds and checks. Old tests, new tests, files and secrets. 3, You: You merge. One pull request. The merge is yours."></picture>
 
-1. **You approve a brief.** What will change, how it will be tested, which files. A second agent reads it critically. You approve it at an Allow prompt; nothing is built before that. If it is wrong, deny it and say what to change.
-2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the change. A verifier that did not build it checks each requirement.
-3. **You merge.** The pull request is on a `loop/<name>` branch, and the loop watches CI.
+1. **You ask.** In your own words. It says who will build: a small model for a small, clear task, a middle one for the rest. No brief to approve. [Who builds, and why](docs/who-builds.md).
+2. **It builds and checks.** A program runs your old tests as they stood before the change, and checks that a new test would fail without the change and pass with it.
+3. **You merge.** The end says of each sentence of your request: *done, shown by* a test, *not shown* or *not done*. The pull request is on a `loop/<name>` branch, and the loop watches CI.
 
-## What it asks of you
+## While it runs
 
-- Once per project: one setup message (models, budget, test command, git hooks); "yes" takes every default.
-- For each task: you confirm a short name it proposes.
-- One approval: the brief. A question only when the answer changes what is built.
-- The merge.
-
-In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`, and without a person at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
+- Say "not this, but that" to change your wish, or "forget it" to drop the run; dropping saves its uncommitted files as a patch.
+- Say "no commit", "no push" or "no pull request" in plain English and it keeps to that.
+- Files you had begun stay out of the commit unless your request names them.
+- It runs your test and lint commands without asking. You see them the first time, and a change to them waits for your Allow.
+- A project with no tests gets no proof: every point says *not shown*.
 
 ## Your repository's rules
 
-In Claude Code the plugin reads simple rules from your README, CONTRIBUTING, AGENTS.md and CLAUDE.md (sign-off, a file not to edit, no push, no new package). A commit without the sign-off is refused; for the others you are asked first, and the answer ends by saying what happened. It says nothing when unsure.
+In Claude Code the plugin reads simple rules from your README, CONTRIBUTING, AGENTS.md and CLAUDE.md (sign-off, a file not to edit, no push, no new package). A commit without the sign-off is refused; for the others you are asked first. It says nothing when unsure.
 
-## What counts as small
+## What it does not do
 
-One task: up to 3 requirements and 5 files, one module. Nothing that would break a user outside your repository (a route, command, export, format or published package), no stored data, configuration or CI change, and nothing high-risk. A bigger task gets the reasons and an offer of the longer full path (to start there, add `--full`); you decide. It never switches on its own.
-
-## What it costs
-
-The last four live runs, of two small tasks, reached the pull request: 3.75 to 4.34 USD and 629 to 704 seconds each (measured 2026-12-22, one run each, not a rate; list prices). An earlier run stopped at the brief (0.618 USD). [The measurements](docs/measurements/quick-path-third.md).
+It does not know what you meant, a passing test shows that case only, and it is a guard against mistakes, not a sandbox. [What it does not protect you against](docs/limits.md).
 
 ## What it leaves behind
 
 - A branch and a pull request in your project.
-- The brief and records in a separate specs repository next to your project, not inside it.
+- Its records in a separate specs repository next to your project, not inside it.
 - Git hooks in your clone, only if you said yes.
 
 ## Bigger work
@@ -78,6 +73,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows is supported for small tasks (the small path): its test walk passes on GitHub's Windows machines. On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The small path has not finished a real run there yet. [Details](docs/quick-start.md). Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows has not had a real run of this version yet. Cost and time of this version are not measured yet. [Details](docs/quick-start.md). Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)

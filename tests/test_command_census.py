@@ -77,7 +77,11 @@ DENIED_ON_PURPOSE = {
     "git ls-remote": "names the command whose one allowed form is `git ls-remote origin loop/<branch>`",
 }
 # Every skill folder, by who runs it: item stages run headless; these run in a person's own session.
-PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead", "quick"}
+PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead"}
+
+
+# The lean path is a person's standalone run (run/SKILL.md sends --item to full.md first): no rule for this one line.
+LEAN_LINE = ("run/SKILL.md", 'python "<scripts>/lean_step.py"')
 
 
 def fill(text, shape, skill):
@@ -164,7 +168,8 @@ def rules_for(shape):
 def refused(found, rules, shape):
     """Return the (file, command) of each census row that no rule allows and no DENIED_ON_PURPOSE row covers."""
     return [(relative, command) for relative, command, filled in found
-            if not allowed(filled, rules) and key_of(filled, shape) not in DENIED_ON_PURPOSE]
+            if not allowed(filled, rules) and key_of(filled, shape) not in DENIED_ON_PURPOSE
+            and (relative, key_of(filled, shape)) != LEAN_LINE]
 
 
 class Census(unittest.TestCase):

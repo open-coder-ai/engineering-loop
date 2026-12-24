@@ -11,7 +11,7 @@ import stat
 import sys
 
 import loop_paths
-import approved_commands, person_step, quick_record  # noqa: E401
+import lean_record, person_step  # noqa: E401
 from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
 from check_backlog_scope import (
     Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature,
@@ -697,16 +697,14 @@ def main(argv=None):
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="refuse a project folder with any fault").add_argument(
-        "project", help="the project folder in the specs repo (or its project/ folder)")
+    where = "the project folder in the specs repo (or its project/ folder)"
+    commands.add_parser("check", help="refuse a project folder with any fault").add_argument("project", help=where)
     approving = commands.add_parser("approve", allow_abbrev=False,
                                     help="check, then write approval.json (a person, in their own terminal)")
-    approving.add_argument("project", help="the project folder in the specs repo (or its project/ folder)")
+    approving.add_argument("project", help=where)
     approving.add_argument("--by", required=True, help="the name of the person approving")
-    approving.add_argument("--features", help="with a split: the features approved in the same step, a,b,c (a feature "
-                                              "not named is not approved)")
-    commands.add_parser("verify-approval", help="refuse a folder edited after approval").add_argument(
-        "project", help="the project folder in the specs repo (or its project/ folder)")
+    approving.add_argument("--features", help="with a split: the features approved in this step, a,b,c (no other is)")
+    commands.add_parser("verify-approval", help="refuse a changed folder").add_argument("project", help=where)
     args = parser.parse_args(argv)
     if args.command == "check":
         return run_check(args.project)[0]
@@ -715,8 +713,10 @@ def main(argv=None):
         if names is not None and not all(names):
             print("REFUSED: --features names a feature as a,b,c; an empty name is not one")
             return 1
-        return approved_commands.approver(args.project, approve)(
-            args.project, args.by, list(sys.argv[1:] if argv is None else argv), names)
+        if lean_record.is_lean(args.project):
+            print("REFUSED: this is a lean run: it has no brief to approve; `lean_step.py next` carries it on")
+            return 1
+        return approve(args.project, args.by, list(sys.argv[1:] if argv is None else argv), names)
     return verify(args.project)
 
 

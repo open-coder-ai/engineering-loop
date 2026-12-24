@@ -1,7 +1,7 @@
 """What a lean run says of a project before it starts: no setup yet, or no remote."""
 import lean_open
 import loop_paths
-import onboard_quick
+import onboard_short
 from gate_base import git
 from loop_md import stop
 
@@ -15,7 +15,7 @@ def no_remote(repo):
 
 def setup_needed(repo):
     """Say whether the project has no setup for the loop yet."""
-    return not onboard_quick.set_up(repo)
+    return not onboard_short.set_up(repo)
 
 
 def setup_offer(repo):
@@ -28,9 +28,9 @@ def setup_offer(repo):
     try:
         specs = loop_paths.locate(repo)["specs"] if known else None
         plan = onboard.project(repo, specs)
-    except (onboard_quick.onboard_make.StepFailed, loop_paths.NotSet) as error:
+    except (onboard_short.onboard_make.StepFailed, loop_paths.NotSet) as error:
         raise lean_open.Refused(f"setup cannot start: {error}") from error
-    found = onboard_quick.candidates(plan["root"])
-    unnamed = onboard_quick.NO_IDENTITY if onboard_quick.no_identity(plan["root"], plan["specs"]) else ""
-    command = onboard_quick.setup_command(plan["root"], models=False)
+    found = onboard_short.candidates(plan["root"])
+    unnamed = onboard_short.NO_IDENTITY if onboard_short.no_identity(plan["root"], plan["specs"]) else ""
+    command = onboard_short.setup_command(plan["root"])
     return plan["specs"], found[0]["command"] if found else "", command, unnamed

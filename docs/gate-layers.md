@@ -8,7 +8,7 @@ the short index, [`gate-layers.md`](../plugins/engineering-loop/skills/rules/gat
 - [The model](#the-model)
   - [Limits](#limits)
   - [Limits of the driver's records and sessions](#limits-of-the-drivers-records-and-sessions)
-  - [Limits of the quick path](#limits-of-the-quick-path)
+  - [Limits of a lean run](#limits-of-a-lean-run)
   - [A person's step taken without the person](#a-persons-step-taken-without-the-person)
   - [A feature session and the specs repo (layout 2)](#a-feature-session-and-the-specs-repo-layout-2)
   - [The base ref and added packages](#the-base-ref-and-added-packages)
@@ -211,48 +211,28 @@ Each class of evasion found in the review rounds that is still open, once, with 
   escaped) for the person to read. A person who allows it has allowed what the prompt lists, nothing more; a commit made
   after the prompt is the next prompt. Still holds: the person.
 
-### Limits of the quick path
+### Limits of a lean run
 
-- **The quick path's records.** `quick_record.py` keeps, under `quick_started`, `quick_approved` and `quick_trigger` in
-  `close-review-accepted.json` of the loop home, which the gate refuses every command and file tool: that the run is on the
-  quick path (`start`, before any agent), the person's approval of the brief (`check_backlog.py approve`) and the security
-  trigger record of the final commit. A run is on the quick path for the gate when a record names its spec folder or its
-  `.run/critic-review.json` exists; leaving it (`quick_record.py full`) is a person's step at the permission prompt.
-  An agent that never runs `start` and writes no critic review is judged as a full-path run. On a quick run the gate
-  also refuses (`quick_build.py`) a code file with no red record for the task, a changed file the plan does not declare
-  and a secret-shaped value. Before a commit it judges what is staged, what is changed and tracked, what the plan
-  declares and what a `git add` of the same command names: any other untracked file is taken for the person's own and is
-  not read. One a later command or another program stages is judged then, or at the push. Best effort: the red record is
-  what the orchestrator agent recorded (the script runs no test), a document or test file counts as no code, as do
-  `Dockerfile`, `Containerfile`, `*.dockerfile`, `.dockerignore`, `.gitignore`, `.gitattributes`, `.editorconfig`,
-  `.mailmap`, `CODEOWNERS`, `LICENSE`, `NOTICE`, `.github/dependabot.yml` and a workflow directly in
-  `.github/workflows/` (by name: what runs inside one is not tested by anything here), a plan whose every coverage row
-  is a `pin:` needs no red run, the
-  secret checks read the net change (a secret added and removed between two pushes is judged only at its commit), and a
-  commit during a merge is judged at the push. No script reads what a test proves: a vacuous test stays with the
-  reviewer agent. The trigger record is a fact the script computes from `select_checks`' diff, and the gate checks that
-  its base is the run's base and its head the pull request's head; it does not recompute the areas.
-  The loop-file, spec-first and tests-commit rules are not applied to a quick run: the approved brief and the declared
-  files say the same, so a loop file the plan declares may be committed. A branch pushed without `-u` counts as pushed
-  when `origin/loop/[name]` is at the commit.
-- **The quick run's results seal.** The Agent hook seals `verify.md` when the call `verify` printed returns, and keeps
-  its hash in the loop's home (`quick_seal`); `sealed` and the gate refuse any other text, `verify_record.py seal` is
-  refused on a quick run, and nothing seals it again before the next `verify`. A command that runs `run_log_hook.py` is refused. Not seen: an edit
-  made while the verifier still runs is sealed with its table; an interpreter that calls the plugin's code or writes
-  the loop's home; a tool whose Agent calls no hook sees, where the lead seals by hand (`quick_step.py seal`) once for each
-  `verify`, so the seal shows no change after that and not who wrote the table; a lead there can also write the table itself.
-  A hooked tool whose verifier runs in the background gets no seal.
+A run without `--full` has no approved brief and no tests lock. The loop's home holds the run's record.
+
+- **Commit:** refused before the build step, after `points.md` changed, with a secret or a loop file.
+- **Push:** only at the run's end and with facts of exactly this tree; never with a secret, a broken old test or a
+  serious guard finding.
+- **Pull request:** the printed `gh pr create` line, its body holding the program's end block unchanged; with a security
+  signal, a finished reader and no open blocking row.
+
+Not seen: code in a script file, a web link a person follows.
 
 ### A person's step taken without the person
 
 - **A repository's own agent settings.** A `claude -p` session asks nobody about them, so preflight, a project run and a
-  quick run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
+  lean run stop on committed hooks, permissions, environment, MCP servers and on agents, skills or commands that act,
   until a person accepts that exact content, the committed files those settings call included; `disableAllHooks` in the
   project's or local settings is refused. Limits: what a called script calls in turn is not followed, and commands are
   split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
-- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
+- **A person's step taken without the person.** `check_backlog.py approve`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
@@ -889,8 +869,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   the checkout `prepare` records is the one the hook and a direct call look up; before any other script, and in
   `report` and `clean`, it copies the sandbox's checkouts from the person's record into the sandbox's (never back:
   a record in the sandbox makes no folder a checkout for the person's home). The gate also reads in a sandbox's own
-  home that a run started on the quick path, or that a close review was begun (both only add a rule), but no approval
-  and no trigger record, so a hand-driven quick run's pull request is refused. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  home that a close review was begun (it only adds a rule), but no approval. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
   `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
   never made (`loop_gate.py check` is the way to judge a command); `dry_run.py exec` refuses it itself, for an agent
   with no hook. These files, and the files git keeps refs in,

@@ -2,14 +2,12 @@
 
 **From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.**
 
-Give a coding agent one small task, approve a short brief and merge one pull request:
+Ask a coding agent for a change, let a program check what was built, and merge one pull request:
 
     /engineering-loop:run make slugify join words with hyphens
 
-Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
-repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
-and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
-you decide. It never switches on its own.
+Nothing stops for an approval. A small, clear task goes to the small model, the rest to the middle one; the end says
+what is shown by a test and what is not.
 
 For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
@@ -85,7 +83,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 | 8 | Preflight | script | `preflight.py check [project]`; `project_step.py` runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](#project-steps-project_steppy)); skipped at `finish` and when no agent tool is on PATH | one `pass`, `fail` or `skipped` line per check |
 | 9 | Lead agent and run step | agent and script | the `project-lead` skill, in your session: `project_step.py start --split [split]`, `tip`, then `run --feature [feature]` as a background command, and `resume` after a stop or a crash (a project folder from before splits has items `W[nnn]` and `run --item`). A park on a tests lock is lifted by `project_run.py unpark`, which you approve at the prompt; `accept`, `amend`, `amend --cancel`, `resume --lift-stop` and `resume --approval HASH` are your steps too | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; the lead stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
 | 10 | Spec | agent | `/engineering-loop:run --feature [feature] --base [project branch] --no-questions`, started by the run step (`--item W[nnn]` for a folder from before splits) | spec critic agent; at most 2 fix rounds | `spec.md` |
-| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan reviewer agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
+| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent, planner agent, plan reviewer agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
 | 12 | Build, task by task | agent | same item session; `check_task.py` after each task, the gate before each commit | small task: builder agent (tests, then code), then reviewer agent. Full task: test author agent, implementer agent, then reviewer agent. The security reviewer agent runs at the same time as the reviewer agent, in its own session, when the security or dependencies area is touched. At most 3 fix rounds per task. With two or more tasks, a reviewer agent on the whole branch at the end | one commit per task |
 | 13 | Verify | agent | same item session; `verify_checkout.py`, then `verify_record.py seal` and `check` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the run step |
 | 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
@@ -147,7 +145,6 @@ skills/
   retro/    SKILL.md
   idea-to-pr/ SKILL.md  agents/ backlog-challenger-agent.md  design-reviewer-agent.md  runs-on-reviewer-agent.md
   import-spec/ SKILL.md                   experimental: drafts the project files from a Spec Kit, OpenSpec or BMAD spec
-  quick/    SKILL.md                      the quick path's whole text, for one small task; run takes it by itself
   project-lead/ SKILL.md                  leads an approved project from your session through project_step.py
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
@@ -239,7 +236,6 @@ Each pack has the same five sections, and each section is applied by the agents 
   change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
 - Content signals are not applied to documentation files, so a README that mentions a password does not start a
   security review. Path patterns still apply to every file.
-- On a quick run a security selection the plan did not declare stops nothing: it starts the security reviewer.
 
 One limit: a change that only deletes lines, in a file that is not listed and whose removed lines match no signal,
 still picks nothing.
@@ -357,12 +353,11 @@ stand in for the gate. The gate's entry:
   worktree, whose `.git` is a file, is read only through git.)
 
 ### Windows
-Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
-`--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux. The notes below
+Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
+`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux. The notes below
 on them stay, for now unsupported.
 
-On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The small path has not
-finished a real run there yet.
+On 2026-12-23 one real run on native Windows reached its pull request, on the full path.
 
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up

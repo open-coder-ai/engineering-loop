@@ -355,9 +355,9 @@ class Reading(RepoCase):
             write(folder, ".claude/settings.json", json.dumps({"env": {"A": "1"}}))
             self.assertIn("accept-settings", preflight_settings.settings_stop(folder))
 
-    def test_a_quick_run_does_not_open(self):
+    def test_a_lean_run_does_not_open(self):
         self.stop({".claude/settings.json": {"env": {"A": "1"}}})
-        code, out, err = run_script("quick_step.py", "open", "export", "--repo", self.repo, env=self.env)
+        code, out, err = run_script("lean_step.py", "next", "export", "--repo", self.repo, env=self.env)
         self.assertNotEqual(code, 0, out + err)
         self.assertIn("accept-settings", out + err)
         self.assertEqual(self.git("branch", "--list", "loop/*"), "")

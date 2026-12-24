@@ -9,20 +9,20 @@
   [{"t": "You merge it.", "accent": true}]
  ],
  "description": [
-  "On a small task you approve a short brief first.",
-  "Then tests, code, review and one pull request."
+  "Ask for a change. It is built without stopping.",
+  "A program checks it, then one pull request."
  ],
  "labels": [
-  {"t": "You approve", "you": true},
-  {"t": "Tests first"},
-  {"t": "Fresh review"},
+  {"t": "You ask", "you": true},
+  {"t": "Old tests run"},
+  {"t": "Proof shown"},
   {"t": "You merge", "you": true}
  ],
  "card": {
   "tag": "One small task",
   "title": "Join words with hyphens",
-  "approve": {"label": "YOU APPROVE", "lines": ["A short brief: what changes,", "how it is tested."]},
-  "get": {"label": "YOU GET", "lines": ["One pull request, tested", "and reviewed."]},
+  "approve": {"label": "YOU ASK", "lines": ["For the change, in", "your own words."]},
+  "get": {"label": "YOU GET", "lines": ["One pull request that says", "what is proven."]},
   "start": "Start with",
   "command": "/engineering-loop:run"
  }

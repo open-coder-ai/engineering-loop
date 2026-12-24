@@ -14,7 +14,7 @@ not refuse is not thereby allowed.
 | "A gh", "gh pr", "gh api", "gh alias", "gh config", "GraphQL", "cannot tie", "which branch this pull request is" | `references/gate-gh.md` |
 | "public repository:", "gist:", "repository secret:", "release:", "workflow:", "token:", "secret file:", "publish:", "claude controls", "install:" | `references/gate-leaks.md` |
 | "loop settings", "loop state", "driver record", "loop's own state", "account git config", "protected record", "engineering-loop plugin this gate runs from", "protected settings", "changed from", "is not changed by an agent" | `references/gate-state.md` |
-| "tests locked", "secret files:", "commit message", "spec first", "loop files", "verified:", "remote:", "base:", "item base", "approval:", "final pull request", "quick path", "number, one folder" | `references/gate-commit.md` |
+| "tests locked", "secret files:", "commit message", "spec first", "loop files", "verified:", "remote:", "base:", "item base", "approval:", "final pull request", "number, one folder" | `references/gate-commit.md` |
 | "project branch", "in an item session", "set in the command", "gate by hand", "hook is run by the app", "inside a git folder", "preflight.py repo" | `references/gate-project.md` |
 | "specs repo:", "feature checkout:", "verify checkout:", "a feature session works only in" | `references/gate-specs.md` |
 | "person step:", "This is a person's step", "a person's own terminal", "one person's step", "grant" | `references/gate-person.md` |

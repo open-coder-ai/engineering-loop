@@ -115,16 +115,18 @@ def blocking_rows(rows):
 def waiting_rows(ctx):
     """Return the rows the builder was sent and has not answered yet: the facts', else the reader's."""
     import lean_facts
+    import lean_kinds
     import lean_record
-    rows = lean_facts.blocking(lean_record.get(ctx.spec, "facts"), True)
+    facts = lean_record.get(ctx.spec, "facts")
+    rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, True))
     reader = lean_record.get(ctx.spec, "reader") or {"rows": []}
     return rows or [said_by(row) for row in blocking_rows(reader["rows"])]
 
 
 def unsaid_limits(ctx, held):
-    """Return the step that asks once for a limit the request says and the points do not, else None."""
+    """Return the step that asks once for a limit the request may say and the program cannot be sure of, else None."""
     import lean_limits
-    unsaid = [name for name in lean_limits.said(held["request"]) if name not in held["limits"]]
+    unsaid = [name for name in held["ask"] if name not in held["limits"]]
     if not unsaid or read(at(ctx, "limits.asked")) is not None:  # asked once: then the lead's reading stands
         return None
     write_atomic(at(ctx, "limits.asked"), unsaid[0])

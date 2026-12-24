@@ -396,6 +396,18 @@ class NoSetup(Kept):
         self.shell(line + " --save-failing")
         self.assertTrue(self.settings())
 
+    def test_no_test_command_is_asked_for_and_the_one_given_is_saved_unrun(self):
+        """The gate does not read a command inside another's argument, so setup runs none that the caller typed."""
+        self.git("rm", "-q", "-r", "tests")
+        self.git("commit", "-q", "-m", "no test")
+        out = self.step(self.first(), code=1)
+        self.assertIn("which command runs them?", out)
+        said = self.shell(next_line(out).split(" && ")[0].replace("[command]", "touch ran-by-setup"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-by-setup")))
+        self.assertIn("not run by setup", said)
+        with open(os.path.join(self.project, "engineering-loop.md"), encoding="utf-8") as handle:
+            self.assertIn("- Unit tests: `touch ran-by-setup`", handle.read())
+
     def test_with_no_git_name_the_setup_step_says_so_first(self):
         for name in [name for name in self.env if name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))]:
             del self.env[name]

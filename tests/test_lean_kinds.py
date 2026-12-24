@@ -11,13 +11,20 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import lean_kinds  # noqa: E402
 from helpers import write
-from lean_walk import CODE, TEST
+from lean_walk import CODE, TEST, named, next_line
 from test_lean_days_2 import BASE, PLAIN, SHOWN, WORK, Day
 
 LINT = "- Lint / format / type check:"
 IN_FILE = ("import unittest\n\n\ndef slugify(text):\n    {body}\n\n\nclass Words(unittest.TestCase):\n"
            "    def test_words(self):\n        self.assertEqual({call}, {wanted!r})\n")
 STANDS = "it can't be run without the change, because it stands in the changed file"
+
+
+LOWER_TEST = TEST.replace("test_words", "test_lower").replace("slugify('a b'), 'a-b'", "slugify('AB'), 'ab'")
+LOWER_SHOWN = "P1: tests/test_slug.py::Words::test_lower\n"
+LOWER = "def slugify(text):\n    return text.lower()\n"
+ASKED_LOWER = "Add a test that slugify lower-cases the words."
+FOUND = "it may have found a bug, or the test may be wrong"
 
 
 class Kinds(Day):
@@ -85,6 +92,64 @@ class Kinds(Day):
         self.assertIn("A point that only asks for a test of what works already: it may pass", order)
         self.assertIn("or after its no test: reason", order)
 
+    def red_test(self, files=None, also=""):
+        """Walk a request for a test alone, whose new test is red on the code as it is."""
+        self.project_is({**BASE, "notes.txt": "slugs\n"})
+        out = self.build_step(ASKED_LOWER, "tests/test_slug.py")
+        return self.worked(out, {"tests/test_slug.py": LOWER_TEST, **(files or {})}, LOWER_SHOWN + also)
+
+    def wished(self, out, point, files):
+        """Give the person's answer as a new wish; do the builder's work; return the last step."""
+        out = self.step(next_line(out))
+        body = (f"Request:\n{ASKED_LOWER} {point}\nP1: {ASKED_LOWER}\nP2: {point}\n"
+                "Files: tests/test_slug.py, slug.py\nTouches: none\nAssumed: none\n")
+        self.put(named(out, "points.md"), body)
+        out = self.step(next_line(out))
+        return self.finish(self.worked(out, files, LOWER_SHOWN + "P2: tests/test_slug.py::Words::test_lower\n"))
+
+    def test_d08_a_red_test_that_was_asked_for_is_an_answer_and_not_a_fault(self):
+        out = self.red_test()
+        for words in ("The test you asked for fails on the code as it is", FOUND, "test_lower",
+                      "assertEqual(slugify('AB'), 'ab')", "'AB' != 'ab'"):
+            self.assertIn(words, out)
+        self.assertNotIn("to fix", out)
+        self.assertNotIn("The run is over.", out)
+        self.assertTrue(next_line(out).endswith("next slug --wish"), out)
+        self.assertEqual(self.record()["tries"], 0)
+        again = self.step(next_line(out).removesuffix(" --wish"))
+        self.assertIn(FOUND, again)
+        self.assertEqual(self.git("log", "--oneline", "main..HEAD"), "")
+        self.assertEqual(self.git("branch", "-r", "--list", "origin/loop/*"), "")
+        self.refused("git commit -m x", "")
+
+    def test_d08_then_repair_it(self):
+        out = self.wished(self.red_test(), "Then repair it.", {"slug.py": LOWER})
+        self.over(out, "done")
+        self.assertNotIn(FOUND, out)
+        self.assertNotIn("though only a test was asked for", out)
+
+    def test_d08_a_test_that_was_red_and_is_rewritten_until_green_is_named(self):
+        easy = LOWER_TEST.replace("slugify('AB')", "slugify('ab')")
+        out = self.wished(self.red_test(), "The test is wrong, give it small letters.",
+                          {"tests/test_slug.py": easy})
+        self.over(out, "Red earlier in this run, rewritten since and green now: tests/test_slug.py::Words::test_lower")
+
+    def test_d08_source_changed_though_only_a_test_was_asked_for(self):
+        out = self.finish(self.red_test({"slug.py": LOWER}, "Also: slug.py\n"))
+        self.over(out, "done")
+        first = out[out.index("whole and as it is:"):].split("\n")[2]
+        self.assertIn("A source file was changed though only a test was asked for: slug.py", first)
+
+    def test_d21_a_file_the_request_names_is_not_called_unnamed(self):
+        self.project_is({**BASE, "colors.json": '["red"]\n', "colors.py": "COLORS = ['red']\n"})
+        test = ("import unittest\n\nfrom colors import COLORS\n\n\nclass Words(unittest.TestCase):\n"
+                "    def test_words(self):\n        self.assertIn('blue', COLORS)\n")
+        out = self.day({"colors.json": '["red", "blue"]\n', "colors.py": "COLORS = ['red', 'blue']\n",
+                        "tests/test_slug.py": test}, SHOWN + "Also: colors.py\n", "Add blue to colors.json and regenerate colors.py.",
+                       "colors.json")
+        self.over(out, "done, shown by")
+        self.assertNotIn("did not name them", out)
+
     def test_d02_no_test_before(self):
         self.project_is({"slug.py": PLAIN})
         out = self.day({**WORK, "tests/__init__.py": ""}, SHOWN + "Also: tests/__init__.py\n")
@@ -124,6 +189,7 @@ class Kinds(Day):
         for words in ("The package leanabsent is not installed on this computer.",
                       "`python -m pip install -r requirements.txt`", "No pull request was opened."):
             self.assertIn(words, out)
+        self.assertNotIn("found the bug", out)
         self.assertEqual(self.record()["tries"], 0)
 
 

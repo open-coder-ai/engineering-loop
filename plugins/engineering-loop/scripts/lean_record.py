@@ -22,7 +22,7 @@ from loop_paths_records import sandbox_held
 from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
-NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr")  # `wishes`: reopen writes it
+NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr", "seen_red")  # `wishes`: reopen's
 BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
 END = "end"  # the only step of a push and a pull request
 NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}
@@ -145,6 +145,15 @@ def reopen(spec_dir):
             record["reader"] = {"state": "read", "why": reader.get("why", ""), "rows": rows, "looks": 1, "tree": ""}
         record["step"] = "points"
     change(spec_dir, edit)
+
+
+def runs():
+    """Return {run folder: record} of every lean run; stop when the record cannot be read."""
+    try:
+        found = dict(close_witness.held().get(KEY, {}))
+    except (ValueError, TypeError, AttributeError) as error:
+        stop(f"cannot read the lean run's record in the loop's home ({error}); a person fixes or removes it")
+    return {folder: record for folder, record in found.items() if isinstance(record, dict) and "base" in record}
 
 
 def row_id(row):

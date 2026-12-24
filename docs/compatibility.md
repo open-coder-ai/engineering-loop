@@ -77,10 +77,10 @@ The "Two parts are Claude Code only today" list above still holds: no hook has r
 
 ## Operating systems
 
-Linux is supported; macOS is untested. Native Windows is supported for small tasks only (the small path); projects and
-`--full` are not, because the whole test suite is not reliably green there and strict mode needs Linux. Their notes and
+Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
+`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux. Their notes and
 code paths stay. The tiers below are the evidence, not the support decision. On 2026-12-23 one real run on native
-Windows reached its pull request, on the full path. The small path has not finished a real run there yet.
+Windows reached its pull request, on the full path.
 
 | System | Tier | Evidence |
 | --- | --- | --- |

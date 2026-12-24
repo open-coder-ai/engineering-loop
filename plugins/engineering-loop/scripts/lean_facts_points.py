@@ -5,51 +5,9 @@ import re
 import lean_facts_hollow as hollow
 import lean_facts_red as red
 import lean_kinds as kinds
-from loop_md import read_text
-
-POINT = re.compile(r"(?m)^(P\d+):[ \t]*(.*)$")
-
-
-def read_points(run):
-    """Return (the request's points [(id, text)], the Files line, the whole text) of points.md."""
-    path = os.path.join(run, "points.md")
-    text = read_text(path) if os.path.isfile(path) else ""
-    files = re.search(r"(?m)^Files:[ \t]*(.*)$", text)
-    return list(dict(POINT.findall(text)).items()), files.group(1) if files else "", text
-
+from lean_facts_sheet import listed, read_points, read_shown, read_touched  # noqa: F401  (read here)
 
 LITTLE = "shown, but it checks little: no assertion in it uses a result of the change"
-MORE = re.compile(r";\s*(changes|removes):")
-
-
-def listed(value):
-    """Return the test names of a comma-separated list; a comma inside [parameters] is part of the name."""
-    names = [one.strip(" `").replace("\\", "/") for one in re.split(r",(?![^\[]*\])", value)]
-    return [one for one in names if one]
-
-
-def read_touched(run):
-    """Return the old tests shown.md names under a point: [(point, "altered" or "removed", name)]."""
-    path, found = os.path.join(run, "shown.md"), []
-    for number, value in POINT.findall(read_text(path) if os.path.isfile(path) else ""):
-        pieces = MORE.split(value)
-        for word, names in zip(pieces[1::2], pieces[2::2]):
-            found += [(number, {"changes": "altered", "removes": "removed"}[word], name) for name in listed(names)]
-    return found
-
-
-def read_shown(run):
-    """Return {id: (kind, value)}: ("tests", [names]), ("not-done", why) or ("no-test", why)."""
-    path, found = os.path.join(run, "shown.md"), {}
-    for number, value in POINT.findall(read_text(path) if os.path.isfile(path) else ""):
-        value = MORE.split(value)[0].strip(" ;")
-        if said := re.match(r"(?i)not[ -]done\b:?\s*(.*)", value):
-            found[number] = ("not-done", said.group(1))
-        elif said := re.match(r"(?i)no[ -]test\b:?\s*(.*)", value):
-            found[number] = ("no-test", said.group(1))
-        else:
-            found[number] = ("tests", listed(value)) if value else ("none", [])
-    return found
 
 
 def parts(name):
@@ -106,6 +64,15 @@ class Evidence:
                                                                 (lambda _: "") if asked else self.old_texts, not asked,
                                                                 self.said)
         return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
+
+    def guard(self, name):
+        """Say whether the named test is seen to pass both with the change and without it."""
+        file, chain = parts(name)
+        if not chain or file in self.stopped:
+            return False
+        now = self.found(self.now, name)
+        was = self.found(self.before.of(file), name) if now else []
+        return bool(was) and all(result["status"] == "pass" for result in [*now, *was])
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
@@ -197,14 +164,24 @@ def judged(points, shown, evidence, silent):
                 whole(row, value, evidence)
             else:
                 evidence.asks, evidence.said = bool(kinds.ASKS_TEST.search(text)), text
-                row["why"] = "; ".join(filter(None, map(evidence.one, value)))
-                row["state"] = "not-shown" if row["why"] else "shown"
-                if row["state"] == "shown":
-                    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, value))))
-                    little = list(map(evidence.little, value))  # the words why a test tells little, "" for none
-                    row["why"] = "; ".join(notes + (little[:1] if all(little) else []))
+                named(row, value, evidence)
         found.append(row)
     return found
+
+
+def named(row, names, evidence):
+    """Judge a point by the tests named under it: one that shows it is enough when every other one is a guard."""
+    reasons = {name: evidence.one(name) for name in names}
+    showing = [name for name in names if not reasons[name]]
+    guards = [name for name in names if reasons[name] and evidence.guard(name)]
+    if not showing or len(showing) + len(guards) < len(reasons):
+        row["why"] = "; ".join(filter(None, reasons.values()))
+        return
+    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, showing))))
+    little = list(map(evidence.little, showing))  # said when every showing test has some
+    notes += little[:1] if all(little) else []
+    notes += [f"also passes without the change: {', '.join(guards)}"] if guards else []
+    row.update(state="shown", tests=showing, why="; ".join(notes))
 
 
 def whole(row, names, evidence):

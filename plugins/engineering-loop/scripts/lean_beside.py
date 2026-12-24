@@ -143,8 +143,8 @@ def unfinished(repo, name):
         if os.path.exists(os.path.join(repo, path)):
             found = (what, abort)
             break
-    out = git(repo, "diff", "--name-only", "--diff-filter=U", "-z")
-    files = [clean_text(one) for one in out.split("\0") if one]
+    out = git(repo, "ls-files", "-u", "-z")  # the index alone: no file is read, so nothing the project names starts
+    files = [clean_text(one) for one in dict.fromkeys(entry.split("\t", 1)[1] for entry in out.split("\0") if entry)]
     if not found and not files:
         return ""
     what, abort = found or ("merge", "git checkout --merge")
@@ -221,7 +221,9 @@ def keep_cut(repo, name, stood):
     lines = "".join(f"\n{'Your 1 commit' if count == 1 else f'Your {count} commits'} on {clean_text(place)} "
                     f"{'is' if count == 1 else 'are'} not in it." for count, place in found if count)
     if lines:
-        lines += ("\nDO: if the request builds on them, ask the person: push that work first and name it as the base, "
-                  "or go on without.")
+        base = clean_text(default)
+        how = (f"bring that work into origin's {base} first (merge it, push it)" if git(repo, "remote").strip()
+               else f"merge that work into {base} first")
+        lines += f"\nDO: if the request builds on them, ask the person: they {how}, or the run goes on without it."
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     write_atomic(os.path.join(spec, ".run", SAID), f", cut from {start}\n{lines}")

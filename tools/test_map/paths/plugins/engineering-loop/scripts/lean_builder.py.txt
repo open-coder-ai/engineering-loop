@@ -1,4 +1,5 @@
 test_figure
 test_lean_builder
 test_lean_reader
+test_lean_real_runs
 test_skill_commands

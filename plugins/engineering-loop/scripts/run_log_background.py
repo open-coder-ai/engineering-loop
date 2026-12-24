@@ -168,14 +168,9 @@ def close_finished(call, hook):
     """Close the starts of background agents whose completion notice is in the session transcript, as the hook module
     `hook` records a foreground return; return the lines to print. A fault is one line, and nothing else changes."""
     import collect_run_summary_log as log
-    import run_log_reply  # here: it reads this module's words
-    try:
-        kept = run_log_reply.keep_reply(call, hook)
-    except BaseException as error:  # noqa: BLE001  a fault here must not stop the call
-        kept = [f"run-log: reply not saved ({type(error).__name__})"]
     path = call.get("transcript_path")
     if not isinstance(path, str) or not path:
-        return kept
+        return []
 
     def cancel(args):
         """Record a cancel for the start of an agent that ended without a return; return the exit code."""
@@ -191,9 +186,9 @@ def close_finished(call, hook):
 
     try:
         lines = read_transcript(path)[0]
-        return kept + (sweep(lines, hook.run_log_line, hook.arguments, give_back, cancel) if lines else [])
+        return sweep(lines, hook.run_log_line, hook.arguments, give_back, cancel) if lines else []
     except BaseException as error:  # noqa: BLE001  a fault here must not stop the call
-        return [*kept, f"run-log: background returns not recorded ({type(error).__name__})"]
+        return [f"run-log: background returns not recorded ({type(error).__name__})"]
 
 
 def note_lead(call, spec_dir, quiet):

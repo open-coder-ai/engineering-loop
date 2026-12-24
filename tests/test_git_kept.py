@@ -9,10 +9,8 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import check_tests_locked_git as locked  # noqa: E402
-import loop_gate_hook  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_paths_kept  # noqa: E402
-import quick_late  # noqa: E402
 
 READS = (["rev-parse", "HEAD"], ["ls-tree", "-r", "HEAD"], ["symbolic-ref", "--quiet", "HEAD"], ["remote"],
          ["remote", "get-url", "origin"], ["config", "--get", "user.name"], ["config", "-z", "--list"],
@@ -78,31 +76,6 @@ class Forms(unittest.TestCase):
         self.assertIn(("kept",), cache)
         loop_paths_kept.once(cache, "r", ["update-ref", "refs/heads/x", "HEAD"], run)
         self.assertEqual(cache, {})
-
-
-class AfterTheVerdict(RepoCase):
-    """The hook seals and saves after its verdict, through writes the runner never sees: nothing kept answers there."""
-
-    def head(self):
-        done = loop_paths.run_in(self.repo, ["rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-        return done.stdout.strip()
-
-    def test_a_second_save_sees_the_firsts_change_and_the_next_call_starts_empty(self):
-        seen = []
-
-        def at_stage(payload, command, repo):
-            for name in ("one.txt", "two.txt"):  # two saves, each committed by a process of its own
-                seen.append(self.head())
-                write(self.repo, name, name)
-                seen.append(self.commit(name))
-            seen.append(self.head())
-
-        with mock.patch.object(loop_paths, "GIT_CACHE", {}), mock.patch.object(quick_late, "at_stage", at_stage):
-            before = self.head()
-            loop_gate_hook.late_end({}, "", self.repo)
-            self.assertEqual(loop_paths.GIT_CACHE, {})
-            self.assertEqual(self.head(), seen[-1])
-        self.assertEqual((seen[0], seen[2], seen[4]), (before, seen[1], seen[3]))
 
 
 class Repo(RepoCase):

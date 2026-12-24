@@ -1,6 +1,7 @@
 """Tests that what the skills and agent files tell the orchestrator agent to run or start exists and accepts it."""
 import functools
 import glob
+import importlib
 import json
 import os
 import re
@@ -16,14 +17,19 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
-    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_beside.py",
+    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "lean_beside.py",
     "lean_builder.py", "lean_check.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
-    "lean_end_git.py", "lean_end_held.py", "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
+    "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
+    "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
     "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py",
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
-    "lean_facts_scan.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_kept.py", "lean_kinds.py",
-    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py", "lean_place.py", "lean_points.py",
-    "lean_reader.py", "lean_reader_inputs.py", "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
+    "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_kept.py",
+    "lean_kinds.py",
+    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_place.py", "lean_points.py", "lean_points_text.py",
+    "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
+    "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
     "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",
     # RULES-FINDER: no hook or skill runs project_rules.py yet; the others are imported by it
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
@@ -39,11 +45,8 @@ HELPERS = {
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
-    "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
-    # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
-    "quick_runs.py", "onboard_rules.py", "quick_seal.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "approved_commands.py",
-    "quick_ship.py",
+    "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_rules.py", "agent_seal.py", "agent_identity.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
@@ -403,8 +406,8 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_the_extractor_finds_invocations_of_every_runnable_script(self):
         invoked = {script for _, script, words in self.found if words}
-        # C0: the quick path's lead no longer types these; quick_step.py runs them. They still answer --help below.
-        by_stages = {"check_size.py", "check_new_dependencies.py", "quick_build.py"}
+        # no skill types these: check_coverage.py and check_task.py run them. They still answer --help below.
+        by_stages = {"check_size.py", "check_new_dependencies.py"}
         self.assertEqual(invoked, set(shipped_scripts()) - HELPERS - by_stages)
         self.assertGreater(len(self.found), 25)
 
@@ -621,6 +624,15 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertNotIn("on pass, fail or interruption alike", self.text("verify"))
 
 
+def ordered_by_a_program():
+    """Return the agents a program's printed order starts, by the name each such module holds as AGENT."""
+    modules = (os.path.basename(path)[: -len(".py")] for path in glob.glob(os.path.join(SCRIPTS, "lean_*.py")))
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    held = (getattr(importlib.import_module(name), "AGENT", "") for name in modules)
+    return {name.split(":")[-1] for name in held if name}
+
+
 class AgentsTemplatesAndPacks(unittest.TestCase):
     """Every agent a skill starts, every template and every check pack it names."""
 
@@ -640,10 +652,19 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
                 found.setdefault(name, path)
         return found
 
+    def unused(self, listed):
+        """Return the listed agents that no skill starts and no program's printed order starts."""
+        started = set(self.named(r"engineering-loop:([a-z-]+-agent)\b", self.skills))
+        return listed - started - ordered_by_a_program()
+
     def test_every_agent_a_skill_starts_is_listed_and_every_listed_agent_is_started(self):
         started = self.named(r"engineering-loop:([a-z-]+-agent)\b", self.skills)
         self.assertEqual({name: path for name, path in started.items() if name not in self.listed}, {})
-        self.assertEqual(self.listed - set(started), set())
+        self.assertEqual(ordered_by_a_program() - self.listed, set())
+        self.assertEqual(self.unused(self.listed), set())
+
+    def test_an_agent_nobody_starts_is_seen(self):
+        self.assertEqual(self.unused(self.listed | {"idle-agent"}), {"idle-agent"})
 
     def test_every_skill_another_skill_points_to_exists(self):
         pointed = self.named(r"engineering-loop:([a-z-]+)\b", self.skills)
@@ -755,7 +776,7 @@ class StepOneFixes(unittest.TestCase):
         rules = " ".join(read(os.path.join(SKILLS, "rules", "references", "agent-runs.md")).split())
         by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
         self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
-        self.assertIn("the small path and quick work included", rules)
+        self.assertIn("the small path included", rules)
         self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
         self.assertIn("`stage=build task=T[nn]`", build)
         self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))

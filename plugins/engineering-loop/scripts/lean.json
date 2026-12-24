@@ -1,5 +1,6 @@
 {
   "_": "The lean path's builder: the size rule, the models by client (null: the session's own, no helper), the prompt.",
+  "public_interface": "A public interface changes when something outside this repository that works today would break: a route or a command (its options, defaults, output, exit status), an exported name or its parameters, a file or message format, or the behaviour of a published package (a package name with a version that others install). A result the request itself asks to change, in code whose callers are all in this repository (never so for a route or a documented command), is the task, not an interface change, even where a docstring or comment states today's result. Only adding breaks nothing.",
   "small": {"points": 3, "files": 5},
   "models": {
     "claude": {"small": "haiku", "middle": "sonnet"},
@@ -33,6 +34,8 @@
     "",
     "- Change only what the points need.",
     "- For every point, write a test that fails without your change. Run it and see. A point that only asks for a test of what works already: it may pass; change no code to make it red.",
+    "- Under a point name only tests that fail without your change (or such a test of what works already);",
+    "  others go on the `Also:` line by their file.",
     "- Never change an old test to make it pass. Only when a point itself asks for other behaviour;",
     "  then name that test after changes: or removes: in the file below.",
     "- Give each run __SECONDS__ seconds at most. Stop a longer one and say so.",

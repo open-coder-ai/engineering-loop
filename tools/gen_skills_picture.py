@@ -28,10 +28,10 @@ TOP = 128  # where the first section starts, under the heading
 # palette colour of each group; none is gold, which means the person
 GROUPS = {"explore": "explore_sign", "write": "agent_sign", "review": "unsure", "lead": "agent_ink"}
 # The order a person meets the skills, in rows: the start, the five stages, what stands around the loop.
-ROWS = (("start here", ("setup", "idea-to-pr", "run", "quick", "project-lead")),
+ROWS = (("start here", ("setup", "idea-to-pr", "run", "project-lead")),
         ("the five stages", ("spec", "plan", "build", "verify", "ship")),
         ("around the loop", ("dry-run", "retro", "import-spec", "rules")))  # one column short: the key takes it
-LEADS = ("idea-to-pr", "run", "quick", "project-lead")  # the skills that start a whole loop, in the lead's colour
+LEADS = ("idea-to-pr", "run", "project-lead")  # the skills that start a whole loop, in the lead's colour
 FILLS = {"spec": "spec", "plan": "plan", "build": "build", "verify": "verify", "ship": "ship"}
 CUTS = (" in ", " for ", " from ", " with ", " across ", " against ", " by ")  # where a cut may fall besides a comma
 

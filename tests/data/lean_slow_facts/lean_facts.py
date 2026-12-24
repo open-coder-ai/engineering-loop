@@ -18,6 +18,7 @@ def _setting(name):
 
 def take(ctx, said=None):
     """Count the call, wait or die as asked, then take the real facts."""
+    time.sleep(_setting("facts-late"))  # started and holding its lock, but not yet here when a short wait ends
     with open(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "taken"), "a", encoding="utf-8") as handle:
         handle.write("x")
     until = time.monotonic() + 60

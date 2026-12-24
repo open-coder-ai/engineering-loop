@@ -46,7 +46,7 @@ def settings_text(template, plan):
     text = template.replace("[project]", plan["name"], 1)
     groups = " · ".join(f"{group} [{plan['models'][group]}]" for group in check_settings.GROUPS)
     on = datetime.date.today().isoformat()
-    chock = "not offered by quick setup" if plan.get("quick") else plan["chock"]
+    chock = "not offered by the short setup" if plan.get("short") else plan["chock"]
     for label, value in (
         ("Production repo", plan["key"]), ("Default branch", plan["branch"]), ("Merge policy", "pr-only"),
         ("Allowed without asking", "nothing"), ("Guardrails", plan["guardrails"]),
@@ -75,7 +75,7 @@ def first_run_lines(text, plan):
         one = found["commands"].get(key)
         if key == "lint" and plan.get("no_models") and one and one["state"] == "failed":  # a lean run judges it
             text = set_line(text, label, f"`{one['command']}`", f"detected from {one['source']}; it fails today")
-        elif key == "lint" and plan.get("quick") and (not one or one["state"] == "failed"):
+        elif key == "lint" and plan.get("short") and (not one or one["state"] == "failed"):
             why = f": `{one['command']}` {one['said']}" if one else ""
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT + why)
         elif one and one["state"] != "failed":

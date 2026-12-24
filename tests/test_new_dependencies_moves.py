@@ -4,12 +4,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
-import quick_check  # noqa: E402
 
 SCRIPT = os.path.join(SCRIPTS, "check_new_dependencies.py")
 PYPROJECT = '[project]\nname = "x"\ndependencies = [{}]\n'
@@ -145,23 +143,6 @@ class Unread(Check):
         self.assertIn("NOT CHECKED by code: pom.xml", out)
 
 
-class ReviewerIsTold(unittest.TestCase):
-    """The quick run puts the unchecked manifests into the reviewer's prompt."""
-
-    def test_the_sentence_reaches_the_review_prompt(self):
-        said = "quick_build check: pass\nnew dependencies: NOT CHECKED by code: pom.xml; the reviewer reads it"
-        with tempfile.TemporaryDirectory() as spec, \
-                mock.patch.object(quick_check.context, "load") as load, \
-                mock.patch.object(quick_check, "checks", return_value=(False, said)), \
-                mock.patch.object(quick_check.quick_prompt, "agent", return_value=("prompt", [])) as agent, \
-                mock.patch.object(quick_check.agent_seal_review.agent_seal, "ask"), \
-                mock.patch.object(quick_check.agent_seal_review.context, "head", return_value="0" * 40), \
-                mock.patch.object(quick_check, "take_snapshot"), mock.patch("sys.stdout"):
-            load.return_value.spec = spec
-            os.makedirs(os.path.join(spec, ".run", "prompts"))
-            quick_check.check(mock.Mock(repo=".", tests="3 passed"))
-        self.assertEqual(agent.call_args_list[0].args[1:],
-                         ("review", "3 passed\nnew dependencies: NOT CHECKED by code: pom.xml; the reviewer reads it"))
 
 if __name__ == "__main__":
     unittest.main()

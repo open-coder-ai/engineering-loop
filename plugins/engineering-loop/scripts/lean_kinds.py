@@ -185,9 +185,11 @@ def cleaned(reasons, missing, clean):
 
 
 def worth_sending(facts, rows):
-    """Return the rows a fix can answer: tests that did not end without the change either are not the builder's."""
+    """Return the rows a fix can answer: tests that did not end without the change either are not the builder's, and
+    a red test that was all the person asked for is their answer."""
     slow = (facts.get("old_tests") or {}).get("slow_before")
-    return [row for row in rows if not (slow and row.startswith(SLOW))]
+    answered = tuple(f"a new test is red: {row['test']}: " for row in facts.get("answers") or [])
+    return [row for row in rows if not (slow and row.startswith(SLOW) or answered and row.startswith(answered))]
 
 
 def hopeless(facts):

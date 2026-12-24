@@ -5,6 +5,7 @@ import io
 import json
 import ntpath
 import os
+import pathlib
 import re
 import sys
 import shutil
@@ -37,7 +38,7 @@ NOT_RUN = (
 # Spans that name a command without running it (a project lists git checkout or git switch itself).
 NAMES = ("git -C", "git switch", "git ls-remote")
 # Skill folders a person's session runs (their commands are not an item session's).
-PERSON_SKILLS = ("idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead", "quick")
+PERSON_SKILLS = ("idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead")
 # Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
 READ_ONLY = ("git status", "git diff")
 # gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.
@@ -129,10 +130,8 @@ def session_rules():
                                                  settings=os.path.join(where, "s.json")))
 
 
-# The quick path is a person's standalone run (--quick does not go with --item): no item session reads its file,
-# so its own scripts have no item rule. Only these scripts, and only in that file, are left out.
-QUICK_FILE = os.path.join("quick", "SKILL.md")
-QUICK_SCRIPTS = ("quick_record.py", "quick_build.py", "check_size.py", "check_sizing.py", "check_new_dependencies.py")
+# The lean path is a person's standalone run (run/SKILL.md sends --item to full.md first): no rule for this one line.
+LEAN_LINE = (os.path.join("run", "SKILL.md"), "lean_step.py")
 
 
 class EveryCommandTheSkillsGive(unittest.TestCase):
@@ -148,10 +147,17 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         rules, refused = session_rules(), []
         for relative, command in skill_commands():
             script = re.search(r"/scripts/([a-z_]+\.py)\"", command)
-            quick = script and relative == QUICK_FILE and script.group(1) in QUICK_SCRIPTS
-            if script and not quick and script.group(1) not in PERSON_SCRIPTS and not allowed(command, rules):
+            lean = script and (relative, script.group(1)) == LEAN_LINE
+            if script and not lean and script.group(1) not in PERSON_SCRIPTS and not allowed(command, rules):
                 refused.append((relative, command))
         self.assertEqual(refused, [])
+
+    def test_no_file_of_the_full_path_names_the_lean_line(self):
+        skills = os.path.join(os.path.dirname(SCRIPTS), "skills")
+        named = [os.path.relpath(path, skills) for path in glob.glob(os.path.join(skills, "**", "*.md"), recursive=True)
+                 if "lean_step" in pathlib.Path(path).read_text(encoding="utf-8")]
+        self.assertEqual(named, [LEAN_LINE[0]])
+        self.assertFalse(any("lean_step" in rule for rule in session_rules()))
 
     def test_every_git_command_is_allowed_built_in_or_listed_as_not_run(self):
         rules, refused = session_rules(), []

@@ -23,7 +23,7 @@ The project figure, in three parts: intake with you, an approved plan, one run o
 
 ## Inside one item
 
-One run of the loop on the full path. `/engineering-loop:run --full` can also be started on its own, without a project, and then ends in a verified pull request. A small task takes the shorter small path instead.
+One run of the loop on the full path. `/engineering-loop:run --full` can also be started on its own, without a project, and then ends in a verified pull request. Without `--full` a run takes the shorter path instead: one builder, a program's checks and, on a signal, one reader.
 
 ![Inside one item: one run of the loop](assets/engineering-loop.svg)
 

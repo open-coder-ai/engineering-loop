@@ -1,4 +1,4 @@
-"""The default install runs without the project add-on: on a copy of the plugin with those files deleted, the quick
+"""The default install runs without the project add-on: on a copy of the plugin with those files deleted, the lean
 path's main walks and the safety cases pass, and a repo that does have a project is refused, never let through."""
 import ast
 import concurrent.futures
@@ -16,9 +16,9 @@ from helpers import RepoCase, write
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADD_ON = os.path.join(ROOT, "tests", "project_addon_files.json")
 PLUGIN = os.path.join("plugins", "engineering-loop")
-# The walks run on the copy, side by side with the safety cases: a whole run from brief to pull request, its close,
-# the locked red run and the approval. Every test_quick*.py takes over four minutes; the rest run on the full tree.
-WALKS = ("test_quick_lead", "test_quick_lead_close", "test_quick_run", "test_quick_path")
+# The walks run on the copy, side by side with the safety cases: whole lean runs to the pull request.
+# The rest run on the full tree.
+WALKS = ("test_lean_walk",)
 SAID = "the project add-on of engineering-loop is not installed"
 
 
@@ -34,7 +34,7 @@ def setUpModule():
     """Copy the repo once and delete the add-on's files; every test reads that one copy."""
     folder = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(folder.cleanup)
-    COPY["root"] = os.path.join(os.path.realpath(folder.name), "copy")
+    COPY["root"] = os.path.join(os.path.realpath(folder.name), "kept")  # "copy" in a path reads as a command to the gate
     ignore = shutil.ignore_patterns("__pycache__", ".git", "node_modules")
     shutil.copytree(ROOT, COPY["root"], ignore=ignore, symlinks=True)
     for name in add_on_files():
@@ -78,7 +78,7 @@ class NoKeptFileNeedsOne(unittest.TestCase):
 class WithoutTheAddOn(unittest.TestCase):
     """The copy with the add-on's files deleted."""
 
-    def test_the_main_quick_walks_and_the_safety_cases_pass(self):
+    def test_the_main_lean_walks_and_the_safety_cases_pass(self):
         tests = os.path.join(COPY["root"], "tests")
         jobs = [(("-m", "unittest", name), tests) for name in WALKS]
         jobs.append(((os.path.join("tools", "safety_cases.py"),), COPY["root"]))

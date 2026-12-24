@@ -8,7 +8,7 @@ disable-model-invocation: true
 # Engineering loop: rules every stage follows
 
 The loop takes an idea or a GitHub issue to a verified pull request that a person merges: **spec → plan → build → verify → ship**.
-The core of every stage; the small path (quick work) does not load it. Read no reference before its step.
+The core of every stage; a lean run does not load it. Read no reference before its step.
 
 ## Hard stops (the only things automation never does on its own)
 - Push or commit directly to the production repo's default branch; force-push (the gate refuses it); rewrite published history.
