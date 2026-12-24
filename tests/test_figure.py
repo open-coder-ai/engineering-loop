@@ -215,6 +215,7 @@ LIBRARIES = (
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI
     "gate_awk_regex.py",  # where an awk regular expression ends: a library of the gate, no CLI
+    "gate_shell_flat.py", "gate_program_writes.py",  # modules of the gate's readers: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn

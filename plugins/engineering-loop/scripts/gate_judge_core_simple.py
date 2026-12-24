@@ -6,6 +6,7 @@ import gate_launchers
 import gate_names
 import gate_options
 import gate_outbound
+import gate_program_writes
 import gate_programtext
 import gate_push
 import gate_script_words
@@ -95,7 +96,7 @@ class JudgeCoreSimple:
                                       for word in words):  # a program that writes, with the plugin's path in it
             reach += gate_trust.plugin_refusal([gate_trust.PLUGIN_ROOT], folder, program)
         if words is not None and not (silent or reach) and depth < SCRIPT_DEPTH:  # its text writes as `>` would
-            for target in gate_programtext.write_targets(program, words, source, handed):
+            for target in gate_program_writes.write_targets(program, words, source, handed):
                 reach += self.run(f": > {shlex.quote(target)}", folder, depth + 1, hops)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
