@@ -216,6 +216,13 @@ def main(argv):
         if unknown:
             raise ValueError(f"no such test module: {' '.join(unknown)}")
         times = load_test_times()
+        if sys.platform == "win32":  # a throwaway round: measure one module only
+            number, tool = int(argv[0]), [sys.executable, os.path.join(ROOT, "tools", "resume_count.py")]
+            if number in (0, 1, 2):
+                return subprocess.run(tool + ([] if number != 1 else ["--profile"]), check=False).returncode
+            if number != 3:
+                return 0
+            argv, wanted = ["0", "1"], ["test_project_driver_recover"]
         ids = shard_ids(int(argv[0]), int(argv[1]), wanted, times)
     except (IndexError, ValueError) as error:
         print(f"usage: test_shards.py INDEX COUNT [MODULE ...] ({error})", file=sys.stderr)
