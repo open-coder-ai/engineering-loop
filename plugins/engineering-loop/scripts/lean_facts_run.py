@@ -47,6 +47,11 @@ class Copies:
         with ThreadPoolExecutor(2) as pool:
             return list(pool.map(lambda side: self.suite(*side), sides))
 
+    def each_file(self, tree, files):
+        """Return {file: the commands that run it alone}, or {} when one of them cannot be run so."""
+        found = {path: self.narrowed(tree, [path]) for path in files}
+        return found if all(found.values()) else {}
+
     def narrowed(self, tree, files):
         """Return the commands that run only these files, or [] when one command cannot be narrowed."""
         found = []
@@ -58,8 +63,8 @@ class Copies:
 class Before:
     """The base with the change's new tests on it, run when a point asks."""
 
-    def __init__(self, copies, base, side, commands):
-        self.copies, self.base, self.side, self.commands = copies, base, side, commands
+    def __init__(self, copies, base, side, narrowed):
+        self.copies, self.base, self.side, self.narrowed = copies, base, side, narrowed
         self.found, self.files = None, {}
 
     def place(self, name, paths):
@@ -68,11 +73,18 @@ class Before:
                                                                for path in paths])
 
     def suite(self):
-        """Return the runs with every new and changed test file."""
+        """Return the runs of every test command with every new and changed test file."""
         if self.found is None:
-            tree = self.place("red", self.side)
-            self.found = self.copies.suite(tree, "the named tests without the change", self.commands)
+            what = "every test with the new ones, without the change"
+            self.found = self.copies.suite(self.place("red", self.side), what)
         return self.found
+
+    def of(self, file):
+        """Return the runs that say how one file's tests do without the change."""
+        if file not in self.narrowed:
+            return self.suite()
+        tree = self.place("red", self.side)
+        return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""
