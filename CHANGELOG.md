@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.154.
+
+- Two feature runs at once no longer disturb each other: a check that could not run says why, Windows waits for a file
+  the other run has open, and a specs git command that the other run's commit got in the way of is run again.
+- A guard scan no longer loads the gate, and a git file is read in pieces of its own size. One `resume` took 48 s
+  instead of 89 s on Windows, and 17.6 s instead of 23 s on Linux (three runs a side).
+
 Version 0.3.153.
 
 - Your repository's own written rules count where they are simple: a sign-off on commits, a file not to edit, no push
