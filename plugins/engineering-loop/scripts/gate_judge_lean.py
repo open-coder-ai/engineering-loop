@@ -11,6 +11,7 @@ from gate_ghwords import api_path
 from gate_trust_develop import developing
 from gate_trust_scripts import plugin_script
 from gate_gitrepo import known
+from gate_rules import check
 from gate_rules_lean import NO_FACTS, asked, lean_run, tree_of
 from gate_shell_split import simple_commands
 from gate_shell_words import drive_path, program_name, words
@@ -25,7 +26,7 @@ USE_LINE = "lean: open the pull request with the printed `gh pr create --body-fi
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
 ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
-MODULES = re.compile(r"\blean_(?:record|step|next|open|points|check|ship|facts|tests|builder|reader|end)\b")
+MODULES = re.compile(r"\blean_(?:record|step|next|open|points|ship|facts|builder|reader|end)\b")
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 
 
@@ -87,7 +88,7 @@ def plugin_scripts(source, folder):
     for args, _ in interpreted(source):
         for arg in args:
             name = os.path.basename(arg)
-            if name.endswith(".py") and (name.startswith("lean_") or plugin_script(arg, source)
+            if name.endswith(".py") and (name in LEAN_SCRIPTS or plugin_script(arg, source)
                                          or os.path.realpath(os.path.join(folder, arg)).startswith(scripts)):
                 return True
     return False
@@ -201,8 +202,8 @@ def text_findings(repo, run, branch, titles, bodies):
     for body in bodies:
         block = lean_end.block(facts, lean_record.get(run, "choice"), lean_record.get(run, "reader"))
         if body is None or facts["tree"] != tree_of(repo, f"refs/heads/{branch}") or not holds(body, block):
-            return ["lean: the pull request's text does not hold this tree's end block, once and unchanged; "
-                    "write the body with the printed line and leave the block as it is"]
+            return ["lean: the pull request's text does not hold this tree's end block, once and unchanged; run "
+                    "`lean_step.py next`, which prints the block, and leave it as it is"]
     return [f"lean: the text says more than the facts do: {clean_text(str(why))[:200]}"
             for one in [*titles, *bodies] for why in lean_end.refused(one, facts)]
 
@@ -213,7 +214,7 @@ def body_findings(repo, kind, args, folder, source):
     head = next((token.partition("=")[2] or args[at + 1] for at, token in enumerate(args)
                  if token.partition("=")[0] in ("--head", "-H") and (token.partition("=")[2] or args[at + 1:])), None)
 
-    def check():
+    def judged():
         run, branch = target(repo, number_of(args) if kind == "edit" else None,
                              head.rpartition(":")[2] if head else None)
         if not run:
@@ -225,8 +226,13 @@ def body_findings(repo, kind, args, folder, source):
         texts = [value if flag in ("--body", "-b") else None if value == "-"
                  else gate_pr_text.read(os.path.join(folder, drive_path(os.path.expanduser(value))))
                  for flag, value in bodies]
-        return text_findings(repo, run, branch, [value for flag, value in values if flag not in BODY_FLAGS], texts)
-    return asked(check)
+        titles = [value for flag, value in values if flag not in BODY_FLAGS]
+        whole = check(repo, "pr", head=f"refs/heads/{branch}", branch=branch, agent=True) if kind == "edit" \
+            and bodies else []  # a create is checked by its own verdict
+        if not (bodies or lean_record.get(run, "facts")):
+            return whole
+        return whole + text_findings(repo, run, branch, titles, texts)
+    return asked(judged)
 
 
 def api_findings(repo, args, blob_text):
