@@ -57,6 +57,28 @@ class Reports(Case):
         with self.assertRaises(replies.NotRead):
             replies.report("ROW | BLOCK or NOTE | <file> | <line> | <input> | <what happens>\nEND", self.repo)
 
+    def test_a_row_that_only_mentions_the_forms_word_is_a_row(self):
+        rows = replies.report("ROW | BLOCK | src/pager.py | 3 | a name like <file> | not cleaned\n"
+                              "ROW | NOTE | src/pager.py | 2 | x=1 | small\nEND", self.repo)
+        self.assertEqual([one["level"] for one in rows], ["BLOCK", "NOTE"])
+
+    def test_a_blocking_row_that_cannot_be_read_stays_open_as_it_came(self):
+        for line in ("ROW BLOCK | src/pager.py | 3 | size=0 | divides", "BLOCK: src/pager.py:3 divides by zero",
+                     "| ROW | BLOCKING | src/pager.py |"):
+            rows = replies.report(f"{line}\nNOTHING FOUND\nEND", self.repo)
+            self.assertEqual([one["level"] for one in rows], ["BLOCK"], line)
+            self.assertIn("could not be read", rows[0]["says"])
+            self.assertIn("pager.py", rows[0]["says"])
+        rows = replies.report("**ROW** | **BLOCK** | src/pager.py | 3 | size=0 | divides\nEND", self.repo)
+        self.assertEqual([(one["level"], one["file"]) for one in rows], [("BLOCK", "src/pager.py")])
+
+    def test_words_about_blocking_that_are_no_row_are_none(self):
+        self.assertEqual(replies.report("BLOCK rows: none\nBLOCK: none\nNOTHING FOUND\nEND", self.repo), [])
+
+    def test_no_blocking_row_is_left_out_for_being_one_too_many(self):
+        text = "ROW | BLOCK | src/pager.py | 3 | size=0 | c\n" * 40 + "END"
+        self.assertEqual(len(replies.report(text, self.repo)), 40)
+
     def test_all_fine_with_rows_under_it_keeps_the_rows(self):
         self.assertEqual([one["level"] for one in self.read("all_fine_with_rows")], ["BLOCK"])
 
