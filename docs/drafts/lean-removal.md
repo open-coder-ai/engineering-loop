@@ -13,7 +13,8 @@ Paths: [p] = plugins/engineering-loop/. Counts: delete 71, rename 26, keep 181; 
   [p]/scripts/red_record_reach.py
 - quick-only (imports quick_context/prompt/seal; called by quick_* only). READER owns agent_seal*:
   [p]/scripts/agent_seal_review.py
-- only the quick brief's command approval (check_backlog drops the branch, GATE).:
+- only the quick brief's command approval (check_backlog drops the branch, GATE). NOT simply deleted: `now`,
+  `quoted` and `LABELS` move to NEXT's part first.:
   [p]/scripts/approved_commands.py
 - the quick skill:
   [p]/skills/quick/SKILL.md

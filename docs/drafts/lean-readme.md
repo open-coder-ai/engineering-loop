@@ -35,7 +35,8 @@ The full list is in `lean-limits.md`.
    they must fail without the change and pass with it. It looks for files you did not ask for, for secrets, and for a
    new package your request did not name.
 4. **It tells you what is proven.** Every sentence of your request gets one of three answers: *done, shown by* a named
-   test; *not shown*, and why; or *not done*, and why. It cannot say "all done" while a line is open.
+   test; *not shown*, and why; or *not done*, and why. While a line is open, a program looks at its last words and sends them back when they leave that line
+   out.
 5. **You merge.** One pull request. The agent never merges.
 
 With a broken old test or a secret there is no pull request. It says what is wrong and where the work is.
@@ -59,3 +60,6 @@ On other changes **nobody reads the code but its author**, unless you ask.
 
 `--full` gives the longer path with a brief you approve, a plan, tests locked before the code, and fresh agents that
 review and verify. `idea-to-pr` splits a large idea into items. Both work as before.
+
+The full path reads files of the plugin, and Claude Code asks before it does, unless setup's `Read` rule or your own
+rule for the plugin's folder is set.

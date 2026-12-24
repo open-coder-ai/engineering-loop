@@ -2,16 +2,16 @@
 
 ## If your workplace has strict hooks
 
-A helper is sent two lines: names and the path of a file, without any word of your request. Nothing is hidden by
-that. Your request and what was found stand in files of the run, which a helper reads: in your specs repository, in
-the feature's folder, under `.run/`. Your filter can look there too.
+A helper is sent two lines: names and a file path. Nothing of your request, your code or your file names stands in a
+message between agents. It is not hidden: your request and what was found stand in the run's files, under `.run/` in
+the feature's folder of your specs repository. Your filter can look there.
 
-What you type, the points file, and the code that you or an agent write pass your filter as always. A helper that
-writes a filtered word into code is stopped like any agent.
+One answer does hold words of your change: when a second reader is asked, its findings come back as its answer. It
+can write no file, so that nobody else can write its findings either.
 
-After a refusal the loop stops and tells you. It never tries another way.
+What you type, the points file and the code pass your filter as always; a helper writing a filtered word into code is
+stopped like any agent. After a refusal the loop stops, tells you, and never tries another way. Never put real
+customer data into a request.
 
-Never put real customer data into a request.
-
-If helpers themselves are refused, ask the person who runs the hooks to allow `engineering-loop:coder-agent` and
+If helpers are refused, ask whoever runs the hooks to allow `engineering-loop:coder-agent` and
 `engineering-loop:reader-agent` by name.
