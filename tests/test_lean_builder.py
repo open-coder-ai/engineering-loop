@@ -1,0 +1,272 @@
+"""Who builds a lean run and what the builder is told: the size rule, the model, the order, the fix step."""
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import lean_builder as builder
+import model_choice
+
+PLUGIN = os.path.dirname(SCRIPTS)
+SMALL, OTHER = "haiku", "sonnet"
+FULL = {SMALL: "claude-haiku-5-5", OTHER: "claude-sonnet-5-6"}
+DEAR = "claude-opus-5-6[1m]"
+SHEET = """Request:
+Add a --top option to the report command, keep the default output as it is, and say so in the help.
+
+P1: the report command takes --top N and prints the N largest rows
+P2: without --top the output is what it is today
+P3: the help names --top
+Files: report.py, tests/test_report.py
+Touches: none
+Assumed: N below 1 is refused
+"""
+
+
+def write(folder, name, text):
+    path = os.path.join(folder, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def tokens(text):
+    """Words times 1.4."""
+    return len(text.split()) * 1.4
+
+
+def names(count):
+    return [f"f{number}.py" for number in range(count)]
+
+
+def choose(points=3, files=2, touches=(), settings="", flags=None, session=DEAR, client="claude"):
+    return builder.choose(["p"] * points, names(files), touches, settings, flags or {}, session, client)
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = holder.name
+
+
+class Size(unittest.TestCase):
+    def test_at_the_limits_is_small(self):
+        for points, files, touches in ((1, 1, ()), (3, 5, ()), (3, 5, ["none"]), (2, 2, "none"), (0, 1, [])):
+            with self.subTest(points=points, files=files, touches=touches):
+                got = choose(points, files, touches)
+                self.assertEqual((got["small"], got["model"]), (True, SMALL))
+
+    def test_past_a_limit_or_a_touch_is_not_small(self):
+        cases = [(4, 1, (), "4 points"), (1, 6, (), "6 files"), (1, 0, (), "No files named"),
+                 (1, 1, "public, data", "public, data")]
+        cases += [(1, 1, [area], area) for area in ("public", "data", "security", "package")]
+        for points, files, touches, said in cases:
+            with self.subTest(said=said):
+                got = choose(points, files, touches)
+                self.assertEqual((got["small"], got["model"]), (False, OTHER))
+                self.assertIn(said.lower(), got["why"].lower())
+
+    def test_a_file_named_twice_counts_once(self):
+        self.assertTrue(builder.choose(["p"], names(5) + names(5), [], "", {}, DEAR, "claude")["small"])
+
+    def test_the_line_for_the_person(self):
+        self.assertTrue(choose()["why"].startswith("Small: the small model builds. To change it: "))
+        self.assertTrue(choose(files=7)["why"].startswith("The middle model builds: 7 files. To change it: "))
+        self.assertNotIn("\n", choose(files=7)["why"])
+
+
+class Model(Folder):
+    def settings(self, models):
+        return write(self.root, "config.md", f"- Models: {models}\n")
+
+    def test_the_same_model_starts_no_helper(self):
+        for wanted, files in ((SMALL, 2), (OTHER, 7)):
+            for session in (FULL[wanted], wanted, FULL[wanted] + "[1m]", f"us.anthropic.{FULL[wanted]}-v1:0"):
+                with self.subTest(session=session):
+                    got = choose(files=files, session=session)
+                    self.assertEqual((got["who"], got["model"]), ("self", wanted))
+                    self.assertIn("already runs", got["why"])
+
+    def test_another_or_an_unknown_model_starts_a_helper(self):
+        for session in (DEAR, FULL[OTHER], None, "", "opusplan", "some-other-model", "haikus"):
+            with self.subTest(session=session):
+                self.assertEqual(choose(session=session)["who"], "helper")
+        self.assertEqual(choose(files=7, session=FULL[SMALL])["who"], "helper")
+
+    def test_a_named_write_model_counts_for_both_sizes(self):
+        for files in (2, 7):
+            self.assertEqual(choose(files=files, flags={"model_write": "opus"})["model"], "opus")
+            self.assertEqual(choose(files=files, settings=self.settings("write [opus] · review x"))["model"], "opus")
+
+    def test_the_flag_beats_the_settings_file(self):
+        settings = self.settings("explore a · write opus · review b")
+        self.assertEqual(choose(settings=settings)["model"], "opus")
+        self.assertEqual(choose(settings=settings, flags={"model_write": "fable"})["model"], "fable")
+
+    def test_unset_inherit_or_nothing_is_not_named(self):
+        for line in ("write [unset] · review [unset]", "write inherit", "write: none", "review opus", ""):
+            with self.subTest(line=line):
+                self.assertEqual(choose(settings=self.settings(line))["model"], SMALL)
+        self.assertEqual(choose(flags={"model_write": "inherit", "model_review": "opus"})["model"], SMALL)
+        self.assertEqual(choose(settings=os.path.join(self.root, "missing.md"))["model"], SMALL)
+
+    def test_a_named_full_id_is_the_session_only_when_it_is_that_model(self):
+        flags = {"model_write": "claude-sonnet-5-6"}
+        self.assertEqual(choose(flags=flags, session="claude-sonnet-5-6[1m]")["who"], "self")
+        self.assertEqual(choose(flags=flags, session="claude-sonnet-4-5")["who"], "helper")
+
+    def test_a_name_that_is_no_model_name_is_refused(self):
+        with self.assertRaises(model_choice.Refused):
+            choose(flags={"model_write": "a b;c"})
+
+    def test_another_client_builds_itself_unless_the_person_named_a_model(self):
+        for client in ("codex", "cursor", "other", "never-heard-of"):
+            with self.subTest(client=client):
+                got = choose(client=client, session=None)
+                self.assertEqual((got["who"], got["model"]), ("self", ""))
+        self.assertEqual(choose(client="codex", flags={"model_write": "x-1"}, session=None)["who"], "helper")
+
+    def test_the_client_is_seen_from_its_variable(self):
+        self.assertEqual(builder.client({"CLAUDE_CODE_SESSION_ID": "abc"}), "claude")
+        self.assertEqual(builder.client({}), "other")
+
+
+class SessionModel(Folder):
+    def transcript(self, *rows, name="s-1"):
+        return write(self.root, f"projects/p/{name}.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
+
+    @staticmethod
+    def answer(model, **more):
+        return {"type": "assistant", "message": {"model": model}, **more}
+
+    def test_the_latest_own_answer_counts(self):
+        path = self.transcript(self.answer("a-1"), self.answer("b-2"), self.answer("c-3", isSidechain=True),
+                               self.answer("<synthetic>"), {"type": "user", "message": {"model": "d-4"}})
+        self.assertEqual(builder.session_model(path, {}), "b-2")
+
+    def test_found_by_the_session_id_the_client_gives(self):
+        self.transcript(self.answer("a-1"))
+        env = {"CLAUDE_CODE_SESSION_ID": "s-1", "CLAUDE_CONFIG_DIR": self.root}
+        self.assertEqual(builder.session_model(env=env), "a-1")
+
+    def test_not_known(self):
+        broken = write(self.root, "broken.jsonl", '{"type": "assistant", "model"\n[1]\n')
+        for path, env in (("", {}), (broken, {}), (os.path.join(self.root, "no.jsonl"), {}),
+                          ("", {"CLAUDE_CODE_SESSION_ID": "*", "CLAUDE_CONFIG_DIR": self.root})):
+            with self.subTest(path=path, env=env):
+                self.assertIsNone(builder.session_model(path, env))
+
+
+class Orders(Folder):
+    def setUp(self):
+        super().setUp()
+        repo, spec = os.path.join(self.root, "repo"), os.path.join(self.root, "specs", "001-top")
+        for name in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "notes.md"):
+            write(repo, name, "x\n")
+        settings = write(self.root, "config.md", "- Unit tests: `python -m pytest -q`\n- Lint / format / type check: "
+                         "`ruff check .`\n")
+        run = os.path.join(spec, ".run")
+        write(run, "points.md", SHEET)
+        self.ctx = SimpleNamespace(repo=repo, spec=spec, run=run, feature="top", branch="loop/top", base="b",
+                                   default="main", settings=settings, flags={})
+        self.helper = {"small": True, "model": SMALL, "who": "helper", "why": ""}
+
+    def prompt(self, name="build.md"):
+        return read(os.path.join(self.ctx.run, "prompts", name))
+
+    def test_the_helper_is_ordered_with_the_file(self):
+        said = builder.order(self.ctx, self.helper)
+        self.assertTrue(said.startswith(f"DO: Start engineering-loop:coder-agent, model {SMALL}, "))
+        self.assertIn("stage=build agent=coder-agent", said)
+        self.assertIn("/prompts/build.md", said)
+        self.assertNotIn("\\", said)
+
+    def test_a_full_id_is_given_to_the_agent_call_by_its_short_name(self):
+        said = builder.order(self.ctx, dict(self.helper, model="claude-opus-5-6"))
+        self.assertIn("model opus,", said)
+
+    def test_the_session_builds_from_the_same_file(self):
+        said = builder.order(self.ctx, dict(self.helper, who="self"))
+        self.assertNotIn("Start ", said)
+        self.assertIn("build.md", said)
+        self.assertIn("P2: without --top", self.prompt())
+
+    def test_the_file_says_what_the_builder_needs_and_no_more(self):
+        builder.order(self.ctx, self.helper)
+        text = self.prompt()
+        for part in ("Add a --top option", "P1: ", "P3: ", "Assumed: N below 1", "AGENTS.md, CLAUDE.md",
+                     ".github/CONTRIBUTING.md", "They count", "`python -m pytest -q`", "`ruff check .`",
+                     "fails without your change", "not done", "no test", "That is no failure", "shown.md",
+                     "P2: not done: <why>", "300 seconds", "Never weaken", "only what the points need"):
+            self.assertIn(part, text)
+        for part in ("Touches:", "notes.md", "__", "orchestrator", "pull request"):
+            self.assertNotIn(part, text)
+
+    def test_text_in_the_request_is_not_filled_again(self):
+        write(self.ctx.run, "points.md", SHEET.replace("Add a --top", "Keep __REPO__ and __NONE__, add --top"))
+        builder.order(self.ctx, self.helper)
+        self.assertIn("Keep __REPO__ and __NONE__", self.prompt())
+
+    def test_with_no_settings_line_the_project_files_say_how(self):
+        self.ctx.settings = os.path.join(self.root, "none.md")
+        builder.order(self.ctx, self.helper)
+        self.assertIn("Run the tests with: no command is set", self.prompt())
+        write(self.ctx.repo, "go.mod", "module x\n")
+        builder.order(self.ctx, self.helper)
+        self.assertIn("`go test ./...`", self.prompt())
+
+    def test_the_prompt_file_is_short(self):
+        builder.order(self.ctx, self.helper)
+        request = SHEET.split("P1:")[0].split("Request:\n")[1].strip()
+        self.assertLessEqual(tokens(self.prompt().replace(request, "")), 700)
+
+    def test_the_agent_text_is_short(self):
+        self.assertLessEqual(tokens(read(os.path.join(PLUGIN, "skills", "run", "agents", "coder-agent.md"))), 300)
+
+    def test_the_fix_step_goes_to_the_same_helper(self):
+        said = builder.again(self.ctx, self.helper, ["test_a broke", "lint is red"], tries=2)
+        self.assertIn("Try 2 of 3. Find the cause first.", said)
+        self.assertIn("SendMessage", said)
+        self.assertIn(f"Start engineering-loop:coder-agent, model {SMALL}", said)
+        self.assertIn("build.md", said.split("Start ")[1])
+        text = self.prompt("fix.md")
+        for part in ("Try 2 of 3", "Find the cause first", "- test_a broke\n- lint is red", "shown.md"):
+            self.assertIn(part, text)
+
+    def test_the_fix_step_of_the_session_itself(self):
+        said = builder.again(self.ctx, dict(self.helper, who="self"), ["x"])
+        self.assertIn("fix it yourself", said)
+        self.assertNotIn("SendMessage", said)
+
+    def test_at_most_25_lines_of_rows(self):
+        for count, shown, more in ((25, 25, False), (26, 24, True), (90, 24, True)):
+            builder.again(self.ctx, self.helper, ["\n".join(f"line{n}" for n in range(count))])
+            text = self.prompt("fix.md")
+            rows = re.findall(r"(?m)^(?:- )?line\d+$", text)
+            self.assertEqual((len(rows), "more lines not shown" in text), (shown, more), count)
+
+
+class Names(unittest.TestCase):
+    def test_model_names_stand_only_in_the_table(self):
+        families = builder.table()["families"]
+        for path in (os.path.join(SCRIPTS, "lean_builder.py"),
+                     os.path.join(PLUGIN, "skills", "run", "agents", "coder-agent.md")):
+            with self.subTest(path=path):
+                self.assertEqual([one for one in families if re.search(rf"\b{one}\b", read(path).lower())], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
