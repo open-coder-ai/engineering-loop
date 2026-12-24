@@ -83,6 +83,7 @@ class Evidence:
         `green`: the base passed."""
         self.now, self.before, self.texts, self.old_texts = now, before, texts, old_texts
         self.names, self.added, self.green = names, added, green
+        self.stopped = {}  # file -> why its named run says nothing
 
     def found(self, suite, name):
         """Return the results of one named test."""
@@ -99,6 +100,8 @@ class Evidence:
         file, chain = parts(name)
         if not chain:
             return f"{name}: name one test, as file::name"
+        if file in self.stopped:
+            return f"{name}: {self.stopped[file]}"
         source = self.texts(file)
         body = red.text_of(file, source, chain) if source else None
         if body is None:
@@ -115,10 +118,11 @@ class Evidence:
 
     def was_red(self, name, file, source, body):
         """Return "" when the test is red at the base for behaviour the change brings, else why not."""
-        silent = self.before.silent()
+        before = self.before.of(file)
+        silent = before.silent()
         if silent:
             return f"{name}: not run without the change ({silent})"
-        results = self.found(self.before, name)
+        results = self.found(before, name)
         failed = [result for result in results if result["status"] == "fail"]
         if failed:
             missing, why, _ = red.judge(failed[0]["err"], self.names, self.added)
@@ -126,12 +130,12 @@ class Evidence:
         if results:
             return f"{name}: passes without the change" if all(r["status"] == "pass" for r in results) else (
                 f"{name}: skipped without the change")
-        return self.unloaded(name, file, source, body)
+        return self.unloaded(before, name, file, source, body)
 
-    def unloaded(self, name, file, source, body):
+    def unloaded(self, before, name, file, source, body):
         """Judge a test that has no result at the base: only its file's or package's load error can say why."""
         stem = os.path.splitext(file)[0]
-        errors = [err for run in self.before.runs for where, err in run["loads"].items()
+        errors = [err for run in before.runs for where, err in run["loads"].items()
                   if where in (file, "", os.path.dirname(file)) or where.endswith("/" + file)
                   or where == stem.replace("/", ".") or stem.replace("/", ".").endswith("." + where)]
         if not errors:
@@ -160,7 +164,7 @@ def judged(points, shown, evidence, silent):
             row["tests"] = value
             if silent:
                 row["why"] = silent
-            elif evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
+            elif not evidence.stopped and evidence.now.runs and all(not run["read"] for run in evidence.now.runs):
                 whole(row, value, evidence)
             else:
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))

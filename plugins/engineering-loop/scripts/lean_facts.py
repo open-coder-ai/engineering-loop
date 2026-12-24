@@ -37,13 +37,13 @@ def added_lines(repo, base, commit, changed):
     return set(re.findall(r"[A-Za-z_]\w*", "\n".join(line[1:] for line in out.splitlines() if line.startswith("+"))))
 
 
-def old_tests(copies, base, changed, now_tree):
+def old_tests(copies, base, changed, now_tree, endless):
     """Return (the facts' old_tests, the broken rows with their files), the two sides run at once."""
     base_tree = copies.tree("base", base)
     settings = []
     probe = copies.tree("old", copies.commit, lambda tree: settings.extend(
         trees.old_tests_copy(tree, base, changed, copies.commands)))
-    other = probe if old.needs_own_run(changed, settings) else now_tree()
+    other = probe if endless or old.needs_own_run(changed, settings) else now_tree()  # no endless new test
     texts = {path: (trees.bytes_at(base_tree, base, path) or b"").decode("utf-8", "replace")
              for path in git(base_tree, "ls-files", "-z").split("\0") if path and trees.is_side(path)}
     before, after = copies.side_by_side([(base_tree, "the old tests without the change"),
@@ -111,26 +111,40 @@ def take(ctx, said=None):
     return facts
 
 
+def named_runs(copies, tree, names, present):
+    """Run the named tests' files one by one: (their suite, {file: commands}, {file: why}); no suite: run them all."""
+    narrowed = copies.each_file(tree, present)
+    if not narrowed:
+        return None, {}, {}
+    suites = {path: copies.suite(tree, f"the named tests of {path} on the change", commands)
+              for path, commands in narrowed.items()}
+    stopped = {path: suite.silent() for path, suite in suites.items()
+               if any(run["end"] == "time" or run.get("outside") for run in suite.runs)}
+    for path, suite in suites.items():
+        seen = any(run["loads"] for run in suite.runs) or all(
+            any(points.matches(name, one) for one in suite.tests.values())
+            for name in names if points.parts(name)[0] == path)
+        if path not in stopped and (suite.silent() or not seen):
+            return None, {}, {}
+    runs = {id(run): run for suite in suites.values() for run in suite.runs}
+    return old.Suite(list(runs.values())), narrowed, stopped
+
+
 def evidence_for(copies, ctx, changed, names, texts):
     """Return (the evidence of the named tests, why none could run): their files alone where the runner can."""
-    files = sorted({points.parts(name)[0] for name in names})
-    present = [path for path in files if texts[0](path)]
+    present = [path for path in sorted({points.parts(name)[0] for name in names}) if texts[0](path)]
     now_tree = copies.tree("now", copies.commit)
-    commands = copies.narrowed(now_tree, present)
-    now = copies.suite(now_tree, "the named tests on the change", commands) if commands else None
-    timed = now and any(run["end"] == "time" or run.get("outside") for run in now.runs)
-    seen = now and all(any(points.matches(name, one) for one in now.tests.values()) or any(
-        run["loads"] for run in now.runs) for name in names if points.parts(name)[0] in present)
-    if not timed and (now is None or now.silent() or not seen):
-        commands = []
+    now, narrowed, stopped = named_runs(copies, now_tree, names, present)
+    if now is None:
         now = copies.suite(now_tree, "every test on the change")
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
-    green = bool(commands) or all(run["end"] == "pass" for run in copies.suite(
+    green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)
-    found = points.Evidence(now, Before(copies, ctx.base, side, commands), *texts,
+    found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
                             added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)
-    return found, now.silent()
+    found.stopped = stopped
+    return found, "" if narrowed else now.silent()
 
 
 def tested(copies, ctx, changed, listed):
@@ -150,7 +164,8 @@ def tested(copies, ctx, changed, listed):
         evidence, silent = evidence_for(copies, ctx, changed, names, texts)
     rows = points.judged(listed, shown, evidence, silent)
     if copies.commands:
-        found, broken = old_tests(copies, ctx.base, changed, now_tree)
+        endless = evidence and any(run["end"] == "time" for run in evidence.now.runs)
+        found, broken = old_tests(copies, ctx.base, changed, now_tree, endless)
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": []}, []

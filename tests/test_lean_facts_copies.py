@@ -6,13 +6,11 @@ import subprocess
 import sys
 import sysconfig
 import unittest
-from unittest import mock
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, OLD_TEST, PY, PYTEST, SHOUT, SOURCE, Project, git, lean_facts
 
 import lean_facts_named as named
-import lean_tests
 
 BROKEN = "def greet(name):\n    return 'hi ' + name\n\n\ndef shout(name):\n    return 'HELLO ' + name.upper()\n"
 PACKAGE = "packages/x/src"
@@ -124,10 +122,24 @@ class NamedFirst(unittest.TestCase):
 
     def test_a_named_test_that_never_ends_is_said_and_the_old_tests_still_run(self):
         forever = NEW_TEST.replace("self.assert", "import time\n        time.sleep(600)\n        self.assert")
-        with mock.patch.object(lean_tests, "NAMED", 3):
-            facts = Project(self, change={**CHANGE, "tests/test_shout.py": forever}, limit="4 s").take()
-        self.assertIn("did not end in 3 s", facts["points"][0]["why"], facts)
-        self.assertEqual(facts["points"][0]["state"], "not-shown")
+        quick = NEW_TEST.replace("Shout", "Again").replace("test_shout", "test_again")
+        change = {"app.py": ADDED, "tests/test_shout.py": forever, "tests/test_again.py": quick}
+        shown = f"P1: {SHOUT}\nP2: tests/test_again.py::Again::test_again\n"
+        for command in (PYTEST, f"{PY} -m unittest discover -s tests -t ."):
+            with self.subTest(command):
+                said = []
+                project = Project(self, change=change, commands=command, limit="4 s", points="P1: a\nP2: b",
+                                  shown=shown)
+                facts = lean_facts.take(project.ctx, said.append)
+                first, second = facts["points"]
+                self.assertIn("did not end in 4 s", first["why"], facts)
+                self.assertEqual((first["state"], second["state"]), ("not-shown", "shown"), facts)
+                self.assertEqual(facts["old_tests"]["state"], "pass", facts)
+                self.assertFalse(any("test_shout.py without" in line for line in said), said)
+                alone = Project(self, change={**CHANGE, "tests/test_shout.py": forever}, commands=command,
+                                limit="4 s").take()
+                self.assertIn("did not end in 4 s", alone["points"][0]["why"], alone)
+                self.assertEqual(alone["old_tests"]["state"], "pass", alone)
 
     def test_two_runs_that_clash_are_run_again_alone(self):
         with socket.socket() as probe:
