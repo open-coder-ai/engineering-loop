@@ -79,7 +79,7 @@ class TheirFiles(Kept):
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
         self.assertNotIn("Also tell the person", out)
         hint = "There before the run and not in git: my-notes.txt. Name one under Files: if the request is about it."
-        said = ("Left out, because nobody named them: my-notes.txt.", "files were left as they were: my-notes.txt",
+        said = ("Left out, because nobody named them: my-notes.txt.", "nobody named it: my-notes.txt",
                 "Left as it is: my-notes.txt")
         texts = self.run_texts().replace(hint, "")  # named where the person is asked or told, and nowhere else
         for name, text in THEIRS.items():
@@ -93,7 +93,7 @@ class TheirFiles(Kept):
         self.build(out)
         write(self.repo, "my-notes.txt", "call the bank today\n")
         out = self.finish(self.left(self.step(next_line(out))))
-        self.assertIn("1 files were left as they were: my-notes.txt.", out)
+        self.assertIn("1 changed file is not in this change, because nobody named it: my-notes.txt.", out)
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
 
     def test_one_that_somebody_staged_stays_staged_and_out(self):

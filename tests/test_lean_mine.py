@@ -161,7 +161,8 @@ class MadeDuringTheRun(Mine):
         self.assertIn("add `Also: ...` to shown.md", out)
         out = self.finish(self.step(next_line(out)))
         self.assertEqual(self.committed(), ["slug.py", "tests/test_slug.py"])
-        self.assertIn("2 files were left as they were: other.py, todo-private.txt", out)
+        self.assertIn("2 changed files are not in this change, because nobody named them: "
+                      "other.py, todo-private.txt", out)
 
     def test_a_file_the_builder_names_under_also_is_in_the_change(self):
         out = self.to_build()

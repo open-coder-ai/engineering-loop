@@ -129,7 +129,7 @@ def change_lines(facts):
     if theirs := facts.get("from_before"):
         out += [fill("from_before", name=listed([name])) for name in theirs[:ROWS]]
     if left := facts.get("left_as_is"):
-        out.append(fill("left_as_is", n=len(left), names=listed(left[:5])))
+        out.append(fill("unnamed_one" if len(left) == 1 else "unnamed_many", n=len(left), names=listed(left)))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
     packages = facts.get("packages") or []
