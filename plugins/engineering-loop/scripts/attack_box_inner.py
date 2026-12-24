@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I keeps the copy off the path; this is ours
 
+import attack_box_walls  # noqa: E402
 import verify_box  # noqa: E402
 import verify_box_ns  # noqa: E402
 from verify_box_scan import inside, load_policy  # noqa: E402
@@ -87,6 +88,8 @@ def first_process(report, scratch, mark, command, limits):
     home = os.path.realpath(os.path.expanduser("~"))
     copy = os.path.join(scratch, "copy")
     cap_processes(limits["processes"])
+    attack_box_walls.size_scratch(scratch, limits["scratch_bytes"])
+    attack_box_walls.size_shared_memory(verify_box, limits["shm_bytes"])
     read_only_but(scratch)
     verify_box_ns.mount("proc", "/proc", "proc", verify_box_ns.MS_NOSUID | verify_box_ns.MS_NODEV)
     os.chdir(copy)
@@ -99,8 +102,9 @@ def first_process(report, scratch, mark, command, limits):
     narrow(scratch, policy, home)
     os.chdir(copy)
     for kind, value in ((resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, limits["file_bytes"]),
-                        (resource.RLIMIT_CPU, limits["seconds"])):
+                        (resource.RLIMIT_CPU, limits["seconds"]), (resource.RLIMIT_DATA, limits["memory_bytes"])):
         resource.setrlimit(kind, (value, value))
+    attack_box_walls.refuse_calls()  # last: the walls above needed some of these calls
     home_in = os.path.join(scratch, "home")
     env = {"PATH": os.environ["PATH"], "HOME": home_in, "TMPDIR": os.environ["TMPDIR"], "LANG": "C.UTF-8",
            "PYTHONDONTWRITEBYTECODE": "1", "GOCACHE": os.path.join(home_in, "go-build"), "GOTOOLCHAIN": "local",

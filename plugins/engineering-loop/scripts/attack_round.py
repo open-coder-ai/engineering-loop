@@ -1,9 +1,9 @@
 """One attack round, one printed next step at a time: start, suspects, record each, prove the fixes, finish.
 
-Run in the person's project. A free reader names every suspicion; the attacker turns each into a test in a sealed
-copy, in order, within a time budget. A test that gets in, shown by the program's own runs, is a finding and goes into
-the project's tests. A suspicion is never reported as a fault without that: the rest is "tried, held" or "not tried",
-and neither is called safe. At most two fix rounds.
+Run in the person's project. A fresh reader lists every way in it suspects; a fresh attacker turns each into a test
+in a sealed copy, in the reader's order, eight at most in a round. A test that gets in, shown by the program's own
+runs, is a finding and goes into the project's tests. Nothing else is reported as a fault: the rest is "tried, held",
+"not proven", "not run" or "not tried", and none of it is called safe. At most two fix rounds.
 """
 import argparse
 import os
@@ -42,16 +42,16 @@ def start(top, args):
         key = f"base:{base}"
     if key in record["done"]:
         raise Stop("this change has had its round; what stayed open is named in its report")
-    files, diff = attack_state.change_of(top, base, inner)
+    files = attack_state.change_of(top, base, inner)
     if not files:
         print("nothing changed: nothing to attack.\nNext: nothing; the round is over")
         return
     work = attack_box.new_scratch()
     attack_box.copy_project(top, os.path.join(work, "copy"))
-    with open(os.path.join(work, "change.diff"), "w", encoding="utf-8", errors="replace") as handle:
-        handle.write(diff)
-    record["round"] = {"key": key, "work": os.path.join(work, "copy"), "rounds": 0, "files": files, "queue": None,
-                       "unread": [], "since": 0, "tree": attack_proof.tree_of(top)}
+    with open(os.path.join(work, "changed.txt"), "w", encoding="utf-8", errors="replace") as handle:
+        handle.write("".join(f"{name}\n" for name in files))
+    record["round"] = {"key": key, "work": os.path.join(work, "copy"), "rounds": 0, "queue": None, "since": 0,
+                       "tree": attack_proof.tree_of(top)}
     save(top, record)
     reason = attack_box.unavailable()
     say(record["round"], *([f"{attack_box.NOT_RUN}: {reason}. Tests are written and handed to you, not run."]
@@ -71,14 +71,15 @@ def suspects(top, args):
     record, now = open_round(top)
     if now["queue"] is not None:
         raise Stop("the suspicions of this round are taken already")
-    taken, now["unread"] = attack_state.read_lines(attack_state.reply_file(now))
-    promised = sum(attack_state.read_lines(args.promised), []) if args.promised else []
-    lines = [(line, "promised") for line in promised] + [(line, "suspected") for line in taken]
-    now["queue"] = [attack_state.item(number, line, kind) for number, (line, kind) in enumerate(lines, 1)]
+    reply = attack_state.read_reply(attack_state.beside(now, "suspicions.json"))
+    lines = attack_state.read_text(args.promised).splitlines() if args.promised else []
+    promised = [" ".join(line.split()) for line in lines if line.strip()]
+    now["queue"] = attack_state.queue_of(reply, promised)
     now["since"] = time.time()
     save(top, record)
-    say(now, f"{len(taken)} suspicions, {len(promised)} promised protections; {len(now['unread'])} lines not read",
-        f"attacking takes at most {LIMITS['attack_seconds'] // 60} minutes; what is not reached is named as not tried")
+    say(now, f"{len(now['queue']) - len(promised)} suspicions, {len(promised)} promised protections",
+        f"at most {LIMITS['tried']} are tried, within {LIMITS['attack_seconds'] // 60} minutes; every other one is "
+        "named as not tried")
 
 
 def install(top, source, relative):
@@ -113,12 +114,14 @@ def record_test(top, args):
     late = attack_state.expire(now)
     if late:
         save(top, record)
-        return say(now, f"the time for attacking is up: {late} not tried")
+        if all(entry["status"] not in OPEN or entry["n"] != args.number for entry in now["queue"]):
+            return say(now, f"the round's budget is used: {late} not tried")
     entry = turn_of(now, args.number)
     if args.no_test:
-        entry.update(status="not tried", note=f"no test made: {' '.join(args.no_test.split())[:300]}")
+        entry.update(status="not proven", attempted=True, note=f"no test made: {' '.join(args.no_test.split())[:300]}")
+        attack_state.expire(now)
         save(top, record)
-        return say(now, f"number {entry['n']}: not tried; it is named in the report, and not as a fault")
+        return say(now, f"number {entry['n']}: not proven; it is named in the report, and not as a fault")
     if not args.test:
         raise Stop("name the test file, or --no-test with the reason")
     relative = args.test
@@ -130,29 +133,34 @@ def record_test(top, args):
     refused = attack_proof.refusal(top, now["work"], relative)
     source = os.path.join(now["work"], relative)
     entry["tries"] += 1
+    entry["attempted"] = True
     if not refused:
         command = shlex.join(attack_proof.command_for(top, relative, "python3"))
         try:
             found, output = attack_proof.verdict(top, source, relative, sys.executable)
         except attack_box.Refused as error:
-            entry.update(status="not tried", test=relative, note=hand_over(top, source, relative, error, command))
+            entry.update(status="not run", test=relative, note=hand_over(top, source, relative, error, command))
+            attack_state.expire(now)
             save(top, record)
             return say(now, f"number {entry['n']}: NOT RUN. {entry['note']}")
         if found == "proven":
             install(top, source, relative)
             entry.update(status="proven", test=relative, sha=attack_proof.digest(source),
                          note=command, output=attack_report.excerpt(output))
+            attack_state.expire(now)
             save(top, record)
             return say(now, f"number {entry['n']}: GETS IN. The test is now {relative} ({command})")
         if found == "held":
             entry.update(status="held", test=relative)
+            attack_state.expire(now)
             save(top, record)
             return say(now, f"number {entry['n']}: tried, held")
         refused = f"no proof: the runs did not show an attack and a passing honest case:\n{output[-1500:]}"
     if entry["tries"] >= LIMITS["tries"]:
-        entry.update(status="not tried", note=f"{LIMITS['tries']} tests showed nothing either way")
+        entry.update(status="not proven", note=f"{LIMITS['tries']} tests showed nothing either way")
     else:
         entry["status"] = "unclear"
+    attack_state.expire(now)
     save(top, record)
     return say(now, f"number {entry['n']}: not taken (try {entry['tries']} of {LIMITS['tries']}): {refused}")
 

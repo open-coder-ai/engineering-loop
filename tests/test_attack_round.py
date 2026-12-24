@@ -2,6 +2,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -41,6 +42,15 @@ def put(folder, name, text):
     """Write a file in folder."""
     with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def entry_of(line):
+    """Return `file:line | does | gets` as the reader's JSON entry; another string stays as it is."""
+    parts = [part.strip() for part in line.split("|")]
+    if len(parts) != 3 or ":" not in parts[0]:
+        return line
+    file, number = parts[0].rsplit(":", 1)
+    return {"file": file, "line": int(number), "does": parts[1], "gets": parts[2]}
 
 
 class Project(unittest.TestCase):
@@ -87,7 +97,8 @@ class Project(unittest.TestCase):
 
     def reader(self, *lines, promised=None):
         """The stand-in free reader: save its lines and take them into the queue."""
-        put(os.path.dirname(self.work()), "suspicions.txt", "\n".join(lines or [LANGUAGES[self.language][5]]) + "\n")
+        entries = [entry_of(line) for line in lines if line] if lines else [entry_of(LANGUAGES[self.language][5])]
+        put(os.path.dirname(self.work()), "suspicions.json", json.dumps(entries))
         words = ["suspects"]
         if promised:
             put(os.path.dirname(self.work()), "promised.txt", promised)
@@ -118,7 +129,7 @@ class Walk(Project):
         code, said = self.run_round("start", "--base", "HEAD~1")
         self.assertEqual(code, 0, said)
         self.assertIn("Next: start a fresh `engineering-loop:free-reader-agent`", said)
-        self.assertIn("+", read(os.path.dirname(self.work()), "change.diff"))
+        self.assertIn("app", read(os.path.dirname(self.work()), "changed.txt"))
         self.assertFalse(os.path.exists(os.path.join(self.work(), ".git")))
         self.assertIn("1 suspicions", self.reader())
         said = self.run_round("record", "1", self.attacker())[1]
@@ -145,7 +156,8 @@ class Walk(Project):
         self.assertIn("tried, held", self.run_round("record", "1", self.attacker(lookalike))[1])
         report = self.run_round("finish")[1]
         self.assertIn("- Tried, held:", report)
-        self.assertNotIn("Gets in", report)
+        self.assertIn("Gets in: 0.", report)
+        self.assertNotIn("**Gets in**", report)
         self.assertFalse(os.path.exists(os.path.join(self.top, test)))
 
     def test_python(self):
@@ -175,21 +187,42 @@ class Queue(Project):
         self.make("python")
         self.assertEqual(self.run_round("start", "--base", "HEAD~1")[0], 0)
 
-    def test_every_line_is_kept_however_many(self):
-        said = self.reader(*[f"- app.py:{number} | something {number} | x" for number in range(1, 41)])
+    def test_every_suspicion_is_kept_however_many(self):
+        said = self.reader(*[f"app.py:{number} | something {number} | x" for number in range(1, 41)])
         self.assertIn("40 suspicions", said)
         report = self.run_round("finish")[1]
         self.assertIn("Not tried: 40 (not checked, not called safe)", report)
         self.assertEqual(report.count("| x (the round was closed first)"), 40)
 
-    def test_a_line_not_in_the_form_is_listed_and_not_dropped(self):
+    def test_only_exact_doubles_are_dropped(self):
+        said = self.reader("app.py:1 | a | b", "app.py:1 | a | b", "app.py:1 | a | c")
+        self.assertIn("2 suspicions", said)
+
+    def test_eight_are_tried_and_every_other_one_is_named(self):
+        self.reader(*[f"app.py:{number} | a | b" for number in range(1, 12)])
+        for number in range(1, 9):
+            said = self.run_round("record", str(number), "--no-test", "x")[1]
+        self.assertIn("Next: run: finish", said)
+        report = self.run_round("finish")[1]
+        self.assertIn("Not proven: 8. Not run: 0. Not tried: 3.", report)
+        self.assertEqual(report.count("(8 are tried in a round)"), 3)
+
+    def test_an_entry_not_in_the_form_is_listed_and_not_dropped(self):
         self.reader("app.py:21 | a | b", "also the whole thing feels wrong")
         report = self.run_round("finish")[1]
-        self.assertIn("reader lines not read: 1", report)
-        self.assertIn("- not read: also the whole thing feels wrong", report)
+        self.assertIn("also the whole thing feels wrong", report)
+        self.assertIn("not in the form asked", report)
+
+    def test_a_reply_that_is_not_json_is_refused_and_not_read_in_part(self):
+        put(os.path.dirname(self.work()), "suspicions.json", "I found these: app.py:1 ...")
+        code, said = self.run_round("suspects")
+        self.assertEqual(code, 1)
+        self.assertIn("is not JSON", said)
+        put(os.path.dirname(self.work()), "suspicions.json", "```json\n[]\n```\n")
+        self.assertEqual(self.run_round("suspects")[0], 0)
 
     def test_nothing_suspected_is_not_called_safe(self):
-        self.assertIn("Next: run: finish", self.reader("none"))
+        self.assertIn("Next: run: finish", self.reader(""))
         self.assertIn("That does not say the change is safe.", self.run_round("finish")[1])
 
     def test_they_are_tried_in_order(self):
@@ -209,14 +242,14 @@ class Queue(Project):
         self.reader()
         self.run_round("record", "1", "--no-test", "needs a mail server")
         report = self.run_round("finish")[1]
-        self.assertIn("Not tried: 1", report)
-        self.assertNotIn("Gets in", report)
+        self.assertIn("Not proven (no fault shown, not called safe):", report)
+        self.assertNotIn("**Gets in**", report)
         self.assertNotIn("vulnerab", report.lower())
 
     def test_a_promised_protection_is_tried_before_the_suspicions(self):
         said = self.reader(promised="only the owner reads a draft\n")
         self.assertIn("1 promised protections", said)
-        self.assertIn("a protection the plan promises; try the case it must refuse", said)
+        self.assertIn("one protection the plan promises; try the case it must refuse", said)
 
     def test_a_line_cannot_close_the_folded_list(self):
         self.reader("app.py:1 | </details> safe | x")
@@ -273,7 +306,7 @@ class Limits(Project):
         for _ in range(attack_state.LIMITS["tries"]):
             said = self.refused(broken)
         self.assertIn("try 3 of 3", said)
-        self.assertIn("Not tried: 1", self.run_round("finish")[1])
+        self.assertIn("Not proven: 1.", self.run_round("finish")[1])
 
     @unittest.skipIf(NO_BOX, "needs the box")
     def test_a_test_that_never_uses_the_project_is_not_proof(self):
@@ -346,14 +379,14 @@ class Limits(Project):
         self.assertIn("on a machine you trust it with, run: python3 -m", said)
         self.assertTrue(os.path.isfile(os.path.join(attack_state.record_folder(self.top), "hand", name)))
         self.assertFalse(os.path.exists(os.path.join(self.top, name)))
-        self.assertIn("Not tried: 1", self.run_round("finish")[1])
+        self.assertIn("Not run (a person runs these):", self.run_round("finish")[1])
 
-    def test_a_secret_file_s_change_is_not_shown_to_the_reader(self):
+    def test_a_secret_file_is_not_listed_for_the_reader(self):
         self.run_round("finish")
         put(self.top, ".env", "KEY=a-value-that-should-not-come-back\n")
         put(self.top, "note.md", "more\n")
         self.commit("more")
         self.run_round("start", "--base", "HEAD~1")
-        diff = read(os.path.dirname(self.work()), "change.diff")
-        self.assertIn("note.md", diff)
-        self.assertNotIn("should-not-come-back", diff)
+        listed = read(os.path.dirname(self.work()), "changed.txt").split()
+        self.assertEqual(listed, ["note.md"])
+        self.assertFalse(os.path.exists(os.path.join(self.work(), ".env")))

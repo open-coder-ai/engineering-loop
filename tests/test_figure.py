@@ -32,7 +32,7 @@ LIBRARIES = (
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
     # ATTACK-AGENT: the harden skill's scripts; a person's skill, not a stage of the figure's full path
-    "attack_box.py", "attack_box_inner.py", "attack_proof.py", "attack_report.py", "attack_round.py",
+    "attack_box.py", "attack_box_inner.py", "attack_box_walls.py", "attack_proof.py", "attack_report.py", "attack_round.py",
     "attack_state.py",
     # L5b: scripts of the quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",

@@ -1,0 +1,3 @@
+test_attack_box_walls
+test_figure
+test_skill_commands

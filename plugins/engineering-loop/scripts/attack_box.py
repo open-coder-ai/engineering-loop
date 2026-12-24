@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import loop_paths
 import verify_box
@@ -132,6 +133,43 @@ def drop(scratch):
     loop_paths.rmtree(scratch, ignore_errors=True)
 
 
+def resident(root):
+    """Return the bytes of memory the processes below root hold, a shared page counted once among them."""
+    parents = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open(f"/proc/{name}/stat", "rb") as handle:
+                    parents[int(name)] = int(handle.read().rsplit(b")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                continue  # it ended while being read
+    below, found = {root}, True
+    while found:
+        found = {pid for pid, parent in parents.items() if parent in below and pid not in below}
+        below |= found
+    total = 0
+    for pid in below - {root}:
+        try:
+            with open(f"/proc/{pid}/smaps_rollup", "rb") as handle:
+                share = [line for line in handle if line.startswith(b"Pss:")]
+            total += int(share[0].split()[1]) * 1024
+        except (OSError, ValueError, IndexError):
+            continue
+    return total
+
+
+def watch(process):
+    """Wait for the box; return why it has to be stopped, or "" when it ended by itself."""
+    end = time.monotonic() + LIMITS["seconds"]
+    while process.poll() is None:
+        if time.monotonic() > end:
+            return f"stopped after {LIMITS['seconds']} s"
+        if resident(process.pid) > LIMITS["memory_bytes"]:
+            return f"stopped: its processes held over {LIMITS['memory_bytes']} bytes of memory"
+        time.sleep(0.05)
+    return ""
+
+
 def run(command, scratch, mark=""):
     """Run command in the box in scratch/copy; return (exit code, output).
 
@@ -140,17 +178,15 @@ def run(command, scratch, mark=""):
     reason = unavailable()
     if reason:
         raise Refused(f"{NOT_RUN}: {reason}")
-    seconds = LIMITS["seconds"]
+    # the box's first process is readable from inside (/proc/1/environ): it is started with nothing of the person's
+    clean = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as report:
         process = subprocess.Popen(
             [sys.executable, "-I", INNER, str(report.fileno()), scratch, mark, "--", *command],
             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, pass_fds=(report.fileno(),),
-            start_new_session=True, cwd=os.path.join(scratch, "copy"))
-        late = False
+            start_new_session=True, cwd=os.path.join(scratch, "copy"), env=clean)
         try:
-            process.wait(seconds)
-        except subprocess.TimeoutExpired:
-            late = True
+            over = watch(process)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)  # the namespace's first process goes, and all with it
@@ -164,8 +200,8 @@ def run(command, scratch, mark=""):
         text = output.read().decode("utf-8", "replace")
     if not said.startswith("on\n"):
         raise Refused(f"{NOT_RUN}: {said.strip() or text.strip()[-300:] or 'the box did not start'}")
-    if late:
-        return 124, f"{text}\nattack box: stopped after {seconds} s"
+    if over:
+        return 124, f"{text}\nattack box: {over}"
     return process.returncode, text
 
 
