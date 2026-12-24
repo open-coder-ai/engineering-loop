@@ -955,7 +955,7 @@ def check_run(ctx, argv, label, timeout, env=None, cwd=None):
     """Run one external check; raise Refused if it cannot run, Stopped if it fails (shown on stderr, saved)."""
     code, said = run_command_text(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
     if code == 2:
-        raise Refused(f"{label} could not run")
+        raise Refused(f"{label} could not run: {said.strip()[-600:] or 'it printed nothing'}")
     if code != 0:
         raise Stopped(f"{label} no longer passes{project_run_failure.report(ctx['sessions_dir'], label, said)}",
                       "a person to fix what it reports, then resume")
@@ -1636,7 +1636,7 @@ def add_to_project_lock(ctx, spec, name, verified=None):
     lock = os.path.relpath(path, ctx["specs"])
     unchanged = not stage(ctx["specs"], [lock], "the project tests lock")
     message = loop_paths.subject("tests_lock", name=name)
-    if not unchanged and run_git(ctx["specs"], "commit", "-m", message, "--", lock)[0] != 0:
+    if not unchanged and run_git_waiting(ctx["specs"], "commit", "-m", message, "--", lock)[0] != 0:
         raise Refused("cannot commit the project tests lock to the specs repo")
     committed = run_git(ctx["specs"], "rev-parse", "--verify", "--quiet", f"HEAD:./{lock.replace(os.sep, '/')}")
     written = run_git(ctx["specs"], "hash-object", "--", lock)
@@ -1952,7 +1952,7 @@ def drive_item(ctx, status, item, prompt):
         if why:
             entry.update(state="failed", reason=why)
             break
-        check_item(ctx, status, item, entry)  # the agent does not check at step 0
+        with synced(ctx): check_item(ctx, status, item, entry)  # no other run writes the split while it reads
         catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is in run_session
         print(f"{item}: starting a {'catch-up ' if catching else ''}session (attempt {entry['attempts'] + 1})")
         run_session(ctx, status, prompt, entry, attempt=True)
