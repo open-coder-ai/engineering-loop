@@ -5,12 +5,13 @@ import lean_record
 from gate_base import CannotCheck, git
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import changed_files as between
+from guard_checks.gitchange import run_git
 from guard_checks.gitchange import stripped
 from loop_md import clean_text, is_build_output, tracked_at
-from quick_build import ADDING, blob, on_disk  # moves here when the small path goes: gate_gitrepo_paths fills ADDING
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
              "unscanned": "fail"}
+ADDING = set()  # the untracked files a git add in the command being judged stages (gate_gitrepo_paths.sweep)
 UNREAD = ("lean: this change touches security and no reader has read this tree; a person may accept that "
           "(lean_record.py accept-row, row not-read)")
 NO_FACTS = "lean: there are no facts for this run yet; run `lean_step.py next`, which takes them"
@@ -56,6 +57,24 @@ def leaks(change):
 
     return [f"lean: {clean_text(item.file)}:{item.line}: {item.message}"
             for item in guard_scan.scan(change, LEAK_PACK)]
+
+
+def blob(repo, spec):
+    """Return the bytes of a `rev:path` (or `:path`, the index) blob, or None when there is none."""
+    done = run_git(repo, "cat-file", "blob", spec, check=False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def on_disk(repo, name):
+    """Return the bytes of a work-tree file (a link: the text it holds), or None when it is not there."""
+    path = os.path.join(repo, name)
+    try:
+        if os.path.islink(path):
+            return os.readlink(path).encode("utf-8", "surrogateescape")
+        with open(path, "rb") as handle:
+            return handle.read(data("limits.json")["max_bytes"] + 1)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
 
 
 def changed_row(name, old, new):
