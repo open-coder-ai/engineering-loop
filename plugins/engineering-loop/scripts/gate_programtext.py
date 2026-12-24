@@ -29,7 +29,9 @@ BEFORE_REGEX = frozenset(("", "(", "{", "}", ",", ";", "!", "~", "&", "|", "?", 
                           "<", ">", "\n", "print", "printf", "return", "case", "do", "else"))
 AWK_TOKEN = re.compile(r"""(?P<skip>[ \t\r]+|\\\n|\#[^\n]*)|(?P<string>"(?:\\.|[^"\\\n])*")|(?P<word>[\w.]+)
                           |(?P<sign>\+\+|--|.|\n)""", re.VERBOSE | re.DOTALL)
-AWK_REGEX = re.compile(r"/(?:\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\\n])*\]|[^/\\\[\n])*/")
+# a /.../ with its [...] classes; each text has one reading only, or an unfinished one takes exponential time to fail
+AWK_REGEX = re.compile(r"/(?:\\.|\[(?:\^(?:\]|(?!\]))|\]|(?![\^\]]))(?:\\.|\[:\w+:\]|\[(?!:\w+:\])|[^\]\[\\\n])*\]"
+                       r"|[^/\\\[\n])*/")
 
 
 def awk_operators_blanked(program):
