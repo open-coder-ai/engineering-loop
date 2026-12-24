@@ -1,6 +1,7 @@
 """Tests that what the skills and agent files tell the orchestrator agent to run or start exists and accepts it."""
 import functools
 import glob
+import importlib
 import json
 import os
 import re
@@ -619,6 +620,15 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertNotIn("on pass, fail or interruption alike", self.text("verify"))
 
 
+def ordered_by_a_program():
+    """Return the agents a program's printed order starts, by the name each such module holds as AGENT."""
+    modules = (os.path.basename(path)[: -len(".py")] for path in glob.glob(os.path.join(SCRIPTS, "lean_*.py")))
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    held = (getattr(importlib.import_module(name), "AGENT", "") for name in modules)
+    return {name.split(":")[-1] for name in held if name}
+
+
 class AgentsTemplatesAndPacks(unittest.TestCase):
     """Every agent a skill starts, every template and every check pack it names."""
 
@@ -638,10 +648,19 @@ class AgentsTemplatesAndPacks(unittest.TestCase):
                 found.setdefault(name, path)
         return found
 
+    def unused(self, listed):
+        """Return the listed agents that no skill starts and no program's printed order starts."""
+        started = set(self.named(r"engineering-loop:([a-z-]+-agent)\b", self.skills))
+        return listed - started - ordered_by_a_program()
+
     def test_every_agent_a_skill_starts_is_listed_and_every_listed_agent_is_started(self):
         started = self.named(r"engineering-loop:([a-z-]+-agent)\b", self.skills)
         self.assertEqual({name: path for name, path in started.items() if name not in self.listed}, {})
-        self.assertEqual(self.listed - set(started), set())
+        self.assertEqual(ordered_by_a_program() - self.listed, set())
+        self.assertEqual(self.unused(self.listed), set())
+
+    def test_an_agent_nobody_starts_is_seen(self):
+        self.assertEqual(self.unused(self.listed | {"idle-agent"}), {"idle-agent"})
 
     def test_every_skill_another_skill_points_to_exists(self):
         pointed = self.named(r"engineering-loop:([a-z-]+)\b", self.skills)
