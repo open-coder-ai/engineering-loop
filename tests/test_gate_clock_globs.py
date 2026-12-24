@@ -54,6 +54,11 @@ class Listing(unittest.TestCase):
                              os.path.normpath(os.path.join("/w", front)), word)
         self.assertEqual(gate_folders.folder_in_front("/*/*/x", "/w"), os.sep)
 
+    def test_a_word_past_its_own_time_counts_as_the_folder_in_front(self):
+        folder = made(self, ["a/x.md"])
+        with mock.patch.object(gate_folders, "LIST_SECONDS", -1):
+            self.assertEqual(gate_folders.named("*/x.md", folder), [os.path.join(folder, "*/x.md"), folder])
+
     def test_no_folder_stays_open_while_the_walk_goes_deeper(self):
         folder = made(self, ["a/b/c/d/x.md"])
         held, real = [0, 0], os.scandir

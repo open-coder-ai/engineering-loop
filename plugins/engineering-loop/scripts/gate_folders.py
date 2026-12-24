@@ -16,6 +16,7 @@ GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a)
 BUILT = re.compile(r"\$|`")
 MAGIC = re.compile(r"[*?[]")  # what glob itself reads as a glob
 GLOB_LIMIT = 1000
+LIST_SECONDS = 5  # the most one glob word may take to list, so that one word never takes the hook's time
 UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
 LOOP_FILE = re.compile(
     rf"{UNDER}(?:\.?engineering-loop\.md|\.production-key|tests-lock\.json|run-summary\.md)$"
@@ -84,16 +85,17 @@ def words_of(args):
 
 
 class Unlisted(Exception):
-    """A glob holds more names than the gate takes, or the hook's time is up: it is not listed in part."""
+    """A glob holds more names than the gate takes, or its time is up: it is not listed in part."""
 
 
-def in_time():
-    """Stop a listing when the hook's deadline is spent."""
-    if CLOCK["deadline"] is not None and time.monotonic() >= CLOCK["deadline"]:
+def in_time(until):
+    """Stop a listing when the word's own time or the hook's deadline is spent."""
+    now = time.monotonic()
+    if now >= until or CLOCK["deadline"] is not None and now >= CLOCK["deadline"]:
         raise Unlisted
 
 
-def entries(folder, pattern, folders_only):
+def entries(folder, pattern, folders_only, until):
     """Return one folder's names that a glob's part matches, as glob does: hidden ones only for a part with a dot. The
     folder is closed before the walk goes deeper, so a word of many stars never runs out of open files."""
     found = []
@@ -101,7 +103,7 @@ def entries(folder, pattern, folders_only):
         with os.scandir(folder or os.curdir) as listed:
             for number, entry in enumerate(listed):
                 if not number % 256:
-                    in_time()
+                    in_time(until)
                 if (entry.name.startswith(".") and not pattern.startswith(".")) or not fnmatch.fnmatch(
                         entry.name, pattern):
                     continue
@@ -112,7 +114,7 @@ def entries(folder, pattern, folders_only):
     return found
 
 
-def walked(pattern, folders_only=False):
+def walked(pattern, until, folders_only=False):
     """Yield what glob.glob(pattern) finds, one folder at a time, so the clock is read for each folder, also where it
     holds no match."""
     head, tail = os.path.split(pattern)
@@ -120,11 +122,11 @@ def walked(pattern, folders_only=False):
         if os.path.lexists(pattern) if tail else os.path.isdir(head):
             yield pattern
         return
-    folders = walked(head, True) if head != pattern and MAGIC.search(head) else [head]
+    folders = walked(head, until, True) if head != pattern and MAGIC.search(head) else [head]
     for folder in folders:
-        in_time()
+        in_time(until)
         if MAGIC.search(tail):
-            found = entries(folder, tail, folders_only)
+            found = entries(folder, tail, folders_only, until)
         else:  # a plain part below a star
             there = os.path.lexists(os.path.join(folder, tail)) if tail else os.path.isdir(folder)
             found = [tail] if there else []
@@ -134,7 +136,7 @@ def walked(pattern, folders_only=False):
 
 def listing(path):
     """Return the sorted matches of a glob, or raise Unlisted when there are more than GLOB_LIMIT or time is up."""
-    found = list(itertools.islice(walked(path), GLOB_LIMIT + 1))
+    found = list(itertools.islice(walked(path, time.monotonic() + LIST_SECONDS), GLOB_LIMIT + 1))
     if len(found) > GLOB_LIMIT:
         raise Unlisted
     return sorted(found)
