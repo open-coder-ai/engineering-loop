@@ -1,7 +1,6 @@
 """Judge a shell command and a pre-tool hook event: judge, judged, hook, hook_judged, hook_event_judged and refuse (H5
 split of loop_gate.py)."""
 import json
-import time
 
 import gate_mcp_lean
 import gate_agents
