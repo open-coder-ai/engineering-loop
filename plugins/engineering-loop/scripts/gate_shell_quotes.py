@@ -117,9 +117,59 @@ def brace_end(text, start):
     return len(text)
 
 
+# what a command may follow, so that a case or an esac there is the shell's word and not an argument
+BEFORE_COMMAND = re.compile(r"(?:^|[(;&|\n{)]|(?<![\w$])(?:then|do|else|if|while|until|elif|time|!))[ \t]*$")
+ESAC = re.compile(r"esac(?![\w$=-])")
+
+
+def command_word(text, index):
+    """Say whether the word at index stands where a command starts."""
+    return bool(BEFORE_COMMAND.search(text, max(0, index - 80), index))
+
+
+def case_opens(text, index):
+    """Return where the patterns of the case command that starts at index begin, or None when none starts there."""
+    if not (text.startswith("case", index) and text[index + 4:index + 5] in (" ", "\t") and command_word(text, index)):
+        return None
+    at = index + 4
+    while text[at:at + 1] in (" ", "\t"):
+        at += 1
+    while at < len(text) and text[at] not in " \t\n;&|()<>":
+        tick()
+        end = quote_end(text, at)
+        if end is None:
+            end = nested_end(text, at)
+        at = at + (2 if text[at] == "\\" else 1) if end is None else end + 1
+    while text[at:at + 1] in (" ", "\t", "\n"):
+        at += 1
+    return at + 2 if text.startswith("in", at) and text[at + 2:at + 3] in (" ", "\t", "\n") else None
+
+
+def case_step(text, index, cases, depth):
+    """Read a case command's own signs at index: its patterns' brackets, ;; and esac. Return where to go on, or None
+    when the character is not one of them."""
+    if not cases or cases[-1][0] != depth:
+        return None
+    pattern = cases[-1][1]
+    if ESAC.match(text, index) and (command_word(text, index) or pattern and text[index - 1] in " \t\n"):
+        cases.pop()
+        return index + 4
+    if not pattern:
+        if text.startswith((";;", ";&"), index):
+            cases[-1][1] = True
+            return index + 2
+        return None
+    if text[index] == "(":  # the pattern's optional bracket, or one of an extended glob such as @(a|b)
+        return closing(text, index + 1) + 1 if text[index - 1] in "@+?*!" else index + 1
+    if text[index] == ")":
+        cases[-1][1] = False
+        return index + 1
+    return None
+
+
 def closing(text, start):
     """Return where the parenthesis opened just before start closes, quotes respected; the end when it never does."""
-    depth, index = 1, start
+    depth, index, cases = 1, start, []
     while index < len(text):
         tick()
         char = text[index]
@@ -138,6 +188,15 @@ def closing(text, start):
         if comment_at(text, index):
             end = text.find("\n", index)
             index = len(text) if end < 0 else end
+            continue
+        after = case_opens(text, index) if char == "c" else None
+        if after is not None:
+            cases.append([depth, True])
+            index = after
+            continue
+        after = case_step(text, index, cases, depth) if cases else None
+        if after is not None:
+            index = after
             continue
         if char in "()":
             depth += 1 if char == "(" else -1
@@ -168,7 +227,7 @@ def bare(region):
     return "".join(out)
 
 
-ASSIGNING = re.compile(r"""(?:^|[ \t\n;&|(])[A-Za-z_]\w*(?:\[\w*\])?\+?=(?:'[^']*'|"[^"]*"|[^ \t\n;&|()<>'"])*$""")
+ASSIGNING = re.compile(r"[A-Za-z_]\w*(?:\[\w*\])?\+?=")
 
 
 def held(region):
@@ -195,10 +254,10 @@ def held(region):
 
 def flat(text):
     """Return a fragment as a flat quote reader (shlex) may split it: each word ends where bash ends it."""
-    nests = "$(" in text or "${" in text or "`" in text
+    nests = "$(" in text or "${" in text or "`" in text or "=(" in text
     if not (nests and ('"' in text or "=" in text)) and "$'" not in text:
         return text
-    out, index = [], 0
+    out, index, word = [], 0, 0  # word: where the word being read starts
     while index < len(text):
         tick()
         char = text[index]
@@ -228,11 +287,12 @@ def flat(text):
             out.append(text[end:end + 1])
             index = end + 1
         else:
-            end = nested_end(text, index)
-            if end is not None and ASSIGNING.search(text, max(0, index - 80), index):
+            end = closing(text, index + 1) if char == "(" and text[index - 1:index] == "=" else nested_end(text, index)
+            if end is not None and ASSIGNING.match(text, word):
                 out.append(held(text[index:end + 1]))
                 index = end + 1
                 continue
             out.append(char)
             index += 1
+            word = index if char in " \t\n;&|()<>" else word
     return "".join(out)

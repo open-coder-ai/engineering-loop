@@ -62,10 +62,13 @@ def redirect_end(command, index):
     return min(end, len(command))
 
 
+ARRAY = re.compile(r"(?:^|\s)[A-Za-z_]\w*(?:\[\w*\])?\+?=$")
+
+
 def glued_end(command, index):
-    """Return where the $(...) at index ends when its word goes on after it, which a cut at its ) would break in two;
-    None otherwise: the cut then reads what it runs."""
-    end = nested_end(command, index)
+    """Return where the $(...), or the array of NAME=(...), at index ends when its word goes on after it, which a cut
+    at its ) would break in two; None otherwise: the cut then reads what it runs."""
+    end = closing(command, index + 1) if command[index] == "(" else nested_end(command, index)
     if end is None or end + 1 >= len(command) or command[end + 1] in " \t\n;&|()<>":
         return None
     return end
@@ -100,7 +103,7 @@ def cut_commands(command):
         char, end = command[index], quote_end(command, index)
         if end is None and (char == "`" or command.startswith("${", index)):
             end = nested_end(command, index)  # what ` ` runs is read from the word (substitutions); ${ } runs none
-        elif end is None and command.startswith("$(", index):
+        elif end is None and (command.startswith("$(", index) or char == "(" and ARRAY.search(text)):
             end = glued_end(command, index)
         if end is not None and end >= len(command) and not unclosed:  # never closes: the rest is kept as one piece,
             unclosed = [(0, text + command[index:], list(targets))]  # to be refused unread, and read as commands too
