@@ -1222,6 +1222,8 @@ rule here is: it reads the command as written.
   local folder or archive, an install from a manifest and an upgrade of pip, setuptools, wheel or npm pass. The same is
   asked of a run-once runner (`npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`),
   which also passes for a tool the repository has: in `node_modules/.bin`, in a lockfile, or named in `package.json` or
+  a `Makefile`. In a lean run (no plan) the person's own words name a package too, as plain words, and so does the
+  tool the settings' test or lint command runs; the lead's points do not. The refusal says to tell the person.
   a `Makefile`. Not covered: system packages (`apt-get`, `brew`), and a name an agent writes into a manifest or script
   first (the finished diff's new-dependency check still sees a manifest).
 

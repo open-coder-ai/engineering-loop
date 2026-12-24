@@ -40,6 +40,7 @@
     "  then name that test after changes: or removes: in the file below.",
     "- Give each run __SECONDS__ seconds at most. Stop a longer one and say so.",
     "- Do not commit or push.",
+    "- A package nobody named: do not install it, write `not done: needs <package>`.",
     "- Write \"not done\" or \"no test\" where that is the truth. That is no failure.",
     "",
     "At the end, write the file __SHOWN__ with one line for each point. A point missing there counts as not done.",
