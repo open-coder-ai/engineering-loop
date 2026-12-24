@@ -63,6 +63,24 @@ def open_rows(reader):
     return row_words([row for row in rows if str(row.get("level")).upper() != "NOTE" and row.get("closed") is not True])
 
 
+def gone(asked, kept):
+    """Return the asked BLOCK rows that the look at the repair no longer holds open."""
+    def same(one, row):
+        return (row.get("file"), row.get("line")) == (one.get("file"), one.get("line")) \
+            and str(row.get("says")).startswith(str(one.get("says")))
+
+    return [one for one in asked if one.get("level") == "BLOCK" and not any(same(one, row) for row in kept)]
+
+
+def fixed_lines(rows):
+    """Return the line that names what the reader found and the builder repaired, else nothing."""
+    if not rows:
+        return []
+    said = joined([safe(f"{row.get('file')}:{row.get('line')} {row.get('says')}", 90).rstrip(".")
+                   for row in rows])
+    return [fill("read_fixed", rows=said) if len(rows) == 1 else fill("read_fixed_many", n=len(rows), rows=said)]
+
+
 def joined(rows):
     """Return the first rows as one text."""
     return "; ".join(rows[:ROWS] + ([f"and {len(rows) - ROWS} more"] if len(rows) > ROWS else []))
@@ -72,11 +90,14 @@ def reader_lines(reader):
     """Return whether anybody but the author read the change, and what they found."""
     if not reader:
         return [fill("unread")]
-    live = open_rows(reader)
+    live, fixed = open_rows(reader), fixed_lines(reader.get("repaired"))
     if live:
-        return [fill("read_open", rows=joined(live))]
+        return [*fixed, fill("read_open", rows=joined(live))]
     if reader.get("state") != "read":
         why = safe(reader.get("why") or "", 160).rstrip(".")
-        return [fill("not_read", why=why) if reader.get("state") == "not-read" and why else fill("unread")]
+        said = fill("not_read", why=why) if reader.get("state") == "not-read" and why else fill("unread")
+        return [*fixed, said]
     rows = reader.get("rows") or []
-    return [fill("read_notes", n=len(rows)) if rows else fill("read_clean")]
+    if rows:
+        return [*fixed, fill("read_notes", n=len(rows))]
+    return fixed or [fill("read_clean")]

@@ -79,6 +79,14 @@ def changed_lines(facts):
     return out
 
 
+def passed(rows):
+    """Return that the old tests pass, leaving out those the change removed or rewrote."""
+    removed = sum(row.get("how") == "removed" for row in rows)
+    said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
+            (len(rows) - removed, "changed")) if n]
+    return fill("old_pass_but", what=" and ".join(said)) if rows else fill("old_pass")
+
+
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
@@ -86,7 +94,7 @@ def old_lines(facts):
     if old.get("broken"):
         out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
     elif state == "pass":
-        out = [fill("old_pass")]
+        out = [passed(changed_tests(facts))]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
