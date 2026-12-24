@@ -109,6 +109,7 @@ def inputs(ctx, facts, role, rows, tests):
     paths = {name: os.path.join(folder, f"{role}{end}").replace("\\", "/")
              for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"), ("PROMPT", ".md"))}
     short = {"signals": facts.get("signals") or [], "files": facts.get("files") or {},
+             "packages": facts.get("packages") or [],
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}
     values = {"DIFF": paths["DIFF"], "FACTS": paths["FACTS"], "REPO": ctx.repo.replace("\\", "/"),
               "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}
