@@ -1227,9 +1227,11 @@ rule here is: it reads the command as written.
 - **Installing a package nothing names.** On a `loop/` branch with a plan: `npm`, `pnpm`, `yarn` and `bun` add or install with a name, `pip`, `pipx`,
   `uv`, `poetry`, `cargo`, `go get` and `install`, `gem install` and `composer require`, when the name or address stands
   neither in backticks in the plan of this branch (a task or the forecast) nor in a manifest of the repository. A
-  local folder or archive, an install from a manifest and an upgrade of pip, setuptools, wheel or npm pass. Not covered:
-  `npx`, `uvx`, `pnpm dlx` and the other run-once runners, system packages (`apt-get`, `brew`), and a name an agent
-  writes into a manifest first (the finished diff's new-dependency check still sees that one).
+  local folder or archive, an install from a manifest and an upgrade of pip, setuptools, wheel or npm pass. The same is
+  asked of a run-once runner (`npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`),
+  which also passes for a tool the repository has: in `node_modules/.bin`, in a lockfile, or named in `package.json` or
+  a `Makefile`. Not covered: system packages (`apt-get`, `brew`), and a name an agent writes into a manifest or script
+  first (the finished diff's new-dependency check still sees a manifest).
 
 Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
 can read and a rule on spellings would stop honest work and little else. What is refused is a named way out of the

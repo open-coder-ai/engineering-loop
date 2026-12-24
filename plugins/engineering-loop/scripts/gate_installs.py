@@ -32,22 +32,27 @@ TAKES = {
     "composer": "-d --working-dir",
 }
 SAME = {"pnpm": "npm", "yarn": "npm", "bun": "npm", "pipx": "pip", "uv": "pip", "poetry": "pip"}
+# program: the words after which the next one is downloaded and run at once
+RUNS = {"npx": ((),), "bunx": ((),), "uvx": ((),), "npm": (("exec",), ("x",)), "pnpm": (("dlx",),),
+        "yarn": (("dlx",),), "uv": (("tool", "run"),), "pipx": (("run",),)}
+USES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "uv.lock", "poetry.lock", "package.json", "Makefile")
+USED = r"""(?:node_modules/|^name = "|": "(?:[^"\n]*(?:&& |; ))?|^\s*["']?/?)__NAME__(?=["@ :])"""
 TOOLS = ("pip", "setuptools", "wheel", "npm")  # upgrading the installer itself
 ARCHIVE = (".whl", ".tar.gz", ".tgz", ".zip", ".tar.bz2", ".gem", ".crate")
 
 
-def command(program, args):
-    """Return (the install family, the words after the install words), else (None, [])."""
+def command(program, args, table=INSTALLS):
+    """Return (the family, the words after the table's words for the program), else (None, [])."""
     if re.fullmatch(r"(python|py)(3(\.\d+)?)?", program):
         if args[:1] != ["-m"] or len(args) < 2:
             return None, []
         program, args = args[1], args[2:]
     program = "pip" if re.fullmatch(r"pip3?(\.\d+)?", program) else program
-    if program not in INSTALLS:
+    if program not in table:
         return None, []
     family = SAME.get(program, program)
-    flags = TAKES[family].split()
-    for form in INSTALLS[program]:
+    flags = TAKES.get(family, TAKES["npm"]).split()
+    for form in table[program]:
         rest, said = list(args), []
         for _ in form:
             at, word = subcommand(rest, flags)
@@ -91,8 +96,40 @@ def package(family, word, folder):
     return word.partition("@")[0].partition(":")[0]
 
 
+def fetched(program, args):
+    """Return the word a run-once runner (npx, uvx, pipx run ...) would download and run, else None."""
+    words = iter(command(program, args, RUNS)[1])
+    for token in words:
+        flag, _, value = token.partition("=")
+        if flag in ("-p", "--package", "--from", "--spec"):
+            return value or next(words, None)
+        if flag in ("--no-install", "--no", "-c", "--call"):
+            return None
+        if flag in ("--python", "--with") and not value:
+            next(words, None)
+        elif not token.startswith("-"):
+            return token
+    return None
+
+
+def used(name, folder):
+    """Say whether the repository has this tool already: installed here, locked, or called by its scripts."""
+    place, pattern = os.path.realpath(folder), re.compile(USED.replace("__NAME__", re.escape(name)), re.MULTILINE)
+    while place != os.path.dirname(place):
+        if os.path.exists(os.path.join(place, "node_modules", ".bin", name)) \
+                or any(pattern.search(read(os.path.join(place, file)) or "") for file in USES):
+            return True
+        place = os.path.dirname(place)
+    return False
+
+
 def named_packages(program, args, folder):
-    """Return the packages a command installs by name or address; an unreadable word stands as itself."""
+    """Return the packages a command installs or fetches to run; an unreadable word stands as itself."""
+    word = fetched(program, args)
+    if word:
+        name = package("pip" if program in ("uvx", "uv", "pipx") else "npm", word, folder)
+        name = {"tsc": "typescript", "playwright": "@playwright/test"}.get(name, name)  # the package's own name
+        return [name] if name and not used(name, folder) else []
     family, rest = command(program, args)
     if not family or "--help" in rest or "--dry-run" in rest:
         return []
