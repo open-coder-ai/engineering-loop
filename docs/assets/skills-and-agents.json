@@ -2,20 +2,20 @@
  "_": "The picture of every skill and agent of the plugin (skills-and-agents.svg), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its svg against its recorded hash.",
  "layout": "catalog",
  "width": 838,
- "height": 1148,
+ "height": 1334,
  "eyebrow": "Skills and agents",
  "headline": [
   {
-   "t": "14 skills. "
+   "t": "15 skills. "
   },
   {
-   "t": "17 agents.",
+   "t": "18 agents.",
    "accent": true
   }
  ],
  "counts": {
-  "skills": 14,
-  "agents": 17
+  "skills": 15,
+  "agents": 18
  },
  "groups": {
   "explore": "explore_sign",
@@ -25,7 +25,7 @@
  },
  "key": {
   "x": 669,
-  "y": 832,
+  "y": 868,
   "w": 159,
   "h": 170
  },
@@ -40,7 +40,7 @@
    "checks": 8
   },
   "x": 9,
-  "y": 1020,
+  "y": 1206,
   "w": 820,
   "h": 36
  },
@@ -58,7 +58,12 @@
   {
    "label": "around the loop",
    "x": 9,
-   "y": 818
+   "y": 854
+  },
+  {
+   "label": "harden code you have",
+   "x": 9,
+   "y": 1056
   }
  ],
  "skills": [
@@ -211,7 +216,7 @@
     "sandbox"
    ],
    "x": 9,
-   "y": 832,
+   "y": 868,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -226,7 +231,7 @@
     "to tune"
    ],
    "x": 174,
-   "y": 832,
+   "y": 868,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -240,7 +245,7 @@
     "spec"
    ],
    "x": 339,
-   "y": 832,
+   "y": 868,
    "w": 159,
    "h": 131,
    "fill": "shared"
@@ -252,9 +257,23 @@
     "Shared rules"
    ],
    "x": 504,
-   "y": 832,
+   "y": 868,
    "w": 159,
    "h": 131,
+   "fill": "shared"
+  },
+  {
+   "n": 15,
+   "name": "harden",
+   "lines": [
+    "Attack your own",
+    "code in a sealed",
+    "copy, then fix"
+   ],
+   "x": 9,
+   "y": 1070,
+   "w": 159,
+   "h": 112,
    "fill": "shared"
   }
  ],
@@ -384,6 +403,18 @@
    "h": 30
   },
   {
+   "name": "attacker-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "attacker"
+   ],
+   "x": 349,
+   "y": 604,
+   "w": 149,
+   "h": 30
+  },
+  {
    "name": "builder-agent",
    "skill": "build",
    "group": "write",
@@ -391,7 +422,7 @@
     "builder"
    ],
    "x": 349,
-   "y": 604,
+   "y": 640,
    "w": 149,
    "h": 30
   },
@@ -403,7 +434,7 @@
     "implementer"
    ],
    "x": 349,
-   "y": 640,
+   "y": 676,
    "w": 149,
    "h": 30
   },
@@ -415,7 +446,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 676,
+   "y": 712,
    "w": 149,
    "h": 30
   },
@@ -428,7 +459,7 @@
     "reviewer"
    ],
    "x": 349,
-   "y": 712,
+   "y": 748,
    "w": 149,
    "h": 46
   },
@@ -440,7 +471,7 @@
     "test-author"
    ],
    "x": 349,
-   "y": 764,
+   "y": 800,
    "w": 149,
    "h": 30
   },

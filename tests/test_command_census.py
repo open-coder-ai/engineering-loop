@@ -77,7 +77,7 @@ DENIED_ON_PURPOSE = {
     "git ls-remote": "names the command whose one allowed form is `git ls-remote origin loop/<branch>`",
 }
 # Every skill folder, by who runs it: item stages run headless; these run in a person's own session.
-PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead", "quick"}
+PERSON_SKILLS = {"idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead", "quick", "harden"}
 
 
 def fill(text, shape, skill):

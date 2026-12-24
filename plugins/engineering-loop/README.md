@@ -140,7 +140,8 @@ skills/
   spec/     SKILL.md  agents/ spec-critic-agent.md
   plan/     SKILL.md  agents/ explorer-agent.md  planner-agent.md  plan-reviewer-agent.md  plan-challenger-agent.md
   build/    SKILL.md  agents/ test-author-agent.md  implementer-agent.md  builder-agent.md  reviewer-agent.md
-                              security-reviewer-agent.md
+                              security-reviewer-agent.md  attacker-agent.md (started by harden)
+  harden/   SKILL.md                      attacks your own code as a test in a sealed copy, then fixes; typed by you
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md  agents/ close-security-reviewer-agent.md
                               borrows the implementer agent from build

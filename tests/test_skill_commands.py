@@ -28,6 +28,8 @@ HELPERS = {
     "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
     "quick_runs.py", "onboard_rules.py", "quick_seal.py",
     "quick_ship.py",
+    # ATTACK-AGENT: the box's inside, the proof and the record of a round; started or imported, never typed
+    "attack_box_inner.py", "attack_proof.py", "attack_state.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
@@ -376,6 +378,7 @@ class ScriptInvocations(unittest.TestCase):
         invoked = {script for _, script, words in self.found if words}
         # C0: the quick path's lead no longer types these; quick_step.py runs them. They still answer --help below.
         by_stages = {"check_size.py", "check_new_dependencies.py", "quick_build.py"}
+        by_stages.add("attack_box.py")  # ATTACK-AGENT: a person checks the box by hand; no skill types it
         self.assertEqual(invoked, set(shipped_scripts()) - HELPERS - by_stages)
         self.assertGreater(len(self.found), 25)
 

@@ -31,6 +31,8 @@ LIBRARIES = (
     "check_size.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
+    # ATTACK-AGENT: the harden skill's scripts; a person's skill, not a stage of the figure's full path
+    "attack_box.py", "attack_box_inner.py", "attack_proof.py", "attack_round.py", "attack_state.py",
     # L5b: scripts of the quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
     "quick_record.py", "quick_build.py", "check_new_dependencies.py",
     # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
@@ -257,7 +259,8 @@ class Figure(unittest.TestCase):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
         drawn |= {agent["file"] for card in figures()[1] for agent in card.get("agents", [])}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
-        self.assertEqual(drawn, listed)
+        # ATTACK-AGENT: the harden skill's agent; no stage of the drawn path starts it yet
+        self.assertEqual(drawn, listed - {"skills/build/agents/attacker-agent.md"})
 
     def test_each_agent_is_labelled_with_its_own_name(self):
         agents = [agent for stage in self.stages for group in stage["groups"] for agent in group["agents"]]

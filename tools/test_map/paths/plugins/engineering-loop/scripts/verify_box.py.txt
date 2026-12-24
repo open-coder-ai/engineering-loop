@@ -1,3 +1,4 @@
+test_attack_box
 test_check6_cause
 test_check6_new_tests
 test_check6_tmpdir

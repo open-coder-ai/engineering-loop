@@ -48,7 +48,7 @@ class Picture(unittest.TestCase):
         self.assertEqual([b["n"] for b in picture()["skills"]], list(range(1, len(names) + 1)))
         self.assertEqual(names[:10], ["setup", "idea-to-pr", "run", "quick", "project-lead",
                                       "spec", "plan", "build", "verify", "ship"])
-        self.assertEqual(names[10:], ["dry-run", "retro", "import-spec", "rules"])
+        self.assertEqual(names[10:], ["dry-run", "retro", "import-spec", "rules", "harden"])
 
     def test_each_agent_stands_under_the_skill_it_lives_in_with_the_group_the_models_file_gives(self):
         groups = gen.groups_of_agents()
