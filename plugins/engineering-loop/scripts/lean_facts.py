@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 
 import lean_facts_old as old
+import lean_facts_own as own
 import lean_facts_points as points
 import lean_facts_scan as scan
 import lean_facts_shims
@@ -112,19 +113,6 @@ def old_tests(copies, ctx_base, changed, now_tree):
     return facts, broken, {**status, **{path: "settings" for path in settings}}
 
 
-def excused(broken, shown_rows, changed):
-    """Leave out of broken an old test the change rewrote and that shows a point: said, not hidden."""
-    named = [name for row in shown_rows if row["state"] == "shown" for name in row["tests"]]
-    kept = []
-    for label, files in broken:
-        file, chain = points.parts(label)
-        rows = [{"file": path, "path": chain[:-1], "name": chain[-1]} for path in files or [file]
-                if chain and changed.get(path) == "M"]
-        if not any(points.matches(name, row) for name in named for row in rows):
-            kept.append(label)
-    return kept
-
-
 def lint(copies, ctx):
     """Return the facts' lint: red only counts against the change when the base was green."""
     commands = settings_commands(ctx.settings, LINT)
@@ -142,7 +130,7 @@ def lint(copies, ctx):
 
 
 def take(ctx):
-    """Return the facts of the working tree (the contract's shape); stop when it cannot be read."""
+    """Return the facts of the working tree (the contract's shape), writing no record; stop when it cannot."""
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
@@ -157,10 +145,16 @@ def take(ctx):
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
     folder = tempfile.mkdtemp(prefix="lean-facts-")
     try:
+        shims = lean_facts_shims.write_shims(os.path.join(folder, "shims"))
         copies = Copies(ctx, commit, folder, lean_tests.Budget(ctx.settings), settings_commands(ctx.settings, TESTS),
-                        lean_facts_shims.write_shims(os.path.join(folder, "shims")))
+                        shims)
+        before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
         facts["commands"] = copies.log
+        if own.digest(ctx.spec, ctx.repo, shims) != before:
+            stop("could not check: a test changed the loop's own files")
+        if facts["old_tests"]["changed"]:
+            facts["signals"].append("old-test")
     finally:
         trees.unlink_dependencies(folder)
         loop_paths.rmtree(folder, ignore_errors=True)
@@ -172,8 +166,8 @@ def tested(copies, ctx, changed, listed):
     def now_tree():
         return copies.tree("now", copies.commit)
 
-    shown = points.read_shown(ctx.run)
-    named = any(shown.get(number, ("",))[0] == "tests" for number, _ in listed)
+    shown, touched = points.read_shown(ctx.run), points.read_touched(ctx.run)
+    named = any(shown.get(number, ("",))[0] == "tests" for number, _ in listed) or bool(touched)
     broken, status = [], {}
     if copies.commands:
         found, broken, status = old_tests(copies, ctx.base, changed, now_tree)
@@ -181,42 +175,50 @@ def tested(copies, ctx, changed, listed):
         found = {"state": "not-run", "why": "the project has no test command", "broken": [], "red_before": [],
                  "changed": []}
     silent = "" if copies.commands else found["why"]
-    evidence = None
+    evidence, texts = None, None
+    if copies.commands:
+        texts = (reader(now_tree()), reader(copies.tree("base", ctx.base)))
     if named and not silent:
         now = copies.suite(now_tree())
         silent = now.silent()
         side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
-        base_tree = copies.tree("base", ctx.base)
-
-        def read(tree):
-            return lambda path: read_text(os.path.join(tree, path)) if os.path.isfile(os.path.join(tree, path)) else ""
-
-        evidence = points.Evidence(now, Before(copies, ctx.base, side), read(now_tree()), read(base_tree),
+        green = all(run["end"] == "pass" for run in copies.suite(copies.tree("base", ctx.base)).runs)
+        evidence = points.Evidence(now, Before(copies, ctx.base, side), *texts,
                                    added_lines(ctx.repo, ctx.base, copies.commit, changed),
                                    [path for path, kind in changed.items() if kind == "A"],
-                                   all(run["end"] == "pass" for run in copies.suite(base_tree).runs))
+                                   green)
     rows = points.judged(listed, shown, evidence, silent)
-    found["broken"] = [clean_text(name)[:300] for name in excused(broken, rows, changed)]
+    kept, found["changed"] = old.excused(broken, touched, texts, evidence)
+    found["broken"] = [clean_text(name)[:300] for name in kept]
     found["red_before"] = [clean_text(name)[:300] for name in found["red_before"]]
     for row in rows:
         row["why"] = clean_text(row["why"])[:600]
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
-    found["changed"] = [f"{path}: " + ("test runner settings changed; the old ones were used" if how == "settings"
-                                       else {"pass": "its old text still passes", "fail": "its old text fails",
-                                             "not-run": "its old text was not run"}[how])
-                        for path, how in sorted(status.items())]
+    found["files"] = [f"{path}: " + ("test runner settings changed; the old ones were used" if how == "settings"
+                                     else {"pass": "its old text still passes", "fail": "its old text fails",
+                                           "not-run": "its old text was not run"}[how])
+                      for path, how in sorted(status.items())]
     return {"old_tests": found, "points": rows, "lint": lint(copies, ctx)}
 
 
-def blocking(facts):
-    """Return what stops the run, as lines; `facts["tries_left"] = False` leaves the points not done to the end."""
+def reader(tree):
+    """Return a function giving a file's text in a copy, "" when it has none."""
+    def read(path):
+        where = os.path.join(tree, path)
+        return read_text(where) if os.path.isfile(where) else ""
+    return read
+
+
+def blocking(facts, tries_left=True):
+    """Return what stops the run, as lines; with no tries left, only what no pull request may carry."""
     found = [f"an old test is broken: {name}" for name in facts["old_tests"]["broken"]]
     found += [f"a secret: {line}" for line in facts["secrets"]]
     found += [f"the guard: {line.removeprefix('error: ')}" for line in facts["guard"] if line.startswith("error: ")]
-    if facts.get("tries_left", True):
-        found += [f"{point['id']} is not done: {point['why']}" for point in facts["points"]
-                  if point["state"] == "not-done"]
+    if not tries_left:
+        return found
+    found += [f"{point['id']} is not done: {point['why']}" for point in facts["points"] if point["state"] == "not-done"]
+    found += [f"the tests did not end: `{row['line']}`" for row in facts["commands"] if row["end"] == "time"]
     if facts["lint"]["state"] == "fail" and facts["lint"]["why"] != RED_BEFORE:
         found.append(f"lint or type check is red: {facts['lint']['why']}")
     return found
@@ -228,12 +230,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("repo", "run", "base", "settings"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--spec", help="the spec folder (default: the run folder's parent)")
     args = parser.parse_args(argv)
     if not os.path.isdir(args.run):
         stop(f"{args.run} is not a run folder")
     repo = git(args.repo, "rev-parse", "--show-toplevel").strip()
     ctx = SimpleNamespace(repo=repo, run=args.run, base=git(repo, "rev-parse", "--verify", args.base).strip(),
-                          settings=args.settings, flags={})
+                          settings=args.settings, flags={},
+                          spec=args.spec or os.path.dirname(os.path.abspath(args.run)))
     facts = take(ctx)
     print(json.dumps(facts, indent=1))
     return 1 if blocking(facts) else 0

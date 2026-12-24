@@ -2,6 +2,8 @@
 import os
 import re
 
+import lean_facts_points as points
+import lean_facts_red as red
 from check_sizing import is_test
 from lean_facts_tree import is_side
 
@@ -102,3 +104,34 @@ def needs_own_run(changed, settings):
     """Say whether the old tests differ from the tree's: a test or runner file was altered, or a conftest added."""
     return bool(settings) or any(is_side(path) and (kind != "A" or path.endswith("conftest.py"))
                                  for path, kind in changed.items())
+
+
+def named_change(name, how, path, chain, texts, evidence):
+    """Say whether the change did to exactly this old test what shown.md says it did."""
+    now, old = texts[0](path), texts[1](path)
+    was = red.text_of(path, old, chain) if old else None
+    body = red.text_of(path, now, chain) if now else None
+    if was is None:
+        return False
+    if how == "removed":
+        return body is None
+    return body is not None and body != was and evidence is not None and not evidence.one(name)
+
+
+def excused(broken, touched, texts, evidence):
+    """Split the broken old tests: (those still broken, those the change altered or removed and shown.md names).
+
+    `texts`: two callables giving a file's text, in the tree and at the base.
+    """
+    kept, said = [], []
+    for label, files in broken:
+        file, chain = points.parts(label)
+        rows = [(path, {"file": path, "path": chain[:-1], "name": chain[-1]}) for path in files or [file] if chain]
+        hit = next(({"test": label, "how": how, "point": number} for number, how, name in touched
+                    for path, row in rows if points.matches(name, row)
+                    and named_change(name, how, path, chain, texts, evidence)), None)
+        if hit:
+            said.append(hit)
+        else:
+            kept.append(label)
+    return kept, said

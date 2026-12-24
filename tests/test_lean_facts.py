@@ -6,8 +6,9 @@ import unittest
 
 from guard_fixtures import AWS  # imports helpers: hermetic environment first
 from lean_samples import (ADDED, BASE, CHANGE, NEW_TEST, OLD_TEST, PY, PYTEST, SHOUT, SOURCE, UNITTEST, Project,
-                          git, lean_facts)
+                          git, lean_facts, write)
 
+GREET = "tests/test_greet.py::Greet::test_greet"
 RUNNERS = (("unittest", UNITTEST), ("pytest", PYTEST))
 LOUD = SOURCE.replace("'hello '", "'HELLO '")
 BROKEN = LOUD + "\n\ndef shout(name):\n    return 'HELLO ' + name.upper()\n"
@@ -70,7 +71,7 @@ class Points(unittest.TestCase):
         self.assertEqual((point(facts)["state"], point(facts)["why"]), ("not-done", "no key"))
         self.assertEqual((point(facts, "P2")["state"], point(facts, "P2")["why"]), ("not-shown", "wording"))
         self.assertEqual(lean_facts.blocking(facts), ["P1 is not done: no key"])
-        self.assertEqual(lean_facts.blocking({**facts, "tries_left": False}), [])
+        self.assertEqual(lean_facts.blocking(facts, tries_left=False), [])
 
     def test_a_broken_setup_is_not_missing_behaviour(self):
         needs = NEW_TEST.replace("import app\n", "import app\nimport no_such_package_xyz  # noqa\n")
@@ -124,7 +125,8 @@ class OldTests(unittest.TestCase):
 
     def test_a_skip_in_the_code_under_test_is_seen(self):
         skipping = "import unittest\n\nraise unittest.SkipTest('off')\n"
-        base = {**BASE, "gate.py": "", "tests/test_greet.py": OLD_TEST.replace("import app\n", "import gate\nimport app\n")}
+        imports = OLD_TEST.replace("import app\n", "import gate\nimport app\n")
+        base = {**BASE, "gate.py": "", "tests/test_greet.py": imports}
         self.broken({"gate.py": skipping}, base=base, shown="P1: no test: x\n")
 
     def test_a_conftest_and_a_runner_setting_that_skip_are_seen(self):
@@ -138,21 +140,50 @@ class OldTests(unittest.TestCase):
                                 commands=PYTEST).take()
                 self.assertTrue(any("test_greet" in name for name in facts["old_tests"]["broken"]), facts)
                 if label != "conftest":
-                    self.assertTrue(any("settings changed" in line for line in facts["old_tests"]["changed"]), facts)
+                    self.assertTrue(any("settings changed" in line for line in facts["old_tests"]["files"]), facts)
 
     def test_a_request_that_changes_an_old_test_is_said_not_blocked(self):
         change = {"app.py": BROKEN, "tests/test_greet.py": UPDATED_OLD}
         for runner, command in RUNNERS:
             with self.subTest(runner):
                 facts = Project(self, change=change, commands=command, points="P1: greet loudly",
-                                shown="P1: tests/test_greet.py::Greet::test_greet\n").take()
+                                shown=f"P1: {GREET}; changes: {GREET}\n").take()
                 self.assertEqual(point(facts)["state"], "shown", facts)
                 self.assertEqual(facts["old_tests"]["broken"], [])
-                self.assertEqual(facts["old_tests"]["changed"], ["tests/test_greet.py: its old text fails"])
+                self.assertEqual(facts["old_tests"]["changed"], [{"test": GREET, "how": "altered", "point": "P1"}])
+                self.assertIn("old-test", facts["signals"])
                 self.assertEqual(lean_facts.blocking(facts), [])
 
-    def test_a_rewritten_old_test_that_no_point_names_blocks(self):
-        self.broken({"app.py": BROKEN, "tests/test_greet.py": UPDATED_OLD, "tests/test_shout.py": NEW_TEST})
+    def test_a_request_that_removes_a_tested_behaviour_is_said_not_blocked(self):
+        two = OLD_TEST + "\n    def test_type(self):\n        self.assertIsInstance(app.greet('a'), str)\n"
+        plain = "def greet(name):\n    return name\n"
+        kept = two.replace("    def test_greet(self):\n        self.assertEqual(app.greet('a'), 'hello a')\n\n", "")
+        for runner, command in RUNNERS:
+            with self.subTest(runner):
+                project = {"base": {**BASE, "tests/test_greet.py": two}, "commands": command,
+                           "change": {"app.py": plain, "tests/test_greet.py": kept}}
+                facts = Project(self, **project, shown=f"P1: no test: removal; removes: {GREET}\n").take()
+                self.assertEqual(facts["old_tests"]["changed"], [{"test": GREET, "how": "removed", "point": "P1"}])
+                self.assertEqual(lean_facts.blocking(facts), [], facts)
+                silent = Project(self, **project, shown="P1: no test: removal\n").take()
+                self.assertTrue(silent["old_tests"]["broken"], silent)
+
+    def test_naming_an_old_test_wrongly_does_not_excuse_it(self):
+        weak = OLD_TEST.replace("self.assertEqual(app.greet('a'), 'hello a')", "self.assertTrue(True)")
+        cases = {"weakened, green before": ({"tests/test_greet.py": weak}, f"changes: {GREET}"),
+                 "untouched": ({}, f"changes: {GREET}"), "still there": ({}, f"removes: {GREET}"),
+                 "rewritten, not named": ({"tests/test_greet.py": UPDATED_OLD}, "")}
+        for label, (files, more) in cases.items():
+            with self.subTest(label):
+                self.broken({"app.py": BROKEN, "tests/test_shout.py": NEW_TEST, **files},
+                            shown=f"P1: {SHOUT}; {more}\n")
+
+    def test_a_third_test_that_fails_beside_a_named_one_stays_broken(self):
+        third = OLD_TEST + "\n    def test_again(self):\n        self.assertEqual(app.greet('b'), 'hello b')\n"
+        change = {"app.py": BROKEN, "tests/test_greet.py": third.replace("'hello a'", "'HELLO a'")}
+        facts = Project(self, base={**BASE, "tests/test_greet.py": third}, change=change,
+                        shown=f"P1: {GREET}; changes: {GREET}\n").take()
+        self.assertEqual(facts["old_tests"]["broken"], ["tests/test_greet.py::Greet::test_again"])
 
     def test_a_flaky_old_test_red_at_the_base_is_said_and_does_not_block(self):
         flaky = OLD_TEST + "\n    def test_flaky(self):\n        self.fail('already')\n"
@@ -220,7 +251,33 @@ class Wrappers(unittest.TestCase):
         facts = Project(self, base=base, change=change, commands="npm test", shown="P1: no test: x\n").take()
         self.assertTrue(any("adds" in name for name in facts["old_tests"]["broken"]), facts)
         self.assertIn("package.json: test runner settings changed; the old ones were used",
-                      facts["old_tests"]["changed"])
+                      facts["old_tests"]["files"])
+
+
+class OwnFiles(unittest.TestCase):
+    """A test may not change the loop's own files; another run's record is not this run's."""
+
+    WRITE = ("\n    def test_write(self):\n        import json, os\n"
+             "        home = os.path.expanduser('~/.engineering-loop')\n"
+             "        os.makedirs(home, exist_ok=True)\n        with open(os.path.join(home, 'r.json'), 'w') as handle:\n"
+             "            json.dump({{'lean': {{{key!r}: {{'step': 'end', 'at': os.getpid()}}}}}}, handle)\n")
+
+    def project(self, key):
+        """Return a sample whose test writes a record for the spec folder `key` (None: this run's)."""
+        project = Project(self)
+        key = key or os.path.realpath(project.ctx.spec)
+        write(project.repo, {"tests/test_greet.py": OLD_TEST + self.WRITE.format(key=key)})
+        self.addCleanup(lambda: os.path.exists(record) and os.remove(record))
+        record = os.path.expanduser("~/.engineering-loop/r.json")
+        return project
+
+    def test_a_test_that_writes_this_runs_record_is_could_not_check(self):
+        with self.assertRaises(SystemExit) as stopped:
+            self.project(None).take()
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_record_of_another_run_changing_meanwhile_is_fine(self):
+        self.assertEqual(self.project("/another/spec").take()["old_tests"]["state"], "pass")
 
 
 class WhatIsPrinted(unittest.TestCase):
@@ -271,6 +328,8 @@ class Limits(unittest.TestCase):
                         shown="P1: no test: x\n").take()
         self.assertEqual(facts["old_tests"]["state"], "not-run", facts)
         self.assertIn("did not end in 3 s", facts["old_tests"]["why"])
+        self.assertTrue(lean_facts.blocking(facts))
+        self.assertEqual(lean_facts.blocking(facts, tries_left=False), [])
         self.assertEqual({row["end"] for row in facts["commands"]}, {"time"})
         with open(mark, encoding="utf-8") as handle:
             pid = int(handle.read())

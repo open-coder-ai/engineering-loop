@@ -63,7 +63,7 @@ class Project:
         write(self.repo, CHANGE if change is None else change)
         write(self.run, {"points.md": f"Request:\nAdd what is asked.\n{points}\nFiles: app.py\nTouches: none\n",
                          "shown.md": shown or f"P1: {SHOUT}\n"})
-        self.ctx = SimpleNamespace(repo=self.repo, run=self.run, base=base_sha, settings=settings, flags={})
+        self.ctx = SimpleNamespace(repo=self.repo, run=self.run, spec=os.path.dirname(self.run), base=base_sha, settings=settings, flags={})
 
     def take(self):
         """Return the facts."""
