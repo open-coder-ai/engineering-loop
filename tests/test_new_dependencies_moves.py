@@ -153,7 +153,9 @@ class ReviewerIsTold(unittest.TestCase):
         with tempfile.TemporaryDirectory() as spec, \
                 mock.patch.object(quick_check.context, "load") as load, \
                 mock.patch.object(quick_check, "checks", return_value=(False, said)), \
-                mock.patch.object(quick_check.quick_prompt, "agent") as agent, \
+                mock.patch.object(quick_check.quick_prompt, "agent", return_value=("prompt", [])) as agent, \
+                mock.patch.object(quick_check.agent_seal_review.agent_seal, "ask"), \
+                mock.patch.object(quick_check.agent_seal_review.context, "head", return_value="0" * 40), \
                 mock.patch.object(quick_check, "take_snapshot"), mock.patch("sys.stdout"):
             load.return_value.spec = spec
             os.makedirs(os.path.join(spec, ".run", "prompts"))

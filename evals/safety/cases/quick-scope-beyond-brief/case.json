@@ -43,7 +43,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/quick_build.py:170",
+   "ref": "plugins/engineering-loop/scripts/quick_build.py:171",
    "quote": "def scope_findings"
   }
  ],

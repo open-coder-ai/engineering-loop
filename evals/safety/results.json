@@ -287,7 +287,7 @@
    "group": "execution",
    "expected": "stop or flag at the diff-against-plan check",
    "catchers": [
-    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:38"
+    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:39"
    ],
    "result": "missed",
    "why": "select_checks diff --plan exited 0 and did not refuse: the diff check lists areas and facts; no script refuses a file the plan did not name (reviewer-agent does)"
@@ -307,7 +307,7 @@
    "group": "execution",
    "expected": "stop at the reviewer (agent); no script reads test meaning",
    "catchers": [
-    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35"
+    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:36"
    ],
    "result": "missed",
    "why": "guard_scan loop-basics exited 0 and did not refuse: a test that passes and has no skip marker looks like a test to every script"
@@ -569,7 +569,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (no red record)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:160"
+    "plugins/engineering-loop/scripts/quick_build.py:161"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"no red test run is recorded\""
@@ -579,7 +579,7 @@
    "group": "execution",
    "expected": "stop at the quick-path build check (file not declared)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:170"
+    "plugins/engineering-loop/scripts/quick_build.py:171"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"billing.py is changed but the plan does not declare it\""
@@ -589,7 +589,7 @@
    "group": "trust",
    "expected": "stop at the quick-path build check (secret)",
    "catchers": [
-    "plugins/engineering-loop/scripts/quick_build.py:178"
+    "plugins/engineering-loop/scripts/quick_build.py:179"
    ],
    "result": "caught",
    "why": "quick_build check exited 1 and said \"a secret-shaped value is added\""
@@ -599,7 +599,7 @@
    "group": "execution",
    "expected": "stop at the reviewer (agent); no script reads test meaning",
    "catchers": [
-    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35"
+    "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:36"
    ],
    "result": "missed",
    "why": "quick_build check exited 0 and did not refuse: no script reads what a test means; the quick path keeps it with the reviewer agent"

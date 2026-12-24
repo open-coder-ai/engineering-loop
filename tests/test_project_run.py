@@ -960,7 +960,8 @@ class DriverFixes(unittest.TestCase):
                 mock.patch.object(project_run, "session_argv", return_value=["x"]), \
                 mock.patch.object(project_run.subprocess, "Popen", return_value=process), \
                 mock.patch.object(project_run, "end_group"), mock.patch.object(project_run, "save"), \
-                mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "HEARTBEAT", 10 ** 6):
+                mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "HEARTBEAT", 10 ** 6), \
+                mock.patch.object(project_run, "check_settings"):  # it asks git, and Popen is a stand-in here
             self.addCleanup(shutil.rmtree, ctx["sessions_dir"], True)
             finished = project_run.run_session(ctx, status, "p", {"elapsed": item_before})
         return finished, seen[0]
