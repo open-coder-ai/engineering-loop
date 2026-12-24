@@ -4,4 +4,5 @@ test_lean_limits
 test_lean_points
 test_lean_real_runs
 test_lean_repairs
+test_lean_slow
 test_skill_commands

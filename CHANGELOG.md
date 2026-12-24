@@ -19,7 +19,7 @@ a program runs the tests and writes down what is proven. It takes the place of t
   change itself. [Who builds, and why](docs/who-builds.md).
 - **A program checks what was built.** Your old tests run as they stood before the change. A new test has to fail
   without the change and pass with it. Lint, secrets, new packages and files you did not name are looked at too, and
-  a package nobody named isn't installed without you.
+  a package nobody named is not installed: you are told which one and why.
 - **The end says what is proven.** For each point of your request: done and shown by a test, not shown, or not done.
   With a broken old test or a secret in the change no pull request is opened, and you are told where the work is.
 - **A second reader only when it matters:** a change to what others build on, stored data, security or packages, an old

@@ -7,7 +7,8 @@ from lean_end_facts import new_red, old_state, open_points, timed_out
 FENCE = re.compile(r"(?ms)^\s*(```|~~~).*?(^\s*\1[^\n]*$|\Z)")
 AWAY = re.compile(r"(?s)<!--.*?-->|`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”|«[^»\n]*»|(?<![\w])'[^'\n]*'(?![\w])")
 QUOTE_LINE = re.compile(r"(?m)^\s*(?:>|\||[-*+] \[ \]).*$")  # quoted, a table row, or a box nobody ticked
-NAME = re.compile(r"\S*(?:[A-Za-z]_|_[A-Za-z]|[A-Za-z][/\\]|[/\\][A-Za-z])\S*|\b[\w-]+\.[a-z]{1,4}\b")
+NAME = re.compile(r"(?<!\S)\S*(?:[A-Za-z]_|_[A-Za-z]|[A-Za-z][/\\]|[/\\][A-Za-z])\S*"
+                  r"|(?<![\w-])-*\w[\w-]*\.[a-z]{1,4}\b")
 SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+|\s+[—–]\s+")
 
 NUMBER = r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"

@@ -20,7 +20,7 @@ FILLER = frozenset(
 NEGATIONS = frozenset("not no never without none nothing cannot don't doesn't won't can't shouldn't mustn't".split())
 ABBREVIATION = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.", re.IGNORECASE)
 ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|[a-z]\))\s+(?:\[[ xX]\]\s+)?")
-SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|\s*,?\s+\band[, ]+also\b\s*", re.IGNORECASE)
+SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|(?<!\s)(?:\s*,)?\s+\band[, ]+also\b\s*", re.IGNORECASE)
 POINT = re.compile(r"^P(\d+):\s*(.*?)\s*$")
 BACKGROUND = re.compile(r"^Background:\s*(.*?)\s*$")  # a sentence of the request that asks for nothing
 WISHFUL = re.compile(r"(?i)\b(?:must|should|shall|add|make|please|fix|remove|change|need(?:s)? to|has to|have to"

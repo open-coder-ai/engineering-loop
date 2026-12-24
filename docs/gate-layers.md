@@ -1224,7 +1224,7 @@ rule here is: it reads the command as written.
   which also passes for a tool the repository has: in `node_modules/.bin`, in a lockfile, or named in `package.json` or
   a `Makefile`. In a lean run (no plan) the person's own words name a package too, as plain words, and so does the
   tool the settings' test or lint command runs; the lead's points do not. The refusal says to tell the person.
-  a `Makefile`. Not covered: system packages (`apt-get`, `brew`), and a name an agent writes into a manifest or script
+  Not covered: system packages (`apt-get`, `brew`), and a name an agent writes into a manifest or script
   first (the finished diff's new-dependency check still sees a manifest).
 
 Where the line is for secrets: reading one (`cat`, `printenv`, a script) stays as free as it was, because any program
