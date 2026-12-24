@@ -136,6 +136,17 @@ def request_of(spec):
     return found[1].strip() if found else ""
 
 
+def elsewhere(repo, branch):
+    """Return the other folder that has the branch checked out, or ""."""
+    folder = ""
+    for line in git(repo, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            folder = line[len("worktree "):]
+        elif line == f"branch refs/heads/{branch}" and os.path.realpath(folder) != os.path.realpath(repo):
+            return folder
+    return ""
+
+
 def same_words(repo, spec, issue):
     """Return the step that stops a run not yet begun whose request another run holds already, or None."""
     if record(spec, "choice"):
@@ -152,8 +163,11 @@ def same_words(repo, spec, issue):
         if not same:
             continue
         pull, answered = pull_of(repo, other)
-        if (record(other, "pr") or {}).get("over") and not pull and answered:
+        over = (record(other, "pr") or {}).get("over")
+        if over and not pull and answered:
             continue  # finished, and its pull request is merged or closed: the words may be asked again
+        if not over and elsewhere(repo, f"loop/{run_name(other)}"):
+            continue  # at work in a folder of its own: two runs side by side are the person's choice
         state = f"its pull request {pull} is open" if pull and answered else \
             f"gh did not say whether {pull} is still open" if pull else "it is not finished"
         name = run_name(other)

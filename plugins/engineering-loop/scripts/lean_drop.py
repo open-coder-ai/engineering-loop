@@ -15,7 +15,7 @@ import lean_open
 import loop_paths
 import suite_clone
 from gate_base import git, secret_paths
-from lean_runs import DROPPED, came, dropped, forget, pull_of, run_name, status_paths
+from lean_runs import DROPPED, came, dropped, elsewhere, forget, pull_of, run_name, status_paths
 from loop_md import clean_text, read_text, stop
 
 UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
@@ -107,17 +107,6 @@ def put_back(repo, files):
         path = os.path.join(repo, name)
         if os.path.islink(path) or os.path.isfile(path):
             os.remove(path)
-
-
-def elsewhere(repo, branch):
-    """Return the other folder that has the branch checked out, or ""."""
-    folder = ""
-    for line in git(repo, "worktree", "list", "--porcelain").splitlines():
-        if line.startswith("worktree "):
-            folder = line[len("worktree "):]
-        elif line == f"branch refs/heads/{branch}" and os.path.realpath(folder) != os.path.realpath(repo):
-            return folder
-    return ""
 
 
 def stands_in_the_way(repo, spec, branch, on):
