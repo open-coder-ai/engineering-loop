@@ -15,7 +15,7 @@ Bash tool (Windows: Git Bash, not PowerShell). Q next [name] starts or resumes: 
 For issue #n run Q next issue-n --issue n; don't read the issue yourself. Add only the person's flags; with --specs,
 run loop_paths.py set --specs [folder] first.
 Do each step's DO and NEXT exactly; ask no approval.
-Exit 0: a step. 1: refused, the text says why. 2: could not check; that is never a pass.
+Exit 1: refused, the text says why. 2: could not check; that is never a pass.
 If a hook refuses a helper or a command, stop: don't reword it, split it, or use another tool or helper for it.
 Tell the person which step it was and the hook's own words.
 

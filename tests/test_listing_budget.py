@@ -57,6 +57,16 @@ class Listing(unittest.TestCase):
         total = estimate(body)
         self.assertLessEqual(total, RUN_MARK, f"{total} tokens in run's text")
 
+    def test_the_closing_rule_stands_in_the_run_text_or_in_the_last_step(self):
+        read = []
+        for part in (("skills", "run", "SKILL.md"), ("scripts", "lean_next.py"), ("scripts", "lean_ship.py")):
+            path = os.path.join(PLUGIN, *part)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as handle:
+                    read.append(" ".join(handle.read().split()))
+        said = ("say only what the last step printed", "claim nothing else of the work")
+        self.assertTrue(any(words in text for words in said for text in read))
+
     def test_run_is_the_one_skill_a_model_may_start(self):
         skills = [line.split(":")[1] for line in listed() if "(Tools: " not in line]
         self.assertEqual(skills, ["run"])
