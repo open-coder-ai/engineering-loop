@@ -1,12 +1,19 @@
 """Tests for the fixture marker's scope, package.json edge cases, the uses: key in every YAML shape, and the skip scan's size."""
+import io
 import json
+import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from guard_fixtures import TEST_URL, added, edited, hits
-from helpers import assert_linear
+from helpers import SCRIPTS, assert_linear
 
-sys.path.insert(0, __import__("helpers").SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+import gate_base  # noqa: E402
+import loop_gate  # noqa: E402
+from guard_checks import secrets  # noqa: E402
 from guard_checks.text_checks import conditional_lines  # noqa: E402
 from guard_scan import REGISTRY, baseline  # noqa: E402
 
@@ -44,6 +51,31 @@ class Marker(unittest.TestCase):
         self.assertEqual(hits("secrets/credential-pattern", added("tests/data.py", text)), [])
         self.assertEqual(levels("secrets/fixture-marker-used", added("tests/data.py", text)), [(1, "warning")])
         self.assertEqual(levels("secrets/fixture-marker-used", edited("tests/a.py", text, text + "x = 1\n")), [])
+
+
+class SecretNames(unittest.TestCase):
+    """The secret checks take the gate's name list without the gate: the same refusals, far less to load."""
+
+    def test_importing_the_checks_does_not_load_the_gate(self):
+        code = (f"import sys; sys.path.insert(0, {SCRIPTS!r}); import guard_checks.secrets; "
+                "print('loop_gate' in sys.modules)")
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.strip(), "False")
+
+    def test_the_names_and_the_refusal_to_judge_are_the_gates_own(self):
+        self.assertIs(secrets.secret_paths, loop_gate.secret_paths)
+        self.assertIs(secrets.CannotCheck, loop_gate.CannotCheck)
+
+    def test_a_secret_named_file_is_still_refused_and_never_a_test_file(self):
+        for path in ("tests/.env", "tests/keys/server.pem", "test/id_rsa"):
+            self.assertEqual(hits("secrets/secret-file-name", added(path, "x = 1\n")), [(path, 0)], path)
+            self.assertFalse(secrets.is_test_file(path), path)
+        self.assertTrue(secrets.is_test_file("tests/a.py"))
+
+    def test_an_unreadable_name_list_stops_the_check(self):
+        with mock.patch.object(gate_base, "SECRET_FILES", os.path.join(SCRIPTS, "no-such-list.json")), \
+                mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            secrets.is_test_file("tests/a.py")
 
 
 class Manifests(unittest.TestCase):
