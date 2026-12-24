@@ -8,6 +8,7 @@ from unittest import mock
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import gate_programtext  # noqa: E402
 import gate_wrappers  # noqa: E402
 import loop_gate_hook  # noqa: E402
 from gate_shell import program_name  # noqa: E402
@@ -46,6 +47,17 @@ class AwkMatch(unittest.TestCase):
         for command in REFUSED:
             with self.subTest(command=command):
                 self.assertIn(HOME_WORD, loop_gate_hook.judged(command, os.getcwd()))
+
+    def test_an_unfinished_regular_expression_fails_at_once(self):
+        for piece in ("[:0:][", "[^a]", "[]a]"):
+            with self.subTest(piece=piece):
+                program = "/" + piece * 5000
+                self.assertEqual(gate_programtext.awk_operators_blanked(program), program)
+
+    def test_a_class_with_a_bracket_or_a_slash_in_it_is_still_read(self):
+        for regex in ("/[]/]/", "/[^]/]/", "/[[:alpha:]/]/", "/a[[]b/"):
+            with self.subTest(regex=regex):
+                self.assertEqual(gate_programtext.awk_operators_blanked(f"$0 ~ {regex}"), f"$0   {regex}")
 
 
 class SentenceIsNoShell(unittest.TestCase):

@@ -1,3 +1,4 @@
 test_figure
 test_gate_first_windows
+test_gate_program_words
 test_skill_commands
