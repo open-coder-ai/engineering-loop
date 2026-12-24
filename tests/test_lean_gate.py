@@ -722,6 +722,21 @@ class CarriedCommits(LeanBase):
         opened = gate_mcp_lean.refusal("mcp__github__create_pull_request", {"head": "other", "title": "t"}, self.repo)
         self.assertIn("commits of the run", opened)
 
+    def test_an_edit_or_create_that_names_the_runs_branch_is_the_runs_wherever_the_shell_stands(self):
+        found = self.built()
+        lean_record.put(self.spec, "pr", 7)
+        good = self.body(self.block(found))
+        for branch in ("main", "other"):
+            self.git("checkout", "-q", "-B", branch, "main")
+            for named in (f"loop/{self.NAME}", f"me:loop/{self.NAME}", "7", "https://github.com/o/r/pull/7"):
+                self.assertIn("lean:", self.hooked(f"gh pr edit {named} --body x"), (branch, named))
+            self.assertIn("lean", self.hooked(f"gh pr edit --body x loop/{self.NAME}"), branch)
+            self.assertTrue(self.hooked(f"gh pr ready loop/{self.NAME}"))
+            self.assertTrue(self.hooked(f"gh pr create --head loop/{self.NAME} --title t --body x"))
+            self.assertEqual(self.hooked(f"gh pr edit loop/{self.NAME} --body-file {good}"), "", branch)
+            for command in ("gh pr edit loop/none --body x", "gh pr edit feature --body x", "gh pr edit --body x"):
+                self.assertEqual(self.hooked(command), "", command)
+
     def test_copied_commits_are_still_the_runs(self):
         self.broken()
         self.git("checkout", "-q", "-B", "picked", "main")
