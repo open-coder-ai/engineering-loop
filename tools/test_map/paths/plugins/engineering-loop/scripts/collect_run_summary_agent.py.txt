@@ -21,5 +21,6 @@ test_run_log_hook
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity
+test_win_denied
 test_windows_audit
 test_yagni_sm2

@@ -18,3 +18,4 @@ test_safe_git_honest
 test_skill_commands
 test_skills_followable
 test_special_git_files
+test_win_denied

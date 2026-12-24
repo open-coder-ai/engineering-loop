@@ -9,6 +9,7 @@ line is kept clear of it: less context, or none (the file goes to change-zero.di
 --unidiff-zero, and a note names), or the new file whole under files/.
 """
 import difflib
+from gate_base_files import replace_waiting
 import gate_has_project
 import glob
 import os
@@ -311,7 +312,7 @@ def clean(spec_dir):
             continue  # a ship in another process is writing it right now
         aside = os.path.join(path, "old")
         if not os.path.lexists(target) and os.path.isdir(aside) and not os.path.islink(aside):
-            os.replace(aside, target)
+            replace_waiting(aside, target)
         loop_paths.rmtree(path, True)
 
 
@@ -334,12 +335,12 @@ def write(spec_dir, diff, copied, extra=None):
             with open(where, "wb") as out:
                 out.write(data)
         if os.path.lexists(target):
-            os.replace(target, aside)
+            replace_waiting(target, aside)
         try:
-            os.replace(os.path.join(staging, "new"), target)
+            replace_waiting(os.path.join(staging, "new"), target)
         except OSError:
             if os.path.lexists(aside):
-                os.replace(aside, target)
+                replace_waiting(aside, target)
             raise
     except OSError:
         loop_paths.rmtree(staging, True)

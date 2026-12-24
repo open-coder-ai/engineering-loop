@@ -6,6 +6,7 @@ import sys
 import time
 
 import loop_paths
+from gate_base_files import remove_waiting
 
 LOCK_BUSY = 3  # the exit code of a caller that gave up waiting for a lock (a refusal: it recorded nothing)
 STALE = 120  # seconds after which a lock's holder is taken to have died
@@ -90,4 +91,4 @@ def hold(path, wait, label, hint):
         yield
     finally:
         with contextlib.suppress(OSError):
-            os.remove(path)
+            remove_waiting(path)  # left behind, it blocks the next run

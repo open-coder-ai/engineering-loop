@@ -27,6 +27,7 @@ from collect_run_summary_close import close_saved, usage_tokens
 from collect_run_summary_plan import plan_template_version
 from collect_run_summary_record import named_file_refusal, open_runs, refuse_second_start, return_refusal
 from collect_run_summary_reply import reply_text
+from gate_base_files import denied_waiting
 from loop_md import read_text, shown, stop, write_atomic
 
 
@@ -192,7 +193,7 @@ def save_findings(args):
         print(note)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     try:
-        with open(target, "x", encoding="utf-8", newline="\n") as handle:
+        with denied_waiting(open, target, "x", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except FileExistsError:
         follows = recovery(args.spec_dir, rel)

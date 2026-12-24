@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 
+from gate_base_files import replace_waiting
 from gate_hooks import hook_state
 
 
@@ -44,7 +45,7 @@ def write_hook(folder, name, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, os.path.join(folder, name))
+        replace_waiting(temporary, os.path.join(folder, name))
     except BaseException:
         try:
             os.unlink(temporary)

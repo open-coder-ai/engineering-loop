@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
+from gate_base_files import replace_waiting
 import loop_git
 import loop_paths
 from loop_md import console_replace, stop
@@ -91,7 +92,7 @@ def keep(spec_dir):
             out.write("".join(rows))
             out.flush()
             os.fsync(out.fileno())  # on disk before it replaces the old copy
-        os.replace(temporary, os.path.join(spec_dir, "run-log.jsonl"))
+        replace_waiting(temporary, os.path.join(spec_dir, "run-log.jsonl"))
     except OSError:
         if temporary and os.path.exists(temporary):
             os.remove(temporary)

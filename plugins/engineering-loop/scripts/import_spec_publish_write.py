@@ -7,6 +7,7 @@ import tempfile
 import check_backlog
 import loop_paths
 import loop_paths_below as below
+from gate_base_files import denied_waiting, remove_waiting
 from import_spec_publish_files import linked
 from loop_md import stop
 
@@ -58,7 +59,7 @@ def write_whole(out, files):
                 os.chmod(os.path.join(root, folder), 0o755)
         os.chmod(stage, 0o755)
         try:
-            os.rename(stage, out)
+            denied_waiting(os.rename, stage, out)
         except OSError as error:
             if not os.path.isdir(out):
                 raise
@@ -137,7 +138,7 @@ def write_into(out, data):
     """
     lock = os.path.join(out, LOCK)
     try:
-        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS, 0o644)
+        handle = denied_waiting(os.open, lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS, 0o644)
     except FileExistsError:
         stop(stale_lock(out, lock))
     created, made = [], []
@@ -154,7 +155,7 @@ def write_into(out, data):
     finally:
         os.close(handle)
         with contextlib.suppress(OSError):
-            os.remove(lock)
+            remove_waiting(lock)
 
 
 def stale_lock(out, lock):

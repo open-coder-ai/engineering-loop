@@ -4,6 +4,8 @@ import json
 import os
 import time
 
+from gate_base_files import replace_waiting
+
 KEEP_SECONDS = 7 * 24 * 3600
 FOLDERS = ("rules-sessions", "rules-cache")
 PATTERN_FILES = ("project_rules.json", "project_rules.py", "project_rules_match.py", "project_rules_md.py")
@@ -37,7 +39,7 @@ def save(path, record):
     part = f"{path}.{os.getpid()}"
     with open(part, "w", encoding="utf-8") as handle:
         json.dump(record, handle)
-    os.replace(part, path)
+    replace_waiting(part, path)
 
 
 def prune():

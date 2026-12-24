@@ -8,6 +8,7 @@ import tempfile
 import check_backlog
 import loop_paths
 import person_step
+from gate_base_files import replace_waiting
 from dry_run_agent import MARKER
 
 RUNNING = "running"  # last_report of a run that started and has not reported
@@ -89,7 +90,7 @@ def remember(sandbox):
     with os.fdopen(handle, "w", encoding="utf-8") as out:
         json.dump({"last": sandbox}, out)
         out.write("\n")
-    os.replace(temp, path)
+    replace_waiting(temp, path)
 
 
 def read_record(folder):

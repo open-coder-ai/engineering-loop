@@ -1,6 +1,7 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
 import errno
+from gate_base_files import replace_waiting
 import gate_has_project
 import hashlib
 import json
@@ -431,7 +432,7 @@ def approve_split(path, who, names):
             write_record(os.path.join(features[name], APPROVAL), {
                 "feature": name, "files": seen[name][0], "split_content": content, "by": who.strip(), "at": stamp()})
             print(f"approved: feature {name}: {APPROVAL} written ({len(seen[name][0])} file(s) hashed)")
-        os.replace(staged, os.path.join(folder, APPROVAL))
+        replace_waiting(staged, os.path.join(folder, APPROVAL))
     except BaseException:
         if os.path.exists(staged):
             os.remove(staged)

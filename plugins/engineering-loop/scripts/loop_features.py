@@ -4,6 +4,7 @@ import json
 import os
 import sys
 
+from gate_base_files import denied_waiting
 import loop_paths
 from loop_features_git import (
     conflict,
@@ -143,7 +144,7 @@ def move(args):
             if has_upstream(paths):
                 push(paths, f"the move of {args.name}")
         else:
-            os.rename(folder, target)
+            denied_waiting(os.rename, folder, target)
     finally:
         loop_paths.unlock(lock)
     print(f"moved: {shown(args.name)} from {shown(source)} to {shown(args.to)}")

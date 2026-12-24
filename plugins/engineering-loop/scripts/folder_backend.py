@@ -33,6 +33,7 @@ import stat
 import sys
 import time
 
+from gate_base_files import replace_waiting
 from loop_md import console_replace, shown
 
 ZERO = "0" * 64
@@ -72,7 +73,7 @@ def write_whole(path, data):
         out.write(data)
         out.flush()
         os.fsync(out.fileno())
-    os.replace(temp, path)
+    replace_waiting(temp, path)
 
 
 def open_regular(path):
@@ -135,7 +136,7 @@ def hash_file(path, rel, limits, blobs=None):
             out.flush()
             os.fsync(out.fileno())
         name = digest.hexdigest()
-        os.replace(temp, os.path.join(blobs, name))
+        replace_waiting(temp, os.path.join(blobs, name))
     return name, size, stat.S_IMODE(info.st_mode) & 0o777
 
 

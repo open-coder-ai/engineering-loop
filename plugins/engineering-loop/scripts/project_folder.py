@@ -13,6 +13,7 @@ import os
 import time
 
 import folder_backend
+from gate_base_files import replace_waiting
 import loop_paths
 
 try:
@@ -162,7 +163,7 @@ def put_file(source, target, rel, info):
         if digest.hexdigest() != info["sha256"]:
             raise Refused(f"{rel} changed in the work folder after the change set was taken")
         os.chmod(temp, info["mode"])
-        os.replace(temp, target)
+        replace_waiting(temp, target)
     finally:
         if os.path.exists(temp):
             os.remove(temp)
@@ -256,9 +257,9 @@ def swap(tree, staging):
     if os.path.lexists(spare):
         loop_paths.rmtree(spare)
     if os.path.lexists(staging):
-        os.replace(staging, spare)
+        replace_waiting(staging, spare)
     try:
-        os.replace(tree, staging)
+        replace_waiting(tree, staging)
     except OSError as error:
         raise Refused(f"the tree could not be moved into {staging}: {error.strerror}; call again to recover") from error
     loop_paths.rmtree(spare, ignore_errors=True)

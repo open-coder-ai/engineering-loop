@@ -61,3 +61,4 @@ test_skill_commands
 test_skills_es8
 test_two_runs
 test_typed2
+test_win_denied

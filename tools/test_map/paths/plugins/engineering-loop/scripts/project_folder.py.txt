@@ -8,3 +8,4 @@ test_folder_mode_project_e2e
 test_project_folder
 test_project_verify_folder
 test_skill_commands
+test_win_denied

@@ -4,3 +4,4 @@ test_loop_gate_blind_spots
 test_loop_gate_parsing
 test_project_item
 test_skill_commands
+test_win_denied
