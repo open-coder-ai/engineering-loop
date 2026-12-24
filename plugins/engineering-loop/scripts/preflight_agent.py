@@ -7,6 +7,7 @@ import uuid
 
 import interpreter
 import loop_paths
+import preflight_settings
 import project_run
 from preflight_base import plain, raw, run
 from preflight_probe import CannotAfford, missing_commands, probe_clone, probe_limits
@@ -93,6 +94,8 @@ def probe_agent(ctx, settings):
         argv = argv[:1] + list(MAX_TURNS) + argv[1:]
     if shutil.which(argv[0]) is None:
         return "skipped", f"no agent tool on PATH ({argv[0]} was not found), so no session was started"
+    if preflight_settings.settings_stop(ctx["root"]):  # the probe is a session too
+        return "fail", "no session was started: the repository's committed agent settings are not accepted (check 2)"
     with tempfile.TemporaryDirectory() as where:
         clone = probe_clone(ctx["root"], where)
         env = dict(os.environ)

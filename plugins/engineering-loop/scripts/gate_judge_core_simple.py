@@ -1,14 +1,18 @@
 """The rules for one simple command and for a git command in the loop gate judge."""
 import gate_commands
 import gate_gitargs
+import gate_installs
 import gate_launchers
 import gate_names
 import gate_options
+import gate_outbound
+import gate_program_writes
 import gate_programtext
 import gate_push
 import gate_script_words
 import gate_sed
 import gate_trust
+import gate_trust_develop
 import gate_unread
 import gate_wrappers
 import person_step
@@ -77,7 +81,8 @@ class JudgeCoreSimple:
         silent = words is None or listed or not self.feeds and (
             reader or awk and gate_programtext.awk_reads(words, source)) \
             and not (program == "sed" and gate_sed.unread_operand(words, source))
-        reach = [] if silent else gate_trust.plugin_words(program, words, folder, source)
+        named = gate_program_writes.named_words(words, source) if awk else words
+        reach = [] if silent else gate_trust.plugin_words(program, named, folder, source)
         if not reach and words is not None:  # a word that names the plugin, left alone because the program reads it
             why = gate_names.GIVEN if given else gate_names.RENAMED \
                 if self.renamed(tokens[0], reader, source) else None
@@ -85,12 +90,16 @@ class JudgeCoreSimple:
                 reach = gate_trust.plugin_words(program, words, folder, source, every=True, sentence=why)
         if given:  # the program runs on the repo's files, named or not
             reach += self.given_tree(tokens[1:], folder)
+        handed = []
         if awk and not silent:
             handed = gate_names.awk_handed(words, source)
             reach += gate_trust.plugin_words(program, handed, folder, source, sentence=gate_names.HANDED)
         if awk and not silent and any(gate_trust.PLUGIN_ROOT in word and gate_programtext.awk_sends(word)
                                       for word in words):  # a program that writes, with the plugin's path in it
             reach += gate_trust.plugin_refusal([gate_trust.PLUGIN_ROOT], folder, program)
+        if words is not None and not (silent or reach) and depth < SCRIPT_DEPTH:  # its text writes as `>` would
+            for target in gate_program_writes.write_targets(program, words, source, handed):
+                reach += self.run(f": > {shlex.quote(target)}", folder, depth + 1, hops)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def renamed(self, word, reader, source):
@@ -139,6 +148,13 @@ class JudgeCoreSimple:
         if link and "set" in link[1] and self.linked_project(link[1], folder):
             return [LINK_REFUSAL]
         program = program_name(tokens[0])
+        leaked = gate_outbound.refusal(program, tokens[1:], folder, self.source or source)
+        if leaked and self.guarded(folder):
+            return leaked
+        named = gate_installs.named_packages(program, tokens[1:], folder)
+        added = gate_installs.refusal(named, folder) if named and self.guarded(folder) else []
+        if added:
+            return added
         program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
@@ -215,6 +231,7 @@ class JudgeCoreSimple:
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
         hidden += gate_trust.plugin_tree(word, rest[index + 1:], target, folder) if resolved else []
+        hidden += gate_trust_develop.new_repo(word, rest[:index], rest[index + 1:], folder)
         hidden += self.home_git(rest, index, folder, where, word)
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))

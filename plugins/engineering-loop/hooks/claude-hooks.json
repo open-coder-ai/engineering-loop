@@ -2,13 +2,23 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__(merge_pull_request|merge_merge_request|enable_pr_auto_merge|push_files|create_or_update_file|delete_file|pull_request_review_write|create_pull_request_review|submit_pending_pull_request_review|approve_merge_request|update_pull_request_branch|create_repository|delete_repository|actions_run_trigger)",
         "hooks": [
           {
             "type": "command",
             "command": "lb() { d=\"${CLAUDE_PROJECT_DIR:-.}\"; cr=$(printf '\\r'); b=$(git -C \"$d\" symbolic-ref --quiet HEAD 2>/dev/null); b=\"${b#refs/heads/}\"; if [ -z \"$b\" ]; then g=\"$d/.git\"; if [ -f \"$g\" ]; then read -r g < \"$g\"; g=\"${g%\"$cr\"}\"; g=\"${g#gitdir: }\"; case \"$g\" in /*|[A-Za-z]:*) ;; *) g=\"$d/$g\";; esac; fi; if [ -f \"$g/HEAD\" ]; then read -r b < \"$g/HEAD\"; b=\"${b%\"$cr\"}\"; b=\"${b#ref: refs/heads/}\"; fi; fi; case \"$b\" in loop/*) return 0;; esac; case \"$b\" in project/*) return 0;; esac; return 1; }; for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; if command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -c \"\" >/dev/null 2>&1; then \"$p\" $a \"${CLAUDE_PLUGIN_ROOT}/scripts/loop_gate.py\" hook; s=$?; [ \"$s\" -eq 0 ] && exit 0; echo \"Engineering loop: refused. The gate stopped with exit $s before it could judge this command.\" >&2; exit 2; fi; done; if lb; then echo \"Engineering loop: refused. No python is on PATH, so the gate cannot judge commands on a loop or project branch.\" >&2; exit 2; fi; exit 0",
             "timeout": 60,
             "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -E -s \"${CLAUDE_PLUGIN_ROOT}/scripts/project_rules_hook.py\" && exit 0; done; exit 0",
+            "timeout": 5
           }
         ]
       },
@@ -31,6 +41,27 @@
             "type": "command",
             "command": "for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; if command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -c \"\" >/dev/null 2>&1; then \"$p\" $a \"${CLAUDE_PLUGIN_ROOT}/scripts/run_log_hook.py\" post; s=$?; [ \"$s\" -eq 2 ] && exit 2; exit 0; fi; done; echo '{\"systemMessage\":\"Engineering loop: no python, so this agent run was not recorded.\"}'; exit 0",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -E -s \"${CLAUDE_PLUGIN_ROOT}/scripts/project_rules_hook.py\" && exit 0; done; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python py; do a=; [ \"$p\" = py ] && a=-3; command -v \"$p\" >/dev/null 2>&1 && \"$p\" $a -E -s \"${CLAUDE_PLUGIN_ROOT}/scripts/project_rules_hook.py\" && exit 0; done; exit 0",
+            "timeout": 5
           }
         ]
       }

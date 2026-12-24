@@ -1,8 +1,34 @@
-"""Which permission mode word a session is recorded with: the driver's own, or unset for a custom command."""
+"""What holds before a session is launched, and the permission mode word it is recorded with."""
+import shutil
+
+import preflight_settings
 from loop_md import split_command
-from project_run_base import Refused
+from project_run_base import Refused, Stopped
 
 UNSET = "unset"  # recorded for a session whose custom command takes no mode word: the driver did not set its mode
+
+
+def refuse_without_agent(ctx):
+    """Raise Refused when no item session could or may start: no agent program on the path (preflight only says
+    skipped), or committed agent settings nobody accepted."""
+    import project_run as run  # the driver's own reader of headless.json
+    override = ctx["agent_command"]
+    program = split_command(override)[0] if override else run.headless_entry(ctx["agent"])["command"][0]
+    if shutil.which(program) is None:
+        raise Refused(f"no agent tool on the path: {program} was not found, so no item session could start; install "
+                      "it, or name the command with --agent-command")
+    stopped = preflight_settings.settings_stop(ctx["production"])
+    if stopped:
+        raise Refused(stopped)
+
+
+def check_settings(ctx):
+    """Raise Stopped when the checkout a session would start in holds settings nobody accepted: a merge may have
+    changed them since the start."""
+    folder = ctx.get("work") or ctx.get("production")  # a context that names neither has no checkout to read
+    stopped = folder and preflight_settings.settings_stop(folder)
+    if stopped:
+        raise Stopped(stopped, "a person to accept the settings or remove them, then resume")
 
 
 def vendor_modes(agent):

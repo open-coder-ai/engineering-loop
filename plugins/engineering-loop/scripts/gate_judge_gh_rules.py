@@ -1,5 +1,6 @@
 """The gh rules of the loop gate's judge: gh commands and pull requests."""
 import gate_folders
+import gate_ghleaks
 import gate_layout2
 import gate_pr_text
 import loop_paths
@@ -38,6 +39,9 @@ class JudgeGhRules:
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         moved = self.project_gh(rest, folder, text)
         if word == "api":
+            named = gate_ghleaks.api_files(rest[index + 1:]) if self.guarded(folder) else []  # before @files are read
+            if named:
+                return named
             after, self.unseen_files = self.api_words(rest[index + 1:], folder, text)
             rest = [*rest[:index + 1], *after]
         return moved + self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
@@ -64,6 +68,15 @@ class JudgeGhRules:
             return [SPECS_CREATE_REFUSAL]
         return []
 
+    def gh_leaks(self, word, after, folder):
+        """Return the refusal for a gh command that sends something out, judged in the repo its -R or folder names."""
+        slug = gh_slug([word, *after])
+        folder = self.repo_home(slug, folder) or folder if slug else folder
+        if not self.guarded(folder):
+            return []
+        read = after + (self.query_files(after, folder) if word == "api" else [])
+        return gate_ghleaks.refusal(word, after, folder, " ".join(read))
+
     def gh_rules(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""
         index, word = subcommand(rest, GH_VALUE_FLAGS)
@@ -81,6 +94,9 @@ class JudgeGhRules:
                 return [f"gh alias {kind} changes what later gh commands mean, where the gate cannot follow. Only a "
                         "person sets gh aliases."]
             return []
+        leaked = self.gh_leaks(word, after, folder)
+        if leaked:
+            return leaked
         if word == "repo" and subcommand(after, GH_VALUE_FLAGS)[1] == "create":
             return self.repo_create(after, folder)
         if word == "config":

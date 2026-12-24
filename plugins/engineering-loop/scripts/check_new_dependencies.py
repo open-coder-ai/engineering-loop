@@ -173,5 +173,36 @@ def main(argv=None):
     return 0
 
 
+def in_manifests(repo):
+    """Return the names every manifest of the working tree installs, as they are compared, and their addresses."""
+    from gate_base import git  # here: the command line of this check needs nothing of the gate's
+    listed = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", check=False) or ""
+    found = set()
+    for path in listed.split("\0"):
+        if not path or check_dependencies.manifest_kind(path) is None:
+            continue
+        try:
+            with open(os.path.join(repo, path), "rb") as handle:
+                held = installed(path, handle.read())
+        except (OSError, check_dependencies.CannotCheck, check_dependencies.NotChecked):
+            continue
+        found.update(normal(name) for _, name in held)
+        found.update(origin for origin in held.values() if origin)
+    return found
+
+
+def unnamed(repo, plan_text, names):
+    """Return the packages of these that neither the plan (any task, or the forecast) nor a manifest names."""
+    planned, held = plan_names(plan_text, None), in_manifests(repo)
+
+    def known(name):
+        """Say whether the name, or a go module it lies in, is named."""
+        if name in held or normal(name) in planned | held:
+            return True
+        return "." in name.partition("/")[0] and any(normal(name).startswith(module + "/") for module in held)
+
+    return [name for name in names if not known(name)]
+
+
 if __name__ == "__main__":
     sys.exit(main())

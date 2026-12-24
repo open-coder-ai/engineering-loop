@@ -58,6 +58,7 @@ test_gate_lazy_fetch
 test_gate_literal_depth
 test_gate_loop_not_in_use
 test_gate_named_records
+test_gate_no_leak_wired
 test_gate_own_specs
 test_gate_parse
 test_gate_plain_corpus
@@ -66,6 +67,7 @@ test_gate_plugin_holes
 test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_program_words
+test_gate_program_writes
 test_gate_project_active
 test_gate_project_wired
 test_gate_reason_texts
@@ -76,6 +78,7 @@ test_gate_round7
 test_gate_sed
 test_gate_seen_labels
 test_gate_snapshot
+test_gate_source_checkout
 test_gate_spec_lock
 test_gate_speed
 test_gate_split
@@ -135,6 +138,7 @@ test_quick_seal
 test_quick_seal_hand
 test_readme_contracts
 test_repin_gate_layout2
+test_rules_hook_shell
 test_run_log_hook
 test_run_trace
 test_runlog_fix

@@ -117,6 +117,8 @@ ALLOWED = {
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_transcript"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("project_rules_git.py", "git"): "the hardened prefix and env of loop_md_gitenv: ref, tree, blob and config reads "
+                                     "only, none runs a program the repository names",
     ("loop_md_gitenv.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
     ("loop_md_gitenv.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
     ("select_checks_diff.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",

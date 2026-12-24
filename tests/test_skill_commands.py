@@ -15,6 +15,11 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # RULES-FINDER: no hook or skill runs project_rules.py yet; the others are imported by it
+    "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
+    # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
+    "project_rules_hook.py", "project_rules_state.py", "project_rules_act.py", "project_rules_act_git.py",
+    "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
@@ -27,7 +32,7 @@ HELPERS = {
     "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
     # C0: the quick path's stage commands and what they share; imported by quick_step.py, never run on their own
     "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
-    "quick_runs.py", "onboard_rules.py", "quick_seal.py",
+    "quick_runs.py", "onboard_rules.py", "quick_seal.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "approved_commands.py",
     "quick_ship.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
@@ -67,6 +72,7 @@ HELPERS = {
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
     # H5b gate_judge_gh split
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
+    "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: no CLI
     # H5b gate_judge_specs split
     "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
     "gate_judge_specs_shell.py",
@@ -81,7 +87,7 @@ HELPERS = {
     # H5b gate_confread split
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
-    "gate_programtext.py", "gate_trust_scripts.py", "gate_layout2_carried.py",
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_develop.py", "gate_layout2_carried.py",
     # EL-LIVE-4: a script's $1 read as the words written for it; imported by the gate, no CLI
     "gate_script_words.py",
     # H5b gate_wrappers split
@@ -118,7 +124,8 @@ HELPERS = {
     "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
-    "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
+    "preflight_repo.py", "preflight_rules.py", "preflight_settings.py",
+    "preflight_settings_calls.py","preflight_token.py",
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
@@ -180,6 +187,7 @@ HELPERS = {
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI
     "gate_awk_regex.py",  # where an awk regular expression ends: a library of the gate, no CLI
+    "gate_shell_flat.py", "gate_program_writes.py",  # modules of the gate's readers: no CLI
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
@@ -193,7 +201,8 @@ HELPERS = {
     "run_trace_devin.py", "run_trace_opencode.py",  # run_trace.py readers of other agents' sessions
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
-    "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
+    "loop_git_text.py",  # what loop_git.py, the diff selection and the run summary import: no CLI
+    "check_tool_configs_attributes.py", "check_tool_configs_git.py","check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py

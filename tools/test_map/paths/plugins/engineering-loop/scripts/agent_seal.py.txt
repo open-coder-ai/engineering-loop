@@ -1,0 +1,3 @@
+test_figure
+test_new_dependencies_moves
+test_skill_commands

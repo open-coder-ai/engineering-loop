@@ -43,7 +43,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:35",
+   "ref": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md:36",
    "quote": "name a wrong implementation that still passes"
   }
  ],

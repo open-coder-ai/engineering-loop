@@ -1,5 +1,6 @@
 test_figure
 test_gate_gh_writes
+test_gate_no_leak_mcp
 test_gate_split
 test_lead_fix_3_skills
 test_skill_commands

@@ -33,7 +33,11 @@
      locked path whose hash differs from the last committed lock unless the lock's change list records a reason and an
      approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
      corrected files (`python "[plugin scripts path]/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
-     then `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+     Where an agent approves it, ask before you lock: `python "[plugin scripts path]/agent_seal_ask.py" ask
+     [spec-folder] --task T[nn] --repo [repo] [files]` prints one Agent call; start it in the foreground with exactly
+     that prompt. Its APPROVE is sealed at its return, for those files as they are.
+     A REFUSE of a change stays, as do two answers that are neither word: change the test, or a person approves.
+     Then `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`.
      Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
      removed only with `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]

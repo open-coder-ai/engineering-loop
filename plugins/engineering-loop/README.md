@@ -340,7 +340,10 @@ filled, not that what they say is true.
 
 ### The hook
 `hooks/claude-hooks.json` runs one shell command before every Bash, PowerShell, Monitor, Write, Edit, MultiEdit and NotebookEdit
-tool call, with a 60 second timeout:
+tool call, and before a code host's MCP write tools, with a 60 second timeout. A second entry runs
+`project_rules_hook.py` around Bash, Write, Edit and MultiEdit calls and at the end of a session: it asks or tells
+where the act goes against a written rule of the repository that it can check, says nothing on any doubt, and does not
+stand in for the gate. The gate's entry:
 - It picks `python3`, or `python` when there is no working `python3`, and runs the gate once (no `exec`), so the tool
   call's text is read once and a second interpreter can never run it again after the first has failed. Only exit 2
   blocks a command in Claude Code, and the gate exits 0 for every verdict, so when it ends with any other exit the

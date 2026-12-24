@@ -14,6 +14,7 @@ sys.path.insert(0, SCRIPTS)
 import check_tests_locked  # noqa: E402
 import project_run  # noqa: E402
 from helpers import person_only  # noqa: E402
+from seal_helpers import approve_for  # noqa: E402
 
 TEST = "tests/test_export.py"
 
@@ -23,6 +24,7 @@ class LockedItem(DeliverCase):
 
     def lock(self, task, *extra, env=None):
         """Run check_tests_locked.py lock for the item's test, as the build skill does."""
+        approve_for(self, self.spec, self.repo, extra, env=self.env)
         code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--task", task, "--also", TEST,
                                     "--repo", self.repo, *extra, env=env or self.env)
         self.assertEqual(code, 0, out + err)

@@ -5,7 +5,7 @@ import os
 import loop_paths
 import person_step
 from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_atomic
-from check_tests_locked_approved import drop_entries
+from check_tests_locked_approved import drop_entries, unsealed_change
 from check_tests_locked_files import HistoryUnreadable, handed_over, present, refuse_build_output
 from check_tests_locked_git import REGULAR_MODES, digest_at, digests, git_run, mode_and_blob_at, stored_bytes
 from check_tests_locked_red import refuse_missing_red
@@ -150,6 +150,8 @@ def lock(args):
         if not approver(args.approved_by):
             print(f"tests locked: REFUSED ({args.approved_by} cannot approve a changed test: "
                   "name reviewer-agent, security-reviewer-agent, verifier-agent or person:[name])")
+            return 1
+        if unsealed_change(args, {name: (known[name], files[name]) for name in moved}):
             return 1
         for name in moved:
             data["changes"].append({"task": args.task, "file": name, "from": known[name], "to": files[name],

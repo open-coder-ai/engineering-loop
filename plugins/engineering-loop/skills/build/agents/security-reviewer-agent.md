@@ -19,6 +19,7 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
 - Write or edit any file: your whole reply is the findings, in the findings format; the orchestrator agent saves it
   (you have no Write tool)
 - Withdraw a finding: none of yours is ever sent back or withdrawn through the orchestrator agent
+- Read a change with a git diff, show or log of your own, which a committed setting can empty: run the diff command you were given
 - Read implementation notes, the plan's decision log or another agent's findings
 - Run anything that sends data outside the machine or changes anything outside the working copy
 - Report style, naming or performance; report a risk you cannot tie to a line of this diff

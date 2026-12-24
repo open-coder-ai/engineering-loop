@@ -60,10 +60,10 @@ class Manifests(unittest.TestCase):
 
     def test_the_claude_hooks_file_exists_and_runs_the_gate(self):
         hooks = load(PLUGIN, load(PLUGIN, ".claude-plugin/plugin.json")["hooks"])
-        gate = [hook["command"] for entry in hooks["hooks"]["PreToolUse"] if entry["matcher"] != "Agent"
-                for hook in entry["hooks"]]
-        self.assertEqual(len(gate), 1)
-        self.assertIn("scripts/loop_gate.py", gate[0])
+        gate, rules = [hook["command"] for entry in hooks["hooks"]["PreToolUse"] if entry["matcher"] != "Agent"
+                       for hook in entry["hooks"]]
+        self.assertIn("scripts/loop_gate.py", gate)
+        self.assertIn("scripts/project_rules_hook.py", rules)
         agent = [hook["command"] for event in ("PreToolUse", "PostToolUse") for entry in hooks["hooks"][event]
                  if entry["matcher"] == "Agent" for hook in entry["hooks"]]
         self.assertEqual(len(agent), 2)

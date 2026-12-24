@@ -5,6 +5,7 @@ approves or commits anything.
 """
 import os
 
+import agent_seal_ask
 import check_tests_locked
 import loop_paths
 import quick_context as context
@@ -68,11 +69,11 @@ def say(ctx):
     found = on_file(ctx)
     print("Only if it answers a [behaviour] finding or a TEST DISPUTE does someone who did not write it approve it.",
           *(f"On file: {row}" for row in found), sep="\n")
-    print("Send the reviewer agent (the same one where there is one, SendMessage): Run "
-          f"`git diff HEAD -- {files}` and read new files. Reply APPROVE or REFUSE and why: is each change right, with "
-          "no check weakened?")
+    if agent_seal_ask.ask(ctx.spec, "T01", ctx.repo, names, model=ctx.models.get("review", "[the review model]")):
+        return True  # no agent may be asked: the person's
     print("On REFUSE stop and ask the person. On APPROVE, first record the red run of a new test (red --test), then "
-          "run these, in order; [why] names the finding's file and row, or the dispute:")
+          "run these, in order; [why] names the finding's file and row, or the dispute. The lock counts only that "
+          "call's APPROVE, for the files as they are now:")
     record = context.command("check_tests_locked.py", "record", "--manifest", manifest, files)
     lock = context.command("check_tests_locked.py", "lock", context.path_word(ctx.spec), "--task", "T01",
                            "--manifest", manifest, "--reason", "'[why]'", "--approved-by", "reviewer-agent")

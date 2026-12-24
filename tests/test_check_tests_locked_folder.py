@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from helpers import RepoCase, SCRIPTS, person_only, run_script, write
+from seal_helpers import approve_change
 
 LOCKED = "check_tests_locked.py"
 
@@ -167,6 +168,7 @@ class Lock(Base):
         self.locked()
         self.snap()
         self.put("tests/test_a.py", "a = 2\n")
+        approve_change(self, self.spec, self.folder, ["tests/test_a.py"], env=self.env, folder=True)
         code, out, err = self.lock("--reason", "fixture moved", "--approved-by", "reviewer-agent")
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("1 changed with approval", out)

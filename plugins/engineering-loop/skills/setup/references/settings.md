@@ -20,3 +20,8 @@ and record only commands that work.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
   security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".
+
+**Committed agent settings.** `claude -p` asks nobody about a repository's own hooks, permissions, env or MCP servers,
+so preflight and runs stop and list them until a person allows that exact content (`preflight_accept.py
+accept-settings`, printed by the stop; you never run it). `disableAllHooks` is never accepted. Instruction files stop
+nothing. What a called script calls in turn is not covered.

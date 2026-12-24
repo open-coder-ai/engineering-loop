@@ -43,6 +43,11 @@ test_loop_paths_nits_b
 test_loop_paths_syncback
 test_project_item
 test_project_lead
+test_project_rules_act
+test_project_rules_carry
+test_project_rules_hook
+test_project_rules_quiet
+test_project_rules_repo
 test_project_run
 test_python_version
 test_quick_lead_paths
@@ -50,6 +55,7 @@ test_quick_start
 test_readme_contracts
 test_red_reach
 test_retro_skill
+test_rules_hook_shell
 test_safe_git
 test_safe_git_honest
 test_select_checks
@@ -61,6 +67,7 @@ test_skills_picture
 test_special_git_files
 test_specs_hooks
 test_state_integrity
+test_strange_settings
 test_verify_box
 test_verify_checkouts_p5c
 test_verify_record

@@ -188,6 +188,9 @@ def awk_reads(args, source):
     return not any(word.startswith("-") and word != "-" for word in args[at + 1:])
 
 
+AWK_STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+
+
 def data_reaching(word, folder, wanted, contains, names_of):
     """Return the word (as a list) when program text names a wanted place: it holds one of `contains`, or a part of it
     split at spaces resolves to a wanted path. A part with a glob (the `.*` of a regex) is not matched on disk and a
@@ -195,6 +198,9 @@ def data_reaching(word, folder, wanted, contains, names_of):
     if any(place in word for place in contains):
         return [word]
     parts = [part for part in word.split() if not re.search(r"[*?\[]", part) and not re.fullmatch(r"[/\\]+", part)]
+    if awk_sends(word):  # what it sends out or runs may be in a string, its path closed by a quote and a bracket
+        parts += [part for literal in AWK_STRING.findall(word) for part in literal.split()
+                  if ("/" in part or "~" in part) and not re.search(r"[*?\[]", part) and part.strip("/")]
     return [word] if any(wanted(path) for part in parts for path in names_of(part, folder)) else []
 
 

@@ -87,7 +87,7 @@
 <text x="121" y="223" textLength="400" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">the lead in your session, or one item in its own fresh session</text>
 <rect x="53" y="266" width="738" height="118" rx="12" fill="rgb(255, 255, 255)" stroke="rgb(255, 255, 255)" stroke-width="2"/>
 <text x="66" y="290" textLength="103" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="16" font-weight="700" fill="rgb(13, 22, 38)">Pre-tool hook</text>
-<text x="66" y="313" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">sees Bash, PowerShell, Monitor, Write, Edit, MultiEdit and NotebookEdit calls, and every path they carry</text>
+<text x="66" y="313" textLength="633" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="400" fill="rgb(13, 22, 38)">sees Bash, PowerShell, Monitor, Write, Edit, MultiEdit, NotebookEdit and MCP code-host writes</text>
 <rect x="66" y="321" width="440" height="25" rx="11" fill="rgb(252, 234, 240)"/>
 <rect x="77" y="330" width="7" height="7" rx="0" fill="rgb(138, 37, 69)" stroke="rgb(138, 37, 69)" stroke-width="2" transform="rotate(45 81 334)"/>
 <text x="93" y="339" textLength="404" lengthAdjust="spacingAndGlyphs" font-family="Arial, &quot;Helvetica Neue&quot;, Helvetica, sans-serif" font-size="15" font-weight="700" fill="rgb(138, 37, 69)">PowerShell refused unread in a known repo, with python</text>

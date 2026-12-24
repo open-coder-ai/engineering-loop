@@ -35,7 +35,7 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 
 These commands are a person's: `check_backlog.py approve`, `quick_record.py full` (leave the quick path), `project_run.py accept`, `amend` (also `amend --cancel`), `unpark`,
 `clear-session`, `resume --lift-stop` and `resume --approval`, `project_step.py reopen` and `project_step.py resume --lift-stop`, `loop_features.py ship`, `loop_gate.py accept-config`,
-`close_review.py accept-finding`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add`, `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed) and `preflight_accept.py accept-check` (accept one failed preflight check 7, 8 or 11 of an approved split, with a name and a reason; it holds until the approval changes). In your own terminal
+`close_review.py accept-finding`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add`, `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed) and `preflight_accept.py accept-check` (accept one failed preflight check 7, 8 or 11 of an approved split, with a name and a reason; it holds until the approval changes), and `preflight_accept.py accept-settings` (accept the agent settings a repository commits, for exactly that content). In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
@@ -238,6 +238,13 @@ The project's settings file is `engineering-loop.md` in its folder in the specs 
 and `Models` (`unset` until the person names a model for each of four groups). The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
+
+## Your repository's rules
+
+In Claude Code the plugin reads simple written rules from the committed README, CONTRIBUTING, AGENTS.md and CLAUDE.md:
+commit sign-off, a file or folder not to edit, no push or force push to a branch, and no new package. A commit without
+the sign-off is refused; for the others you are asked first. At the end it tells you what it saw. It reads whole, plain
+sentences only and says nothing when unsure.
 
 ## Tests
 

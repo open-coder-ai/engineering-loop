@@ -233,16 +233,19 @@ class Walk(RepoCase):
                                                      "verdict": "ok"}))
         out = self.q("brief")
         self.assertIn("THE BRIEF", out)
-        approve = self.printed(out, shlex.join(self.python))[0].replace("'[name]'", "Pat").replace("[name]", "Pat")
-        split = shlex.split(approve)
+        self.approval = self.allow(self.printed(out, shlex.join(self.python))[0])
+        return spec
+
+    def allow(self, line):
+        """Run a printed approval line as after the person's Allow at the permission prompt; return the line."""
+        line = line.replace("'[name]'", "Pat").replace("[name]", "Pat")
+        split = shlex.split(line)
         words = split[next(i for i, word in enumerate(split) if word.endswith("check_backlog.py")) + 1:]
-        self.approval = approve
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
             person_step.write_grant("check_backlog.py", words, self.repo, "x", "toolu_1", SESSION)
-        code, said = self.shell(approve)
+        code, said = self.shell(line)
         self.assertEqual(code, 0, said)
-
-        return spec
+        return line
 
     def build(self, spec):
         """Take the approved brief to code that passes, with a red run and locked tests."""
@@ -275,7 +278,7 @@ class Walk(RepoCase):
         self.assertIn("quick_build check: pass", out)
         self.assertIn("new dependencies: pass", out)
         given = self.agent(out, "reviewer-agent", reply)
-        self.assertIn("git diff", given)
+        self.assertRegex(given, r"loop_git\.py\S* diff ")
         return self.q("review")
 
     def commit_reviewed(self, reply=CLEAN):

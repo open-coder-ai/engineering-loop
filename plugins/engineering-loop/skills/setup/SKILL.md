@@ -31,6 +31,7 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 - **Runs the Chock repo block**: the one block a person types in their own terminal in the whole first run, when they
   choose; no permission prompt carries it. The loop never waits for it or runs it.
 - **Allows `onboard.py doctor --fix`** at the app's permission prompt (step 0).
+- **Accepts committed agent settings** that preflight or a run stops on (`references/settings.md`).
 - **Sets the git identity** (step 6). Never set `user.name` or `user.email` yourself, never commit with an identity
   passed on the command line.
 
@@ -83,12 +84,10 @@ After a shortened conversation, call this skill and `engineering-loop:rules` aga
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
    `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
-   the build-output lines, the project's private GitHub repo (with `--project-remote github`: made as origin, the
-   first commit when the folder has none, and the push; a file that looks like a secret stops it before anything is
-   made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
-   remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
-   prints the one fix: an ssh remote, for a path remote `--remote local` (the specs repo's) or another origin (the project's), or `doctor --fix` at its Allow prompt; the last lines say whether a new GitHub remote is https
-   or ssh), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
+   the build-output lines, the project's private GitHub repo and its push (with `--project-remote github`; a file
+   that looks like a secret stops it first), the specs repo as the sibling folder `<project>-specs` with its first
+   commit (pushed to its remote), the saved link, the identity check, a check that the remote can be read through the
+   loop's own git (it prints the one fix), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example their `user.name` and `user.email`), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
    person which push is left, then run the command the message names for each, or run it again with the same answers and it finishes the push (it makes nothing twice).

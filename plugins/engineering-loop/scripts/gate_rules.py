@@ -70,7 +70,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     tip, base = base_ref(repo, paths, head, item)
     if event == "commit":
         cached = ["--cached"] if staged else []
-        pending = names(git(repo, "diff", *cached, "--name-only", "--no-renames", "-z", "HEAD"))
+        pending = names(git(repo, "diff", *cached, "--name-only", "--no-renames",
+                            "--ignore-submodules=dirty", "-z", "HEAD"))
         pending += [] if staged else names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = fixed + ([] if quick else
                             rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending))
@@ -87,7 +88,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         elif not (quick or tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])) and message_known:
             findings += rule_tests_locked(repo, base, against_head=False, merge=merging(repo, tip), staged=staged)
         return findings
-    changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))
+    changed = names(git(repo, "diff", "--name-only", "--no-renames", "--ignore-submodules=dirty",
+                        "-z", base, head))
     findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
                  else [] if quick else rule_tests_locked(repo, base, True, head, tip))

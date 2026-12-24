@@ -23,6 +23,11 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # RULES-FINDER: the written rules of a repository, read by project_rules.py for project_rules_hook.py; not drawn
+    "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
+    # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
+    "project_rules_hook.py", "project_rules_state.py", "project_rules_act.py", "project_rules_act_git.py",
+    "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
@@ -51,7 +56,7 @@ LIBRARIES = (
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
-    "gate_programtext.py", "gate_trust_scripts.py", "gate_layout2_carried.py",
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_develop.py", "gate_layout2_carried.py",
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
@@ -126,7 +131,8 @@ LIBRARIES = (
     "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
-    "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
+    "preflight_repo.py", "preflight_rules.py", "preflight_settings.py",
+    "preflight_settings_calls.py","preflight_token.py",
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
@@ -209,6 +215,7 @@ LIBRARIES = (
     "gate_heredoc.py", "gate_launchers.py", "gate_pull.py",  # the heredoc reader, the launchers and the one pull: no CLI
     "gate_once.py", "gate_shell_quotes.py",  # one hook call's answers, and where a quote ends: libraries, no CLI
     "gate_awk_regex.py",  # where an awk regular expression ends: a library of the gate, no CLI
+    "gate_shell_flat.py", "gate_program_writes.py",  # modules of the gate's readers: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
@@ -218,7 +225,11 @@ LIBRARIES = (
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
+    "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
+    "agent_seal.py", "agent_seal_review.py", "agent_identity.py", "approved_commands.py",  # read by the Agent hook and the quick path: no CLI
+    "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
+    "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
@@ -453,8 +464,11 @@ class GuardrailsFigure(unittest.TestCase):
     def test_the_hook_matcher_it_describes_is_the_one_in_the_hooks_file(self):
         hooks = load(PLUGIN, "hooks", "claude-hooks.json")["hooks"]["PreToolUse"][0]["matcher"]
         hook_line = next(box["line"] for box in self.figure["cards"] if box["id"] == "hook")
-        for tool in hooks.split("|"):
+        tools, mcp, writes = hooks.partition("|mcp__")  # the code host's write tools are one group, said in words
+        for tool in tools.split("|"):
             self.assertIn(tool, hook_line)
+        self.assertTrue(mcp and "merge_pull_request" in writes, hooks)
+        self.assertIn("MCP code-host writes", hook_line)
 
     def test_the_run_step_and_the_persons_four_steps_are_drawn(self):
         names = {box["id"]: box["name"] for box in self.figure["cards"]}

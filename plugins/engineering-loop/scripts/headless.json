@@ -53,6 +53,7 @@
       "--exclude-dynamic-system-prompt-sections"
     ],
     "scripts": [
+      "agent_seal_ask",
       "check_author",
       "check_backlog",
       "check_coverage",
@@ -74,6 +75,9 @@
       "verify_record"
     ],
     "script_skills": {
+      "agent_seal_ask": [
+        "build"
+      ],
       "keep_run_log": [
         "ship"
       ],
@@ -85,6 +89,9 @@
       ]
     },
     "script_subs": {
+      "agent_seal_ask": [
+        "ask"
+      ],
       "close_review": [
         "check"
       ],

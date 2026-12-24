@@ -6,6 +6,7 @@ import tempfile
 from unittest import mock
 
 from helpers import SCRIPTS, bashed, write
+from test_gate_source_checkout import SOURCE, make_source
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -86,7 +87,10 @@ class PluginWords(TrustBase):
         top = os.path.realpath(checkout.name)
         root = os.path.join(top, "plugins", "engineering-loop")
         write(root, "scripts/loop_gate.py", "print('gate')\n")
+        make_source(top)
         self.git("init", "-q", "-b", "main", repo=top)
+        self.git("add", "--", *SOURCE, repo=top)
+        self.git("commit", "-q", "-m", "the plugin's source files", repo=top)
         with mock.patch.object(gate_trust, "PLUGIN_ROOT", root):
             for branch in ("main", "feature"):
                 self.git("checkout", "-q", "-B", branch, repo=top)

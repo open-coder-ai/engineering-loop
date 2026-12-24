@@ -651,7 +651,7 @@ class GitHooksJudgeContent(base.Blind):
         empty = os.path.join(self.hooks(), "pre-commit")
         open(empty, "w").close()
         plain = os.path.join(self.hooks(), "pre-push")
-        os.chmod(plain, 0o644)
+        os.chmod(plain, 0o600)
         status = self.install("status")[1]
         self.assertNotIn("pre-commit: installed", status)
         self.assertIn("pre-commit: broken", status)
@@ -670,7 +670,7 @@ class GitHooksJudgeContent(base.Blind):
         foreign = os.path.join(self.hooks(), "commit-msg")
         with open(foreign, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("#!/bin/sh\necho mine\n")
-        os.chmod(foreign, 0o755)
+        os.chmod(foreign, 0o700)
         code, _, err = self.install("install")
         self.assertEqual(code, 1)
         self.assertIn(foreign, err)

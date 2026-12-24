@@ -464,8 +464,9 @@ class RulesInASettingsFile(unittest.TestCase):
             # 48,939 bytes measured after close_review joined the headless list (SEC-1d); 46,903 before.
             # 49,863 bytes measured after run_in_worktree joined the headless list (W2-30 Part 2b); 48,939 before.
             # 52,975 bytes measured after render_task_extract joined the headless list (L3), at the longest root; unchanged after the merge with L4 (#686).
+            # 53,917 bytes measured after agent_seal_ask joined the headless list for build (2026-12-24); 52,975 before.
             with open(path, "rb") as handle:  # text mode writes CRLF on Windows: the bound is on the rules, not the CRs
-                self.assertLess(len(handle.read().replace(b"\r\n", b"\n")), 53000, here)
+                self.assertLess(len(handle.read().replace(b"\r\n", b"\n")), 54000, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

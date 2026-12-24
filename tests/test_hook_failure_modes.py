@@ -29,11 +29,22 @@ class ClaudeHookFailure(unittest.TestCase):
     def test_the_run_log_hooks_stay_non_blocking(self):
         # a record writer must never stop a tool call: a correct change leaves these without onFailure "block"
         hooks = load("claude-hooks.json")["hooks"]
-        logs = [h for event in hooks.values() for entry in event if entry["matcher"] == "Agent" for h in entry["hooks"]]
+        logs = [h for event in hooks.values() for entry in event if entry.get("matcher") == "Agent"
+                for h in entry["hooks"]]
         self.assertEqual(len(logs), 2)
         for hook in logs:
             self.assertIn("run_log_hook.py", hook["command"])
             self.assertNotEqual(hook.get("onFailure"), "block")
+
+    def test_the_rules_hooks_stay_non_blocking(self):
+        # it answers nothing on any doubt and the gate is what refuses: a failure of it must stop no call
+        hooks = load("claude-hooks.json")["hooks"]
+        asked = [(name, h) for name, event in hooks.items() for entry in event for h in entry["hooks"]
+                 if "project_rules_hook.py" in h["command"]]
+        self.assertEqual([name for name, _ in asked], ["PreToolUse", "PostToolUse", "Stop"])
+        for _, hook in asked:
+            self.assertNotIn("onFailure", hook)
+            self.assertEqual(hook["timeout"], 5)
 
 
 class RecordedFailureModes(unittest.TestCase):

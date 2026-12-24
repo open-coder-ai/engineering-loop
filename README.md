@@ -34,6 +34,10 @@ You need Claude Code on Linux or Windows via WSL (native Windows: small tasks on
 
 In auto mode Claude Code asked one or two permission prompts in our runs. In the default (Manual) mode it asks before nearly every step (62 prompts in one run). The approval needs a person: it does not work with `claude -p`, `dontAsk` or `bypassPermissions`, and without a person at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
 
+## Your repository's rules
+
+In Claude Code the plugin reads simple rules from your README, CONTRIBUTING, AGENTS.md and CLAUDE.md (sign-off, a file not to edit, no push, no new package). A commit without the sign-off is refused; for the others you are asked first, and the answer ends by saying what happened. It says nothing when unsure.
+
 ## What counts as small
 
 One task: up to 3 requirements and 5 files, one module. Nothing that would break a user outside your repository (a route, command, export, format or published package), no stored data, configuration or CI change, and nothing high-risk. A bigger task gets the reasons and an offer of the longer full path (to start there, add `--full`); you decide. It never switches on its own.

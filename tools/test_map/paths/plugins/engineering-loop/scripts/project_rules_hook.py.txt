@@ -1,0 +1,6 @@
+test_figure
+test_hook_failure_modes
+test_manifests
+test_project_rules_hook
+test_rules_hook_shell
+test_skill_commands

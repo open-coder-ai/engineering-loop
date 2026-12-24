@@ -9,6 +9,26 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.3.153.
+
+- Your repository's own written rules count where they are simple: a sign-off on commits, a file not to edit, no push
+  or force push to a branch, no new package. The act is refused (sign-off) or you are asked first (the others), and
+  the end of the answer says what happened. The loop says nothing when it is unsure.
+- A change to a locked test counts with an agent's approval only when the hook saw that agent return `APPROVE`. A
+  `REFUSE` of a change stays, and so do two answers that are neither word: the test changes, or a person approves.
+- A quick run runs only the command lines you approved with its brief, and takes a review only from the reviewer it
+  asked.
+- Before an unattended run starts on agent settings your repository commits, you are shown what they bring and asked.
+- Reviewers see a change as it is: text that git is told to treat as binary is shown, and a binary file is named with
+  its size.
+- The GitHub and GitLab tools of an agent are under the same gate as `git` and `gh`.
+- The exception for work on the plugin's own source holds only in its source checkout.
+- Publishing a package, using `gh` to publish or to handle secrets or the token, and changing plugins, MCP servers or
+  the agent's settings are left to you. On a branch with a plan, so is installing a package that neither the plan nor
+  a manifest names.
+- The gate reads more of what a command does: `case` patterns, a word joined to an assignment, paths inside an `awk`
+  program that acts, and text a program writes as a redirect.
+
 Version 0.3.152.
 
 - The skills are shorter where an agent reads them. Each keeps what every run needs in `SKILL.md`, and opens a file in

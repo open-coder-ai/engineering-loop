@@ -7,7 +7,8 @@ import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
 from gate_once import split_once
 from gate_readings import drive_path
-from gate_shell_quotes import comment_at, flat, quote_end
+from gate_shell_flat import flat
+from gate_shell_quotes import comment_at, quote_end
 
 
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)

@@ -81,7 +81,7 @@ from project_run_usage import (
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
 from project_run_job import agent_image, alive_windows, end_job, join_job, taskkill
-from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
+from project_run_launch import UNSET, check_settings, launch_mode, refuse_without_agent, vendor_modes  # noqa: F401
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     Progress, add_elapsed, new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
@@ -103,6 +103,7 @@ HEADLESS = os.path.join(HERE, "headless.json")
 SESSION_ENV = os.path.join(HERE, "session_env.json")  # the names an item session is launched with
 NOTED = []  # the agents the session environment has already noted no login names for
 FINAL = ("merged", "failed", "parked")
+CHANGED_NAMES = ("diff", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z")
 ENDED = ("failed", "parked", "blocked")
 COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
 GRACE = 5
@@ -1262,6 +1263,7 @@ def run_session(ctx, status, prompt, entry=None, attempt=False):
         models = model_choice.recorded(status)  # no recorded answer: no session starts
         budget_stop(ctx, status)
         check_plugin(status, ctx)  # the session's hook runs the plugin's gate
+        check_settings(ctx)
         totals = status["totals"]
         stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
         session_id = str(uuid.uuid4())
@@ -1497,7 +1499,7 @@ def locked_test_changed(ctx, spec, tip, commit):
     lock, bad = check_tests_locked.project_lock(lock_folder(ctx, spec))
     if bad:
         raise Refused(bad)
-    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "-z", f"{tip}..{commit}")
+    code, output = run_git(ctx["production"], *CHANGED_NAMES, f"{tip}..{commit}")
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
     held = check_tests_locked.locked_files(lock)
@@ -1549,8 +1551,7 @@ def record_item_lock(ctx, spec):
 @folder_lock.folder_form
 def unlocked_tests(ctx, spec, lock, tip, commit):
     """Return the test files (check_sizing's patterns) the item's range adds or changes that no tests lock holds."""
-    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "--diff-filter=AMT", "-z",
-                           f"{tip}..{commit}")
+    code, output = run_git(ctx["production"], *CHANGED_NAMES, "--diff-filter=AMT", f"{tip}..{commit}")
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
     project, bad = check_tests_locked.project_lock(lock_folder(ctx, spec))
@@ -2259,15 +2260,6 @@ def start(args):
         return loop(ctx, open_project(ctx, backlog), backlog)
     finally:
         drop_lock(ctx)
-
-
-def refuse_without_agent(ctx):
-    """Raise Refused when the program that starts an item session is not on the path (preflight only says skipped)."""
-    override = ctx["agent_command"]
-    program = split_command(override)[0] if override else headless_entry(ctx["agent"])["command"][0]
-    if shutil.which(program) is None:
-        raise Refused(f"no agent tool on the path: {program} was not found, so no item session could start; install "
-                      "it, or name the command with --agent-command")
 
 
 def open_project(ctx, backlog):
