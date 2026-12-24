@@ -9,7 +9,7 @@ import gate_readings
 from gate_once import once
 from gate_programtext import awk_sends
 from gate_shell_env import DECLARING, KEYWORDS
-from gate_shell_split import simple_commands, substitutions, without_heredocs
+from gate_shell_split import read_again, simple_commands, substitutions, without_heredocs
 from gate_shell_words import inner_command, program_name, words
 
 PREFIXES = (*KEYWORDS, "command", "builtin")
@@ -48,7 +48,7 @@ def parsed(line, git_bash):  # git_bash: the two readings of a Windows line are 
     found = []
     for at, (_, text, _) in enumerate(pieces):
         for inner in substitutions(text):
-            found += commands(inner)
+            found += commands(read_again(inner))
         tokens = words(text)
         if tokens and [(depth, body.strip()) for depth, body, _ in pieces[at + 1:at + 4]] == PARENTHESES:
             found.append(([], ["function", tokens[-1]]))

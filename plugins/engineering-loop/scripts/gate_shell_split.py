@@ -2,7 +2,7 @@
 import re
 from gate_base import tick
 from gate_shell_words import words
-from gate_shell_quotes import closing, comment_at, escaped_end, nested_end, opens, quote_end
+from gate_shell_quotes import closing, comment_at, escaped_end, is_sum, nested_end, opens, quote_end
 from gate_heredoc import heredocs
 from gate_once import once
 import gate_readings
@@ -172,6 +172,15 @@ def split_heredocs(command):
     return text + ("\n: " + " ".join(f"$({text})" for text in runs) if runs else ""), bodies
 
 
+HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)-?[ \t]*[^ \t\n;&|()<>]+")
+
+
+def read_again(inner):
+    """Return a substitution's text, cut from a command whose heredoc bodies are already out, without its << words:
+    read once more they would take the commands after them for bodies."""
+    return HEREDOC_MARK.sub(" ", inner)
+
+
 def heredoc_substitutions(line):
     """Return the $(...) and backtick commands bash runs in a line of an unquoted heredoc, where quotes are text."""
     masked = line.replace("'", "\x01").replace('"', "\x02")
@@ -210,7 +219,7 @@ def substitutions(text):
             index += 1
         elif char == "}" and outer and not double:
             double = outer.pop()
-        elif opens(text, index, "$(") and text[index + 2:index + 3] != "(":
+        elif opens(text, index, "$(") and not (text[index + 2:index + 3] == "(" and is_sum(text, index)):
             end = closing(text, index + 2)
             found.append(text[index + 2:end])
             index = end
