@@ -4,6 +4,7 @@ import unittest
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import SCRIPTS as PLUGIN  # noqa: F401  (puts the plugin's scripts on the path)
 
+import lean_facts_hollow as hollow
 import lean_facts_red as red
 
 
@@ -31,6 +32,50 @@ class Python(unittest.TestCase):
                      "self.assertEqual(-1, -1)", "assert True"):
             with self.subTest(body):
                 self.assertTrue(red.checks_little("t.py", py(body)))
+
+
+APP = "def greet(name):\n    return name\n"
+NEW = APP + "\n\ndef shout(name):\n    return name.upper()\n"
+
+
+def said(body, imports="import app\nfrom app import shout, greet\n", more="", path="tests/test_x.py"):
+    """Return what is said of a test with this body, in a file with these imports."""
+    test = "def test_x(self):\n    " + body.replace("\n", "\n    ")
+    files = {"app.py": NEW, "pkg/mod.py": NEW, "tests/helpers.py": NEW, path: f"{imports}\n{more}\n{test}\n"}
+    old = {"app.py": APP, "pkg/mod.py": APP, "tests/helpers.py": APP}
+    return hollow.looks_at_nothing(path, files[path], test, lambda name: files.get(name, ""),
+                                lambda name: old.get(name, ""))
+
+
+class NewCode(unittest.TestCase):
+    """A call of a function the change adds with nothing looked at, or only its existence: said where sure."""
+
+    def test_a_call_with_no_result_looked_at(self):
+        cases = ("app.shout('a')", "shout('a')", "value = shout('a')", "app.shout([1, 2])\nshout('b')")
+        for body in cases:
+            with self.subTest(body):
+                self.assertEqual(said(body), "it calls the new code and looks at no result")
+        self.assertTrue(said("mod.shout('a')", "from pkg import mod\n"))
+        self.assertTrue(said("pkg.mod.shout('a')", "import pkg.mod\n"))
+        self.assertTrue(said("a.shout('a')", "import app as a\n"))
+
+    def test_only_that_it_exists(self):
+        for body in ("self.assertIsNotNone(app.shout)", "self.assertTrue(callable(shout))", "assert callable(app.shout)",
+                     "assert hasattr(app, 'shout')", "assert shout is not None"):
+            with self.subTest(body):
+                self.assertEqual(said(body), "it only checks that it exists")
+
+    def test_what_cannot_be_told_is_not_said(self):
+        cases = ("self.shout('a')", "greet('a')", "app.greet('a')", "got = shout('a')\nassert got", "shout(build(1))",
+                 "shout('a')\nself.check()", "with raises(E):\n    shout('a')", "other.shout('a')", "print(shout('a'))",
+                 "shout('a')\nassert 1 == 1", "self.assertIsNotNone(shout('a'))", "self.assertIsNotNone(app.greet)")
+        for body in cases:
+            with self.subTest(body):
+                self.assertEqual(said(body), "")
+        self.assertEqual(said("shout('a')", "from tests.helpers import shout\n"), "", "a helper of the tests")
+        self.assertEqual(said("shout('a')", "from helpers import shout\n"), "", "a helper beside the test")
+        self.assertEqual(said("shout('a')", "", "def shout(x):\n    assert x\n"), "", "defined in the test file")
+        self.assertEqual(said("shout('a')", "from unknown import shout\n"), "")
 
 
 class Script(unittest.TestCase):

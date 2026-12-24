@@ -2,6 +2,7 @@
 import os
 import re
 
+import lean_facts_hollow as hollow
 import lean_facts_red as red
 from loop_md import read_text
 
@@ -90,10 +91,16 @@ class Evidence:
         return [result for result in suite.tests.values() if matches(name, result)]
 
     def little(self, name):
-        """Say whether the named test surely asserts nothing about a result."""
+        """Return what is surely little about the named test, as the point says it, or ""."""
         file, chain = parts(name)
         body = red.text_of(file, self.texts(file), chain)
-        return bool(body) and red.checks_little(file, body)
+        if not body:
+            return ""
+        if red.checks_little(file, body):
+            return LITTLE
+        said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
+                                                                self.old_texts)
+        return f"shown, but {said}" if said else ""
 
     def one(self, name):
         """Return "" when the named test shows its point, else why it does not."""
@@ -169,8 +176,8 @@ def judged(points, shown, evidence, silent):
             else:
                 row["why"] = "; ".join(filter(None, map(evidence.one, value)))
                 row["state"] = "not-shown" if row["why"] else "shown"
-                if row["state"] == "shown" and all(map(evidence.little, value)):
-                    row["why"] = LITTLE
+                if row["state"] == "shown" and all(little := list(map(evidence.little, value))):
+                    row["why"] = little[0]
         found.append(row)
     return found
 
