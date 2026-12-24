@@ -464,17 +464,21 @@ if second:
         """Lead each split with line-report's session started first and finished after count-lines is delivered."""
         hold = os.path.join(self.sandbox, "hold")
         for name in ("start", "tip"):
-            self.assertEqual(self.step(name)[0], 0)
+            code, out = self.step(name)
+            self.assertEqual(code, 0, f"{name}: {out}")
         slow = {}
         thread = threading.Thread(target=lambda: slow.update(done=self.step("run", "--feature", "line-report")))
         thread.start()
-        for _ in range(600):
-            if os.path.exists(hold + ".started"):
-                break
-            time.sleep(0.1)
-        self.assertEqual(self.step("run", "--feature", "count-lines")[0], 0)
-        open(hold + ".go", "w").close()
-        thread.join()
+        try:
+            while thread.is_alive() and not os.path.exists(hold + ".started"):  # the step's own time limit bounds it
+                time.sleep(0.1)
+            self.assertTrue(os.path.exists(hold + ".started"),
+                            f"line-report's session never started; its run answered: {slow.get('done')}")
+            code, out = self.step("run", "--feature", "count-lines")
+            self.assertEqual(code, 0, f"run --feature count-lines: {out}")
+        finally:
+            open(hold + ".go", "w").close()
+            thread.join()
         return slow["done"]
 
     def finish(self):
@@ -508,7 +512,8 @@ if second:
         code, out = self.deliver_behind()
         self.assertEqual(code, 1, out)
         self.assertIn("line-report: parked (project branch moved)", out)
-        self.assertEqual(self.step("run", "--feature", "line-report")[0], 0)
+        code, out = self.step("run", "--feature", "line-report")
+        self.assertEqual(code, 0, out)
         self.assertEqual(self.status()["items"]["line-report"]["state"], "merged")
         code, report = self.finish()
         self.assertEqual(code, 0, report)
