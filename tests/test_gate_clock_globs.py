@@ -54,6 +54,27 @@ class Listing(unittest.TestCase):
                              os.path.normpath(os.path.join("/w", front)), word)
         self.assertEqual(gate_folders.folder_in_front("/*/*/x", "/w"), os.sep)
 
+    def test_no_folder_stays_open_while_the_walk_goes_deeper(self):
+        folder = made(self, ["a/b/c/d/x.md"])
+        held, real = [0, 0], os.scandir
+
+        class Counted:
+            def __init__(self, path):
+                self.listed = real(path)
+
+            def __enter__(self):
+                held[0] += 1
+                held[1] = max(held)
+                return self.listed.__enter__()
+
+            def __exit__(self, *error):
+                held[0] -= 1
+                return self.listed.__exit__(*error)
+
+        with mock.patch.object(os, "scandir", Counted):
+            self.assertEqual(len(gate_folders.listing(os.path.join(folder, "*/*/*/*/*.md"))), 1)
+        self.assertEqual(held, [0, 1])
+
     def test_a_spent_clock_stops_the_walk_where_nothing_matches(self):
         folder = made(self, [f"{number}/f" for number in range(50)])
         listed, real = [], os.scandir

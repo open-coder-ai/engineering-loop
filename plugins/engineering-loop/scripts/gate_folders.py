@@ -94,7 +94,9 @@ def in_time():
 
 
 def entries(folder, pattern, folders_only):
-    """Yield one folder's names that a glob's part matches, as glob does: hidden ones only for a part with a dot."""
+    """Return one folder's names that a glob's part matches, as glob does: hidden ones only for a part with a dot. The
+    folder is closed before the walk goes deeper, so a word of many stars never runs out of open files."""
+    found = []
     try:
         with os.scandir(folder or os.curdir) as listed:
             for number, entry in enumerate(listed):
@@ -104,9 +106,10 @@ def entries(folder, pattern, folders_only):
                         entry.name, pattern):
                     continue
                 if not folders_only or entry.is_dir():
-                    yield entry.name
+                    found.append(entry.name)
     except OSError:
-        return
+        pass
+    return found
 
 
 def walked(pattern, folders_only=False):
