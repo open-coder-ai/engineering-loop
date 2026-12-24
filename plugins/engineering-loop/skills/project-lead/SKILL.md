@@ -32,7 +32,7 @@ Input: $ARGUMENTS
   end it again, and for a split a run has started, `amend`, `amend --cancel` and `resume --approval HASH` change what was approved.
 - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
   a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`, `quick_record.py full`,
-  `lean_record.py accept-row`,
+  `lean_record.py accept-row`, `lean_commands.py accept-commands`,
   `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
   `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
 - Before you hand a person a command that a refusal of `project_run.py` or `project_step.py` names, read

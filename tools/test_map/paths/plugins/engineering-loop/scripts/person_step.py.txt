@@ -14,6 +14,7 @@ test_gate_step_env_driver_names
 test_gate_trial_refusals
 test_intake_fix
 test_lean_gate
+test_lean_next_kept
 test_onboard_fix
 test_person_step
 test_person_step_held

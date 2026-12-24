@@ -252,7 +252,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   split into words, not parsed as a shell would; in the person's own settings `disableAllHooks` also silences this
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
-- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `loop_features.py ship`,
+- **A person's step taken without the person.** `check_backlog.py approve`, `quick_record.py full`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),

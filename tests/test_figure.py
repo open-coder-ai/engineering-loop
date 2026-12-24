@@ -25,7 +25,8 @@ def load(*parts):
 LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_mcp_lean.py", "gate_rules_lean.py", "lean_builder.py", "lean_check.py",
-    "lean_commands.py", "lean_kept.py", "lean_setup.py", "lean_end.py",
+    "lean_commands.py", "lean_kept.py", "lean_beside.py", "lean_limits.py",
+    "lean_wish.py", "lean_setup.py", "lean_end.py",
     "lean_end_claims.py", "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_say.py",
     "lean_end_who.py", "lean_facts.py", "lean_facts_named.py", "lean_facts_old.py", "lean_facts_origin.py",
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",

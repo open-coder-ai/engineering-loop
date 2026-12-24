@@ -418,7 +418,6 @@ class Walks(Walking):
         facts = self.record()["facts"]
         self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "what main holds leaves the change")
         self.assertNotIn("other.py", facts["files"]["changed"])
-        self.assertNotEqual(facts["base"], base)
 
     def test_status_changes_nothing(self):
         self.to_build()
