@@ -14,6 +14,7 @@ import time
 
 import lean_kept
 import lean_open
+import lean_wish
 from gate_base import git
 from loop_md import console_replace, read_text, write_atomic
 
@@ -69,6 +70,9 @@ def key(ctx):
         elif os.path.isfile(path):
             with open(path, "rb") as handle:
                 seen.update(hashlib.sha256(handle.read()).digest())
+    points = os.path.join(ctx.run, "points.md")
+    if os.path.isfile(points):  # new points are a new check, whatever the tree
+        seen.update(read_text(points).encode("utf-8"))
     shown = os.path.join(ctx.run, "shown.md")
     if os.path.isfile(shown):
         seen.update(f"{os.stat(shown).st_mtime_ns} {read_text(shown)}".encode("utf-8"))
@@ -182,6 +186,9 @@ def take(ctx, wanted):
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
         return
+    if wishes := lean_record.get(ctx.spec, "wishes"):  # every change of the points is said at the end
+        versions = [wish["points"] for wish in wishes] + [lean_record.get(ctx.spec, "points")["points"]]
+        facts["rewished"] = lean_wish.changes(versions)
     lean_record.put(ctx.spec, "facts", {**facts, "checked": wanted})
 
 

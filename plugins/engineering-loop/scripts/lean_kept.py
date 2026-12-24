@@ -16,7 +16,7 @@ from loop_md import clean_text, read_text, stop, untracked, write_atomic
 
 BEFORE = "lean_untracked"  # the accept record's key: the hash of the run's own file, no more
 SAID = "kept.said"  # in the run folder: the end's lines
-MOST_FILES, MOST_BYTES = 5_000, 100_000_000  # above either, names only
+MOST_FILES, MOST_BYTES = 1, 100_000_000  # above either, names only
 WHOLE = 1_000_000  # bytes up to which a file is compared by content, above it by size and time
 
 

@@ -68,7 +68,8 @@ def points(ctx, code=0, name="points", **tokens):
 def changed(ctx):
     """Return the step that has the recorded points.md put back."""
     words = " ".join(interpreter.path_word(at(ctx, name)) for name in ("points.kept.md", "points.md"))
-    return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run)
+    wish = lean_open.q("next", ctx.feature, "--wish")
+    return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run, wish=wish)
 
 
 def build(ctx, held, choice):

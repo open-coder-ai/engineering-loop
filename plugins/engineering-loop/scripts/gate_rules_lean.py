@@ -44,7 +44,8 @@ def points_findings(folder):
     if "points_sha256" not in record:
         return ["lean: no builder is chosen yet (the points come first); run `lean_step.py next`"]
     if not record["points_sha256"] or record["points_sha256"] != lean_record.points_digest(folder):
-        return ["lean: points.md changed after the builder was chosen; put it back as it was"]
+        return ["lean: points.md changed after the builder was chosen; put it back as it was (a new wish of the "
+                "person: `lean_step.py next <name> --wish`)"]
     return []
 
 
