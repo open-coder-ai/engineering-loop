@@ -1,0 +1,3 @@
+ROW | BLOCK | src/pager.py | 3 | size=0 | ZeroDivisionError, the page count is never returned
+ROW | NOTE | src/pager.py | 2 | total=-1 | gives -0 pages
+END
