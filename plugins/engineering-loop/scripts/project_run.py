@@ -585,7 +585,7 @@ def break_stale(path, judged):
     breaker = path + ".break"
     try:
         os.close(os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-    except FileExistsError:
+    except (FileExistsError, PermissionError):  # Windows refuses a file another process is deleting: not ours yet
         with contextlib.suppress(OSError):
             if time.time() - os.path.getmtime(breaker) > BREAKER_SECONDS:
                 os.remove(breaker)

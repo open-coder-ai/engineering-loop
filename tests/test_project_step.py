@@ -885,6 +885,14 @@ for _ in range(25):
         self.assertEqual([proc.returncode for proc in procs], [0, 0, 0], errors)
 
 
+    def test_a_breaker_windows_is_still_deleting_is_waited_for_not_an_error(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        lock = write(folder, "p.lock", "stale")
+        with mock.patch.object(project_run.os, "open", side_effect=PermissionError(13, "Permission denied")):
+            self.assertIsNone(project_run.break_stale(lock, "stale"))
+        self.assertTrue(os.path.exists(lock), "nothing is removed without the breaker")
+
     def test_a_lock_released_since_it_was_refused_is_tried_again(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
