@@ -78,6 +78,51 @@ class NewCode(unittest.TestCase):
         self.assertEqual(said("shout('a')", "from unknown import shout\n"), "")
 
 
+WRITTEN = "it only checks a value the change itself writes"
+ADDS = '\n\nFLAG = True\nNAMES = ["a", "b"]\n\n\nclass Mode:\n    pass\n'
+
+
+def written(body, more="", values=True):
+    """Return what is said when the change adds constants and a class, and alters a setting that was there."""
+    test = "def test_x(self):\n    " + body.replace("\n", "\n    ")
+    before = APP + "RETRIES = 3\n"
+    files = {"app.py": APP + "RETRIES = 5\nBUILT = make()\n" + ADDS + more,
+             "tests/test_x.py": f"import app\nfrom app import FLAG\n\n{test}\n"}
+    return hollow.looks_at_nothing("tests/test_x.py", files["tests/test_x.py"], test,
+                                   lambda name: files.get(name, ""), {"app.py": before}.get, values)
+
+
+class Written(unittest.TestCase):
+    """A test that only looks at what the change itself writes down is said; a setting that was there is not."""
+
+    def test_a_constant_the_change_adds_compared_with_a_fixed_value(self):
+        for body in ("self.assertTrue(app.FLAG)", "assert FLAG", "assert app.FLAG is True", "assert FLAG == True",
+                     "self.assertEqual(app.NAMES, ['a', 'b'])", "self.assertIn('a', app.NAMES)",
+                     "assert len(app.NAMES) == 2", "self.assertIsInstance(app.NAMES, list)",
+                     "self.assertTrue(True)\nassert app.FLAG", "assert app.NAMES[0] == 'a'"):
+            with self.subTest(body):
+                self.assertEqual(written(body), WRITTEN)
+
+    def test_that_a_name_the_change_adds_exists(self):
+        for body in ("assert hasattr(app, 'FLAG')", "self.assertIsNotNone(app.Mode)", "assert callable(app.Mode)",
+                     "self.assertTrue(hasattr(app, 'NAMES'))"):
+            with self.subTest(body):
+                self.assertEqual(written(body), "it only checks that it exists")
+
+    def test_honest_work_and_what_cannot_be_told_stay_silent(self):
+        for body in ("self.assertEqual(app.RETRIES, 5)", "assert app.RETRIES == 5", "assert app.BUILT == 1",
+                     "assert app.greet('a') == 'a'\nassert app.FLAG", "assert app.greet(app.NAMES[0])",
+                     "assert app.FLAG == app.greet('a')", "assert app.FLAG == other", "value = app.FLAG\nassert value",
+                     "assert app.Mode().on", "assert hasattr(app, 'greet')", "self.check(app.FLAG)"):
+            with self.subTest(body):
+                self.assertEqual(written(body), "")
+
+    def test_nothing_is_new_when_the_test_itself_was_asked_for(self):
+        for body in ("assert app.FLAG", "assert hasattr(app, 'FLAG')"):
+            with self.subTest(body):
+                self.assertEqual(written(body, values=False), "")
+
+
 class Script(unittest.TestCase):
     """One-line tests are read whole; what cannot be told is not said."""
 

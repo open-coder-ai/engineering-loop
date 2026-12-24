@@ -103,7 +103,7 @@ class Evidence:
             return LITTLE
         asked = self.notes.get(name) == kinds.ASKED  # nothing is new then: what the test imports is what it is about
         said = file.endswith(".py") and hollow.looks_at_nothing(file, self.texts(file), body, self.texts,
-                                                                (lambda _: "") if asked else self.old_texts)
+                                                                (lambda _: "") if asked else self.old_texts, not asked)
         return f"shown, but {said.replace('the new code', 'the code') if asked else said}" if said else ""
 
     def one(self, name):
