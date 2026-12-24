@@ -51,10 +51,14 @@ def on_points(ctx):
         held = lean_wish.parsed(ctx, body) if again else lean_points.parse_points(body, request or "")
     except lean_points.Wrong as wrong:
         return show.points(ctx, 1, "points-wrong", why=wrong)
-    lacking = lean_wish.lacking(ctx, held) if again else lean_points.missing(held["request"], held["points"])
+    lacking = lean_wish.lacking(ctx, held) if again else lean_points.missing(
+        held["request"], held["points"], held["background"])
     if lacking:
         named = "\n".join(f"  \"{one[:160]}\"" for one in lacking[:3])
         return show.step("missing", show.again_line(ctx), 1, count=len(lacking), sentences=named, run=ctx.run)
+    if asks := lean_points.unasked(show.at(ctx, "background.asked"), held["background"]):
+        named = "\n".join(f"  \"{one[:160]}\"" for one in asks[:3])
+        return show.step("background-asks", show.again_line(ctx), 1, sentences=named)
     if again:
         lean_wish.accepted(ctx, held)
     write_atomic(show.at(ctx, "points.kept.md"), body)

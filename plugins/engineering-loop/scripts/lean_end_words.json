@@ -88,5 +88,6 @@
   "cannot_gh": "Could not check: __WHY__. Nothing was changed.",
   "point_changed_during": "__ID__ changed during the run; before: __BEFORE__",
   "point_added_during": "__ID__ was added during the run.",
-  "point_dropped_during": "Taken out during the run (was __ID__): __BEFORE__"
+  "point_dropped_during": "Taken out during the run (was __ID__): __BEFORE__",
+  "background": "- Read as background, not as a wish: __SENTENCES____MORE__."
 }

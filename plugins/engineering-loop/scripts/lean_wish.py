@@ -71,7 +71,7 @@ def lacking(ctx, held):
     last = lean_record.get(ctx.spec, "wishes")[-1]
     old = set(lean_points.demands(last["request"]))
     moved = any(row["how"] != "added" for row in changes([last["points"], held["points"]]))
-    return [one for one in lean_points.missing(held["request"], held["points"])
+    return [one for one in lean_points.missing(held["request"], held["points"], held["background"])
             if one not in old and not (moved and TAKES_BACK.match(one))]
 
 
