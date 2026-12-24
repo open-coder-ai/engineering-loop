@@ -6,6 +6,7 @@ test_dry_run_walk
 test_e2e_run
 test_figure
 test_gate_layout2
+test_lean_gate_kept
 test_loop_features
 test_loop_features_p3c
 test_loop_migrate

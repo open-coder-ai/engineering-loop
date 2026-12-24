@@ -76,7 +76,8 @@ class Resolution(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
             if runs.search("\n".join(texts)):
-                self.assertTrue("engineering-loop:rules" in text or "py -3" in text, path)
+                own = os.path.basename(os.path.dirname(path)) == "run" and "py -3" in text  # run loads no rules skill
+                self.assertTrue(own or "${CLAUDE_SKILL_DIR}/../rules/SKILL.md" in text, path)
 
 
 class Floor(unittest.TestCase):

@@ -32,7 +32,7 @@ def without_commands(out):
 
 def with_prompts(out):
     """Return a step and the prompt files it names: the builder's order keeps its rows there."""
-    for path in re.findall(r"[^\s\"']+/\.run/prompts/\w+\.md", out):
+    for path in re.findall(r"[^\s\"']+/runs/[0-9a-f]{12}/\w+\.md", out):
         with open(path, encoding="utf-8") as handle:
             out += handle.read()
     return out
@@ -416,8 +416,29 @@ class Walks(Walking):
         out = self.finish(out)
         self.assertIn(PULL, out)
         facts = self.record()["facts"]
-        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "the run's base is its base now")
+        self.assertEqual(facts["base"], self.git("rev-parse", "origin/main").strip(), "what main holds leaves the change")
         self.assertNotIn("other.py", facts["files"]["changed"])
+
+    def test_from_a_fork_the_pull_request_into_the_project_is_judged_by_gh_and_by_a_connector(self):
+        self.git("config", "remote.upstream.url", "https://github.com/acme/tool.git")
+        out = self.follow(self.follow(self.to_end()))  # commit, push
+        (line,) = commands(out)
+        into = "--repo acme/tool --head me:loop/slug"
+        body = os.path.join(self.spec(), ".run", "pr-body.md")
+        with open(body, encoding="utf-8") as handle:
+            written = handle.read()
+        self.judge(f"{line} {into}")
+        self.refused(f"gh pr create {into} --title x --body mine", "lean: ")
+
+        def connector(text):
+            call = {"owner": "acme", "repo": "tool", "head": "me:loop/slug", "base": "main", "title": "slug"}
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__github__create_pull_request",
+                       "tool_input": {**call, "body": text}}
+            return self.hook("loop_gate.py", payload, "hook")
+
+        self.assertEqual(connector(written), "")
+        self.assertIn("end block", connector("mine"))
+        self.assertIn(OVER, self.finish(out))
 
     def test_status_changes_nothing(self):
         self.to_build()

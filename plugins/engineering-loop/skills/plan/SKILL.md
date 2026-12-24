@@ -2,11 +2,12 @@
 name: plan
 description: Turn spec.md into a plan of sized tasks.
 argument-hint: "[feature]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: plan
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. You do not write the plan and you do not choose between options; the planner agent does both and
 logs every decision. The plan is the design that build implements and decides nothing of (the rules, The plan decides),
 so it must leave nothing for build to guess. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill. Every agent of this stage (fix-round re-runs included) carries a RUN-LOG line with `stage=plan`, as the rules say.

@@ -99,6 +99,8 @@ test_hook_seen_env
 test_intake_fix
 test_lazy_fetch_paths
 test_lean_gate
+test_lean_gate_kept
+test_lean_next_kept
 test_lock_strict
 test_loop_gate
 test_loop_gate_blind_spots

@@ -2,6 +2,7 @@
 name: setup
 description: Set up a new or existing repo for the loop.
 argument-hint: "[--new repo-name --template owner/template]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: setup
@@ -9,7 +10,7 @@ argument-hint: "[--new repo-name --template owner/template]"
 Input: $ARGUMENTS
 
 Set a repo up for the loop, once: a specs repo, a complete settings file and, on a yes, the git hooks.
-Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load `engineering-loop:rules` first.
+Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first.
 
 ## Musts
 
@@ -50,7 +51,7 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Load
 - Reference path, once each: `git init` or folder mode, the specs repo, the sensitive paths, the Chock level, the git
   hooks.
 
-After a shortened conversation, call this skill and `engineering-loop:rules` again before you go on; files you had read are gone too.
+After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` again before you go on; files you had read are gone too.
 
 `[plugin scripts path]` is `${CLAUDE_SKILL_DIR}/../../scripts`. In every command write the script's path out in full, in double quotes.
 

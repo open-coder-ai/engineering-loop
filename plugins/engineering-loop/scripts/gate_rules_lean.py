@@ -1,8 +1,9 @@
 """The loop gate's rules for a lean run: the record's facts stand where the approved brief and the tests lock do."""
 import re
 
+import lean_points
 import lean_record
-from gate_base import CannotCheck, git
+from gate_base import CannotCheck, git, secret_paths
 from guard_checks.base import ChangedFile, data
 from guard_checks.gitchange import changed_files as between
 from guard_checks.gitchange import stripped
@@ -11,7 +12,34 @@ from quick_build import ADDING, blob, on_disk  # moves here when the small path 
 
 LEAK_PACK = {"checks": ["secrets/credential-pattern", "secrets/secret-file-name"], "mode": "enforce",
              "unscanned": "fail"}
+UNREAD = ("lean: this change touches security and no reader has read this tree; a person may accept that "
+          "(lean_record.py accept-row, row not-read)")
 NO_FACTS = "lean: there are no facts for this run yet; run `lean_step.py next`, which takes them"
+
+
+def anonymous(line):
+    """Return a marker line without its ids, so an older block's marker counts as this one's."""
+    return re.sub(r"[0-9a-f]{40,64}", "#", line.strip())
+
+
+def hidden(before):
+    """Say whether the text ahead of the block opens a comment, a code fence or a folded part it does not close."""
+    before = re.sub(r"(?s)<!--.*?-->", "", before)
+    opened = any(len(re.findall(rf"(?i)<{tag}\b", before)) > len(re.findall(rf"(?i)</{tag}\s*>", before))
+                 for tag in ("details", "pre", "code", "template", "script", "style"))
+    return "<!--" in before or opened or len(re.findall(r"(?m)^ {0,3}(?:```|~~~)", before)) % 2 == 1
+
+
+def holds(text, block):
+    """Say whether the body holds the end block once, unchanged, at a line's start and in sight."""
+    text, block = text.replace("\r\n", "\n"), block.replace("\r\n", "\n").strip()
+    if not block or text.count(block) != 1:
+        return False
+    lines = [anonymous(line) for line in text.split("\n")]
+    ends = block.split("\n")[0], block.split("\n")[-1]
+    at = text.index(block)
+    return all(lines.count(anonymous(end)) == 1 for end in ends) and text[at - 1:at] in ("", "\n") \
+        and not hidden(text[:at])
 
 
 def asked(check):
@@ -44,7 +72,8 @@ def points_findings(folder):
     if "points_sha256" not in record:
         return ["lean: no builder is chosen yet (the points come first); run `lean_step.py next`"]
     if not record["points_sha256"] or record["points_sha256"] != lean_record.points_digest(folder):
-        return ["lean: points.md changed after the builder was chosen; put it back as it was"]
+        return ["lean: points.md changed after the builder was chosen; put it back as it was (a new wish of the "
+                "person: `lean_step.py next <name> --wish`)"]
     return []
 
 
@@ -66,10 +95,20 @@ def changed_row(name, old, new):
     return ChangedFile(name, text[0], text[1], kind, extra=((stripped(old), stripped(new)),) if wide else ())
 
 
-def pending_leaks(repo, files, staged):
-    """Return the leaks of what this commit takes: tracked and staged changes, and what its git add stages; a person's
-    other untracked files are not read."""
-    own = set(ADDING)
+def named(folder):
+    """Return the files the points name as the run's own, but none named as a secret: that one is never the run's."""
+    try:
+        with open(lean_record.points_path(folder), encoding="utf-8", errors="replace") as handle:
+            found = lean_points.named_files(handle.read())
+    except FileNotFoundError:
+        return set()
+    return found - set(secret_paths(sorted(found)))
+
+
+def pending_leaks(repo, folder, files, staged):
+    """Return the leaks of what this commit takes: tracked and staged changes, what its git add stages, and the files
+    the points name; a person's other untracked files are not read."""
+    own = set(ADDING) | named(folder)
     for cached in ((), ("--cached",)):
         out = git(repo, "diff", *cached, "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", "HEAD")
         own.update(name for name in out.split("\0") if name)
@@ -85,7 +124,7 @@ def rule_lean_commit(repo, folder, files, merge, staged):
         found = points_findings(folder)
         if lean_record.get(folder, "step") not in lean_record.BUILDING:
             found = found or ["lean: nothing is committed before the build step; run `lean_step.py next`"]
-        return found + ([] if merge else pending_leaks(repo, files, staged))
+        return found + ([] if merge else pending_leaks(repo, folder, files, staged))
     return asked(check)
 
 
@@ -138,20 +177,22 @@ def security_signal(folder, facts):
 
 
 def rule_lean_pr(repo, folder, head):
-    """Refuse a pull request while a reader's blocking row is open, the code changed after its one look, or, with a
-    security signal, no reader has finished."""
+    """Refuse a pull request while a reader's blocking row is open or the code changed after its one look; with a
+    security signal, unless a reader has read this very tree or a person accepted that none has."""
     def check():
         facts = lean_record.get(folder, "facts")
         if not facts:
             return []  # the push rule's finding
         reader, tree = lean_record.get(folder, "reader") or {}, tree_of(repo, head)
-        signal = security_signal(folder, facts)
-        if signal and reader.get("state") not in ("read", "not-read"):
+        state, signal = reader.get("state"), security_signal(folder, facts)
+        if signal and state not in ("read", "not-read"):
             return ["lean: this change touches security and no reader has finished; run `lean_step.py next`"]
-        if reader.get("state") == "read" and reader["tree"] != tree and reader["looks"] < 2:
+        stale = state == "read" and reader["tree"] != tree
+        if stale and reader["looks"] < 2:
             return ["lean: the code changed after the reader looked; it looks once more (`lean_step.py next`)"]
-        return [f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
+        rows = lean_record.open_rows(folder, tree, unread=signal and (state == "not-read" or stale))
+        return [UNREAD if ident == "not-read" else
+                f"lean: the reader's blocking row {ident} is open: {clean_text(str(row.get('file')))}:"
                 f"{clean_text(str(row.get('line')))}, {clean_text(str(row.get('says')))[:120]}; repair it, or a "
-                "person accepts it (lean_record.py accept-row)"
-                for ident, row in lean_record.open_rows(folder, tree, unread=signal)]
+                "person accepts it (lean_record.py accept-row)" for ident, row in rows]
     return asked(check) if folder else []

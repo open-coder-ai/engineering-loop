@@ -1,11 +1,16 @@
 """What the end of a lean run asks git and gh, each started hardened and with a time limit."""
 import json
+import os
 import subprocess
 
 import interpreter
+import lean_points
 import loop_paths
 import loop_run_ended
 from lean_end_who import open_rows, row_words
+from loop_md import read_text
+
+AT_OPEN = "untracked-at-open"  # in the run folder: names separated by NUL, as lean_facts_tree reads them
 
 
 class CannotAsk(Exception):
@@ -41,9 +46,22 @@ def head(ctx):
     return git(ctx, "rev-parse", "HEAD").strip()
 
 
+def there_at_open(ctx):
+    """Return the untracked files the person had when the run opened and the points do not name: not the run's."""
+    held = os.path.join(ctx.run, AT_OPEN)
+    if not os.path.exists(held):
+        return set()
+    try:
+        points = os.path.join(ctx.run, "points.md")
+        named = lean_points.named_files(read_text(points)) if os.path.isfile(points) else set()
+        return set(read_text(held).split("\0")) - named
+    except (OSError, UnicodeError) as error:
+        raise CannotAsk(f"the list of your own files could not be read ({type(error).__name__})") from error
+
+
 def uncommitted(ctx, facts):
     """Return the files of the change, as the facts list them, that are not committed."""
-    changed = set((facts.get("files") or {}).get("changed") or [])
+    changed = set((facts.get("files") or {}).get("changed") or []) - there_at_open(ctx)
     out = git(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     return [name for name in (entry[3:] for entry in out.split("\0") if entry) if name in changed]
 

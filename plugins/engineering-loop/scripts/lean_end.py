@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_end_claims
+import lean_limits
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, lint_red, new_red, no_pull_request,
                             old_state, safe, scrub, timed_out, words)
@@ -59,12 +60,18 @@ def point_lines(facts):
 
 
 def changed_lines(facts):
-    """Return the line that stands right after the first: the old tests the request asked to change."""
+    """Return the lines right after the first: points a new wish changed, old tests changed to fit, and new files
+    left out of the change."""
     rows = changed_tests(facts)
     said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
                  point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
-    return [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
+           for row in facts.get("rewished") or []]
+    out += [fill(name, n=len(rows), tests=", ".join(said))] if rows else []
+    if left := facts.get("left_out"):
+        out.append(fill("left_one" if len(left) == 1 else "left_many", names=listed(left)))
+    return out
 
 
 def old_lines(facts):
@@ -203,6 +210,9 @@ def where(ctx, facts, ci):
     if no_pull_request(facts):
         dirty = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
         return [fill("no_pr_bad", branch=ctx.branch, uncommitted=dirty)]
+    limited = lean_limits.where(ctx, facts, title(ctx))
+    if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
+        return [limited]
     if not lean_end_git.remote(ctx):
         return [fill("no_remote", branch=ctx.branch)]
     pull = held(ctx, "pr") or {}

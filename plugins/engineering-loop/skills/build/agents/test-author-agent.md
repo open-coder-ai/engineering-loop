@@ -1,6 +1,6 @@
 ---
 name: test-author-agent
-description: For loop skills only.
+description: Loop only.
 tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---

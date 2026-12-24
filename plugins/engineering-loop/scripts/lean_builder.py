@@ -5,6 +5,7 @@ import os
 import re
 from types import SimpleNamespace
 
+import lean_place
 import model_choice
 import onboard_detect
 from loop_md import read_text, write_atomic
@@ -187,8 +188,8 @@ def filled(lines, values):
 
 
 def prompt_path(ctx, name):
-    """Return the path of a prompt file of the run."""
-    return shown_path(ctx.run, "prompts", name)
+    """Return the path of a prompt file of the run, in its neutral place."""
+    return shown_path(lean_place.folder(ctx.spec), name)
 
 
 def keep(ctx, name, text):
@@ -201,7 +202,7 @@ def keep(ctx, name, text):
 
 def helper_call(ctx, choice, path):
     """Return the helper's model and the two lines of its prompt."""
-    spec = shown_path(ctx.spec)
+    spec = lean_place.folder(ctx.spec)
     spec = f'"{spec}"' if " " in spec else spec
     model = family(choice["model"]) or choice["model"]
     return (f"{AGENT}, model {model}, in the foreground, with exactly these two lines:\n"
