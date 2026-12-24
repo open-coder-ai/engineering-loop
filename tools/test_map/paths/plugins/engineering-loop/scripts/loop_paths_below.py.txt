@@ -1,5 +1,6 @@
 test_figure
 test_loop_paths
+test_loop_paths_read
 test_loop_paths_windows
 test_skill_commands
 test_specs_routing
