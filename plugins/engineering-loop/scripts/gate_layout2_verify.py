@@ -4,6 +4,7 @@ import re
 
 import gate_option_words
 import loop_paths
+from gate_base_clock import check_clock
 
 from gate_layout2_base import inside, program_of
 
@@ -55,6 +56,7 @@ def holds_repo(path):
         return True
     seen = 0
     for _, names, files in os.walk(path):
+        check_clock()  # a tree too big for the hook's time is a failed judging, never one with no repository
         if any(GIT_FOLDER.match(name.rstrip(" .")) for name in [*names, *files]):
             return True
         seen += 1

@@ -25,6 +25,9 @@ Version 0.3.152.
 - The project lead may check the branch tip while a feature is running.
 - The gate judges a large sourced script many times faster: within one hook call it reads each text and resolves each
   path once. Its verdicts are the same, so a script it could not finish before may now be refused.
+- When the gate cannot finish judging a command, a person's step still goes to the prompt, and git or gh on an unlinked
+  `loop/` branch is still refused. A pattern that matches too many names, or takes too long to list, is judged as the
+  folder in front of its first star. After 50 s the hook answers with a refusal itself, before the client stops it.
 
 Version 0.3.151.
 

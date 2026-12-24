@@ -1,5 +1,6 @@
 test_figure
 test_gate_c_g3b_nits
+test_gate_clock_places
 test_gate_config_write_rules
 test_gate_layout2
 test_gate_speed

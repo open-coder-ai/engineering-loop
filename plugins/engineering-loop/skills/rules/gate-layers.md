@@ -8,7 +8,7 @@ not refuse is not thereby allowed.
 
 | Words in the refusal | Read before anything else |
 | --- | --- |
-| "cannot read this command", "built at run time", "from a variable or a substitution", "substitutions", "a shell reads its commands", "runs a script later", "hook's time is used up", "PowerShell" | `references/gate-unread.md` |
+| "cannot read this command", "built at run time", "from a variable or a substitution", "substitutions", "a shell reads its commands", "runs a script later", "hook's time is used up", "did not finish checking", "PowerShell" | `references/gate-unread.md` |
 | "git push", "git send-pack", "default-merge", "onto the default branch", "a loop branch", "git ... rewrites", "--refmap" | `references/gate-push.md` |
 | "git config", "git setting", "git -c", "git -C", "--git-dir", "--template", "--output", "VAR=value assignment", "core.bare", "skips git hooks", "git remote", "git commit -F", "an option the gate cannot read" (not a push) | `references/gate-git.md` |
 | "A gh", "gh pr", "gh api", "gh alias", "gh config", "GraphQL", "cannot tie", "which branch this pull request is" | `references/gate-gh.md` |
