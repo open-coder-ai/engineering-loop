@@ -140,8 +140,9 @@ ASSERTS = {"assertEqual", "assertNotEqual", "assertTrue", "assertFalse", "assert
            "assertGreaterEqual", "assertLess", "assertLessEqual", "assertAlmostEqual", "assertCountEqual",
            "assertListEqual", "assertDictEqual", "assertSetEqual", "assertTupleEqual", "assertMultiLineEqual",
            "assertSequenceEqual"}
-HEADER = re.compile(r"""^[^\n]*?\b(?:it|test)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(\s*(['"`])(?:\\.|(?!\1)[^\\\n])*\1\s*,\s*"""
-                    r"""(?:\{[^{}]*\}\s*,\s*)?(?:async\s+)?(?:function\b[^(]*\([^()]*\)|\([^()]*\)\s*=>|\w+\s*=>)""")
+HEADER = re.compile(r"""^[^\n]*?\b(?:it|test)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(\s*(['"`])(?:\\.|(?!\1)[^\\\n])*\1"""
+                    r"""\s*,\s*(?:\{[^{}]*\}\s*,\s*)?(?:async\s+)?"""
+                    r"""(?:function\b[^(]*\([^()]*\)|\([^()]*\)\s*=>|\w+\s*=>)""")
 TRIVIAL = re.compile(r"(?:expect\(\s*true\s*\)\.to\w+\(\s*true\s*\)|assert(?:\.ok|!)?\(\s*true\s*\))")
 CHECKS = re.compile(r"[\w!\]]\s*\(|\b(?:assert|should|expect|throw|panic)\b")
 
