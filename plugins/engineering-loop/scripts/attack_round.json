@@ -1,5 +1,6 @@
 {
   "about": "Limits, test frameworks and refused test content for attack_box.py, attack_round.py and attack_proof.py. The refused list is best-effort: it reads text, and the box is what holds.",
+  "measured": "measured on Linux 6.18 x86_64 only, as root and as an ordinary user; not run on other kernels or aarch64",
   "limits": {
     "seconds": 180,
     "processes": 1024,

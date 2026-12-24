@@ -22,7 +22,8 @@ from verify_box_scan import KEY_SUFFIXES, load_policy
 HERE = os.path.dirname(os.path.abspath(__file__))
 INNER = os.path.join(HERE, "attack_box_inner.py")
 with open(os.path.join(HERE, "attack_round.json"), encoding="utf-8") as _handle:
-    LIMITS = json.load(_handle)["limits"]
+    _DATA = json.load(_handle)
+LIMITS, MEASURED = _DATA["limits"], _DATA["measured"]
 NOT_RUN = "the attack box cannot run here"
 
 
@@ -223,7 +224,7 @@ def main(argv=None):
         drop(scratch)
     print(f"the attack box runs here: no network, writes only in the copy, none of your environment or keyrings, no "
           f"new namespaces, {LIMITS['seconds']} s, {LIMITS['processes']} processes, "
-          f"{LIMITS['memory_bytes'] >> 30} GiB of memory, {LIMITS['scratch_bytes'] >> 30} GiB of disk")
+          f"{LIMITS['memory_bytes'] >> 30} GiB of memory, {LIMITS['scratch_bytes'] >> 30} GiB of disk; {MEASURED}")
     return 0
 
 

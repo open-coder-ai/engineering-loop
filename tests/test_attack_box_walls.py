@@ -139,6 +139,7 @@ class Check(unittest.TestCase):
         self.assertEqual((code, said.count("\n")), (0, 1), said)
         for wall in ("network", "environment", "keyrings", "namespaces", "memory", "disk", "processes"):
             self.assertIn(wall, said)
+        self.assertIn(attack_box.MEASURED, said)
 
     def test_a_wall_that_cannot_be_built_is_said_in_one_line_and_nothing_runs(self):
         with mock.patch.object(attack_box, "unavailable", return_value="no namespace filter written for riscv64"):
