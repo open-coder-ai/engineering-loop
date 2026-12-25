@@ -11,7 +11,8 @@ function claim(runner) {
   delete process.env.LEAN_REPORT;
 }
 
-const OWN = /^--(json|outputFile|watch|watchAll|listTests|showConfig|init|version|help)\b|^--reporter=(json|junit|blob)$|^-[hvw]$/;
+const OWN = new RegExp('^--(json|outputFile|listTests|showConfig|init|version|help)\\b|^--watch(All)?(?!\\w|=false)|' +
+  '^--reporter=(json|junit|blob)$|^-[hvw]$');
 
 /** Add flags that write the results to a file of this process, when the command line has no such wish of its own. */
 function flags(runner, more) {

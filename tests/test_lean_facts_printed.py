@@ -61,6 +61,13 @@ class Recorded(unittest.TestCase):
                     self.assertEqual(printed.tally(text), {"passed": passed, "failed": failed, "skipped": skipped,
                                                            "reds": reds})
 
+    def test_lines_that_begin_with_who_said_them(self):
+        for who in ("web:test: ", "@acme/web:test: ", "web-1  | "):
+            for name, (passed, failed, _, reds) in RECORDED.items():
+                with self.subTest(who=who, name=name):
+                    found = printed.tally("".join(f"{who}{line}\n" for line in recorded(name).split("\n")))
+                    self.assertEqual((found["passed"], found["failed"], found["reds"]), (passed, failed, reds))
+
     def test_two_runners_behind_one_command_are_counted_together(self):
         found = printed.tally(recorded("pytest-9.1.1") + recorded("mocha-12.0.3"))
         self.assertEqual((found["passed"], found["failed"], len(found["reds"])), (3, 4, 4))

@@ -2,6 +2,7 @@
 import re
 
 COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+PREFIX = re.compile(r"(?m)^(?:[\w@/.-]+:[\w:-]+:|[\w.-]+ +\|) ?")  # who said a line, as turbo and compose write it
 LONGEST = 200  # of a red test's name
 READ = 1_000_000  # of an output: its end, where a runner says how it went
 
@@ -113,12 +114,17 @@ def go(text):
     return (len(green), len(set(reds)), 0, reds) if green or reds else None
 
 
+def ends(text):
+    """Return what each known runner's end in the text says."""
+    readers = (mocha, ruby, rspec, phpunit, jest, vitest, pytest, unittest, go)
+    return [one for one in (read(text) for read in readers) if one]
+
+
 def tally(out):
     """Return {"passed", "failed", "skipped", "reds"} of what a command printed, or None when no end of a known runner
     is there. "reds" is None when the names found are not as many as the runner counted."""
     text = COLOUR.sub("", out[-READ:]).replace("\r\n", "\n")
-    found = [one for one in (read(text) for read in (mocha, ruby, rspec, phpunit, jest, vitest, pytest, unittest, go))
-             if one]
+    found = ends(text) or ends(PREFIX.sub("", text))
     if not found:
         return None
     reds, sure = set(), True
