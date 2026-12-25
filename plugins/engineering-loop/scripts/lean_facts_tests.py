@@ -208,11 +208,14 @@ def _python(source):
                 walk.walk(node.body)
                 for mark in node.decorator_list:
                     if isinstance(mark, ast.Call) and _name_of(mark.func) == "parametrize" and len(mark.args) > 1:
-                        walk.checks += _cases(mark.args[1], env)
+                        table = lists.get(_name_of(mark.args[1]), mark.args[1])  # a table kept under a name
+                        walk.checks += _cases(table, env)
                 text = ast.dump(ast.Module(node.body, []))
                 found["::".join([*chain, node.name])] = Test(
                     (*chain, node.name), walk.checks, skips | _marks(node) | walk.skips, text)
 
+    lists = {node.targets[0].id: node.value for node in top if isinstance(node, ast.Assign)
+             and isinstance(node.targets[0], ast.Name) and isinstance(node.value, (ast.List, ast.Tuple))}
     visit(top, [], outer, {}, {})
     return found
 

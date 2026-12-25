@@ -116,6 +116,7 @@ def unasked(repo, base, commit, changed, old_tests, words):
             continue
         before.pop(path, None)
     spoken = [*old_tests.get("broken", []), *(row["test"] for row in old_tests.get("changed", []))]
+    spoken = [re.sub(r"\[.*\]$", "", name) for name in spoken]  # one row of a table speaks for its test
     rows = []
     for path, chain, how in compared(before, after):
         parts = chain.split("::")

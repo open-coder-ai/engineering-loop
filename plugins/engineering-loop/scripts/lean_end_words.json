@@ -85,6 +85,7 @@
   "changed_one": "1 old test was changed to fit: __TESTS__.",
   "changed_many": "__N__ old tests were changed to fit: __TESTS__.",
   "changed_row": "__TEST__ (for __POINT__)",
+  "same_row": "__TEST__ (for __POINT__; it expects what it did)",
   "removed_row": "__TEST__ (removed, for __POINT__)",
   "settings": "- The test settings were changed (__NAMES__); the check used the old ones.",
   "unchecked": "- Not checked for new packages: __NAMES__.",

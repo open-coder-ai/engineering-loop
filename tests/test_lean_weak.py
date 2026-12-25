@@ -143,6 +143,12 @@ class Kinds(unittest.TestCase):
             with self.subTest(before):
                 self.assertEqual(found(body(before), body(after)), [])
 
+    def test_a_table_kept_under_a_name(self):
+        table = PARAM.replace("['a', 'b']", "NAMES").replace("@pytest", "NAMES = ['a', 'b']\n\n\n@pytest")
+        more, fewer = table.replace("'b']", "'b', 'c']"), table.replace(", 'b']", "]")
+        self.assertEqual(found(table, more, "tests/test_names.py"), [])
+        self.assertEqual(found(table, fewer, "tests/test_names.py"), ["changed"])
+
     def test_words_that_ask_for_it(self):
         self.assertEqual(len(ASKED), 20)
         for words, how in ASKED:

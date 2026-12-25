@@ -71,8 +71,8 @@ def changed_lines(facts):
     """Return the lines right after the first: points a new wish changed, old tests changed to fit, and new files
     left out of the change."""
     rows = changed_tests(facts)
-    said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
-                 point=row.get("point")) for row in rows]
+    said = [fill("removed_row" if row.get("how") == "removed" else "same_row" if row.get("same") else "changed_row",
+                 test=safe(row.get("test"), 100), point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
     out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
            for row in facts.get("rewished") or []]
