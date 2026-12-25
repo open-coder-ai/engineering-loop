@@ -1,6 +1,9 @@
 """The setup and the first tests of projects unlike ours: a watching test script, PHPUnit, no tests, slow ones."""
 import json
 import os
+import shlex
+import shutil
+import subprocess
 import tempfile
 import time
 import types
@@ -10,6 +13,7 @@ from unittest import mock
 from helpers import SCRIPTS, write  # noqa: F401  (hermetic environment first)
 from lean_samples import ADDED, PY, SOURCE, Project
 
+import lean_facts_named
 import onboard_detect
 import onboard_short
 
@@ -98,6 +102,27 @@ class TimeOut(unittest.TestCase):
         self.assertEqual((passed, said), (False, "did not finish in 0.5 seconds"))
         time.sleep(3)
         self.assertFalse(os.path.exists(os.path.join(root, "late")))
+
+
+class Brackets(unittest.TestCase):
+    """A named test file in a folder such as app/(tabs) or app/[id] is the one that runs."""
+
+    FILES = ["app/(tabs)/a.test.js", "app/[id]/b.test.js"]
+
+    def test_jest_takes_the_files_as_names(self):
+        for path in self.FILES:
+            with self.subTest(path):
+                (line,) = lean_facts_named.commands("npm test", "npm test jest", [path])
+                self.assertEqual(shlex.split(line)[2:], ["--", "--runTestsByPath", path])
+        self.assertEqual(lean_facts_named.commands("npm test", "npm test jest", ["a.test.js"]),
+                         ["npm test -- a.test.js"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on this machine")
+    def test_node_runs_the_named_file(self):
+        root = project(self, {name: "require('node:test')('one', () => {});\n" for name in self.FILES[1:]})
+        (line,) = lean_facts_named.commands("node --test", "node --test", self.FILES[1:])
+        out = subprocess.run(shlex.split(line), cwd=root, capture_output=True, text=True, check=False).stdout
+        self.assertIn("tests 1", out)
 
 
 # a runner that names no single test, as Maven does: with no test file it says so and ends well

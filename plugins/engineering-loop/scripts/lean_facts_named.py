@@ -13,6 +13,11 @@ def quoted(words):
                                  for word in words[1:]])
 
 
+def as_glob(path):
+    """Return a path as node's test runner must be given it: it reads [ ] { } * ? as a pattern, not as a name."""
+    return re.sub(r"([\[\]{}*?])", r"[\1]", path)
+
+
 def option(words, flag):
     """Return the value after a flag, or None."""
     return words[words.index(flag) + 1] if flag in words[:-1] else None
@@ -56,9 +61,15 @@ def commands(command, text, files):
             return []
         return [quoted(["cargo", "test", *(part for name in names for part in ("--test", name))])]
     if words[:2] and words[0] == "node" and "--test" in words:
-        return [quoted([each for each in words if each == "node" or each.startswith("-")] + script)] if script else []
+        kept = [each for each in words if each == "node" or each.startswith("-")]
+        return [quoted(kept + [as_glob(path) for path in script])] if script else []
     if words[:1] and words[0] in ("npm", "yarn", "pnpm", "npx", "jest", "vitest") and script \
             and re.search(r"(?<![\w-])(jest|vitest)(?![\w-])|node\s+--test", text):
         joint = ["--"] if words[0] == "npm" and "--" not in words else []
+        if re.search(r"(?<![\w-])jest(?![\w-])", text):  # jest reads a file name as a regular expression
+            if any(set(path) & set("()[]{}+*?^$|") for path in script):
+                script = ["--runTestsByPath", *script]
+        elif "vitest" not in text:
+            script = [as_glob(path) for path in script]
         return [quoted(words + joint + script)]
     return []
