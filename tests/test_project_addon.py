@@ -1,7 +1,6 @@
 """The default install runs without the project add-on: on a copy of the plugin with those files deleted, the lean
 path's main walks and the safety cases pass, and a repo that does have a project is refused, never let through."""
 import ast
-import concurrent.futures
 import glob
 import json
 import os
@@ -13,13 +12,16 @@ import unittest
 
 from helpers import RepoCase, write
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import test_shards  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADD_ON = os.path.join(ROOT, "tests", "project_addon_files.json")
 PLUGIN = os.path.join("plugins", "engineering-loop")
 # The walks run on the copy, each in a process of its own: whole lean runs to the pull request. The rest run on the
 # full tree. Their ids are spread over GROUPS test methods, so that the shard tool can put them on different shards.
 WALKS = ("test_lean_walk",)
-GROUPS, AT_ONCE = 8, 4
+GROUPS = 16  # one after the other in a group: the shard tool already runs one process for each CPU
 LIST = """import sys, unittest
 stack = [unittest.TestLoader().loadTestsFromName(name) for name in sys.argv[1:]]
 while stack:
@@ -90,8 +92,9 @@ def walk_ids():
 
 
 def group(ids, number):
-    """Return the ids of one group: every GROUPS-th of the sorted list, so each id is in exactly one."""
-    return ids[number::GROUPS]
+    """Return the ids of one group. The shard tool's own split deals them out by their recorded time, so the groups are
+    alike in length and each id is in exactly one; a walk with no time counts as the median."""
+    return test_shards.split(ids, GROUPS, test_shards.load_test_times())[number]
 
 
 class WithoutTheAddOn(unittest.TestCase):
@@ -112,14 +115,13 @@ class WithoutTheAddOn(unittest.TestCase):
         self.assertEqual(len(set(found)), len(found))
 
     def walks(self, number):
-        """Run the walks of one group on the copy, a few at a time; a failure names its test."""
+        """Run the walks of one group on the copy, each in a process of its own; a failure names its test."""
         tests = os.path.join(COPY["root"], "tests")
         ids = group(walk_ids(), number)
         self.assertTrue(ids)
-        with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 1, AT_ONCE)) as pool:
-            done = list(pool.map(lambda one: run("-m", "unittest", one, cwd=tests, stdin=""), ids))
-        for one, result in zip(ids, done):
+        for one in ids:
             with self.subTest(one):
+                result = run("-m", "unittest", one, cwd=tests, stdin="")
                 self.assertEqual(result.returncode, 0, f"{one}: {(result.stdout + result.stderr)[-4000:]}")
 
 

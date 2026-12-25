@@ -32,8 +32,10 @@ PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are 
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
 
 
-# `$!` in an MSYS bash is its own process number; where /proc/<pid>/winpid exists, the Windows one replaces it in the file
-WINPID = "[ -r /proc/$!/winpid ] && cat /proc/$!/winpid > {0}; "
+# The stand-in writes its child's pid once and whole: into a temporary name, then moved, so a reader never sees another
+# number. `$!` in an MSYS bash is its own process number; where /proc/<pid>/winpid exists, the Windows one is written.
+PIDFILE = ("if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid > {0}.part; else echo $! > {0}.part; fi; "
+           "mv {0}.part {0}; ")
 
 
 def kill_tree(pid):
@@ -57,6 +59,14 @@ def read_pid(path, seconds=15):
         if time.monotonic() > deadline:
             raise AssertionError(f"{path} never held a pid (it held {text!r})")
         time.sleep(0.05)
+
+
+def under(pid):
+    """Say what runs under a pid, for a failure message."""
+    listing = ["tasklist", "/V", "/FI", f"PID eq {pid}"] if os.name == "nt" else ["ps", "-o", "pid,ppid,stat,args",
+                                                                                 "-p", str(pid)]
+    done = subprocess.run(listing, capture_output=True, text=True, errors="replace", timeout=60, check=False)
+    return f"pid {pid} is still alive: {done.stdout.strip() or done.stderr.strip()}"
 
 
 def glob_one(folder, pattern):
@@ -499,15 +509,15 @@ class Unit(unittest.TestCase):
 
     def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; " + WINPID.format("pids") + "wait"], "hours": 2 / 3600}}
+            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & " + PIDFILE.format("pids") + "wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
             pid = read_pid(os.path.join(tmp, "pids"))
             for _ in range(100):
                 if not project_run.alive(pid):
                     break
                 time.sleep(0.1)
-            self.assertFalse(project_run.alive(pid))
-            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; " + WINPID.format("pids2") + "wait"], "hours": 1}
+            self.assertFalse(project_run.alive(pid), project_run.alive(pid) and under(pid))
+            ctx["cfg"] = {"suite": ["sleep 779 & " + PIDFILE.format("pids2") + "wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
                 """Wait for the suite to start its child (its pid written, not only the file made), then interrupt."""
                 read_pid(os.path.join(tmp, "pids2"))
@@ -521,7 +531,7 @@ class Unit(unittest.TestCase):
                 if not project_run.alive(pid):
                     break
                 time.sleep(0.1)
-            self.assertFalse(project_run.alive(pid))
+            self.assertFalse(project_run.alive(pid), project_run.alive(pid) and under(pid))
             ctx["cfg"] = {"suite": ["true", "false", "true"], "hours": 1}
             self.assertEqual(project_run.run_suite(ctx, tmp), "false")
             ctx["cfg"]["suite"] = ["true"]
