@@ -204,3 +204,23 @@ def closing(text, start):
                 return index
         index += 1
     return len(text)
+
+
+def heredoc_substitutions(body):
+    """Return the $(...) and backtick commands bash runs in an unquoted heredoc's body: quotes are text there, but a
+    substitution has quotes of its own and may go on over lines."""
+    found, index = [], 0
+    while index < len(body):
+        tick()
+        if body[index] == "\\":
+            index += 1
+        elif opens(body, index, "$(") and not (body[index + 2:index + 3] == "(" and is_sum(body, index)):
+            end = closing(body, index + 2)
+            found.append(body[index + 2:end])
+            index = end
+        elif body[index] == "`":
+            end = escaped_end(body, index + 1, "`")
+            found.append(re.sub(r"\\([\\`$])", r"\1", body[index + 1:end]))
+            index = end
+        index += 1
+    return found

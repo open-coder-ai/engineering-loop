@@ -2,7 +2,8 @@
 import re
 from gate_base import tick
 from gate_shell_words import words
-from gate_shell_quotes import closing, comment_at, escaped_end, is_sum, nested_end, opens, quote_end
+from gate_shell_quotes import closing, comment_at, escaped_end, heredoc_substitutions, is_sum, nested_end
+from gate_shell_quotes import opens, quote_end
 from gate_heredoc import heredocs, mark_spans
 from gate_once import once
 import gate_readings
@@ -186,26 +187,6 @@ def read_again(inner):
     for start, end in reversed(mark_spans(inner) if "<<" in inner else []):
         inner = inner[:start] + " " + inner[end:]
     return inner
-
-
-def heredoc_substitutions(body):
-    """Return the $(...) and backtick commands bash runs in an unquoted heredoc's body: quotes are text there, but a
-    substitution has quotes of its own and may go on over lines."""
-    found, index = [], 0
-    while index < len(body):
-        tick()
-        if body[index] == "\\":
-            index += 1
-        elif opens(body, index, "$(") and not (body[index + 2:index + 3] == "(" and is_sum(body, index)):
-            end = closing(body, index + 2)
-            found.append(body[index + 2:end])
-            index = end
-        elif body[index] == "`":
-            end = escaped_end(body, index + 1, "`")
-            found.append(re.sub(r"\\([\\`$])", r"\1", body[index + 1:end]))
-            index = end
-        index += 1
-    return found
 
 
 def without_heredocs(command):

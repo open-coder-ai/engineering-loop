@@ -19,6 +19,10 @@ Version 0.4.1.
   counts as having read it.
 - A run now says what is true after you rebase, amend, merge, rename, delete or reset its branch, instead of repeating
   a refused push or saying nothing changed.
+- The guard reads redirection words, heredoc ends, comments and case patterns as bash does, checked against bash
+  itself.
+- Small runs work with submodules, report formatter hooks and later wishes truly, run from a folder named copy, and ask
+  for setup unambiguously.
 - The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
   box of their own, so copying a box never installs the plugin and removes it again.
 - A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run

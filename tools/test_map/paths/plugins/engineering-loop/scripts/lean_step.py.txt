@@ -1,5 +1,6 @@
 test_command_census
 test_figure
+test_gate_plugin_script_run
 test_headless_rules
 test_lean_end_kept
 test_lean_gate
