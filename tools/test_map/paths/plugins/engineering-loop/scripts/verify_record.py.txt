@@ -21,6 +21,7 @@ test_project_item
 test_repeat_new_tests
 test_repin_gate_layout2
 test_seal_correction
+test_seal_review
 test_skill_commands
 test_skill_eval_commands
 test_specs_routing

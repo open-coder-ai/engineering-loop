@@ -46,6 +46,7 @@ test_runlog_fix
 test_save_file_input
 test_save_findings_mentions
 test_save_findings_tidy
+test_seal_review
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity

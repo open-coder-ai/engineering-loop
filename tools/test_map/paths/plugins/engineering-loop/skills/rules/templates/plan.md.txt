@@ -51,6 +51,7 @@ test_run_log_background
 test_run_render
 test_safe_git_honest
 test_seal_correction
+test_seal_review
 test_select_checks
 test_ship_folder
 test_skill_commands
