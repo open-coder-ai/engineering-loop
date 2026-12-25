@@ -4,6 +4,7 @@ import re
 COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PREFIX = re.compile(r"(?m)^(?:[\w@/.-]+:[\w:-]+:|[\w.-]+ +\|) ?")  # who said a line, as turbo and compose write it
 LONGEST = 200  # of a red test's name
+BLIND = "was red before the change too, and it does not say which tests pass"
 READ = 1_000_000  # of an output: its end, where a runner says how it went
 
 
@@ -158,7 +159,7 @@ def compared(was, now):
         return [], "", True  # all pass now, so each that passed before does
     if was["end"] == "pass":
         return red_names(now), "", True
-    blind = f"`{line}` was red before the change too, and it does not say which tests pass"
+    blind = f"`{line}` {BLIND}"
     if not before or not after:
         return [], blind, passed
     if before["reds"] is not None and after["reds"] is not None and after["reds"] - before["reds"]:

@@ -15,6 +15,7 @@ import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
 import lean_facts_points as points
+import lean_facts_printed as printed
 import lean_facts_scan as scan
 import lean_facts_shims
 import lean_facts_tree as trees
@@ -58,6 +59,7 @@ def old_tests(copies, base, changed, now_tree, endless):
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
              "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
+             "unsure": state == "not-run" and why.endswith((printed.BLIND, old.CUT)),
              "reasons": kinds.red_reasons(before, old.label), "package": None}
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)

@@ -17,6 +17,7 @@ PLACE = re.compile(r"(?<![^\s:'\"()<>|])(?:file://)?((?:[A-Za-z]:)?[^\s:'\"()<>|
 WANTED = re.compile(r"(?<![\w-])(pytest|unittest|jest|vitest)(?![\w-])|node\s+--test|\bgo test\b|\bcargo test\b")
 STOPS = re.compile(r"(?<![\w-])(?:--bail|-failfast|--failfast|--fail-fast)(?![\w-])")  # runners with no reporter
 CARGO_STOPS = "error: test failed, to rerun pass"  # cargo leaves the targets after a red one, unless told not to
+CARGO_WENT_ON = re.compile(r"(?m)^error: \d+ targets? failed")
 RUBY_DIED = re.compile(r"(?m)^\S+\.rb:\d+:in .*\(\w*(?:Error|Exception)\)")  # before minitest or rspec was there
 
 
@@ -110,7 +111,7 @@ def read_results(run, text, tree, report_file, json_file):
     if "\ntest result: " in run["out"] or re.search(r"\bcargo\b", text):
         *more, seen = report.cargo_text(run["out"])
         found += [more] if seen else []
-        cut = cut or CARGO_STOPS in run["out"] and "--no-fail-fast" not in run["line"] + text
+        cut = cut or CARGO_STOPS in run["out"] and not CARGO_WENT_ON.search(run["out"])
     for rows, errors in found:
         tests, loads = tests + rows, {**loads, **errors}
     (claimed, began), named = claims(report_file), bool(tests or loads or found)

@@ -7,6 +7,7 @@ from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import Project, lean_facts
 from lean_stands import NODE, PHPUNIT
 
+import lean_end
 import lean_facts_red as red
 
 NODE_THERE = unittest.skipUnless(shutil.which("node") and shutil.which("npm"), "node is not installed")
@@ -107,6 +108,10 @@ class RedAlready(unittest.TestCase):
             self.assertEqual((facts["old_tests"]["state"], facts["old_tests"]["broken"]), ("not-run", []), facts)
             self.assertIn("was red before the change too, and it does not say which tests pass",
                           facts["old_tests"]["why"])
+            words = lean_end.block(facts, None, None)
+            self.assertIn("- Old tests: run, but whether one broke is not known. `sh run.sh` was red before", words)
+            self.assertIn("Whether an old test broke is not known", lean_end.headline(facts))
+            self.assertNotIn("not run.", words.replace("The lint check was not run.", ""))
 
 
 class Missing(unittest.TestCase):

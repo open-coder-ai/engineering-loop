@@ -9,6 +9,7 @@ import lean_kinds as kinds
 from check_sizing import is_test
 from lean_facts_tree import COLLECTED, is_side
 
+CUT = "stops at the first failure, so not every test ran"
 ORDER = {"pass": 0, "skip": 1, "fail": 2}
 
 
@@ -104,7 +105,7 @@ def compare(base, after, texts):
         return "not-run", why, broken, red_before
     stopped = next((run["line"] for run in [*base.runs, *after.runs] if run.get("cut")), "")
     if stopped and not broken:
-        return "not-run", f"`{stopped}` stops at the first failure, so not every test ran", broken, red_before
+        return "not-run", f"`{stopped}` {CUT}", broken, red_before
     return "fail" if broken else "pass", "", broken, red_before
 
 

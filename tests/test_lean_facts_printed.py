@@ -82,6 +82,24 @@ class Recorded(unittest.TestCase):
         self.assertEqual((found["failed"], found["reds"]), (2, None))
 
 
+class Cargo(unittest.TestCase):
+    """cargo 1.97 leaves the targets after a red one, unless told to go on; its end says which it was."""
+
+    RED = ("     Running tests/a.rs (target/debug/deps/a-1)\n\nrunning 1 test\ntest red ... FAILED\n\nfailures:\n    red\n\n"
+           "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+           "error: test failed, to rerun pass `--test a`\n")
+    REST = ("     Running tests/b.rs (target/debug/deps/b-1)\n\nrunning 1 test\ntest green ... ok\n\n"
+            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+            "error: 1 target failed:\n    `--test a`\n")
+
+    def test_what_started_it_does_not_matter(self):
+        for out, names, cut in ((self.RED, ["red"], True), (self.RED + self.REST, ["red", "green"], False)):
+            with self.subTest(names):
+                run = {"line": "make test", "out": out}
+                runners.read_results(run, "make test\ntest:\n\t./all\n", HERE, "none", "none")
+                self.assertEqual(([one["name"] for one in run["tests"]], run["read"], run["cut"]), (names, True, cut))
+
+
 class Judged(unittest.TestCase):
     """A run that only prints is told apart from one that ran nothing."""
 

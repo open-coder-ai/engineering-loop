@@ -32,7 +32,8 @@ def headline(facts):
         worst.append(fill("fail_first"))
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
-        worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
+        worst.append(fill("slow_first", s=seconds) if seconds is not None else
+                     fill("unsure_first" if old.get("unsure") else "norun_first"))
     if lint_red(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
@@ -99,7 +100,7 @@ def old_lines(facts):
     elif state == "pass":
         out = [passed(changed_tests(facts), old.get("unrun"))]
     else:
-        out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
+        out = [fill("old_fail" if state == "fail" else "old_unsure" if old.get("unsure") else "old_norun", why=why)]
     if old.get("unrun"):
         out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
     if old.get("red_before"):
