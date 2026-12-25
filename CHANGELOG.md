@@ -9,6 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.2.
+
+- On the full and project path, a reviewer's or the verifier's yes now counts only as the plugin's own agent returned
+  it, where the app runs the Agent hook.
+- The full path now carries on after a reviewer's finding or a failed verify: a finding's test reaches its locked file,
+  a fix task fits the plan, evidence answers are saved, and a pin test is shown to fail on a broken copy.
+- A reviewer's blocking finding now stops the pull request until it is fixed, withdrawn or accepted by a person; a
+  record whose own numbers show a failed run is no pass, and after a later commit the run summary no longer says pass.
+- The light loop names Codex, Copilot, Gemini and OpenCode truthfully, tells them where its scripts are, can read a
+  second reader's answer from Copilot, and has a page for a first run in Codex; none of this was tried in those agents.
+
 Version 0.4.1.
 
 - First setup and first runs fit more projects: a watching jest script runs once, PHPUnit is found, a first Maven test
