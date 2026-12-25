@@ -363,6 +363,23 @@ class OneFile(Case):
         self.assertIn("TestWord", files["new_test.go"])
         self.assertFalse(own)
 
+    def test_windows_spellings_are_read_for_ruby_and_php(self):
+        """A whole path with a drive letter, short or long, either case and either slash: the file's name decides."""
+        import lean_facts_cut
+        import lean_facts_red
+        tree = "C:/Users/RUNNER~1/AppData/Local/Temp/copy/tree"
+        for place in (tree, tree.replace("/", "\\"), "d:/a/repo/tree", "D:\\a\\long name\\tree".replace(" ", "")):
+            ruby = f"cannot load such file -- {place}/first_word (LoadError)"
+            php = f"Fatal error: require_once(): Failed opening required '{place}\\first_word.php' (include_path='.')"
+            for err, ending, line in ((ruby, "rb", "require_relative '../first_word'\n"),
+                                      (php, "php", "require_once 'first_word.php';\n")):
+                with self.subTest(err):
+                    self.assertTrue(lean_facts_red.module_added(f"{place}/first_word", [f"first_word.{ending}"]))
+                    self.assertFalse(lean_facts_red.module_added(f"{place}/first_word", [f"last_word.{ending}"]))
+                    self.assertEqual(lean_facts_cut.loaded(line + "kept\n", err), "kept\n")
+                    if ending == "rb":
+                        self.assertEqual(lean_facts_red.judge(err, set(), ["first_word.rb"]), (True, "", ["first_word"]))
+
     def test_what_a_script_cannot_import_is_undefined_and_the_rest_stays(self):
         gone = "Cannot find module '../title' from 'test/new.test.js'"
         lost = "SyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'"
