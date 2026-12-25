@@ -1,0 +1,1 @@
+test_lean_facts_printed
