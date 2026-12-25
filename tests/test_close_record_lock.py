@@ -76,22 +76,6 @@ class RecordLock(unittest.TestCase):
         print(f"lost entries in {number + 1} rounds, those of earlier rounds counted: {lost}")
         self.assertEqual(lost, 0)
 
-    @unittest.skipUnless(os.name == "nt", "what a file refused for a moment does is a matter of Windows")
-    def test_what_the_old_reading_loses_is_printed(self):
-        """The reading as it was until 0.4.4, which asked os.path.exists first: its count is evidence, not a verdict."""
-        def old():
-            if not os.path.exists(self.path):
-                print("os.path.exists said no while the record was there:", os.path.lexists(self.path))
-                return {}
-            with open(self.path, encoding="utf-8") as handle:
-                return json.load(handle)
-        with mock.patch.object(close_witness, "held", old), mock.patch.object(close_review, "held_record", old):
-            try:
-                self.test_two_writers_racing_lose_no_entry()
-                print("old reading: nothing lost")
-            except AssertionError as error:
-                print("old reading:", error)
-
     def test_a_record_that_is_refused_is_never_taken_for_an_empty_one(self):
         """os.path.exists says no for a file Windows refuses for a moment: every record that is written back is opened,
         and only "no such file" is empty."""
