@@ -1,9 +1,11 @@
 """Steps an honest full-path run takes, each typed as the texts print it, beside what the same command still refuses."""
 import json
 import os
+import re
 import tempfile
+import unittest
 
-from helpers import RepoCase, review_plan, run_script, write
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write
 from test_el_size import plan, spec
 
 SETTINGS = "- Budget per run: [none] agent runs · [none] tokens\n- Unit tests: `{tests}`\n"
@@ -215,3 +217,45 @@ class FixTask(Step):
         self.assertIn("| pass |  |\n", text)
         write(self.spec, "verify.md", text.replace("| pass |  |\n", f"| {FAILS} |\n"))
         self.refused(2, "R2")
+
+
+def flat(*parts):
+    """Return a skill's file with its white space folded."""
+    with open(os.path.join(os.path.dirname(SCRIPTS), "skills", *parts), encoding="utf-8") as handle:
+        return re.sub(r"\s+", " ", handle.read())
+
+
+class OneEnd(Step):
+    """A critic's reply is saved once, and the save records its return: no text asks for `end` after it."""
+
+    CRITIC = "none: every requirement can be tested\nplanner: yes\nfindings: 0 blocking, 0 non-blocking\n"
+
+    def test_the_save_closes_the_critics_run_and_the_stages_ask_for_nothing_more(self):
+        findings = ".run/handoff/findings-spec.md"
+        self.agent("spec-critic-agent", "spec", self.CRITIC, findings)
+        reply = write(self.spec, ".run/reply-findings-spec.md", self.CRITIC)
+        self.assertIn("closed by the save", self.script("collect_run_summary.py", "save-findings", self.spec, findings,
+                                                        "--file", reply))
+        self.script("collect_run_summary.py", "end", self.spec, "--stage", "spec", "--agent", "spec-critic-agent",
+                    "--findings-file", findings, code=2)  # a second return is no return
+        for stage in ("spec", "plan"):
+            text = flat(stage, "SKILL.md")
+            self.assertIn("(Saving a reply, `run-log.md`); the save records its `end`", text, stage)
+            self.assertNotIn("then `end`", text, stage)
+
+
+class RedBefore(unittest.TestCase):
+    """Build and verify say one thing of a test that was red before the build: it may stay, with the same line."""
+
+    def test_no_text_asks_for_a_green_suite_where_another_lets_the_old_test_stay(self):
+        build = flat("build", "references", "before-first-task.md")
+        self.assertIn("write the runner's failing line of each red test to `[spec-folder]/.run/handoff/baseline.md`", build)
+        self.assertNotIn("needs the suite green", build)
+        self.assertIn("only on green (the lines of `baseline.md` aside)", flat("build", "references", "fix-round.md"))
+        self.assertIn("a test step 5 calls pre-existing aside", flat("verify", "SKILL.md"))
+        self.assertIn("equals its failing line in `baseline.md`; any other red test is a regression",
+                      flat("verify", "SKILL.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()
