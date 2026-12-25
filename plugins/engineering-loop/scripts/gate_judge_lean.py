@@ -9,7 +9,7 @@ import person_step
 from gate_base import BRANCH, SHELLS, head_branch, spec_folder, specs_paths
 from gate_ghwords import api_path
 from gate_trust_develop import developing
-from gate_trust_scripts import plugin_script
+from gate_trust_scripts import held_names, plugin_script
 from gate_gitrepo import known
 from gate_lean_text import holds
 from gate_rules import check
@@ -76,14 +76,19 @@ def interpreted(source):
 
 def code_of(source):
     """Return the text an interpreter of the line runs as its own code: its words, or the whole line where the code
-    comes from a heredoc or a pipe. A script it runs, and what the line's other programs are given, are not it."""
-    said = []
+    comes from a heredoc or a pipe. A script it runs, what a script of this plugin is given, and what the line's other
+    programs are given, are not it."""
+    said, held = [], held_names(source)
     for args, text in interpreted(source):
         script = next((arg for arg in args if not arg.startswith("-")), "")
-        if any(arg in ("-m", "-c", "-e") for arg in args):
+        if script and plugin_script(script, source, held):
+            given = args[args.index(script) + 1:]  # data, unless it starts an interpreter in its turn
+            said += [" ".join(given)] if any(True for arg in given for _ in interpreted(arg)) else []
+        elif any(arg in ("-m", "-c", "-e") for arg in args):
             said.append(text)
         else:  # a script's own name is not code that is typed here
-            said.append(text.replace(script, "") if SCRIPT_NAME.search(script) else source)
+            said.append(text.replace(script, "") if SCRIPT_NAME.search(script)
+                        else gate_trust.without_plugin_scripts(source))
     return "\n".join(said)
 
 
@@ -105,7 +110,7 @@ def interpreter_findings(source, folder, guarded):
         return []
     if not guarded(folder) or own_development(folder):
         return []
-    code = code_of(gate_trust.without_plugin_scripts(source))
+    code = code_of(source)
     named = MODULES.search(code) or gate_trust.PLUGIN_ROOT in code and OURS.search(code)
     moved = ENV_CODE.search(source) and plugin_scripts(source, folder)
     return ["lean: the run's record is written by the loop's own steps only; run the line `next` printed"] \
