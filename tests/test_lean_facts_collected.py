@@ -1,10 +1,18 @@
 """Tests in a folder no list knows (checks/): what the test command itself ran tests of is read as tests."""
+import os
 import shutil
+import tempfile
 import unittest
+from types import SimpleNamespace
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
-from lean_samples import PY, PYTEST, Project, lean_facts
+from lean_samples import PY, PYTEST, Project, lean_facts, write
 from lean_stands import NODE
+
+import lean_asked
+import lean_end_title
+import lean_facts_tree as trees
+import lean_reader
 
 SLUG = "def slugify(t):\n    return t\n"
 JOINED = "def slugify(t):\n    return '-'.join(t.split())\n"
@@ -45,6 +53,39 @@ class Collected(unittest.TestCase):
         self.assertEqual((facts["points"][0]["state"], facts["old_tests"]["state"]), ("shown", "pass"), facts)
         self.assertEqual(facts["old_tests"]["files"], [f"{CHECKS}: its old text still passes"])
         self.assertEqual(lean_facts.blocking(facts), [])
+
+    def test_later_steps_go_by_what_the_check_found(self):
+        """They run in processes of their own: the kind in the title, the reader's order, what nobody asked for."""
+        new = "checks/more_checks.py"
+        text = OLD.replace("class Old", "class More").replace("test_a", "test_more")
+        both = f"{COMMAND} checks.more_checks"
+        base = {**BASE, new: text.replace("'a'), 'a'", "'b'), 'b'")}
+        project = Project(self, base=base, change={new: text}, commands=both, points="P1: tests", shown="P1: no test\n")
+        facts = project.take()
+        self.assertEqual((facts["files"]["tests"], facts["files"]["unsaid"]), ([new], []), facts)
+        trees.COLLECTED.clear()  # as in the next process
+        ctx = SimpleNamespace(**{**vars(project.ctx), "settings": self.conventional()})
+        self.assertEqual(lean_end_title.kind(ctx, "Add a check", "Add a check", facts), "test")
+        self.assertEqual(lean_asked.source_changed(project.ctx, facts), [])
+        self.assertTrue(lean_reader.quiet([new], [], facts["files"]["tests"]))
+        self.assertFalse(lean_reader.quiet([new], [{"file": new}], facts["files"]["tests"]))
+
+    def test_product_code_beside_them_stays_product_code_there(self):
+        project = Project(self, base=BASE, change={"slug.py": JOINED}, commands=COMMAND, points="P1: join",
+                          shown="P1: no test\n")
+        facts = project.take()
+        self.assertEqual((facts["files"]["tests"], facts["files"]["unsaid"]), ([], ["slug.py"]), facts)
+        ctx = SimpleNamespace(**{**vars(project.ctx), "settings": self.conventional()})
+        self.assertEqual(lean_end_title.kind(ctx, "Join words", "Join words", facts), "feat")
+        self.assertEqual(lean_asked.source_changed(project.ctx, facts), ["slug.py"])
+        self.assertFalse(lean_reader.quiet(["slug.py"], [], facts["files"]["tests"]))
+
+    def conventional(self):
+        """Return a settings file that asks for conventional commit subjects."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        write(folder, {"engineering-loop.md": "- Commit subjects: conventional\n"})
+        return os.path.join(folder, "engineering-loop.md")
 
     def test_a_program_that_carries_its_own_tests_is_no_test_file(self):
         own = SLUG + "\n\n" + OLD.replace("from slug import slugify\n", "")

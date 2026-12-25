@@ -1,4 +1,5 @@
 test_figure
+test_lean_facts_collected
 test_lean_reader
 test_lean_reader_kept
 test_lean_reader_reply

@@ -94,6 +94,7 @@ def take(ctx, said=None):
                         shims, said)
         before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
+        facts["files"].update(collected.said(facts["files"]))
         facts["commands"] = copies.log
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")

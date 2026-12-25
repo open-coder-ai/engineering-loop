@@ -49,6 +49,18 @@ def only_tests(path, source, tree):
     return bool(others) and not others.search(source)
 
 
+def said(files):
+    """Return the facts' files with what this take found out: "tests", which later steps go by, and no test unasked."""
+    return {"tests": sorted(trees.COLLECTED), "unsaid": [path for path in files["unsaid"]
+                                                         if path not in trees.COLLECTED]}
+
+
+def is_tests(facts):
+    """Return the function that says whether a changed file is the tests' own, as the check found it."""
+    known = set((facts.get("files") or {}).get("tests") or [])
+    return lambda path: trees.is_side(path) or path in known
+
+
 def files(runs, tree, changed):
     """Return the changed files these runs report tests of that are test files, though their names do not say it."""
     chains = {}
