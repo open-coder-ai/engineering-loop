@@ -107,16 +107,23 @@ class TimeOut(unittest.TestCase):
 class Job(unittest.TestCase):
     """The command and what it starts go together: on Windows the shell alone is not the whole run."""
 
-    def test_the_command_starts_in_a_job_that_is_closed_when_it_ends_or_runs_out_of_time(self):
-        job = onboard_detect.project_run_job
+    def test_the_command_starts_in_a_job_that_is_ended_when_it_ends_or_runs_out_of_time(self):
+        real, held = onboard_detect.loop_run_ended.job, []
+
+        def watched():
+            """Return the real job, its calls written down."""
+            job = real()
+            for name in ("adopt", "end", "close"):
+                setattr(job, name, mock.Mock(wraps=getattr(job, name)))
+            held.append(job)
+            return job
+
         for seconds, over in ((60, False), (0.2, True)):
             command = f'"{PY}" -c "import time; time.sleep({int(over) * 30})"'
-            with mock.patch.object(job, "start_in_job", wraps=job.start_in_job) as start, \
-                    mock.patch.object(job, "end_job", wraps=job.end_job) as end:
+            with mock.patch.object(onboard_detect.loop_run_ended, "job", watched):
                 passed, said = onboard_detect.run_once(command, project(self, {}), seconds)
             self.assertEqual((passed, said.startswith("did not finish")), (not over, over), said)
-            self.assertIs(start.call_args.args[1], job.join_job)
-            self.assertEqual(end.call_count, 1)
+            self.assertEqual([held[-1].adopt.call_count, held[-1].end.call_count, held[-1].close.call_count], [1, 1, 1])
 
 
 class Brackets(unittest.TestCase):

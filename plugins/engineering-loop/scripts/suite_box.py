@@ -10,7 +10,6 @@ import os
 import subprocess
 import sys
 
-import project_run_job
 import suite_clone
 import verify_box
 
@@ -60,6 +59,7 @@ def passes(ctx, command, env, tree, seconds):
     Raise project_run.Refused when no shell can run it or the box would not start: that is no failing suite.
     """
     import project_run
+    import project_run_job  # like project_run, the project add-on's
     try:
         argv = suite_clone.command_argv(command, env)
     except suite_clone.NoShell as error:

@@ -6,7 +6,7 @@ import signal
 import subprocess
 
 import loop_paths
-import project_run_job
+import loop_run_ended
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "detect_commands.json")
 MARK_DEFAULT = "default: written by setup, change it any time"
@@ -46,17 +46,20 @@ def holds(root, rule):
 
 def ended(command, root, seconds, env):
     """Run a command line; when the time runs out end what it started too (a watcher stays otherwise), and raise."""
-    with project_run_job.start_in_job(command, project_run_job.join_job, shell=True, cwd=root, stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                      stdin=subprocess.DEVNULL, env=env, start_new_session=os.name != "nt") as started:
+    held = loop_run_ended.job()  # Windows: what the shell starts joins it before the shell runs
+    with subprocess.Popen(command, shell=True, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env,
+                          creationflags=held.flags, start_new_session=os.name != "nt") as started:
         try:
+            held.adopt(started)
             out, err = started.communicate(timeout=seconds)
         finally:
             if started.poll() is None:
                 if os.name != "nt":
                     os.killpg(started.pid, signal.SIGKILL)
                 started.kill()
-            project_run_job.end_job(started)  # Windows: what the shell started goes with it
+            held.end()
+            held.close()
     return subprocess.CompletedProcess(command, started.returncode, out, err)
 
 

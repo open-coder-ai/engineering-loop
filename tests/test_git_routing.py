@@ -100,7 +100,7 @@ ALLOWED = {
     ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
                                             "feature's checkout or the production repo, as the person set it; "
                                             "never in a specs repo",
-    ("suite_box.py", "passes"): "runs the project's own test suite in the feature's checkout (a clone of the "
+    ("project_run_job.py", "start_in_job"): "runs the project's own test suite in the feature's checkout (a clone of the "
                                      "production repo); never in a specs repo",
     ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
                                        "reached only through the loop's scripts, which route their git",
@@ -127,7 +127,7 @@ ALLOWED = {
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",
-    ("onboard_detect.py", "run_once"): "runs the repo's own test or lint command once in the project folder, as the person would; it is not git and touches no specs repo",
+    ("onboard_detect.py", "ended"): "runs the repo's own test or lint command once in the project folder, as the person would; it is not git and touches no specs repo",
     ("safety_cases.py", "run"): "runs a check script or git in a temporary fixture repo the runner built under a deadline; no specs repo",
     ("lean_check.py", "spawn"): "starts this plugin's own lean_check.py with this Python, argv only; it runs no git itself",
     ("lean_tests.py", "process"): "runs the settings file's test or lint command in a clean copy of the project under a "

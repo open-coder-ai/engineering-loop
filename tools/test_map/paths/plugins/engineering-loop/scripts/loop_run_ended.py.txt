@@ -1,5 +1,6 @@
 test_figure
 test_git_routing
+test_onboard_wild
 test_run_ended
 test_skill_commands
 test_suite_start
