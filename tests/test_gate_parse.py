@@ -18,6 +18,7 @@ sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
 import gate_base_clock  # noqa: E402
 import gate_reads  # noqa: E402
+import gate_last_net  # noqa: E402
 import gate_reads_forms  # noqa: E402
 import gate_unread  # noqa: E402
 import loop_gate  # noqa: E402
@@ -42,7 +43,8 @@ class ManySubstitutions(base.Blind):
 
     def test_a_refusal_at_the_limit_takes_no_longer_than_a_short_command(self):
         started = time.monotonic()
-        said = self.hook("echo " + "$(echo a) " * 8000)
+        # where no reading can be stopped (Windows), a longer line is refused by its length before this limit is met
+        said = self.hook("echo " + "$(echo a) " * (8000 if gate_last_net.CUTS else 1000))
         self.assertIn(OVER, said)
         self.assertLess(time.monotonic() - started, 5)
 
