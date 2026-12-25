@@ -1,6 +1,7 @@
 """dry_run.py report prints a witness line only when an agent stage ran; clean keeps a failed run's sandbox."""
 import json
 import os
+import tempfile
 import unittest
 
 from helpers import run_script, write
@@ -77,6 +78,31 @@ class WitnessAndFailedRun(Sandbox):
         self.assertIn("refusals recorded in the run log: unmeasured", self.report()[1])
         self.log_rows(self.complete(), "start")
         self.assertIn("refusals recorded in the run log: 0\n", self.report(self.sandbox)[1])
+
+    def second_sandbox(self):
+        """Start a second dry run with the same person's loop home; return its folder."""
+        other = self.sandbox + "-other"
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, env=self.person)
+        self.assertEqual(code, 0, err)
+        return other
+
+    def test_report_with_no_folder_and_two_kept_sandboxes_names_both_and_reports_neither(self):
+        other = self.second_sandbox()
+        code, out, err = run_script("dry_run.py", "report", cwd=tempfile.gettempdir(), env=self.person)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("report <folder>", err)
+        self.assertIn(f"  {self.sandbox}\n", err)
+        self.assertIn(f"  {other}\n", err)
+        self.assertNotIn("dry run: ", out)
+
+    def test_with_two_kept_sandboxes_a_named_folder_or_the_current_one_is_reported(self):
+        self.second_sandbox()
+        self.assertIn(f"sandbox: {self.sandbox}\n", self.report(self.sandbox)[1])
+        code, out, err = run_script("dry_run.py", "report", cwd=self.production, env=self.person)
+        self.assertIn(f"sandbox: {self.sandbox}\n", out, err)
+
+    def test_one_kept_sandbox_is_still_reported_with_no_folder(self):
+        self.assertIn(f"sandbox: {self.sandbox}\n", self.report()[1])
 
 
 if __name__ == "__main__":

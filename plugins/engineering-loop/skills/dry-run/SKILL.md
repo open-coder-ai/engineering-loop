@@ -73,11 +73,11 @@ Only if one of these fits what was asked (a plain dry run goes straight to step 
    - stop where `gh pr create` would be: run no `gh` command, do not ask the merge policy, do not merge;
    - write `run-summary.md` as `engineering-loop:ship` step 8 says, with the result "dry run: stopped before the pull request" and `--ci-state not-run` (the stage table names the agents that ran: the dry run checks it), then do the end-of-run
      step (delete `.run/`, commit the specs repo).
-5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report` and read every line. Passed or failed, go on to step 6.
+5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report "[sandbox]"` (the printed `sandbox:` folder) and read every line. Passed or failed, go on to step 6.
 6. **Tell the person, once:** whether the dry run passed; any check that failed, with its line; the run summary's
    main numbers (agents run, fix rounds, wrong reports you caught, spend or "unmeasured"); a number of refusals
    only as the report's `refusals recorded` line prints it, never your own count; and
    where the sandbox is. After a pass, say that a first run on a real repo is still the next step.
 7. **Clean up.** If the report passed and `--keep` was not given, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" clean`. If the report failed, or `--keep` was given, keep the
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" clean "[sandbox]"`. If the report failed, or `--keep` was given, keep the
    sandbox and say so (see the musts).
