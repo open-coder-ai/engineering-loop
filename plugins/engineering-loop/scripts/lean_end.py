@@ -11,6 +11,7 @@ from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_li
                             no_pull_request, old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
+BROKEN = 10  # broken old tests named
 
 
 def listed(names, limit=NAMES):
@@ -89,12 +90,23 @@ def passed(rows):
     return fill("old_pass_but", what=" and ".join(said)) if rows else fill("old_pass")
 
 
+def slow_line(slow):
+    """Return the one sentence for a suite that did not end within its limit: what is not known, and what did run."""
+    kinds_of = (("slow_whole", "whole"), ("slow_old", "old"), ("slow_new", "new"))
+    did = [fill(name, names=listed(slow[key])) for name, key in kinds_of if slow.get(key)]
+    return fill("slow_suite", s=slow["seconds"], did=" and ".join(did) or words()["slow_none"])
+
+
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
     why = safe(old.get("why") or "", 200)
+    slow = old.get("slow")
     if old.get("broken"):
-        out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
+        cut_off = slow_line(slow) if slow else fill("old_cut", why=why) if why else ""
+        out = [fill("old_broke", names=listed(old["broken"], BROKEN))] + ([cut_off] if cut_off else [])
+    elif slow:
+        out = [slow_line(slow)]
     elif state == "pass":
         out = [passed(changed_tests(facts))]
     else:

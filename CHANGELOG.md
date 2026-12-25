@@ -23,6 +23,8 @@ Version 0.4.1.
   itself.
 - Small runs work with submodules, report formatter hooks and later wishes truly, run from a folder named copy, and ask
   for setup unambiguously.
+- A test suite too slow for its time limit no longer hides what broke: the tests near the change run alone, the limit
+  is waited for once, and setup keeps the command.
 - The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
   box of their own, so copying a box never installs the plugin and removes it again.
 - A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run

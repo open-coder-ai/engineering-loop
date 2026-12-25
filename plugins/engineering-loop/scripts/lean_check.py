@@ -179,6 +179,7 @@ def take(ctx, wanted):
         with open(at(ctx, "said"), "a", encoding="utf-8") as handle:
             handle.write(" ".join(str(text).split()) + "\n")
 
+    ctx.earlier = lean_record.get(ctx.spec, "facts")
     facts = lean_facts.take(ctx, said=said)
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))

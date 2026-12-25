@@ -1,4 +1,6 @@
 """The setup and the first tests of projects unlike ours: a watching test script, PHPUnit, no tests, slow ones."""
+import contextlib
+import io
 import json
 import os
 import shlex
@@ -84,8 +86,12 @@ class Saved(unittest.TestCase):
 
     def test_slow_tests_are_not_called_failing(self):
         files = {"Makefile": "test:\n\ttrue\n"}
-        with self.assertRaisesRegex(ValueError, "nothing of whether the tests pass.*--save-failing"):
-            self.detected(None, (False, "did not finish in 300 seconds"), files)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            kept = self.detected(None, (False, "did not finish in 300 seconds"), files)
+        self.assertEqual(kept["commands"]["unit"]["state"], "saved")
+        self.assertEqual(len([line for line in said.getvalue().splitlines() if "saved as it is" in line]), 1)
+        self.assertNotIn("passed", said.getvalue())
         with self.assertRaisesRegex(ValueError, "the project's tests fail today"):
             self.detected(None, (False, "failed (exit 1)"), files)
         saved = self.detected(None, (False, "did not finish in 300 seconds"), files, save=True)

@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 
 import lean_asked
+import lean_facts_near as near
 import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
@@ -52,9 +53,15 @@ def old_tests(copies, base, changed, now_tree, endless):
         after = copies.suite(again, "the old tests on the change, alone")
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
+    alone, unended = [], False
+    if any(run["end"] == "time" for run in [*before.runs, *after.runs]):  # the files near the change, alone
+        alone, broken, red_before = near.beside(copies, changed, texts, (base_tree, probe), (before, after),
+                                                (broken, red_before))
+        state, unended = "fail" if broken else "not-run", True
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
-             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
-             "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
+             "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,
+             "files": old.file_notes(changed, settings, broken, state, after),
+             "missing": origin.missing(copies.ctx.repo, base_tree),
              "reasons": kinds.red_reasons(before, old.label), "package": None}
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
@@ -62,7 +69,9 @@ def old_tests(copies, base, changed, now_tree, endless):
 
 
 def take(ctx, said=None):
-    """Return the facts of the working tree, writing no record; `said(text)` hears of each run that ended."""
+    """Return the facts of the working tree, writing no record; `said(text)` hears of each run that ended.
+
+    `ctx.earlier`: the run's last facts, which may say the suite did not end."""
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
@@ -80,9 +89,8 @@ def take(ctx, said=None):
     new = [f"{name} ({path})" for path, name in found[0]]
     unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
-             "files": {"changed": sorted(changed), "unsaid": unsaid},
+             "files": {"changed": sorted(changed), "unsaid": unsaid}, "modules": lean_modules.filled(ctx.repo),
              "secrets": secrets, "packages": packages, "new_packages": new, "guard": guard,
-             "modules": lean_modules.filled(ctx.repo),
              "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, [*new, *packages])}
     folder = tempfile.mkdtemp(prefix="lean-facts-")
@@ -90,9 +98,12 @@ def take(ctx, said=None):
         shims = lean_facts_shims.write_shims(os.path.join(folder, "shims"))
         copies = Copies(ctx, commit, folder, lean_tests.Budget(ctx.settings), settings_commands(ctx.settings, TESTS),
                         shims, said)
+        copies.late = near.known(copies, ctx.base, getattr(ctx, "earlier", None))
         before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
         facts["commands"] = copies.log
+        if copies.late:
+            facts["slow_suite"] = near.seen(copies, ctx.base)
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")
         if facts["old_tests"]["changed"]:
@@ -127,8 +138,9 @@ def evidence_for(copies, ctx, changed, names, texts):
     present = [path for path in sorted({points.parts(name)[0] for name in names}) if texts[0](path)]
     now_tree = copies.tree("now", copies.commit)
     now, narrowed, stopped = named_runs(copies, now_tree, names, present)
-    if now is None:
-        now = copies.suite(now_tree, "every test on the change")
+    if now is None:  # side by side: a suite that cannot run within its limit is waited for once
+        _, now = copies.side_by_side([(copies.tree("base", ctx.base), "every test without the change"),
+                                      (now_tree, "every test on the change")])
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
     green = bool(narrowed) or all(run["end"] == "pass" or run.get("empty") for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)  # no test yet: nothing was red
@@ -164,7 +176,7 @@ def tested(copies, ctx, changed, listed):
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
-    missing = found.pop("package", None)
+    missing, unended = found.pop("package", None), found.pop("unended", False)
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
@@ -182,8 +194,10 @@ def tested(copies, ctx, changed, listed):
         row["why"] = clean_text(row["why"])[:600]
     found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
-        found["state"] = "pass"
+        found["state"] = "not-run" if unended else "pass"  # every break was asked for; not every test ran
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
+    if copies.commands:
+        near.slow(copies, found, now_tree())
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
 
 

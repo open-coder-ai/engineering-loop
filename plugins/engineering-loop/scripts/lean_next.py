@@ -62,7 +62,8 @@ def judge(ctx):
     facts, state, note, seconds, said = lean_check.check(ctx)
     if facts is None:
         name, code = ("check-failed", 2) if state == "failed" else ("checking", 0)
-        return show.step(name, show.again_line(ctx), code, note=note, seconds=seconds, said=said, run=ctx.run)
+        return show.step(name, show.again_line(ctx), code, note=note, seconds=seconds, said=said, run=ctx.run,
+                         repo=ctx.repo, branch=ctx.branch)
     code, text = follow(ctx, facts)
     return code, f"{note}\n{text}" if note else text
 

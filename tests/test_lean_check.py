@@ -137,6 +137,8 @@ class Check(LeanWalk):
         self.assertLess(time.monotonic() - began, 5, "the call must not stay with the check")
         self.assertIn("Still checking", out)
         self.assertNotIn("the named tests ran", out)  # a call that returns before the check has said anything
+        self.assertIn("The work is safe in ", out)
+        self.assertIn(" on branch loop/", out)
         self.assertEqual(next_line(out), line)
         self.setting("facts-quiet", 0)
         self.reported(run)
