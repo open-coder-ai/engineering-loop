@@ -15,6 +15,7 @@
     {"group": "python", "glob": "test_*.py", "command": "{py} -m unittest discover"},
     {"group": "go", "file": "go.mod", "command": "go test ./..."},
     {"group": "cargo", "file": "Cargo.toml", "command": "cargo test"},
+    {"group": "php", "glob": "phpunit.xml*", "with": "vendor/bin/phpunit", "command": "vendor/bin/phpunit"},
     {"group": "dotnet", "glob": "*.sln", "command": "dotnet test"},
     {"group": "dotnet", "glob": "*.*proj", "command": "dotnet test"},
     {"group": "maven", "file": "pom.xml", "with": "mvnw", "command": "./mvnw test"},

@@ -184,7 +184,7 @@ def judge(run, code):
     elif run["read"] and not ran:
         run.update(end="fail", ran=False, why="no tests ran")
     elif not run["read"] and NONE_RAN.search(run["out"]):
-        run.update(end="fail", ran=False, why="no tests ran")
+        run.update(end="fail", ran=False, why="no tests ran", empty=code == 0)
     elif run["expected"] and not run["read"]:
         run.update(end="fail", ran=False, why=f"the runner reported no result (exit {code})")
     elif code:
