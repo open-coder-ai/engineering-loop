@@ -7,7 +7,7 @@ import shutil
 import sys
 import unittest
 
-from helpers import SCRIPTS, rmtree, run_script, write
+from helpers import SCRIPTS, bashed, rmtree, run_script, write
 from lean_walk import named, next_line
 from test_onboard_card import Card
 from test_records_place import ORIGIN
@@ -112,7 +112,7 @@ class Moved(Owner):
         self.assertEqual(code, 0, out)
         self.assertIn("lay elsewhere before", out)
         self.assertIn("point(s) read", out)
-        self.assertIn(away, named(out, "shown.md"))
+        self.assertIn(bashed(away), named(out, "shown.md"))
         code, out = self.first(repo=away)
         self.assertNotIn("lay elsewhere", out)
         with open(os.path.join(self.home, "repos.json"), encoding="utf-8") as handle:
