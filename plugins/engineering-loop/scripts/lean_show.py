@@ -9,6 +9,7 @@ import lean_kept
 import lean_open
 import lean_points
 import lean_setup
+import lean_told
 import loop_paths
 from loop_md import read_text, write_atomic
 
@@ -68,6 +69,8 @@ def points(ctx, code=0, name="points", **tokens):
     quiet = "\nDO: ask nothing; choices go under Assumed." if ctx.flags.get("no_questions") \
         else ""
     cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
+    lean_told.owe(ctx, [line.replace("not in it.", f"not in this run's branch {ctx.branch}.")
+                       for line in left.splitlines() if line.startswith("Your ")])
     return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
                 begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")),
                 remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
@@ -90,6 +93,7 @@ def build(ctx, held, choice):
     import lean_builder
     import onboard_card
     lines = onboard_card.again(ctx.repo, ctx.feature, loop_paths.locate(ctx.repo), ctx.default)
+    lean_told.owe(ctx, [*lines, choice["why"]])
     return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
                 card="\n".join(f"  - {one}" for one in lines),
                 order=ordered(lean_builder.order(ctx, choice)))

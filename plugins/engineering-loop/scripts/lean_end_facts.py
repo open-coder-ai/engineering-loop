@@ -47,6 +47,13 @@ def safe(text, limit=160):
     return cut(MENTION.sub(lambda found: f"`{found.group(0)}`", scrub(text)), limit)
 
 
+def sentence(text, limit=200):
+    """Return words as a sentence of their own: a capital first and a stop at the end; a name or a command stays."""
+    said = safe(text, limit)
+    said = said[:1].upper() + said[1:] if re.match(r"[a-z]+[ ,]", said) else said
+    return said if not said or said[-1] in ".!?" else said + "."
+
+
 def words():
     """Return the text templates."""
     with open(os.path.join(HERE, "lean_end_words.json"), encoding="utf-8") as handle:

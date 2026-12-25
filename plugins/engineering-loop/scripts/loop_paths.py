@@ -62,7 +62,7 @@ from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
     inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
-    DRY_RUN_RECORD, linked, read_links,
+    DRY_RUN_RECORD, linked, read_links, names_held, record_text,
 )
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -483,14 +483,10 @@ def trust_local(path):
     return path
 
 
-def local_remote_record():
-    """Return the set of real paths in the loop home's record of local remotes (empty when absent or unreadable)."""
-    try:
-        with open(os.path.join(home(), LOCAL_REMOTES), encoding="utf-8") as handle:
-            found = json.load(handle)
-    except (OSError, ValueError):
-        return set()
-    return {item for item in found if isinstance(item, str)} if isinstance(found, list) else set()
+def local_remote_record(writing=False):
+    """Return the set of real paths in the loop home's record of local remotes (empty when absent or unreadable; before
+    it is written back, `writing`, an unreadable one raises NotSet)."""
+    return names_held(os.path.join(home(), LOCAL_REMOTES), writing)
 
 
 def allow_local_remote(path):
@@ -501,7 +497,7 @@ def allow_local_remote(path):
     real = os.path.realpath(path)
     os.makedirs(home(), exist_ok=True)
     with exclusive(home(), "the local remote record"):
-        found = local_remote_record()
+        found = local_remote_record(writing=True)
         if real not in found:
             replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found | {real}), indent=1) + "\n")
     return path
@@ -513,7 +509,7 @@ def forget_local_remote(path):
     if real not in local_remote_record():
         return
     with exclusive(home(), "the local remote record"):
-        found = local_remote_record()
+        found = local_remote_record(writing=True)
         replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found - {real}), indent=1) + "\n")
 
 
@@ -1640,11 +1636,9 @@ def identity(args):
 def folder_records():
     """Return the saved folder-mode records: {real folder path: {"state": real state path}}."""
     path = os.path.join(home(), FOLDER_MODE)
-    if not os.path.exists(path):
-        return {}
     try:
-        with open(path, encoding="utf-8") as handle:
-            saved = json.load(handle)
+        text = record_text(path)
+        saved = {} if text is None else json.loads(text)
     except (OSError, ValueError) as error:
         raise CannotCheck(f"cannot read the folder-mode record {path}: {error}") from error
     if not isinstance(saved, dict) or not all(isinstance(v, dict) and isinstance(v.get("state"), str)
@@ -1736,7 +1730,10 @@ def save(args):
         return 2
     try:
         saved = read_links(home())
-    except Unreadable:
+    except Unreadable as error:
+        if isinstance(error.__cause__, OSError):  # refused, not broken: nothing is put in its place
+            print(f"error: {error}", file=sys.stderr)
+            return 2
         links = os.path.join(home(), "repos.json")
         kept = f"{links}.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
         os.replace(links, kept)

@@ -14,6 +14,13 @@ FAULT = re.compile(r"(?i)\b(?:fix(?:es)?|bug|broken|crash(?:es|ing)?|wrong(?:ly)
                    r"|(?:does not|doesn't) work)\b")
 DOCS = re.compile(r"(?i)\.(?:md|rst|adoc)$|^docs/|(?:^|/)(?:readme|changelog|contributing)(?:\.[a-z]+)?$")
 LIMIT = 65
+LEADING = re.compile(r"(?i)^\W*(?:please\b,?|(?:hi|hello|hey)\b[,!]?|(?:can|could|would|will) you\b(?: please)?"
+                     r"|let'?s\b"
+                     r"|(?:i|we)(?:'d| would)? (?:want|need|like|wish)(?: you)? to\b(?: be able to\b)?"
+                     r"|(?:i|we) (?:want|need)\b(?= (?:a|an|the|some)\b)|(?:use case|example|background|context|goal"
+                     r"|task|request|feature|idea|note|summary|title|what|why)s?:)\s*")
+RESTS = frozenset("to and or but so then which that because for of with as than from by if when while where who "
+                  "whose it its this these those there here not".split())
 ENDS = re.compile(r"(?<!e\.g\.)(?<!i\.e\.)(?<!etc\.)(?<!vs\.)(?<!cf\.)(?<=[.!?;])\s+|(?<=[。！？；])")
 AROUND = "\"'`“”‘’«»[]{}<>*!?;。！？；"  # stand around a word and are no part of its value
 ALLOWED = re.compile(r"[\w .,:/()+’-]")
@@ -38,9 +45,20 @@ def kind(ctx, request, title, facts):
     return "fix" if FAULT.search(request) else "feat"
 
 
+def unwrapped(lines):
+    """Return the lines with a sentence that was broken at the margin in one: the next line goes on in small letters."""
+    out = []
+    for line in lines:
+        if out and re.match(r"[a-z]", line) and re.search(r"[\w,'’]$", out[-1]) and not out[-1].startswith("#"):
+            out[-1] = f"{out[-1]} {line}"
+        else:
+            out.append(line.rstrip())
+    return out
+
+
 def sentences(request, background):
     """Yield the sentences of a request that ask for something, the first first."""
-    for line in lean_points_text.prose(request):
+    for line in unwrapped(lean_points_text.prose(request)):
         bare = line.strip()
         if bare.startswith("#"):
             bare = bare.strip("#").strip()
@@ -104,12 +122,26 @@ def newest(request, points, wishes):
     return []
 
 
+def bare(sentence):
+    """Return a sentence that asks for something as a title says it: without `please`, `I want you to`, `Can you`, and
+    without a label before it (`Use case:`)."""
+    left = sentence
+    while (cut := LEADING.sub("", left, count=1)) != left and cut.strip():
+        left = cut.strip()
+    return left if left == sentence or not re.match(r"[a-z]+\b", left) else left[:1].upper() + left[1:]
+
+
+def stands(words):
+    """Say whether words can stand alone as a title: no rest of a sentence (`to ask for ...`, `and then ...`)."""
+    return bool(words) and words[0].lower().strip(",.") not in RESTS and (len(words) > 1 or words[0].isupper())
+
+
 def title(ctx, request, background, facts, refused, wished=()):
-    """Return the title of the commit and of the pull request."""
+    """Return the title of the commit and of the pull request: words of the request that stand alone, else the name."""
     said = [*wished, *sentences(request, background)]
-    words = next((found for found in map(quotable, said) if found), None)
+    words = next((found for found in map(quotable, map(bare, said)) if found and stands(found)), None)
     if not words or refused(" ".join(words), facts):
-        words = [ctx.feature]
+        words = ctx.feature.replace("-", " ").capitalize().split()
     named = kind(ctx, request, " ".join(words), facts)
     prefix = f"{named}: " if named else ""
     return prefix + shortened(words, LIMIT - len(prefix)).rstrip(" .,:;-")

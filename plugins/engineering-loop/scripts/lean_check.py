@@ -15,8 +15,10 @@ import time
 import lean_facts_tree
 import lean_kept
 import lean_open
+import lean_points_text
 import lean_wish
 from gate_base import git
+from lean_end_read import own_paths
 from loop_md import console_replace, read_text, stop, write_atomic
 from process_start import start_time
 
@@ -196,6 +198,10 @@ def take(ctx, wanted):
         facts["from_before"] = lean_kept.held_before(ctx.spec, ctx.repo, facts["files"]["changed"])
     facts["left_as_is"] = left
     held = lean_record.get(ctx.spec, "points") or {}
+    shown = os.path.join(ctx.run, "shown.md")
+    built = lean_points_text.assumed_by_builder(read_text(shown)) if os.path.isfile(shown) else []
+    if assumed := list(dict.fromkeys([*(held.get("assumed") or []), *built])):
+        facts["assumed"] = [own_paths(ctx, one) for one in assumed]
     for name in ("background", "unheld", "lifted"):  # said at the end, so that nothing hides there
         if held.get(name):
             facts[name] = held[name]

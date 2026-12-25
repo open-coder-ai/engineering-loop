@@ -31,7 +31,7 @@ HELPERS = {
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
     "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py", "lean_kept.py",
     "lean_kinds.py",
-    "lean_limits.py", "lean_lost.py", "lean_lost_place.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_limits.py", "lean_lost.py", "lean_lost_place.py", "lean_told.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
     "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_place.py", "lean_points.py", "lean_points_text.py",
     "gate_records_carried.py", "gate_records_find.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",

@@ -166,7 +166,7 @@ def moved_to(cwd, target):
 
     A target with a glob goes where the glob leads when it matches one folder (bash hands cd the matches: two or more
     are an error and it stays where it is). One that cannot be listed in time may lead anywhere: OutOfTime."""
-    path = drive_path(os.path.expanduser(os.path.expandvars(target)))
+    path = drive_path(expand(target, {}, home=True))
     if "$" in path:
         return cwd
     where = os.path.join(cwd, path)

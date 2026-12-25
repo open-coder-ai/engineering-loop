@@ -62,7 +62,7 @@ class Block(unittest.TestCase):
         self.assertIn("found nothing to fix", read())
         row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
         self.assertIn("still open: export.py:3 an empty date crashes", read([row]))
-        self.assertIn("left 1 note(s)", read([dict(row, level="NOTE")]))
+        self.assertRegex(read([dict(row, level="NOTE")]), r"found nothing that stops it\. Noted: \S+:\d+ ")
         self.assertIn("Nobody but the author read this change: no reply was seen", read(state="not-read",
                                                                                     why="no reply was seen"))
         self.assertIn("Nobody but the author read", read(state="asked"))
@@ -135,8 +135,8 @@ class Block(unittest.TestCase):
         said = "\n".join(self.lines(facts))
         for wanted in ("extra.py", "New packages: leftpad (package.json).", "Not checked for new packages: go.mod",
                        "Already failing before this change: t::old.", "The lint check fails. 2 errors",
-                       "The project's own rules refuse part of the change", "b.py:2: forbidden",
-                       "Built by the small model.", "taken for a small task, but it changes what others build on"):
+                       "the project's own rules refuse part of the change", "b.py:2: forbidden",
+                       "Built by a quick, inexpensive model, as every small task is.", "taken for a small task, but it changes what others build on"):
             self.assertIn(wanted, said)
         self.assertNotIn("a.py:1: odd", said)
 
@@ -145,11 +145,11 @@ class Block(unittest.TestCase):
         self.assertEqual(self.lines(facts)[1], "All 5 points done and shown.")
 
     def test_who_built_does_not_hang_on_the_process_that_asks(self):
-        for model, name in (("haiku", "small"), ("sonnet", "middle")):
+        for model, name in (("haiku", "small"), ("sonnet", "stronger")):
             with mock.patch.object(lean_end_who, "builder_models",
                                    lambda size: [{"small": "haiku", "middle": "sonnet"}[size]]):
                 said = "\n".join(self.lines(data.DONE, {"small": name == "small", "model": model}))
-            self.assertIn(f"Built by the {name} model.", said)
+            self.assertRegex(said, rf"Built by a .*\b{name}\b")
 
     def test_no_model_name_and_no_word_of_our_process(self):
         for facts in (data.DONE, data.OPEN, data.BROKEN, data.SLOW, data.SECRET):

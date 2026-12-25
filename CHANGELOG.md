@@ -9,6 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.5.
+
+- What a small run says before the work now reaches you: its branch, its tests, where its notes lie, and commits of yours
+  the new branch does not hold. A step waits, twice at most, until the lines stand in the session's text; what was still
+  not said opens the last message.
+- The last message: one commit is "the commit", what the second reader noted is shown and not only counted, who built is
+  said in words that mean something, and a choice the builder made by itself is named ("Assumed: ...").
+- A commit's subject is made of words of your request that make sense alone, else of the run's name.
+- The card before the first run no longer promises a builder where the session builds a small task itself.
+- A folder made with `mktemp` under a name the environment holds too (`tmp` on Windows) is no longer taken for that one.
+- A record in the loop's home that Windows refuses for a moment is waited for and never taken for an empty one.
+
 Version 0.4.4.
 
 - The notes of small runs now lie in your project, in `.engineering-loop/`: a git repository of its own that your

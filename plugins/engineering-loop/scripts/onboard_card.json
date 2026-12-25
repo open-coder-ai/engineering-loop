@@ -48,7 +48,7 @@
   "tests_none": "**Tests:** none yet, as you say.",
   "tests_kept": "**Tests:** as the settings in that folder say.",
   "tests_ask": "**Tests:** I found no command. Which one runs them? (\"none\" if there are no tests)",
-  "helpers": "**Helpers:** a builder and a reader, at most three rounds of fixes.",
+  "helpers": "**Who works:** a small task I build myself or give to one builder; a second reader is asked as said above. At most three rounds of fixes.",
   "limit": "**Limit:** __RUNS__ helper runs and __TOKENS__ tokens.",
   "models": "**I also need from you:** which model explores, writes, reviews and leads.",
   "change": "**You can change now:** the folder for my notes, the test command, no git hooks.",

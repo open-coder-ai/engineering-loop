@@ -8,6 +8,7 @@ test_headless_rules
 test_lean_end_kept
 test_lean_gate
 test_lean_gate_kept
+test_lean_told
 test_lean_walk
 test_onboard_card
 test_project_addon

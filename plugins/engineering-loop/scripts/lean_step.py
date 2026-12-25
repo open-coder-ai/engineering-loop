@@ -13,6 +13,7 @@ import lean_open
 import lean_runs
 import lean_setup
 import lean_show
+import lean_told
 import lean_wish
 import loop_paths
 import model_choice
@@ -146,7 +147,10 @@ def next_step(args):
                "inside a submodule. Have them put back as they were; or end the run with "
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
-    code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
+    waits = lean_told.held_up(ctx)  # what an earlier step printed; this one's own lines are owed from now on
+    lean_told.owe(ctx, [line for line in back.splitlines() if not line.startswith("DO:")])
+    code, said = waits or (
+        lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before))
     lean_commands.remember(repo, paths["settings"], text)  # only once they are printed
     lean_lost_place.noted(repo)
     if seen:

@@ -17,7 +17,7 @@ from gate_readings import git_bash_word
 from gate_shell_words import (  # noqa: F401
     ASSIGN, VARIABLE, PROGRAM_SUFFIX, WINDOWS_PATH_CHAR, program_name, windows_word, keep_backslashes, split_words,
     words, comment_at, uncommented, expand, shell_arguments, inner_command, subcommand, option_pairs, drive_path,
-    git_folder, cd_target,
+    git_folder, cd_target, own_names,
 )
 from gate_shell_split import (  # noqa: F401
     REDIRECT, HEREDOC, PROCESS_FILE, ansi_quotes, redirect_end, simple_commands, split_heredocs,
@@ -50,6 +50,8 @@ def programs(command, cwd, variables=None, moves=None):
     variables = {} if variables is None else variables
     tick()
     command = gate_lines.joined(command)
+    for name in own_names(command):  # as a name the environment does not hold: what it is given is not known here
+        variables.setdefault(name, f"${name}")
 
     def add(tokens, folder, text):
         """Record a command, or the commands it runs: a shell -c, an eval, a trap, xargs, parallel, find -exec."""

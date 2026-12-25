@@ -7,6 +7,7 @@ import gate_wrappers
 from gate_base import EXPANSION, GIT_VALUE_FLAGS, SHELLS, WINDOWS, TickingText, tick
 from gate_once import split_once
 from gate_readings import drive_path
+from gate_reads_forms import temp_template
 from gate_shell_flat import flat
 from gate_shell_quotes import comment_at, quote_end
 
@@ -110,10 +111,33 @@ def uncommented(line):
     return line
 
 
+def from_environment(name, windows=os.name == "nt"):
+    """Return an environment variable as a shell reads it. Windows answers in any letter case and bash does not: its
+    names hold a capital there, so `$tmp` is the line's own and never TMP."""
+    return None if windows and name == name.lower() else os.environ.get(name)
+
+
+def maybe_set(command, name):
+    """Say whether an assignment of a name stands where it may not run: after && or ||, or in a branch or a loop."""
+    return re.search(rf"(?:&&|\|\||\b(?:then|else|do))\s*{name}=", command) is not None
+
+
+MADE = re.compile(r"""(?<![\w$])([A-Za-z_]\w*)=("?)(?:\$\((mktemp\b[^()`$;|&<>"\']*)\)"""
+                  r"""|`(mktemp\b[^()`$;|&<>"\']*)`)\2(?=[\s;&|)]|$)""")
+
+
+def own_names(command):
+    """Return the names a line surely gives a new temporary path: what the environment holds under them is over."""
+    found = MADE.findall(command) if "mktemp" in command else []
+    return [name for name, _, one, other in found
+            if temp_template((one or other).split()[1:]) and not maybe_set(command, name)]
+
+
 def expand(word, variables, home=False):
     """Return the word with $NAME and ${NAME} filled from the command's own assignments and the environment."""
     def fill(found):
-        value = variables.get(found.group(1) or found.group(2), os.environ.get(found.group(1) or found.group(2)))
+        name = found.group(1) or found.group(2)
+        value = variables[name] if name in variables else from_environment(name)
         return found.group(0) if value is None else value
     word = VARIABLE.sub(fill, word)
     return os.path.expanduser(word) if home else word

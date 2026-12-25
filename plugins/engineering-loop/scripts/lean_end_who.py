@@ -1,4 +1,5 @@
 """The end block's lines on who built a lean run's change and who else read it."""
+from gate_base import CannotCheck
 from lean_end_facts import fill, safe, words
 
 ROWS = 3  # reader rows spelled out
@@ -99,5 +100,15 @@ def reader_lines(reader):
         return [*fixed, said]
     rows = reader.get("rows") or []
     if rows:
-        return [*fixed, fill("read_notes", n=len(rows))]
+        return [*fixed, fill("read_notes", rows=joined(row_words(rows)).rstrip("."))]
     return fixed or [fill("read_clean")]
+
+
+def commits(ctx):
+    """Return the run's commits as the words before `on branch`: one, or how many."""
+    import lean_end_git
+    try:
+        count = int(lean_end_git.git(ctx, "rev-list", "--count", f"{ctx.base}..HEAD"))
+    except (ValueError, CannotCheck):
+        count = 0
+    return fill("commits_one") if count == 1 else fill("commits_many", n=count) if count else fill("commits_some")

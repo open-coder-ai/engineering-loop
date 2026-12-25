@@ -6,11 +6,12 @@ import lean_end_shown
 import lean_end_title
 import lean_kinds as kinds
 import lean_limits
+import lean_told
 from lean_end_read import own_paths, points_file
-from lean_end_who import builder_lines, joined, reader_lines
+from lean_end_who import builder_lines, commits, joined, reader_lines
 from lean_end_facts import (changed_tests, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
                             lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed, safe,
-                            slow_line, timed_out, words)
+                            sentence, slow_line, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 BROKEN = 10  # broken old tests named
@@ -52,7 +53,8 @@ def headline(facts):
         counted += [fill("not_done", ids=", ".join(missed))] if missed else []
         counted += [fill("not_shown", ids=", ".join(unshown))] if unshown else []
     counted[1:1] = lean_end_shown.left_open(facts)
-    return " ".join(f"{part}." for part in ["; ".join(worst), "; ".join(counted)] if part) or fill("no_facts")
+    parts = [lean_end_shown.one_sentence(worst), "; ".join(counted)]
+    return " ".join(f"{part}." for part in parts if part) or fill("no_facts")
 
 
 def point_lines(facts):
@@ -60,7 +62,7 @@ def point_lines(facts):
     out = []
     for point in facts.get("points") or []:
         why = safe(point.get("why") or "", 200) or fill("no_test" if point["state"] == "not-shown" else "no_reason")
-        out.append(fill("point_" + point["state"], id=point["id"], text=safe(point["text"], POINT), why=why,
+        out.append(fill("point_" + point["state"], id=point["id"], text=lean_end_shown.named(point["text"]), why=why,
                         tests=listed(point.get("tests") or []), note=lean_end_shown.note(facts, point)))
     return out
 
@@ -84,7 +86,7 @@ def changed_lines(facts):
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
-    why = safe(old.get("why") or "", 200)
+    why = sentence(old.get("why") or "")
     slow = old.get("slow")
     if old.get("broken"):
         cut_off = slow_line(slow) if slow else fill("old_cut", why=why) if why else ""
@@ -130,7 +132,7 @@ def change_lines(facts):
     out += guard_lines(facts, ROWS)
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
-        out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
+        out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=sentence(lint.get("why") or "")))
     if theirs := facts.get("from_before"):
         out += [fill("from_before", name=listed([name])) for name in theirs[:ROWS]]
     if left := facts.get("left_as_is"):
@@ -148,7 +150,8 @@ def change_lines(facts):
 def block(facts, choice, reader):
     """Return the end block between its two marker lines; the same facts give the same text on every machine."""
     mark = re.sub(r"[^0-9A-Za-z]", "", str(facts.get("tree") or ""))
-    also = [*old_lines(facts), *change_lines(facts), *builder_lines(facts, choice), *reader_lines(reader)]
+    also = [*lean_end_shown.assumed(facts), *old_lines(facts), *change_lines(facts), *builder_lines(facts, choice),
+            *reader_lines(reader)]
     first = [fill("open", id=mark), headline(facts), *changed_lines(facts), ""]
     return "\n".join([*first, fill("heading"), *point_lines(facts), "", fill("also"), *also, fill("close", id=mark)])
 
@@ -156,7 +159,7 @@ def block(facts, choice, reader):
 def own_lines(facts):
     """Return the lines the program writes itself from these facts, as printed and without the bold marks."""
     lines = [headline(facts), *changed_lines(facts), *point_lines(facts), *old_lines(facts)]
-    lines += change_lines(facts)
+    lines += [*change_lines(facts), *lean_end_shown.assumed(facts)]
     return [*lines, *(line.replace("**", "") for line in lines)]
 
 
@@ -197,7 +200,7 @@ def body(ctx):
     out = [block(facts, held(ctx, "choice"), held(ctx, "reader")), ""]
     if assumed and assumed.lower().rstrip(".") != "none":
         kept = [safe(own_paths(ctx, line), 300) for line in assumed.splitlines() if line.strip()]
-        kept = [line for line in kept if not refused(line, facts)]
+        kept = [] if facts.get("assumed") else [line for line in kept if not refused(line, facts)]  # said once
         out += [fill("assumed"), *kept, ""] if kept else []
     out.append(fill("person_merges"))
     if issue := ctx.flags.get("issue"):
@@ -218,7 +221,7 @@ def where(ctx, facts, ci):
     if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
         return [limited]
     if not lean_end_git.remote(ctx):
-        return [fill("no_remote", branch=ctx.branch)]
+        return [fill("no_remote", branch=ctx.branch, commits=commits(ctx))]
     pull = held(ctx, "pr") or {}
     if not pull.get("number") and (live := lean_end_git.barred(ctx.spec, facts, held(ctx, "reader"))):
         return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
@@ -235,4 +238,6 @@ def last_words(ctx, ci):
     if not facts:
         return fill("no_facts")
     told = block(facts, held(ctx, "choice"), held(ctx, "reader")).splitlines()[1:-1]
-    return "\n".join([line.replace("**", "") for line in told] + ["", *where(ctx, facts, ci)])
+    open_ = lean_told.unsaid(ctx)
+    first = [fill("untold"), *(f"- {safe(line, 400)}" for line in open_), ""] if open_ else []
+    return "\n".join([*first, *(line.replace("**", "") for line in told), "", *where(ctx, facts, ci)])

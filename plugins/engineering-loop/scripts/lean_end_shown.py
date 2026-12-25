@@ -2,9 +2,10 @@
 import re
 
 import lean_points
-from lean_end_facts import fill, safe
+from lean_end_facts import fill, safe, sentence
 from lean_end_title import FAULT
 
+POINT = 120  # characters of a point's words
 # how a sentence that only tells how things are begins; any other first word asks for something
 TELLS = frozenset("a an and at because but currently for he here how i if in it its my now on or our she so some that "
                   "the their then there these they this those today we what when where while you your".split())
@@ -54,3 +55,22 @@ def note(facts, point):
     said = [safe(point["why"], 200)] if point.get("why") else []
     said += [fill("same_test", ids=", ".join(others))] if others else []
     return f" ({'; '.join(said)})" if point["state"] == "shown" and said else ""
+
+
+def named(text):
+    """Return a point's words as they stand before a colon: without the sentence's own last stop."""
+    said = safe(text, POINT)
+    return said if said.endswith("...") else said.rstrip(" .:;,") or said
+
+
+def assumed(facts):
+    """Return what the lead and the builder settled by themselves, a line each."""
+    import lean_end_claims
+    return [fill("assumed_line", text=sentence(one)) for one in facts.get("assumed") or []
+            if not lean_end_claims.refused(one, facts, [])]  # one that says more than was checked is left out
+
+
+def one_sentence(parts):
+    """Return the headline's worst news as one sentence: only its first word begins with a capital."""
+    return "; ".join(parts[:1] + [re.sub(r"^(The|A|An|Old|Whether) ", lambda found: found.group(0).lower(), part)
+                                  for part in parts[1:]])
