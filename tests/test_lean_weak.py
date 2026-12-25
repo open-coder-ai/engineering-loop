@@ -173,9 +173,10 @@ class Kinds(unittest.TestCase):
 class Runs(unittest.TestCase):
     """With the old tests really run."""
 
-    def take(self, test, app=None, words="Add what is asked.", commands=UNITTEST, shown=""):
+    def take(self, test, app=None, words="Add what is asked.", commands=UNITTEST, shown="", base_test=None):
         change = {**CHANGE, "tests/test_greet.py": test, **({"app.py": app} if app else {})}
-        project = Project(self, change=change, commands=commands, shown=shown)
+        base = {**BASE, "tests/test_greet.py": base_test} if base_test else None
+        project = Project(self, base=base, change=change, commands=commands, shown=shown)
         points = os.path.join(project.run, "points.md")
         with open(points, encoding="utf-8") as handle:
             text = handle.read()
@@ -193,6 +194,11 @@ class Runs(unittest.TestCase):
                                                        "how": "changed"}])
                 self.assertEqual((facts["unasked"], lean_facts.blocking(facts)), ([], []))
                 self.assertIn("old-test", facts["signals"])
+
+    def test_a_test_file_too_long_to_read_is_the_readers_when_it_changed(self):
+        long = OLD_TEST + "\n" + "# padding\n" * 30_000
+        facts = self.take(long.replace("'hello a')", "'hello a') or True"), base_test=long)
+        self.assertEqual(facts["otherwise"], [{"test": "tests/test_greet.py", "how": "changed"}])
 
     def test_an_emptied_test_waits_and_blocks(self):
         emptied = OLD_TEST.replace("self.assertEqual(app.greet('a'), 'hello a')", "pass")

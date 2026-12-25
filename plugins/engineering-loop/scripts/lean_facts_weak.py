@@ -20,6 +20,7 @@ WORDS = {"removed": (OUT, STALE), "emptied": (OUT, STALE), "skipped": (OFF, STAL
 ENDS = r"(?:e|es|ed|ing|s|ped|ping|y|ies)?\b"
 NOT = re.compile(r"(?i)\b(?:don'?t|do\s+not|never|without|not|no)\b(?![^,;:]*\bbut\b)[^,;:]{0,30}$")
 REVERT = re.compile(r"(?i)^\W*(?:revert|roll\s+back|back\s+out)\b")  # what came with it goes
+READ = 450_000  # characters of old and new test files read in full for one change; past it, their names alone
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+|;")
 
 
@@ -50,13 +51,18 @@ def unasked(repo, base, commit, changed, old_tests, words):
 
     `changed`: {path: A, M or D}. A test whose old text fails is in `old_tests` already, broken or changed to fit.
     """
-    before, after = {}, {}
+    before, after, left, long = {}, {}, READ, []
     for path, kind in changed.items():
         if not (is_test(path) or path.endswith(".rs")):
             continue
-        for held, rev, there in ((before, base, kind != "A"), (after, commit, kind != "D")):
-            text = git(repo, "show", f"{rev}:{path}", check=False) if there else ""
-            tests = read.tests_of(path, text) if text else {}
+        texts = [git(repo, "show", f"{rev}:{path}", check=False) or "" if there else ""
+                 for rev, there in ((base, kind != "A"), (commit, kind != "D"))]
+        full = sum(map(len, texts)) <= left
+        left -= sum(map(len, texts)) if full else 0
+        reader = read.tests_of if full else read.names_of
+        long += [path] if not full and kind == "M" and texts[0] != texts[1] else []
+        for held, text in zip((before, after), texts):
+            tests = reader(path, text) if text else {}
             if tests is None:  # a text that cannot be read says nothing
                 break
             held[path] = tests
@@ -65,8 +71,10 @@ def unasked(repo, base, commit, changed, old_tests, words):
         before.pop(path, None)
     spoken = [*old_tests.get("broken", []), *(row["test"] for row in old_tests.get("changed", []))]
     spoken = [re.sub(r"\[.*\]$", "", name) for name in spoken]  # one row of a table speaks for its test
-    rows = []
-    for path, chain, how in same.compared(before, after):
+    found = same.compared(before, after)
+    rows = [{"test": path, "how": "changed"} for path in long  # too long to read: the second reader looks
+            if not any(name.split("::")[0] == path for name in spoken)]
+    for path, chain, how in found:
         parts = chain.split("::")
         result = {"file": path, "path": parts[:-1], "name": parts[-1]}
         if not any(points.matches(name, result) for name in spoken) and not asked(words, path, chain, how):

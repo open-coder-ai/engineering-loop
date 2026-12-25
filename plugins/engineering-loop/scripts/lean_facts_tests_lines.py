@@ -6,8 +6,9 @@ import re
 Test = collections.namedtuple("Test", "chain checks skips body")
 SCRIPT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 KNOWN = (".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", *SCRIPT)
-STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
-COMMENTS = re.compile(rf"({STRING})|//[^\n]*|/\*.*?\*/", re.S)
+# an open template or comment takes the rest of the text once, so hostile text is read once
+STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*(?:`|\\?\Z))"""
+COMMENTS = re.compile(rf"({STRING})|//[^\n]*|/\*(?:.*?\*/|.*)", re.S)
 STARTS = {
     "script": r"""^[ \t]*(?P<mark>[xf])?(?:it|test)(?P<mods>(?:\.\w+)*)\s*(?:\([^()]*\)\s*)?\(\s*(?P<q>['"`])"""
               r"""(?P<name>(?:\\.|(?!(?P=q)).)*)(?P=q)""",
@@ -26,33 +27,33 @@ LOCAL = re.compile(r"^(?:(?:const|let|var|val|final)\s+(?:mut\s+)?)?([A-Za-z_]\w
 CASE = re.compile(r"^[\[{(].*[\]})],?$")
 
 
-def _block(source, start):
-    """Return where the first block or call that opens at `start` closes."""
+def _block(source, start, stop):
+    """Return where the first block or call that opens at `start` closes, at `stop` at the latest."""
     depth, opened = 0, False
-    for found in re.finditer(rf"{STRING}|[(){{}}]", source[start:]):
+    for found in re.compile(rf"{STRING}|[(){{}}]").finditer(source, start, stop):
         char = found.group(0)
         if char in ("(", "{"):
             depth, opened = depth + 1, opened or char == "{"
         elif char in (")", "}"):
             depth -= 1
             if depth <= 0 and (opened or char == "}"):
-                return start + found.end()
-    return len(source)
+                return found.end()
+    return stop
 
 
 def _statements(body):
     """Join lines until their round and square brackets close."""
-    held, depth = "", 0
+    held, depth = [], 0
     for line in body.splitlines():
         line = line.strip()
-        held = f"{held} {line}".strip() if held else line
+        held += [line] if line else []
         bare = re.sub(STRING, "", line)
         depth += sum(bare.count(c) for c in "([") - sum(bare.count(c) for c in ")]")
-        if depth <= 0 and held:
-            yield held.rstrip(";").strip()
-            held, depth = "", 0
+        if held and (depth <= 0 or len(held) > 50):
+            yield " ".join(held).rstrip(";").strip()
+            held, depth = [], 0
     if held:
-        yield held
+        yield " ".join(held)
 
 
 def _lines(body):
@@ -63,7 +64,7 @@ def _lines(body):
                       lambda m: m[1] or (env.get(m[2], m[2]) if m.string[m.start() - 1:m.start()] != "." else m[2]),
                       line) if not LOCAL.match(line) else line
         if local := LOCAL.match(line):
-            if len(local[2]) < 300:
+            if len(local[2]) < 300 and len(env) < 100:
                 env[local[1]] = local[2]
             if not CHECK_LINE.search(local[2]):
                 continue
@@ -86,23 +87,33 @@ def _line_check(line):
     return ("line", " ".join(line.split()), "")
 
 
+def names_of(path, source):
+    """Return {chain: Test} by the names alone, for text too long to read: only a test that is gone shows."""
+    pattern = r"(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+(?P<name>test\w*)" if path.endswith(".py") else STARTS.get(
+        "script" if path.endswith(SCRIPT) else path[path.rfind("."):])
+    if not pattern:
+        return None
+    found = (match.groupdict() for match in re.finditer(pattern, source, re.M))
+    return {name: Test((name,), [], set(), "") for name in (one.get("name") or one.get("def") for one in found)}
+
+
 def tests_of(path, source):
     """Return {chain: Test} of the text of a file in one of these languages."""
     suffix = "script" if path.endswith(SCRIPT) else path[path.rfind("."):]
     source = source if suffix == ".rb" else COMMENTS.sub(lambda m: m[1] or "", source)
     starts = list(re.finditer(STARTS[suffix], source, re.M))
-    off = [(m.start(), _block(source, m.start())) for m in re.finditer(r"\b(?:describe\.skip|xdescribe)\s*\(", source)]
+    skipped = list(re.finditer(r"\b(?:describe\.skip|xdescribe)\s*\(", source))[:50]
+    off = [(m.start(), _block(source, m.start(), len(source))) for m in skipped]
     only = suffix == "script" and re.search(r"\b(?:it|test|describe)\.only\s*\(|^\s*f(?:it|describe)\(", source, re.M)
     found = {}
     for number, start in enumerate(starts):
         groups = start.groupdict()
         name = groups.get("name") or groups.get("def")
-        if suffix in (".rb", ".php"):
-            end = starts[number + 1].start() if number + 1 < len(starts) else len(source)
-        else:
-            end = _block(source, start.start() if suffix == "script" else start.end() - 1)
+        end = starts[number + 1].start() if number + 1 < len(starts) else len(source)
+        if suffix not in (".rb", ".php"):
+            end = _block(source, start.start() if suffix == "script" else start.end() - 1, end)
         body = source[start.end():end]
-        above = ABOVE.search(source[:start.start()])
+        above = ABOVE.search(source[max(0, start.start() - 300):start.start()])
         skips = {above[0].strip()} if above else set()
         mods = f"{groups.get('mods') or ''}"
         skips |= {word for word in re.findall(r"skip|todo|skipIf|Disabled|Ignore\b|ignore\b", mods)}

@@ -111,12 +111,14 @@ class _Body:
 
     def add(self, check, under):
         self.checks.append((under + check[0], *check[1:]))
+        if len(self.checks) == 1000:  # no honest test: values are no longer written out, so it stays quick
+            self.env = {}
 
     def one(self, node, under, depth):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and len(self.checks) < 1000:
             target = node.targets[0]
             value = _Put(self.env).visit(copy.deepcopy(node.value))
-            if isinstance(target, ast.Name) and len(ast.dump(value)) < 4000:
+            if isinstance(target, ast.Name) and _small(value):
                 self.env[target.id] = value
         elif isinstance(node, ast.Assert):
             self.add(_expression(node.test, self.env), under)
@@ -126,7 +128,9 @@ class _Body:
             for item in node.items:
                 call = item.context_expr
                 if isinstance(item.optional_vars, ast.Name):  # `with client.get() as rv`: rv is that call
-                    self.env[item.optional_vars.id] = _Put(self.env).visit(copy.deepcopy(call))
+                    value = _Put(self.env).visit(copy.deepcopy(call))
+                    if _small(value):
+                        self.env[item.optional_vars.id] = value
                 if isinstance(call, ast.Call) and re.search(r"(?i)raises|warns|logs", _name_of(call.func)):
                     inside = ";".join(_said(one.value, self.env) for one in node.body if isinstance(one, ast.Expr))
                     self.add((_name_of(call.func).replace("assert", "").lower(),
@@ -180,10 +184,19 @@ def _marks(node):
     return {ast.dump(mark) for mark in node.decorator_list if SKIPS.search(ast.dump(mark))}
 
 
+def _small(node):
+    """Say whether a value is short enough to be written out wherever its name is read."""
+    for number, _ in enumerate(ast.walk(node)):
+        if number > 80:
+            return False
+    return True
+
+
 def _constants(body):
     """Return the names a module or a class body sets to a written value."""
     return {node.targets[0].id: node.value for node in body
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and _small(node.value)
             and not any(isinstance(x, (ast.Name, ast.Call, ast.Attribute)) for x in ast.walk(node.value))}
 
 
@@ -227,3 +240,8 @@ def tests_of(path, source):
     if path.endswith(".py"):
         return _python(source)
     return lines.tests_of(path, source) if path.endswith(lines.KNOWN) else None
+
+
+def names_of(path, source):
+    """Return {chain: Test} by the names alone; None for a language not read."""
+    return lines.names_of(path, source) if path.endswith((".py", *lines.KNOWN)) else None
