@@ -5,6 +5,7 @@ test_collect_run_summary_fix
 test_dry_run_fix2
 test_figure
 test_first_use
+test_full_path_gate
 test_gate_close_review
 test_headless_rules
 test_lean_gate

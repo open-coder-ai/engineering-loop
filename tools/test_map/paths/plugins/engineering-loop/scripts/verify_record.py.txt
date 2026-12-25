@@ -10,6 +10,7 @@ test_example_verify_record
 test_figure
 test_first_use
 test_folder_mode_e2e
+test_full_path_steps
 test_headless_rules
 test_input_limits
 test_lazy_fetch_direct

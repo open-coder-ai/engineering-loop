@@ -27,6 +27,7 @@ test_folder_mode_project_e2e
 test_folder_mode_start
 test_folder_scripts
 test_folder_specs
+test_full_path_gate
 test_gate_bootstrap
 test_gate_clock
 test_gate_confirm_refs

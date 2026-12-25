@@ -21,6 +21,8 @@ test_figure
 test_finding_check
 test_folder_mode_e2e
 test_folder_scripts
+test_full_path_gate
+test_full_path_steps
 test_gate_close_review
 test_gate_fix4_nits
 test_gate_own_specs
