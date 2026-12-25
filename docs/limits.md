@@ -63,6 +63,8 @@ limit. To limit the run, say it in a sentence of its own.
 The loop has a guard. It reads each command and file change before it happens and stops the known wrong ones: a forced
 push, a push to your main branch, skipping your git checks. It is built for an agent that makes mistakes.
 
+- **A very long command.** The guard refuses one longer than 128 KB, and on Windows one with more than 16 KB outside
+  here-documents; write the text to a file and pass the file.
 - **An agent that tries to get around it.** The guard reads text. A command hidden inside a script, built while it
   runs, or started by another program is not seen. It is not a sandbox.
 - **Tools it is not told about.** A tool that writes files and is not on the guard's list is not checked.

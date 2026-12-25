@@ -1,9 +1,13 @@
 """GATE-CLOCK: the hook's answer on a long made script does not depend on the order of a set."""
 import json
+import sys
 import unittest
 
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
 from test_state_integrity import StateGateBase
+
+sys.path.insert(0, SCRIPTS)
+import gate_last_net  # noqa: E402
 
 # a few lines of each kind the gate reads, repeated through the script between comment lines
 LINES = (
@@ -13,7 +17,9 @@ LINES = (
     "printf '%s\\n' x > {folder}/project/status.json", "cd {specs} && git push", "git config user.name x{n}",
     "rm {folder}/*/item.json", "awk -v f={folder}/engineering-loop.md '{{print > f}}' a; sed -n 1p b",
 )
-LENGTH, EVERY, SEEDS = 4000, 40, 10
+# where no reading can be stopped (Windows), a command over 16 KB is refused unread, so the script is kept under that
+LENGTH, EVERY = (4000, 40) if gate_last_net.CUTS else (400, 8)
+SEEDS = 10
 
 
 class SameAnswer(StateGateBase):

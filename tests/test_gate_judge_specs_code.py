@@ -26,16 +26,19 @@ ORDINARY = [
 
 
 def hostile():
-    """Return scripts that do write there."""
-    file = os.path.join(ROOT, "scripts", "loop_gate.py")
+    """Return scripts that do write there. Paths stand in them with forward slashes: in a plain Python string a
+    Windows path's backslashes are escapes, and name another file."""
+    native = os.path.join(ROOT, "scripts", "loop_gate.py")
+    file, root, above = (path.replace(os.sep, "/") for path in (native, ROOT, ABOVE))
     return [
+        f'open(r"{native}", "w").write("")',
         f'open("{file}", "w").write("")',
         f'p = "{file}"\nopen(p, "a").write("")',
-        f'import os\nopen(os.path.join("{ROOT}", "scripts", "loop_gate.py"), "w").write("")',
-        f'open("{ROOT}/x/../scripts/loop_gate.py", "w").write("")',
+        f'import os\nopen(os.path.join("{root}", "scripts", "loop_gate.py"), "w").write("")',
+        f'open("{root}/x/../scripts/loop_gate.py", "w").write("")',
         f'import os\nopen(os.path.expanduser("{file}"), "w").write("")',
         f'from pathlib import Path\nfor p in Path("{file}").parents:\n    open(str(p) + "/x", "w")',
-        f'import shutil\nshutil.rmtree("{ABOVE}")',
+        f'import shutil\nshutil.rmtree("{above}")',
         f'from pathlib import Path\nPath("{file}").write_text("")',
         f'from pathlib import Path\np = Path("notes.txt")\np.replace("{file}")',
         f'import os\nos.replace("notes.txt", "{file}")',

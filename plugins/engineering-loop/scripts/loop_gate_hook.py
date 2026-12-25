@@ -46,8 +46,8 @@ def unreadable_at_once(command):
                 f"{MOST_BYTES // 1024} KB." + PLAIN_WAY)
     if not gate_last_net.CUTS and size > MOST_UNCUT and len(without_heredocs(command).encode(
             "utf-8", "surrogatepass")) > MOST_UNCUT:
-        return (f"Engineering loop: refused. The command holds more than {MOST_UNCUT // 1024} KB outside heredoc "
-                "bodies." + PLAIN_WAY)
+        return ("Engineering loop: refused. The gate could not finish checking this command: it holds more than "
+                f"{MOST_UNCUT // 1024} KB outside heredoc bodies." + PLAIN_WAY)
     return ""
 
 

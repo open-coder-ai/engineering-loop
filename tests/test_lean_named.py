@@ -363,6 +363,14 @@ class OneFile(Case):
         self.assertIn("TestWord", files["new_test.go"])
         self.assertFalse(own)
 
+    def test_an_empty_line_or_one_that_opens_as_a_comment_is_left_out(self):
+        import lean_facts_titles as titles
+        left = ("", "   ", "// x", "  /* x", " * x", "*/", "-- x", "--flag", "<!-- x -->", "# x", "#!/bin/sh", "#")
+        for line in left:
+            self.assertTrue(titles.nothing(line), line)
+        for line in ("#[test]", "  #[cfg(test)]", "x // y", "a = b * c", "- item", "<!x", "/x", "it('#a')"):
+            self.assertFalse(titles.nothing(line), line)
+
     def test_a_strangers_test_file_is_read_in_time(self):
         """An unclosed title full of backslashes, blank lines, comment openings with no end: none may hold the check."""
         import lean_facts_titles as titles
