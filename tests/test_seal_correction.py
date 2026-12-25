@@ -2,6 +2,8 @@
 import json
 import os
 import sys
+import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -11,6 +13,7 @@ from seal_helpers import agent_call
 
 sys.path.insert(0, SCRIPTS)
 import agent_identity  # noqa: E402
+from dry_run_agent import MARKER  # noqa: E402
 import check_backlog  # noqa: E402
 import check_tests_locked  # noqa: E402
 
@@ -261,6 +264,20 @@ class Correction(RepoCase):
         env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": os.path.join(specs, ".home")}
         code, out, err = run_script("loop_gate.py", "check", "pr", "--repo", self.repo, env=env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
+
+    def test_the_refusal_prints_the_exact_line_that_asks(self):
+        self.changed(MORE)
+        line = next(one for one in self.refused().splitlines() if "agent_seal_ask.py" in one)
+        self.assertNotIn("[", line)
+        done = subprocess.run(shlex.split(line), capture_output=True, text=True, check=False, cwd=self.repo)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("in the foreground, with exactly this prompt", done.stdout)
+        write(os.path.dirname(os.path.dirname(self.spec)), MARKER, "{}")  # the spec folder is now in a dry run
+        out = self.refused()
+        line = next(one for one in out.splitlines() if "agent_seal_ask.py" in one)
+        self.assertIn(" exec --dir ", line)
+        self.assertIn("dry_run.py", line)
+        self.assertIn("same `dry_run.py exec`", out)
 
     def test_in_the_verifiers_own_call_the_missing_seal_is_a_note_and_only_there(self):
         write(self.spec, "spec.md", SPEC)

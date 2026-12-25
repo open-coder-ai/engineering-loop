@@ -1,5 +1,6 @@
 """Approved changes and drops of a tests lock, from check_tests_locked.py (H5 split, moved unchanged)."""
 import os
+import shlex
 from loop_md import is_build_output, read_text, tracked_at
 from check_tests_locked_parse import (InvalidLock, approver, lock_path, locked_files, names_a_person, parse_lock,
                                       spec_names, split_of)
@@ -47,22 +48,48 @@ def approved_drops(data, tracked=()):
     }
 
 
+def dry_run_of(spec_dir):
+    """Return the dry-run sandbox the spec folder is in, or None."""
+    from dry_run_agent import MARKER
+    folder = os.path.realpath(spec_dir)
+    while not os.path.exists(os.path.join(folder, MARKER)):
+        if os.path.dirname(folder) == folder:
+            return None
+        folder = os.path.dirname(folder)
+    return folder
+
+
+def ask_line(args, files):
+    """Return (the line that asks for this approval, as it is run here, the dry run's sandbox or None)."""
+    import interpreter
+    from agent_seal_ask import AGENTS
+    scripts, sandbox = os.path.dirname(os.path.abspath(__file__)), dry_run_of(args.spec_dir)
+    folder = getattr(args, "folder", None)
+    words = ["ask", shlex.quote(os.path.abspath(args.spec_dir)), "--task", shlex.quote(args.task),
+             "--repo", shlex.quote(os.path.abspath(folder or args.repo))]
+    words += ["--folder"] if folder else []
+    words += ["--agent", args.approved_by] if args.approved_by in AGENTS[1:] else []
+    words += [shlex.quote(name) for name in files]
+    if not sandbox:
+        return interpreter.script_command(os.path.join(scripts, "agent_seal_ask.py"), *words), None
+    through = ["exec", "--dir", shlex.quote(sandbox), "agent_seal_ask.py", *words]
+    return interpreter.script_command(os.path.join(scripts, "dry_run.py"), *through), sandbox
+
+
 def unsealed_change(args, changes):
     """Refuse a changed test an agent is named for, when its APPROVE of exactly this change was never sealed."""
     if names_a_person(args.approved_by):
         return None
     import agent_seal
-    import interpreter
     missing = agent_seal.unapproved(args.spec_dir, args.approved_by, changes)
     if not missing:
         return None
-    ask = interpreter.script_command(os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_seal_ask.py"),
-                                     "ask")
+    ask, dry = ask_line(args, missing)
     print(f"tests locked: REFUSED (no {args.approved_by} returned APPROVE for this change of: {', '.join(missing)}). "
           f"A name approves nothing.{agent_seal.not_approved(args.spec_dir)} Print the Agent call, start it in the "
-          "foreground, then lock again:\n"
-          f"{ask} [spec folder] --task {args.task} --repo [repo] [files]\n"
-          "Or a person reads the change and runs lock with --approved-by person:[name] in their own terminal.")
+          f"foreground, then lock again:\n{ask}\n"
+          + ("This is a dry run: run the lock line through the same `dry_run.py exec` too.\n" if dry else "")
+          + "Or a person reads the change and runs lock with --approved-by person:[name] in their own terminal.")
     return 1
 
 
