@@ -21,8 +21,13 @@ checks the others:
 Install, then start in your project's folder (the whole story, with what you are asked and each Allow prompt, is in the
 [quick start](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/quick-start.md)):
 
+    # in a terminal
+    claude plugin marketplace add open-coder-ai/engineering-loop
+    claude plugin install engineering-loop@engineering-loop
+    # in Claude Code's message box, not in the terminal
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
+    # then, in Claude Code, in your project's folder
     /engineering-loop:run make slugify join words with hyphens
 
 The first start sets itself up and asks one message of questions (its `onboard.py doctor` command lists what the machine
@@ -693,6 +698,15 @@ are in [Other agents](https://github.com/open-coder-ai/engineering-loop/blob/mai
 ## Install
 Claude Code (the other agents: see the table above):
 
+    # in a terminal
+    claude plugin marketplace add open-coder-ai/engineering-loop
+    claude plugin install engineering-loop@engineering-loop
+    # to update, in a terminal, then restart Claude Code
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+    # to remove, in a terminal
+    claude plugin uninstall engineering-loop@engineering-loop
+    # in Claude Code's message box, not in the terminal
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 

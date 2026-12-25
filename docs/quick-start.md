@@ -5,7 +5,17 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
 <picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. One command makes both repos. Ready. Start with one idea."></picture>
 
-**1. Install, in Claude Code (two lines):**
+**1. Install, in a terminal (two lines):**
+
+    claude plugin marketplace add open-coder-ai/engineering-loop
+    claude plugin install engineering-loop@engineering-loop
+    # to update, in a terminal, then restart Claude Code
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+    # to remove, in a terminal
+    claude plugin uninstall engineering-loop@engineering-loop
+
+**Or, in Claude Code's message box, not in the terminal (two lines):**
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
@@ -113,4 +123,4 @@ Strict mode needs Linux (see [Compatibility](compatibility.md)).
   over ssh.
 - The block of Chock guardrails at the repo level, only if you choose that answer (the recommended one is none to
   start): only a person changes what is enforced.
-- The two `/plugin` lines of step 1, which you type in Claude Code, not in a terminal.
+- The two `/plugin` lines of step 1, which you type in Claude Code, not in a terminal (the two terminal lines are the other way to install).

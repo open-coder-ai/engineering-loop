@@ -11,7 +11,19 @@ Three routes. A dry run is the safest. Install first: [Installation](installatio
 
 ## Quick start
 
-The whole story is in the [quick start](quick-start.md): what you are asked and when, each Allow prompt, and Windows. The commands, in short:
+The whole story is in the [quick start](quick-start.md): what you are asked and when, each Allow prompt, and Windows. The commands, in short. In a terminal:
+
+```
+claude plugin marketplace add open-coder-ai/engineering-loop
+claude plugin install engineering-loop@engineering-loop
+# to update, in a terminal, then restart Claude Code
+claude plugin marketplace update engineering-loop
+claude plugin update engineering-loop@engineering-loop
+# to remove, in a terminal
+claude plugin uninstall engineering-loop@engineering-loop
+```
+
+In Claude Code's message box, not in the terminal:
 
 ```
 /plugin marketplace add open-coder-ai/engineering-loop

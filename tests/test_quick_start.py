@@ -76,7 +76,9 @@ class EveryCommandIsChecked(unittest.TestCase):
             elif line.startswith("claude plugin "):
                 # the terminal forms: add the marketplace, install, update, uninstall the plugin
                 words = line.split()
-                if words[2] == "marketplace":
+                if words[2] == "marketplace" and words[3] == "update":
+                    self.assertEqual(words[4:], [market["name"]], where)
+                elif words[2] == "marketplace":
                     self.assertEqual(words[3:], ["add", slug], where)
                 else:
                     self.assertIn(words[2], ("install", "update", "uninstall"), where)
@@ -234,8 +236,9 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertNotIn("A plugin for Claude Code", self.TEXT)
         start = section(self.TEXT, "Quick start")
         self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "
-                      "them yet. Install it in your computer's terminal, in any folder:", start)
-        self.assertIn("Or install it in Claude Code's message box, not in the terminal, in your project's folder:", start)
+                      "them yet. In a terminal:", start)
+        self.assertIn("In Claude Code's message box, not in the terminal:", start)
+        self.assertIn("Then, in Claude Code, in your project's folder:", start)
         self.assertIn("You need Claude Code on Linux", start)
         self.assertEqual(self.TEXT.count("ten other agents"), 1)
 
