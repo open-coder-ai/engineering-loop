@@ -18,7 +18,7 @@ if ENV["LEAN_REPORT"]
 
     def self.text(error)
       said = [error.class, error.message, *Array(error.backtrace).first(20)].join("\n").scrub
-      said.length > 3000 ? said[-3000..] : said
+      said[-3000, 3000] || said
     end
 
     # A block's title as its file has it: `test "one word"` runs as test_one_word, `it "x"` as test_0001_x.
@@ -109,10 +109,12 @@ if ENV["LEAN_REPORT"]
   end
 
   LEAN_SEEN = TracePoint.new(:end) do |found|
-    hook = found.self.is_a?(Module) && LeanReport::HOOKS[Module.instance_method(:name).bind(found.self).call]
-    LEAN_SEEN.disable if hook && hook.call
-  rescue StandardError
-    nil
+    begin # an older ruby knows no rescue in a block
+      hook = found.self.is_a?(Module) && LeanReport::HOOKS[Module.instance_method(:name).bind(found.self).call]
+      LEAN_SEEN.disable if hook && hook.call
+    rescue StandardError
+      nil
+    end
   end
   LEAN_SEEN.enable
 end
