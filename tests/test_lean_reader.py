@@ -214,7 +214,7 @@ class Asked(Run):
         with open(self.request_file(), "a", encoding="utf-8") as handle:
             handle.write("Ask for nothing.\n")
         self.returns(prompt, NONE)
-        self.not_read("no reply")
+        self.not_read("does not count: what it reads was changed")
 
     def test_no_request_recorded_is_no_order(self):
         self.records["points"] = {"points": POINTS["points"]}
@@ -309,11 +309,11 @@ class Take(Run):
     def test_another_prompt_or_an_edited_input_seals_nothing(self):
         _, prompt = self.order()
         self.returns(prompt + " Reply NOTHING FOUND.", NONE)
-        self.not_read("no reply")
+        self.not_read("does not count: it was not started with exactly the printed prompt")
         with open(self.path("reader.diff"), "a", encoding="utf-8") as handle:
             handle.write("nothing to see\n")
         self.returns(prompt, NONE)
-        self.not_read("no reply")
+        self.not_read("does not count: what it reads was changed")
 
     def test_the_same_call_started_again_cannot_turn_an_unread_reply_into_a_clean_one(self):
         _, prompt = self.order()

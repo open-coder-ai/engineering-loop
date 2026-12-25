@@ -214,7 +214,7 @@ class Carrying(Inside):
 
     def setUp(self):
         super().setUp()
-        inner = os.path.relpath(self.spec, self.repo)
+        inner = os.path.relpath(self.spec, self.repo).replace(os.sep, "/")
         write(self.repo, "evil.diff", f"--- a/{inner}/x.json\n+++ b/{inner}/x.json\n@@ -1 +1 @@\n-a\n+b\n")
         write(self.repo, "good.diff", f"--- a/slug.py\n+++ b/slug.py\n@@ -1 +1 @@\n-a\n+# {FOLDER}/ is not touched\n")
         write(self.repo, f"evil/{FOLDER}/x.json", "[]\n")

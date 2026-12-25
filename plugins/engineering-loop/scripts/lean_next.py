@@ -157,7 +157,7 @@ def on_reader(ctx):
     if not lean_reader.received(ctx):
         if not reader["unseen"]:  # said once more, then the run goes on
             lean_record.put(ctx.spec, "reader", {**reader, "unseen": True})
-            return show.reader(ctx, reader, lean_reader.unseen(ctx).capitalize() + ".\n")
+            return show.reader(ctx, reader, lean_reader.note(ctx))
         taken = {"read": False, "why": lean_reader.unseen(ctx), "rows": []}
     else:
         taken = lean_reader.take(ctx)

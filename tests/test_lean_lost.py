@@ -12,13 +12,20 @@ FOLDER = records_known.FOLDER
 MIRROR = """#!{python}
 import os
 import shutil
+import stat
 import sys
+
+
+def writable(remove, path, _):
+    os.chmod(path, stat.S_IWRITE)  # git's object files, on Windows
+    remove(path)
+
 
 source, target = [word for word in sys.argv[1:] if not word.startswith("-")]
 for name in os.listdir(target):
     path = os.path.join(target, name)
     if name != ".git" and not os.path.exists(os.path.join(source, name)):
-        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+        shutil.rmtree(path, onerror=writable) if os.path.isdir(path) else os.remove(path)
 """
 CHANGED = "The settings file changed since it was last seen, so nothing was run."
 SWEEPS = {

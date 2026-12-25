@@ -17,7 +17,7 @@ GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a)
 BUILT = re.compile(r"\$|`")
 MAGIC = re.compile(r"[*?[]")  # what glob itself reads as a glob
 GLOB_LIMIT = 1000
-INSIDE = re.compile(r"[^\s'\"=;|&()<>]*\.engineering-loop(?=[/\\\s'\";|&()<>]|$)")
+APART, LONGEST = re.compile(r"[\s'\"=;|&()<>]"), 4096  # what ends a word before the folder's name, and its characters
 NEAR = set()  # records folders this call is near, by look
 LIST_SECONDS = 5  # the most one glob word may take to list, so that one word never takes the hook's time
 UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
@@ -62,12 +62,20 @@ def loop_file(name, projects=(), splits=(), features=()):
     return pattern is not None and pattern.fullmatch(plain) is not None
 
 
+def holders(text):
+    """Return the folders in front of each `.engineering-loop` a text names; the time grows with the text alone."""
+    found, at = set(), text.find(records_place.FOLDER)
+    while at >= 0:
+        found.add(APART.split(text[max(at - LONGEST, 0):at])[-1])
+        at = text.find(records_place.FOLDER, at + 1)
+    return found
+
+
 def look(folder, text=""):
-    """Take note of records inside a project that a call runs in or names, known by their id and not by their path: a
-    project moved and not started again is saved under its old one."""
+    """Take note of records in a project a call runs in or names, by their id: a moved one is saved by its old path."""
     top = loop_paths.production_root(folder)
     spots = [records_place.main_root(top)] if top else []
-    spots += [os.path.dirname(os.path.join(folder, os.path.expanduser(word))) for word in INSIDE.findall(text)]
+    spots += [os.path.join(folder, os.path.expanduser(word)) for word in holders(text)]
     held = {records_place.id_of(place): place for place in {
         os.path.join(os.path.realpath(spot), records_place.FOLDER) for spot in spots}}
     held.pop("", None)

@@ -70,15 +70,14 @@ def noted(repo):
 
 
 def others(place):
-    """Return a file at the lost place that the loop's home cannot vouch for, or ''. Its settings may have changed:
-    that is shown line by line; a run's working files are believed by nobody."""
+    """Return a file at the lost place that the loop's home cannot vouch for, or ''. A run's working
+    files are not asked about: nobody believes them."""
     if os.path.lexists(place) and (os.path.islink(place) or not os.path.isdir(place)):
         return records_place.FOLDER
     if os.path.lexists(os.path.join(place, ".git")):
         return ".git"
-    was, settings = lean_kept.held(NOTED, place) or {}, loop_paths.SETTINGS
-    return next((name for name, now in sorted(listed(place).items())
-                 if not now or was.get(name) != now and not (name in was and name.split("/")[1:] == [settings])), "")
+    was = lean_kept.held(NOTED, place) or {}
+    return next((name for name, now in sorted(listed(place).items()) if not now or was.get(name) != now), "")
 
 
 def place_back(repo, name):

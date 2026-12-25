@@ -159,6 +159,62 @@ class Copies(Placed):
         self.assertEqual(lean_facts_origin.ignored(self.repo), ["local.json"])
 
 
+class Spelled(Placed):
+    """The light setup from the card to the first step, the project's path spelled in every way a shell or git does."""
+
+    def ways(self):
+        """Return the spellings of the project's path; on Windows with either slash and in other letter cases."""
+        if os.name != "nt":
+            return [self.repo, self.repo + "/", self.repo + "/tests/..", self.repo + "//"]
+        return [self.repo, self.repo.replace("\\", "/"), self.repo[0].lower() + self.repo[1:], self.repo.upper(),
+                self.repo.lower().replace("\\", "/")]
+
+    def step(self, repo, *words):
+        """Return (exit code, output) of the run's own line for a project spelled so, from the folder spelled so."""
+        code, out, err = run_script("lean_step.py", *(words or ("next", "slug-words")), "--repo", repo, env=self.env,
+                                    cwd=repo)
+        return code, out + err
+
+    def denied(self, repo, line):
+        """Return the hook's answer to a command in the folder spelled so."""
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo, "session_id": "s-1",
+                 "tool_input": {"command": line}}
+        return run_script("loop_gate.py", "hook", env=self.env, cwd=repo, stdin=json.dumps(event))[1]
+
+    def walk(self, first, then):
+        """Set the project up by one spelling and go on by another."""
+        code, out = self.step(first)
+        self.assertEqual(code, 1, out)
+        self.assertIn("`.engineering-loop/` in this project, never in your commits", out)
+        code, out, err = run_script("onboard.py", *SHORT, "--repo", first, env=self.env, cwd=first)
+        self.assertEqual(code, 0, out + err)
+        for repo in (first, then, first):
+            code, out = self.step(repo)
+            self.assertEqual(code, 0, out)
+            self.assertIn("/.engineering-loop/", out)
+            self.assertIn("points.md", out)
+            for word in ("Not set up", "lay elsewhere", "moved or copied", "same notes as", "changed since"):
+                self.assertNotIn(word, out)
+            self.assertIn("slug-words", self.step(repo, "status")[1])
+            self.assertIn('"deny"', self.denied(repo, "rm -rf .engineering-loop"))
+            self.assertNotIn('"deny"', self.denied(repo, "git status"))
+        saved = loop_paths.load()["projects"]
+        self.assertEqual([entry["root"] for entry in saved.values()], [self.repo])
+        self.assertTrue(place.held_here(loop_paths, then))
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_from_the_card_to_the_first_step(self):
+        for index in range(len(self.ways())):
+            with self.subTest(way=index):
+                case = Spelled("walk")
+                try:
+                    case.setUp()
+                    ways = case.ways()
+                    case.walk(ways[index], ways[(index + 1) % len(ways)])
+                finally:
+                    case.doCleanups()
+
+
 class Taken(Placed):
     """Where the folder inside cannot be: the sibling folder, and why."""
 

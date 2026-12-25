@@ -176,6 +176,12 @@ def unseen(ctx):
     return f"the reader's reply does not count: {why}" if why else "no reply of the reader was seen"
 
 
+def note(ctx):
+    """Return the line above an order that is said once more."""
+    why = unseen(ctx)
+    return "No reply was seen.\n" if why.startswith("no reply") else f"{why[0].upper()}{why[1:]}.\n"
+
+
 def strays(ctx):
     """Return words when a reply file for the reader lies in the run folder: nothing of the program writes one."""
     try:
