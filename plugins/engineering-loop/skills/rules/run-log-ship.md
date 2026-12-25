@@ -28,8 +28,8 @@ Read in the ship stage, beside `run-log.md`.
   removed at the end of a run) is not asked; a non-blocking row and a row of another head do not refuse. Remaining
   limit: an agent that can rewrite the run log and every artefact is outside what this procedural check covers.
   It is a
-  procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
-  to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
+  procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). Where the Agent hook ran for the folder, the head also needs the close reviewer's sealed
+  answer, so a clean round typed into the log and the findings folder passes nothing; the session can still unset the agent markers to run `accept-finding` itself.
 - **Kept log.** Ship step 8 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
   committed with the specs repo. It is never a copy of `.run/run-log.jsonl`: `keep_run_log.py [spec-folder]` writes
   a projection that keeps only these fields, each only when its value is a shipped agent name, a stage, a record kind, a task ID, a UTC

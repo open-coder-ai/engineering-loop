@@ -341,7 +341,11 @@ which is the list to read before you decide a refusal that did not happen is a v
   the merge policy asks you to do. Outside project mode the verification record is the
   verifier agent's table: `check pr` and `check merge` check its form, its staleness and that the table still matches
   the results seal the loop wrote into the stamp line (an edited, added or deleted row is a finding, #391), and no
-  test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes. The
+  test suite runs at either. Where the Agent hook ran for the spec folder (Claude Code), the table must also be the one
+  the plugin's verifier agent wrote, and a reviewer's yes must be the one it returned; in an app with no Agent hook someone
+  who types a table and runs `verify_record.py seal` themselves passes. The seal is a procedural check: the prompt of a
+  review is the session's own words, a session can message an agent it started, and the agent's transcript is a file of
+  the session's user. A change of the code after a task's review is not checked by a program. The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
   (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
   project's record unless an adopter adds the example workflow; an adopter must add it and protect
@@ -386,7 +390,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   run when a close review was begun and a blocking row of its latest review for the pull request's head is open, or no
   review of that head is recorded; a run that never began one, with no trace of one, passes (an agent that never starts
   the review is not caught). A review is read per findings file, by its latest round, and a person's accept covers
-  one row. An agent can still append a clean round, or run `accept-finding` itself from a process no agent is among the parents of, with the markers unset
+  one row. Where the Agent hook ran for the folder, the head also needs the sealed answer of the plugin's close reviewer, and
+  its blocking rows count whatever the files say; elsewhere an agent can still append a clean round. It can still run `accept-finding` itself from a process no agent is among the parents of, with the markers unset
   (SEC-1a, SEC-1c, #389, #388).
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.

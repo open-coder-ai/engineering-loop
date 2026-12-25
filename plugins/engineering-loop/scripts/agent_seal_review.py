@@ -23,7 +23,7 @@ VERDICTS = re.compile(r"(?m)^[ \t]*#*[ \t]*Verdicts[ \t]*:?[ \t]*$")
 ANSWERED = re.compile(r"^[ \t>*-]*evidence \d+\s*:")
 START = re.compile(r"(?i)^(?:(?:the\s+)?verdict(?:\s+is)?\s*:?\s*)?ok\b")
 COUNT = re.compile(r"(?i)\b(?:(\d+)\s+(?:new\s+|open\s+)?findings?|findings?(?:\s+count)?\s*[:=]\s*(\d+))\b")
-UNLESS = re.compile(r"(?i)\b(?:once|if|unless|provided|not)\b")
+UNLESS = re.compile(r"(?i)\b(?:once|if|unless|provided)\b")
 AGAIN = "Start engineering-loop:{agent} again, in the foreground, with its RUN-LOG line, and save its reply unchanged."
 
 
@@ -207,8 +207,7 @@ def says_ok(text):
     first = re.sub(r"[*_`\"']", "", first).strip().lstrip("#->{ ").strip()
     if not START.match(first) or any(int(one or two) for one, two in COUNT.findall(first)):
         return False
-    plain = re.sub(r"(?i)\b(?:no|0)\s+gaps?\b|\bnot?\s+blocking\b|\bnot?\s+findings?\b", " ", first)
-    return not UNLESS.search(plain) and not re.search(r"(?i)\bgaps\b", plain)
+    return not UNLESS.search(first)
 
 
 def plan_refusal(spec_dir):

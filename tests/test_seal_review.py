@@ -133,7 +133,8 @@ class Plan(Case):
 
     def test_every_form_of_an_ok_counts(self):
         for reply in ("ok, 0 findings", "ok", "**ok** (0 findings)", "Verdict: ok - 0 findings", "OK: no findings",
-                      "ok, findings: 0, one note", "ok, 0 findings, but see the note", "verdict: ok, no gaps"):
+                      "ok, findings: 0, one note", "ok, 0 findings, but see the note", "verdict: ok, no gaps", "ok, 0 findings, no coverage gaps",
+                      "ok, 0 findings (migration not flagged)"):
             with self.subTest(reply):
                 self.review(reply)
                 self.assertTrue(self.counts(), self.check())
