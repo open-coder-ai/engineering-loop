@@ -19,7 +19,8 @@ Version 0.4.5.
 - A commit's subject is made of words of your request that make sense alone, else of the run's name.
 - The card before the first run no longer promises a builder where the session builds a small task itself.
 - A folder made with `mktemp` under a name the environment holds too (`tmp` on Windows) is no longer taken for that one.
-- A record in the loop's home that Windows refuses for a moment is waited for and never taken for an empty one.
+- A harmless line that writes a note is no longer refused because the folder's name holds letters such as `qx` or `__`, or
+  ends in `sh` (`my__project`, `tmp_sh`).
 
 Version 0.4.4.
 

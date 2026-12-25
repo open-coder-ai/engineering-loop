@@ -546,7 +546,7 @@ class Words(Twins):
         self.assertNotIn("project's own rules", said)
         self.assertTrue(lean_end.no_pull_request(facts))
         both = lean_end.headline(data.facts(guard=[*rows, "error: a.py:1: forbidden here"]))
-        self.assertIn("The project's own rules refuse part of the change; A rule of this plugin", both)
+        self.assertIn("The project's own rules refuse part of the change; a rule of this plugin", both)
 
     def test_the_packages_a_lock_file_alone_brings_are_said(self):
         after = npm(a=packed("a", "1.1.0", dependencies={"fresh": "^2.0.0", "b": "^1.0.0"}), fresh=packed("fresh", "2.0.3"))

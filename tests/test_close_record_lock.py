@@ -116,7 +116,7 @@ class RecordLock(unittest.TestCase):
                     read()
             with self.assertRaises(SystemExit):
                 close_review.held_record()
-        self.assertEqual(loop_paths.local_remote_record(), {os.path.join(self.home, "one.git")})
+        self.assertEqual(loop_paths.local_remote_record(), {os.path.realpath(os.path.join(self.home, "one.git"))})
 
     def test_a_lock_held_by_another_owner_stops_the_writers_and_is_not_taken_over(self):
         """Both writers stop after the wait; the other owner's lock file stays as it was and the record is unchanged."""

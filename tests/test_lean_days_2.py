@@ -79,7 +79,7 @@ class Days(Day):
     def test_d01_no_tests_and_no_test_command(self):
         self.project_is({"slug.py": PLAIN}, tests="")
         out = self.day({"slug.py": CODE}, "P1: no test: the project has no tests\n", expected="slug.py")
-        self.over(out, "The old tests were not run.", "the project has no test command")
+        self.over(out, "The old tests were not run.", "The project has no test command")
 
     def test_d04_d05_d06_text_settings_and_a_lock_file_only(self):
         """One run of three points, as the three walks take the same way: no test is asked, the old ones run."""

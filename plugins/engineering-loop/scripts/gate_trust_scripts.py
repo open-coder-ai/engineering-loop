@@ -107,11 +107,15 @@ def without_own_folder(text):
 
 
 # what can fill a variable after the shell has left it as written: a later shell, or code that asks the environment;
-# only Python code is let off, as the other interpreters have their own ways to put values into a string
-FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
+# only Python code is let off, as the other interpreters have their own ways to put values into a string. The short
+# pieces count only where they can be code: a person's folder may be called alexqx, my__project or tmp_sh
+SHELLS = r"""\b(?:(?:ba|da|a|z|k|c|tc|mk|pdk|lk|ya|rba|rk|rz|pw|s|r|o)?sh\b|fish\b(?=[ \t'",]+-))"""
+QX = r"""\bqx\s*[{(\[<]|(?<![\w/\\.-])qx\s*[^\w\s]|%x[^\w\s]"""
+DUNDER = r"""(?<!\w)__\w+__(?!\w)|(?<![\w/\\])__\w"""
+FILLS_LATER = re.compile(SHELLS + "|" + QX + "|" + DUNDER + r"""|\b(?:perl|ruby|node|deno|bun)|"""
                          r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
                          r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""
-                         r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
+                         r"""|source\b|child_process|template|substitute|chmod|\$\(|`|\$'"""
                          r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])"""
                          r"""|\bmake\b|\b(?:npm|yarn|pnpm|parallel)\b|subst_vars"""
                          r"""|(?:\bthen|\bdo|\{|\btimeout(?:[ \t]+[\w=.-]+){0,6}?[ \t])"""
