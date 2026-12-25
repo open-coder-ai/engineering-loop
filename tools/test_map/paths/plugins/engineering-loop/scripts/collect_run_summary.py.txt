@@ -53,6 +53,7 @@ test_seal_review
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity
+test_summary_stale
 test_verify_fix_close
 test_windows_audit
 test_windows_small_path

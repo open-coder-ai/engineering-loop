@@ -2,7 +2,7 @@
 import os
 import re
 
-from collect_run_summary_ci import verdict_line
+from collect_run_summary_ci import moved_since, verdict_line
 from collect_run_summary_findings import FINDING_ROW
 from loop_git_text import numstat_rows
 from loop_md import read_text, shown
@@ -141,7 +141,7 @@ def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
             inside = False
             out.append(line)
     verdict = (f"- Verify: {UNKNOWN} (a verifier run has no end)" if "verifier-agent" in open_agents
-               else verdict_line(spec_dir))
+               else verdict_line(spec_dir, repo))
     said, open_count = open_findings.summary_lines(spec_dir, repo)
     if open_count and verdict.startswith("- Verify: pass"):
         verdict = verdict.replace("- Verify: pass", f"- Verify: not passed ({open_count} open blocking finding(s))", 1)
@@ -206,12 +206,15 @@ def render_progress(args, events, fields, busy, tasks):
         state, commit, rounds = task_state(name, events, tasks.get(name))
         rows.append(f"| {name} | {after} | {path} | {state} | {commit} | {rounds} | |")
     cycle_text = pick(args.set_cycle, "Build↔verify cycle", cycle)
+    verification = pick(args.set_verification, "Verification")
+    if verification.startswith("current") and moved_since(args.spec_dir, args.repo):
+        verification = "stale"
     return [
         f"# Progress {feature_name(args.spec_dir)}", "",
         "- Production repo: unknown · Branch: unknown · Head commit: unknown · Pushed: unknown",
         f"- Stage: {args.stage or (staged[-1] if staged else pick(None, 'Stage'))} · "
         f"State: {pick(args.set_state, 'State')} · Build↔verify cycle: {cycle_text}",
-        f"- Verification: {pick(args.set_verification, 'Verification')} · Pull request: "
+        f"- Verification: {verification} · Pull request: "
         f"{pick(args.set_pull_request, 'Pull request')} · Merge policy: {pick(args.set_merge_policy, 'Merge policy')}",
         f"- In progress: {args.set_in_progress or busy or UNKNOWN}", "",
         "| Task | After | Path | State | Commit | Rounds | Notes |", "| --- | --- | --- | --- | --- | --- | --- |",

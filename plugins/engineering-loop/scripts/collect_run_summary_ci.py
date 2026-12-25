@@ -2,7 +2,7 @@
 import os
 import re
 
-from loop_md import read_text
+from loop_md import read, read_text
 from verify_record_stale import red_commands
 
 LINE = "- CI:"
@@ -12,19 +12,45 @@ NOT_CONFIRMED = "CI unknown, not confirmed passing"
 TAIL = re.compile(r"( · Left open \(non-blocking\):.*)$")
 
 
-def verdict_line(spec_dir):
+def head_of(repo):
+    """Return the full commit id the repository is at, or None when git cannot say."""
+    try:
+        done = read(repo, "rev-parse", "HEAD")
+    except SystemExit:
+        return None
+    found = done.stdout.decode("utf-8", "replace").strip()
+    return found if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", found) else None
+
+
+def moved_since(spec_dir, repo):
+    """Return why verify.md is not about the commit the repository is at, or None when it is (or names no commit)."""
+    try:
+        found = re.search(r"Commit verified: ([0-9a-f]{40})", read_text(os.path.join(spec_dir, "verify.md")))
+    except (OSError, SystemExit):
+        return None
+    head = head_of(repo)
+    if not found or head == found.group(1):
+        return None
+    now = f"the branch here is at {head[:7]}" if head else "git cannot say where the branch is (give --repo)"
+    return f"verify.md is about commit {found.group(1)[:7]} and {now}; verify again"
+
+
+def verdict_line(spec_dir, repo):
     """Return the Verify line from verify.md's result column, or unknown when there is no readable record."""
     path = os.path.join(spec_dir, "verify.md")
     if not os.path.isfile(path):
-        return f"- Verify: unknown (no verify.md)"
+        return "- Verify: unknown (no verify.md)"
     try:
         text = read_text(path)
     except (OSError, SystemExit):
-        return f"- Verify: unknown (verify.md cannot be read)"
+        return "- Verify: unknown (verify.md cannot be read)"
     results = [m.group(1).lower() for line in text.splitlines() if re.match(r"^\| R\d+ \|", line)
                for m in [re.search(r"\|\s*(pass|fail|cannot tell)\s*\|", line, re.IGNORECASE)] if m]
     if not results:
-        return f"- Verify: unknown (verify.md lists no requirement result)"
+        return "- Verify: unknown (verify.md lists no requirement result)"
+    moved = moved_since(spec_dir, repo)
+    if moved:
+        return f"- Verify: stale ({moved})"
     commit = re.search(r"Commit verified: ([0-9a-f]{40})", text)
     word = "pass" if all(r == "pass" for r in results) else "not passed"
     if word == "pass" and red_commands(spec_dir, text):

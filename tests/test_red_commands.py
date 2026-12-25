@@ -18,7 +18,7 @@ ROW = "| R1 | - | tests/test_export.py: header | 1 passed | src/export.py | pass
 def record(*commands):
     """Return a record with these Commands rows, as (command, result, notes), and one requirement that passes."""
     table = "".join(f"| {command} | {result} | {notes} |\n" for command, result, notes in commands)
-    return ("# Verify export\n\n- Commit verified: " + "a" * 40 + "\n\n## Commands run (real output)\n"
+    return ("# Verify export\n\n## Commands run (real output)\n"
             "| Command | Result | Notes |\n| --- | --- | --- |\n" + table + "\n## Every requirement\n"
             "| ID | Spec | Tests | Ran | Code | Result | Reason |\n| --- | --- | --- | --- | --- | --- | --- |\n"
             + ROW + "\n")
@@ -60,12 +60,12 @@ class Record(unittest.TestCase):
             found = self.judged((SUITE, "12 passed, 1 failed", "test_missing_file_exits_1 fails"), merge=merge)
             self.assertEqual(len(found), 1)
             self.assertIn("A red run is no pass", found[0])
-        self.assertIn("- Verify: not passed", verdict_line(self.spec))
+        self.assertIn("- Verify: not passed", verdict_line(self.spec, self.spec))
 
     def test_a_red_run_before_the_fix_and_a_green_one_after_passes(self):
         self.assertEqual(self.judged((SUITE, "12 passed, 1 failed", "before the fix"),
                                      (f"`{SUITE}` (after the fix)", "13 passed", "")), [])
-        self.assertIn("- Verify: pass", verdict_line(self.spec))
+        self.assertIn("- Verify: pass", verdict_line(self.spec, self.spec))
 
     def test_a_green_run_followed_by_a_red_one_is_no_pass(self):
         self.assertEqual(len(self.judged((SUITE, "13 passed", ""), (SUITE, "12 passed, 1 failed", ""))), 1)
