@@ -241,14 +241,14 @@ def written_by(transcript, target):
     return text
 
 
-def verify_refusal(spec_dir):
-    """Return why verify.md's table is not the verifier's own, or ''."""
+def verify_refusal(spec_dir, text=None):
+    """Return why the table of verify.md (of `text`, for a committed copy) is not the verifier's own, or ''."""
     if not required(spec_dir):
         return ""
     entry = record_of(spec_dir).get(KEY, {}).get(VERIFIER) or {}
     wrote = written_by(entry.get("transcript"), os.path.join(spec_dir, "verify.md"))
     theirs = rows_of_verify(wrote) if wrote is not None else entry.get("rows")
-    if theirs and theirs == rows_of_verify(read_verify(spec_dir)):
+    if theirs and theirs == rows_of_verify(read_verify(spec_dir) if text is None else text):
         return ""
     return ("the table of verify.md is not sealed as the verifier's own: it was not written by the plugin's "
             "verifier agent, or it changed since. Start engineering-loop:verifier-agent again, in the foreground, "
