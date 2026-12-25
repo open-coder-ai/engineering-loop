@@ -69,7 +69,7 @@ test_lazy_fetch_paths
 test_lean_end_say
 test_lean_facts_shallow
 test_lean_gate
-test_lean_supply_twins
+test_lean_supply_updates
 test_lock_contention
 test_loop_features
 test_loop_features_p3c

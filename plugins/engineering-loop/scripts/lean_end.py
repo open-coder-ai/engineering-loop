@@ -8,7 +8,7 @@ import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
-                            lint_unrun, new_red, no_pull_request, old_state, safe, timed_out, words)
+                            lint_unrun, new_red, no_pull_request, old_state, package_lines, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -132,11 +132,7 @@ def change_lines(facts):
         out.append(fill("unnamed_one" if len(left) == 1 else "unnamed_many", n=len(left), names=listed(left)))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
-    packages = facts.get("packages") or []
-    if new := [name for name in packages if not name.startswith("not checked: ")]:
-        out.append(fill("packages", names=listed(new)))
-    if unread := [name.removeprefix("not checked: ") for name in packages if name.startswith("not checked: ")]:
-        out.append(fill("unchecked", names=listed(unread)))
+    out += package_lines(facts, NAMES)
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
     return out + kind_lines(facts, NAMES)
@@ -222,6 +218,7 @@ def where(ctx, facts, ci):
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
     reported = listed(pull.get("reported") or [])
+    ci = "passed_but" if ci == "passed" and reported else ci
     return out + ([fill("ci_" + ci, names=reported)] if named and "ci_" + str(ci) in words() else [])
 
 

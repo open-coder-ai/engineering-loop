@@ -132,6 +132,7 @@ def checks(ctx, pull):
     (state, names), at = ask.checks(ctx, number), ask.head(ctx)
     held = lean_end.held(ctx, "pr") or {}
     if state == "passed":
+        put(ctx, reported=names)
         return done(ctx, "passed")
     if state == "pending":
         return watch(ctx, number, "running")

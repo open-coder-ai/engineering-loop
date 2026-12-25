@@ -1,4 +1,4 @@
-"""Read a lock file into its packages: each one's address, checksums, install script and needs; and all the rest."""
+"""Read a lock file into its packages by place: each one's version, address, checksums and needs; and all the rest."""
 import json
 import re
 from typing import NamedTuple, Optional
@@ -9,9 +9,22 @@ try:
 except ModuleNotFoundError:
     tomllib = None
 
-VERSION = re.compile(r"\d+(\.\d+)*([-+.]?[A-Za-z0-9][\w.+-]*)?\Z")
 MODULES = "node_modules/"
-NEEDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+NPM_NEEDS = ("dependencies", "optionalDependencies", "peerDependencies")
+NPM_FREE = {"engines", "funding", "license"}  # said of a package, and used by no installer to choose or to run
+TREE = {"version", "resolved", "integrity", "requires", "dependencies", "dev", "optional", "devOptional", "peer",
+        "bundled"}
+NPM_NAME = r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*"
+NPM_PLACE = re.compile(rf"(?:{MODULES}{NPM_NAME})(?:/{MODULES}{NPM_NAME})*\Z", re.ASCII)
+NAME = re.compile(r"[A-Za-z0-9][\w.-]*\Z", re.ASCII)
+FILE_URL = re.compile(r"https://[A-Za-z0-9.:-]+(?:/[\w.+~-]+)+\Z", re.ASCII)
+SDIST = re.compile(r"(.+)-([^-]+)\.(?:tar\.gz|zip|tar\.bz2)\Z")
+WHEEL = re.compile(r"([^-]+)-([^-]+)(?:-\d[^-]*)?-[^-]+-[^-]+-[^-]+\.whl\Z")
+CARGO_KEYS = {"name", "version", "source", "checksum", "dependencies"}
+POETRY_KEYS = {"name", "version", "description", "category", "optional", "python-versions", "groups", "markers",
+               "files", "develop", "dependencies", "extras", "source"}
+UV_KEYS = {"name", "version", "source", "sdist", "wheels", "dependencies", "optional-dependencies",
+           "resolution-markers"}
 
 
 class Unread(Exception):
@@ -19,29 +32,30 @@ class Unread(Exception):
 
 
 class Package(NamedTuple):
-    """One package entry."""
+    """One package entry at its place."""
 
     name: str
-    real: str  # the package the entry leads to: another name only for an alias
     version: str
-    sources: Optional[frozenset]  # the registry addresses it comes from; None: a git, tarball or file address
-    sums: tuple  # (algorithm or file name, checksum) pairs
-    runs: bool  # it says that it has an install script
-    needs: frozenset
+    sources: Optional[frozenset]  # the registry addresses it comes from, empty when it says none; None: another address
+    sums: tuple  # (algorithm, checksum) pairs
+    files: tuple  # the names of its files, of a Python package
+    needs: tuple  # (name, version or "") pairs
+    other: str  # every other field that counts, as text
+    whole: str  # the entry as it stands
 
 
 class Lock(NamedTuple):
-    """A lock file: its packages, what the project itself needs, and everything else, which no update changes."""
+    """A lock file: its packages by place, the project's own packages with their needs, and everything else."""
 
     kind: str
-    packages: tuple
-    roots: frozenset
+    packages: dict
+    own: dict
     rest: str
 
 
 def text_in(value, kind=str):
-    """Return a value when it has this type (None passes), else refuse the file."""
-    if value is not None and not isinstance(value, kind):
+    """Return a value of this type, else refuse the file."""
+    if not isinstance(value, kind):
         raise Unread
     return value
 
@@ -53,176 +67,188 @@ def once(pairs):
     return dict(pairs)
 
 
-def tarball(address, real, version):
-    """Return the registry an npm tarball's address stands under, when it is this package's in this version."""
-    end = f"{real}/-/{real.rsplit('/', 1)[-1]}-{version}.tgz"
-    return frozenset((address[:-len(end)],)) if address.endswith("/" + end) else None
+def plain(value):
+    """Return a value as text that is the same for the same value."""
+    return json.dumps(value, sort_keys=True, default=str)
 
 
-def npm_sums(integrity):
-    """Return the checksums of an integrity text."""
-    return tuple(tuple(one.split("-", 1)) for one in (integrity or "").split() if "-" in one)
+def npm_needs(entry, own=False):
+    """Return the needs of an npm entry; a project's own package has those of its development too."""
+    names = set()
+    for key in (*NPM_NEEDS, *(("devDependencies",) if own else ())):
+        names.update(text_in(entry.get(key, {}), dict))
+    return tuple(sorted((name, "") for name in names))
 
 
-def npm_package(name, entry, needs):
-    """Return a package of an npm lock entry; a version that is an address makes it no registry's."""
-    real, version = text_in(entry.get("name")) or name, text_in(entry.get("version")) or ""
-    address = text_in(entry.get("resolved"))
-    sources = frozenset() if not address else tarball(address, real, version)
-    if entry.get("link") or not VERSION.match(version):
-        sources = None
-    return Package(name, real, version, sources, npm_sums(text_in(entry.get("integrity"))),
-                   bool(entry.get("hasInstallScript")), frozenset(needs))
+def npm_package(place, entry):
+    """Return the package of an npm place."""
+    name, version = place.rsplit(MODULES, 1)[1], text_in(entry["version"])
+    sources = frozenset()
+    if "resolved" in entry:
+        address, end = text_in(entry["resolved"]), f"{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        sources = frozenset((address[:-len(end)],)) if address.endswith("/" + end) else None
+    sums = tuple(tuple(one.split("-", 1)) for one in text_in(entry.get("integrity", "")).split())
+    if any(len(one) != 2 or "?" in one[1] for one in sums):  # an option after ? is no part of a checksum
+        raise Unread
+    known = {"version", "resolved", "integrity", *NPM_NEEDS, *NPM_FREE}
+    other = {key: value for key, value in entry.items() if key not in known}
+    return Package(name, version, sources, sums, (), npm_needs(entry), plain(other), plain(entry))
 
 
-def npm_tree(tree, found):
-    """Add the packages of the nested form (lockfileVersion 1, and the older half of 2)."""
+def tree_places(tree, above=""):
+    """Return {place: entry} of the older half of a version 2 file."""
+    found = {}
     for name, entry in text_in(tree, dict).items():
-        text_in(entry, dict)
-        found.append(npm_package(name, {key: value for key, value in entry.items() if key != "name"},
-                                 text_in(entry.get("requires") or {}, dict)))
-        npm_tree(entry.get("dependencies") or {}, found)
+        place = above + MODULES + name
+        if set(text_in(entry, dict)) - TREE:
+            raise Unread
+        found[place] = entry
+        found.update(tree_places(entry.get("dependencies", {}), place + "/"))
+    return found
 
 
 def npm(text):
-    """Read package-lock.json or npm-shrinkwrap.json, all three forms."""
+    """Read package-lock.json or npm-shrinkwrap.json of form 2 or 3."""
     held = json.loads(text, object_pairs_hook=once)
-    text_in(held, dict)
-    found, own, roots = [], {}, set()
-    npm_tree(held.pop("dependencies", None) or {}, found)
-    for place, entry in text_in(held.pop("packages", None) or {}, dict).items():
-        text_in(entry, dict)
-        parts = {key: set(text_in(entry.get(key) or {}, dict)) for key in NEEDS}
-        if MODULES in place and not entry.get("link"):
-            name = place.rsplit(MODULES, 1)[1]
-            found.append(npm_package(name, entry, set().union(*parts.values()) - parts["devDependencies"]))
-            continue
-        own[place] = entry
-        roots.update(*parts.values())
-    return Lock("npm", tuple(found), frozenset(roots), json.dumps([held, own], sort_keys=True))
-
-
-def yarn_names(line):
-    """Return {(name, the package it leads to)} of the patterns that head an entry of yarn.lock."""
-    names = set()
-    for pattern in line[:-1].split(", "):
-        pattern = pattern.strip('"')
-        name, _, wanted = pattern[1:].partition("@")
-        name = pattern[:1] + name
-        real = wanted[4:] if wanted.startswith("npm:") else name
-        names.add((name, real[:1] + real[1:].partition("@")[0]))
-    return names
-
-
-def yarn(text):
-    """Read yarn.lock as yarn 1 writes it, line by line; an unknown line is refused."""
-    if "# yarn lockfile v1\n" not in text:
+    if text_in(held, dict).get("lockfileVersion") not in (2, 3):
         raise Unread
-    entries, entry, needs = [], None, False
-    for line in text.splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        if not line.startswith(" ") and line.endswith(":"):
-            entry, needs = {"needs": set(), "names": yarn_names(line)}, False
-            entries.append(entry)
-        elif entry is not None and re.fullmatch(r"  (dependencies|optionalDependencies):", line):
-            needs = True
-        elif entry is not None and needs and (found := re.fullmatch(r'    "?([^"\s]+)"? \S.*', line)):
-            entry["needs"].add(found[1])
-        elif entry is not None and (found := re.fullmatch(r'  (version|resolved|integrity) "?([^"]+)"?', line)):
-            if found[1] in entry:
+    entries, tree = text_in(held.pop("packages"), dict), held.pop("dependencies", {})
+    packages, own, rest = {}, {}, {}
+    for place, entry in entries.items():
+        if NPM_PLACE.match(place) and not text_in(entry, dict).get("link"):
+            packages[place] = npm_package(place, entry)
+        elif MODULES in place and not entry.get("link"):
+            folder = place[:place.index(MODULES)].rstrip("/")
+            if folder not in entries or not NPM_PLACE.match(place[place.index(MODULES):]):
                 raise Unread
-            entry[found[1]] = found[2]
+            packages[place] = npm_package(place, entry)
         else:
+            rest[place] = entry
+            own[place] = npm_needs(entry, own=True)
+    for place, entry in tree_places(tree).items():  # what an old npm reads says the same as what a new one reads
+        beside = entries.get(place, {})
+        if place in packages and any(entry.get(key) != beside.get(key) for key in ("version", "resolved", "integrity")):
             raise Unread
-    packages = []
-    for entry in entries:
-        if len(entry["names"]) != 1:
+        if place not in packages and not beside.get("link"):
             raise Unread
-        (name, real), = entry["names"]
-        address, _, mark = entry.get("resolved", "").partition("#")
-        held = npm_package(name, {**entry, "name": real, "resolved": address}, entry["needs"])
-        packages.append(held._replace(sums=(*held.sums, *([("sha1#", mark)] if mark else []))))
-    return Lock("npm", tuple(packages), frozenset(), "")
+    links = {place: entry for place, entry in tree_places(tree).items() if place not in packages}
+    return Lock("npm", packages, own, plain([held, rest, links, bool(tree)]))
 
 
 def tables(text, keys):
-    """Return (the [[package]] tables of a TOML lock file, everything else); a key not among these is refused."""
+    """Return (the [[package]] tables of a TOML lock file, everything else); a field not among these is refused."""
     if tomllib is None:
         raise Unread
     held = tomllib.loads(text)
-    packages = text_in(held.pop("package", None) or [], list)
+    packages = text_in(held.pop("package"), list)
     for entry in packages:
-        if not isinstance(text_in(entry, dict)["name"], str) or set(entry) - keys:
+        if not NAME.match(text_in(entry, dict)["name"]) or set(entry) - keys:
             raise Unread
-        text_in(entry.get("version"))
     return packages, held
 
 
-def own_package(entry, needs):
-    """Return what is kept of a package that is the project's own: no update of others changes it."""
-    return [entry["name"], entry.get("version"), sorted(needs), repr(entry.get("source"))]
-
-
-def lock_of(kind, packages, own, rest):
-    """Return a Lock of a TOML file; `own`: the rows of own_package."""
-    return Lock(kind, tuple(packages), frozenset(name for row in own for name in row[2]), repr((sorted(own), rest)))
+def cargo_class(version):
+    """Return the part of a version within which Cargo holds one copy: the major, or the first that is not zero."""
+    parts = version.split("+")[0].split("-")[0].split(".")
+    at = next((at for at, part in enumerate(parts) if part != "0"), len(parts) - 1)
+    return ".".join(parts[:at + 1])
 
 
 def cargo(text):
     """Read Cargo.lock; a package with no source is the project's own."""
-    entries, rest = tables(text, {"name", "version", "source", "checksum", "dependencies"})
-    packages, own = [], []
+    entries, rest = tables(text, CARGO_KEYS)
+    packages, own, locals_ = {}, {}, []
     for entry in entries:
-        needs = frozenset(str(one).split(" ")[0] for one in text_in(entry.get("dependencies") or [], list))
-        source, mark = text_in(entry.get("source")), text_in(entry.get("checksum"))
-        if source is None:
-            own.append(own_package(entry, needs))
+        name, version = entry["name"], text_in(entry["version"])
+        needs = tuple((one.split(" ") + [""])[:2] for one in text_in(entry.get("dependencies", []), list))
+        needs = tuple(sorted((need, wanted) for need, wanted in needs))
+        if "source" not in entry:
+            place = f"{name} {version}"
+            if place in own:
+                raise Unread
+            own[place] = needs
+            locals_.append([place, [need for need, _ in needs]])
             continue
+        source, place = text_in(entry["source"]), f"{name} {cargo_class(version)}"
+        if place in packages:
+            raise Unread
         sources = frozenset((source,)) if source.startswith(("registry+", "sparse+")) else None
-        packages.append(Package(entry["name"], entry["name"], entry.get("version", ""), sources,
-                                (("sha256", mark),) if mark else (), False, needs))
-    return lock_of("cargo", packages, own, rest)
+        sums = (("sha256", text_in(entry["checksum"])),) if "checksum" in entry else ()
+        packages[place] = Package(name, version, sources, sums, (), needs, "", plain(entry))
+    return Lock("cargo", packages, own, plain([rest, sorted(locals_)]))
+
+
+def flat(name):
+    """Return a Python package's name in the one spelling names are compared in."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def summed(text):
+    """Return a file's checksum as (algorithm, checksum)."""
+    name, _, value = text_in(text).partition(":")
+    return name, value
+
+
+def by_name(entries, packages):
+    """Return packages by place: the name, with the version where a name stands more than once."""
+    names = [flat(entry["name"]) for entry in entries]
+    found = {}
+    for entry, package in zip(entries, packages):
+        place = flat(entry["name"]) + (f" {entry['version']}" if names.count(flat(entry["name"])) > 1 else "")
+        if place in found:
+            raise Unread
+        found[place] = package
+    return found
 
 
 def poetry(text):
     """Read poetry.lock; a package with no source comes from PyPI."""
-    entries, rest = tables(text, {"name", "version", "description", "category", "optional", "python-versions", "groups",
-                                  "markers", "marker", "files", "develop", "dependencies", "extras", "source"})
+    entries, rest = tables(text, POETRY_KEYS)
     packages = []
     for entry in entries:
-        source = text_in(entry.get("source"), dict)
-        sources = frozenset(("pypi",)) if source is None else (
-            frozenset((str(source.get("url")),)) if source.get("type") == "legacy" else None)
-        files = tuple((f"file {one['file']}", str(one["hash"])) for one in text_in(entry.get("files") or [], list))
-        packages.append(Package(entry["name"], entry["name"], entry.get("version", ""), sources, files, False,
-                                frozenset(text_in(entry.get("dependencies") or {}, dict))))
-    return lock_of("python", packages, [], rest)
+        source = text_in(entry.get("source", {}), dict)
+        address = frozenset((plain(source),)) if source.get("type", "legacy") == "legacy" else None
+        files = [(text_in(one["file"]), summed(one["hash"])) for one in entry["files"] if set(one) == {"file", "hash"}]
+        if len(files) != len(entry["files"]):
+            raise Unread
+        other = {key: entry.get(key) for key in ("category", "optional", "groups", "markers", "develop")}
+        packages.append(Package(
+            flat(entry["name"]), text_in(entry["version"]), address,
+            tuple(mark for _, mark in files), tuple(name for name, _ in files),
+            tuple(sorted((flat(name), "") for name in text_in(entry.get("dependencies", {}), dict))),
+            plain(other), plain(entry)))
+    return Lock("python", by_name(entries, packages), {}, plain(rest))
 
 
 def uv(text):
     """Read uv.lock: a registry's package has that address, and the hosts of its files."""
-    entries, rest = tables(text, {"name", "version", "source", "sdist", "wheels", "dependencies",
-                                  "optional-dependencies", "dev-dependencies", "metadata", "resolution-markers"})
-    packages, own = [], []
-    for entry in entries:
-        extra = [one for part in (entry.get("optional-dependencies") or {}).values() for one in part]
-        needs = frozenset(one["name"] for one in [*(entry.get("dependencies") or []), *extra])
-        source = text_in(entry.get("source"), dict) or {}
-        if set(source) & {"virtual", "editable", "directory", "path"}:
-            more = [one["name"] for part in (entry.get("dev-dependencies") or {}).values() for one in part]
-            own.append(own_package(entry, needs.union(more)))
+    whole = tables(text, UV_KEYS | {"dev-dependencies", "metadata"})
+    entries, packages, own = [], [], {}
+    for entry in whole[0]:
+        source = text_in(entry["source"], dict)
+        local = bool(set(source) & {"virtual", "editable", "directory", "path"})
+        parts = [entry.get("dependencies", []), *entry.get("optional-dependencies", {}).values(),
+                 *(entry.get("dev-dependencies", {}).values() if local else ())]
+        needs = tuple(sorted({(flat(one["name"]), one.get("version", "")) for part in parts for one in part}))
+        if local:
+            own[plain(entry)] = needs
             continue
-        files = [*([entry["sdist"]] if "sdist" in entry else []), *(entry.get("wheels") or [])]
-        hosts = {"{0.scheme}://{0.netloc}".format(urlsplit(one["url"])) for one in files}
-        sources = frozenset((source["registry"], *hosts)) if set(source) == {"registry"} else None
-        sums = tuple((f"file {one['url'].rsplit('/', 1)[-1]}", str(one["hash"])) for one in files)
-        packages.append(Package(entry["name"], entry["name"], entry.get("version", ""), sources, sums, False, needs))
-    return lock_of("python", packages, own, rest)
+        files = [*([entry["sdist"]] if "sdist" in entry else []), *entry.get("wheels", [])]
+        if set(entry) - UV_KEYS or any(set(one) - {"url", "hash", "size", "upload-time"} for one in files):
+            raise Unread
+        registry = set(source) == {"registry"} and all(
+            FILE_URL.match(one["url"]) and "/." not in one["url"] for one in files)
+        address = frozenset((source["registry"], *(urlsplit(one["url"]).netloc for one in files))) if registry else None
+        entries.append(entry)
+        packages.append(Package(
+            flat(entry["name"]), text_in(entry["version"]), address, tuple(summed(one["hash"]) for one in files),
+            tuple(one["url"].rsplit("/", 1)[-1] for one in files), needs,
+            plain({"resolution-markers": entry.get("resolution-markers")}), plain(entry)))
+    return Lock("python", by_name(entries, packages), own, plain([whole[1], sorted(own)]))
 
 
-READERS = {"package-lock.json": npm, "npm-shrinkwrap.json": npm, "yarn.lock": yarn, "Cargo.lock": cargo,
-           "poetry.lock": poetry, "uv.lock": uv}
+READERS = {"package-lock.json": npm, "npm-shrinkwrap.json": npm, "Cargo.lock": cargo, "poetry.lock": poetry,
+           "uv.lock": uv}
 
 
 def read(name, text):

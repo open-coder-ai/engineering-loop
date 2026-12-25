@@ -50,7 +50,7 @@ class Checks(LeanCase):
         self.rows = [("test", "pass", "ci"), ("deploy", "skipping", "ci"), ("DCO", "pass", "")]
         said, after = lean_ship.checks(self.ctx, self.pull)
         self.assertEqual(after, "")
-        self.assertIn(PASS, said)
+        self.assertIn(PASS + " Skipped: deploy.", said)
 
     def test_every_check_skipped_is_no_pass(self):
         said, over = self.ends(("test", "skipping", "ci"), ("lint", "skipping", "ci"))
@@ -84,12 +84,14 @@ class Checks(LeanCase):
         self.assertIn(PASS, lean_ship.checks(self.ctx, self.pull)[0])
 
     def test_a_project_whose_workflows_do_not_run_on_a_change_needs_none(self):
-        for text in ("on:\n  push:\n    tags: ['v*']\n", "on: workflow_dispatch\n# not on pull_request\n"):
+        for text in ("on:\n  push:\n    tags: ['v*']\n", "on: workflow_dispatch\n# not on pull_request\n",
+                     "on:\n  push:\n    branches:\n      - main\n", "on: workflow_dispatch\njobs:\n  push:\n    steps: []\n"):
             write(self.repo, ".github/workflows/ci.yml", text)
             said, over = self.ends(("ci/build", "pass", ""))
             self.record["pr"].update(number=7, url=self.pull["url"])
             self.assertEqual((over, self.record["pr"]["ci"]), (True, "passed"), said)
-        for text in ("on: [push, workflow_dispatch]\n", "'on': push\n", "on: {pull_request: {}}\n"):
+        for text in ("on: [push, workflow_dispatch]\n", "on:\n  push:\n  workflow_dispatch:\njobs: {}\n", "on:\n  - push\n",
+                     "on:\n- push\n", "on:\n  push:\n    paths: [src]\n", "on: # why\n  push:\njobs: {}\n", "'on': push\n", "on: {pull_request: {}}\n"):
             write(self.repo, ".github/workflows/ci.yml", text)
             self.assertFalse(self.ends(("ci/build", "pass", ""), waited=False)[1], text)
 

@@ -9,7 +9,7 @@ test_guard_scan
 test_guard_secret_shapes
 test_guard_unscanned
 test_lazy_fetch_stripped
-test_lean_supply_twins
+test_lean_supply_updates
 test_loop_md_no_filters
 test_pr_text_check
 test_secret_pattern_linear

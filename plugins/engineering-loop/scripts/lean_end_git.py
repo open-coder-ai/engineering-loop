@@ -11,8 +11,8 @@ import loop_run_ended
 from lean_end_who import open_rows, row_words
 from loop_md import read_text
 
-# a workflow that starts for a pull request, or for every push: `on: push` with no filter
-ON_CHANGE = re.compile(r"(?m)^[^#\n]*\bpull_request(?:_target)?\b|^[\"']?on[\"']?:[^#\n]*\bpush\b")
+# what stands in a workflow under its `on:`
+ON = re.compile(r"(?m)^[\"']?on[\"']?:(.*\n?(?:(?:[ \t]+.*|-.*|[ \t]*)(?:\n|\Z))*)")
 # checks that read no code: a sign-off, a licence agreement, a title, a label
 QUICK = re.compile(r"(?i)(?:dco|sign(?:ed)?[- ]?off.*|license/.*|cla(?:[/ :-].*)?|wip|label.*|.*\bpr title.*|"
                    r"semantic.*title.*)\Z")
@@ -158,17 +158,31 @@ def unpushed_commits(ctx):
     return [tuple(row.split("\t", 1)) for row in out.split("\0") if row]
 
 
+def on_change(text):
+    """Say whether a workflow starts for a pull request, or for a push to any branch: `push` in a line or a list, or
+    `push:` with no filter of branches or tags below it."""
+    found = ON.search(re.sub(r"(?m)(?:^|(?<=\s))#.*$", "", text))
+    if not found:
+        return False
+    said = found[1]
+    if re.search(r"\bpull_request(?:_target)?\b", said):
+        return True
+    push = re.search(r"(?m)^([ \t]*)[\"']?push[\"']?:[ \t]*\n((?:\1[ \t]+.*\n|[ \t]*\n)*)", said)
+    return not re.search(r"\b(?:branches|tags)\b", push[2]) if push else bool(re.search(r"\bpush\b", said))
+
+
 def workflow_expected(ctx):
     """Say whether a workflow of the project runs on pull requests, or on every push."""
     folder = os.path.join(ctx.repo, ".github", "workflows")
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     texts = (read_text(os.path.join(folder, name)) for name in names if name.endswith((".yml", ".yaml")))
-    return any(ON_CHANGE.search(text) for text in texts)
+    return any(map(on_change, texts))
 
 
 def checks(ctx, number):
-    """Return (state, names) of the pull request's checks: passed, failed, pending, none, skipped (every one) or partly
-    (these passed, and each is a bot's or reads no code, though a workflow of the project is due)."""
+    """Return (state, names) of the pull request's checks: passed (and the names of those skipped), failed, pending,
+    none, skipped (every one) or partly (these passed, and each is a bot's or reads no code, though a workflow of the
+    project is due)."""
     done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket,workflow"], 60)
     found = listed(done)
     if found is None:
@@ -186,4 +200,6 @@ def checks(ctx, number):
         return "skipped", names
     passed = [(name, row) for name, row in zip(names, found) if row["bucket"] == "pass"]
     telling = [name for name, row in passed if row.get("workflow", "not said") and not QUICK.match(name)]
-    return ("passed", names) if telling or not workflow_expected(ctx) else ("partly", [name for name, _ in passed])
+    if telling or not workflow_expected(ctx):
+        return "passed", [name for name, row in zip(names, found) if row["bucket"] == "skipping"]
+    return "partly", [name for name, _ in passed]

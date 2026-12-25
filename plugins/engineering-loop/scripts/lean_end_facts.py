@@ -5,6 +5,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = "a rule of this plugin: "  # begins a guard row that no rule of the project's own made
+SCRIPTS = "scripts not known: "  # begins a packages row on a lock file that does not say what runs at an install
 RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
@@ -86,6 +87,18 @@ def guard_errors(facts):
     """Return the findings of the plugin's and the project's rules that block, as words."""
     return [safe(line.removeprefix("error: "), 300) for line in facts.get("guard") or []
             if str(line).startswith("error: ")]
+
+
+def package_lines(facts, most):
+    """Return the lines on packages: the new ones, the files not read, and where an install may run code unsaid."""
+    rows = [str(row) for row in facts.get("packages") or []]
+    kinds = (("packages", ""), ("unchecked", "not checked: "), ("scripts", SCRIPTS))
+    marks = tuple(mark for _, mark in kinds if mark)
+    held = {name: [row[len(mark):] for row in rows if (row.startswith(mark) if mark else not row.startswith(marks))]
+            for name, mark in kinds}
+    return [fill(name, names=", ".join(safe(one, 100) for one in found[:most])
+                 + (f" and {len(found) - most} more" if len(found) > most else ""))
+            for name, found in held.items() if found]
 
 
 def guard_lines(facts, most):

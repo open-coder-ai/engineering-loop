@@ -1,5 +1,4 @@
 """What the change's own diff says: files nobody asked for, secrets, guard findings, new packages, signals."""
-import functools
 import re
 
 import check_dependencies
@@ -8,8 +7,7 @@ import guard_scan
 import select_checks
 from gate_base import git
 from guard_checks import action_use, lock_update
-from guard_checks.supply_chain import holds_actions, refs
-from lean_end_facts import PLUGIN
+from lean_end_facts import PLUGIN, SCRIPTS
 from lean_facts_tree import is_side
 from select_checks_areas import areas_of_diff, load_areas, sensitive_paths
 
@@ -35,24 +33,16 @@ def said(item):
     return f"{item.file}{f':{item.line}' if item.line else ''}: {item.message}"
 
 
-def workflows(repo, base):
-    """Return {path: text} of the workflow and action files the project had."""
-    names = filter(holds_actions, git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", base).split("\0"))
-    return {name: git(repo, "show", f"{base}:{name}", check=False) or "" for name in names}
-
-
-def doubted(item, files, before):
-    """Return (why a finding stands, the packages its lock file brings): "" for a lock file that only updates packages
-    from the project's own registry, and for an action the project already uses by tag. `before`: gives workflows()."""
+def doubted(item, files):
+    """Return (why a finding stands, what a lock file's own packages line says): "" for a lock file that only updates
+    packages from the project's own registry and for one newer tag of an action the workflow used, None for the rest."""
     file = files.get(item.file)
     if file and item.check == "supply-chain/lockfile-without-manifest":
-        beside = [path for one in files.values() for path in (one.path, one.old_path) if path]
-        why, fresh = lock_update.doubt(file, beside)
-        return why, [f"{name} ({file.path})" for name in fresh]
-    if file and file.new and item.check == "supply-chain/unpinned-action":
-        named = [value for line, value, pinned in refs(file.new) if line == item.line and not pinned]
-        if named:
-            return next(filter(None, (action_use.doubt(value, file, before()) for value in named)), ""), []
+        why, fresh, scripts = lock_update.doubt(file, [path for one in files.values()
+                                                       for path in (one.path, one.old_path) if path])
+        return why, [f"{name} ({file.path})" for name in fresh] + ([f"{SCRIPTS}{file.path}"] if scripts else [])
+    if file and item.check == "supply-chain/unpinned-action":
+        return action_use.doubt(file), []
     return None, []
 
 
@@ -60,7 +50,6 @@ def scans(repo, base, commit):
     """Return (secrets, guard findings as "error: ..." or "warning: ...", the packages a lock file alone brings)."""
     change = guard_scan.changed_files(repo, base, commit)[0]
     files, brought = {file.path: file for file in change}, []
-    before = functools.lru_cache(maxsize=1)(lambda: workflows(repo, base))
     secrets = [said(item) for item in guard_scan.scan(change, LEAK_PACK)]
     found = []
     for pack in guard_scan.load_index(guard_scan.INDEX).values():
@@ -68,7 +57,7 @@ def scans(repo, base, commit):
         if outcome == "error":
             found.append(f"warning: the guard pack {pack['id']} could not run: {why}")
         for item in (item for item in items if item.check not in LEAK_PACK["checks"]):
-            why, fresh = doubted(item, files, before)
+            why, fresh = doubted(item, files)
             brought += fresh
             level = "error" if item.severity == "blocker" and why != "" else "warning"
             found.append(f"{level}: {PLUGIN}{said(item)}{f'; {why}' if why else ''}")
