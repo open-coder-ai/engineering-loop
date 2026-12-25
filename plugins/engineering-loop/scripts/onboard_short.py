@@ -48,7 +48,9 @@ def say_end(plan, later, no_models, settings):
         print(SIGN_IN)
     lint = (plan.get("detected") or {}).get("commands", {}).get("lint") or {}
     if no_models and lint.get("state") == "failed":
-        print(f"The lint command `{lint['command']}` fails today; it is kept.\nDO: tell the person once.")
+        slow = str(lint.get("said", "")).startswith("did not finish")
+        how = "did not finish in setup's try" if slow else "fails today"
+        print(f"The lint command `{lint['command']}` {how}; it is kept.\nDO: tell the person once.")
     if no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands  # here: its imports lead back to this module
         commands = lean_commands.now(settings)
@@ -138,11 +140,10 @@ def detected(plan, args):
         print("".join(f"    {line}\n" for line in tail), end="")
     if commands["unit"]["state"] == "failed":
         said = commands["unit"]["said"]
-        if not args.save_failing and said.startswith("did not finish"):
-            raise ValueError(f"the test command `{chosen}` {said}, which says nothing of whether the tests pass. Tell "
-                             "the person; when it is the right command, run this command again with --save-failing to "
-                             "save it (a run gives each command 900 s, or the settings line `Command time limit`)")
-        if not args.save_failing:
+        if said.startswith("did not finish"):  # slow is not failing: a run's own limit decides
+            print(f"onboard: `{chosen}` is saved as it is, not run to its end here; a run gives each command 900 s, "
+                  "or the settings line `Command time limit`.")
+        elif not args.save_failing:
             raise ValueError(f"the test command `{chosen}` {commands['unit']['said']}. Show the person that; then run "
                              "this command again with --test-command '<one that works>' (saved, not run by "
                              "setup), or, when the project's tests fail today and they want this one saved, with "
