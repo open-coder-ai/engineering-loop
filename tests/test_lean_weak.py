@@ -151,6 +151,7 @@ class Kinds(unittest.TestCase):
         marked = py("    @unittest.skipIf(app.name == 'nt', 'x')\n" + ONE)
         self.assertEqual(found(marked, marked.replace("app.name == 'nt'", "app.WIN")), ["changed"])
         self.assertTrue(weak.asked("Revert the greeting change.", T, "Greet::test_greet", "removed"))
+        self.assertTrue(weak.asked("Cleanup unnecessary test case.", T, "Greet::test_greet", "removed"))
 
     def test_a_table_kept_under_a_name(self):
         table = PARAM.replace("['a', 'b']", "NAMES").replace("@pytest", "NAMES = ['a', 'b']\n\n\n@pytest")

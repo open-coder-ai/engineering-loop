@@ -10,7 +10,7 @@ from gate_base import git
 
 TESTS = r"\b(?:tests?|specs?|assertions?|expectations?|test\s+cases?)\b"
 FILLER = r"(?:(?!(?:and|add|write|so|then|but|that|until|while)\b)[\w'`./()-]+[\s,]+)"
-OUT = r"remov|delet|drop|replac|rewrit|merg|consolidat|clean\s+up|get\s+rid\s+of"
+OUT = r"remov|delet|drop|replac|rewrit|merg|consolidat|clean[\s-]*up|get\s+rid\s+of"
 OFF = r"skip|disabl|mut|quarantin|mark"
 EDIT = r"chang|updat|adjust|edit|loosen|relax|weaken|simplif|renam|mov|fix"
 STALE = r"(?:obsolete|outdated|stale|useless|flaky)"
