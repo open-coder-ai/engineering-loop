@@ -20,6 +20,7 @@ import gate_records
 import interpreter
 import loop_paths
 import person_step
+from person_step_lock import record_text
 from collect_run_summary_findings import round_family
 from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck
@@ -36,10 +37,9 @@ def accept_path():
 
 def held_record():
     """Return the accept record, {} when none was written; stop when it is unreadable."""
-    if not os.path.exists(accept_path()):
-        return {}
     try:
-        held = json.loads(read_text(accept_path()))
+        text = record_text(accept_path())
+        held = {} if text is None else json.loads(text)
     except (OSError, ValueError, RecursionError) as error:
         stop(f"cannot read {ACCEPT_NAME} in the loop's home ({error}); a person fixes or removes it")
     return held if isinstance(held, dict) else stop(f"{ACCEPT_NAME} is not a record of accepted rows")
