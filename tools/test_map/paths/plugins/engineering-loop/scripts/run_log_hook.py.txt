@@ -1,3 +1,4 @@
+test_agent_hooks
 test_budget_fix
 test_budget_fix2
 test_codex_walk

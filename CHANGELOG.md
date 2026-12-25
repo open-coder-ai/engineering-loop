@@ -9,6 +9,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+- Codex: the plugin's hook file now registers `SubagentStop`, so a second reader's answer can be counted there. A
+  run-log line is written only where the helper's start was recorded, which no Codex hook does. It needs `python3`, and
+  was not seen in a real Codex run; Codex asks you to trust the changed hook again.
+
 Version 0.4.2.
 
 - On the full and project path, a reviewer's or the verifier's yes now counts only as the plugin's own agent returned
