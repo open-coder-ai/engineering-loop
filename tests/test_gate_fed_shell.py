@@ -50,6 +50,21 @@ class WrittenAndRunByOneLine(base.PluginBase):
             self.assertTrue(self.refused(command), command)
         self.assertIn("write the file with the file tool", " ".join(self.said(make + "make")))
 
+    def test_a_line_where_the_shell_itself_fills_the_variable_is_refused(self):
+        for command in (f"python3 -c \"${{{{x:-\"open('{NAMED}','w')\"}}}}\"",
+                        f"echo ${{{{x#<<'E' }}}}\npython3 -c \"open('{NAMED}','w')\"",
+                        f"x='{NAMED}'; python3 -c \"open('${{{{x@P}}}}','w')\""):
+            self.assertTrue(self.refused(command), command)
+
+    def test_every_way_named_of_running_what_was_written_is_refused(self):
+        wrote = f"python3 -c 'open(\"Makefile\",\"w\").write(\"{NAMED}\")'"
+        for after in ("make", "npm run x", "yarn x", "pnpm x", "if true; then . ./go; fi",
+                      "for f in a; do ./go; done", "{{ . ./go; }}", "timeout 9 ./go", "parallel 'sh {{}}' ::: go",
+                      "python3 fill.py t"):
+            self.assertTrue(self.refused(f"{wrote}; {after}"), after)
+        self.assertTrue(self.refused(f"python3 -c 'from distutils.util import subst_vars as s; "
+                                     f"p = s(\"{NAMED}\", {{{{}}}}); open(p, \"w\")'"))
+
     def said(self, command):
         """Return the gate's refusals of a command with the variable set."""
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_ROOT": bashed(self.root)}):

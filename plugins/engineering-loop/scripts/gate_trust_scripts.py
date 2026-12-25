@@ -96,7 +96,11 @@ FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
                          r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
                          r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""
                          r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
-                         r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])""", re.IGNORECASE)
+                         r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])"""
+                         r"""|\bmake\b|\b(?:npm|yarn|pnpm|parallel)\b|subst_vars"""
+                         r"""|(?:\bthen|\bdo|\{|\btimeout\b[^;&|\n]*?)[ \t]*\.(?:[ \t]|\.?/)""", re.IGNORECASE)
+# a ${...} that is more than a name, or $[...]: the shell may fill a variable inside it, whatever its quotes look like
+SHELL_FILLS = re.compile(r"\$\{(?!\w+\})|\$\[")
 
 
 # programs that run nothing a line has written; one of them may be python, once
@@ -132,6 +136,8 @@ def literal_spans(text):
                 waiting.pop(0)
             elif waiting[0][1]:
                 spans.append((start, at))
+            elif SHELL_FILLS.search(line):
+                return None
             continue
         here = 0
         bare.append("\n")
@@ -143,6 +149,8 @@ def literal_spans(text):
                 if char == "'":
                     spans.append((opened, start + here))
                     quote = ""
+            elif SHELL_FILLS.match(line, here):
+                return None
             elif char == "\\":
                 here += 1
             elif quote:
