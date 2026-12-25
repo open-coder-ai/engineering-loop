@@ -8,24 +8,24 @@ A plugin for coding agents. A model builds; a program runs the tests and writes 
 
 ## Quick start
 
-Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried them yet. Install it in your computer's terminal, in any folder:
+Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried them yet. In a terminal:
 
     claude plugin marketplace add open-coder-ai/engineering-loop
     claude plugin install engineering-loop@engineering-loop
+    # to update, in a terminal, then restart Claude Code
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+    # to remove, in a terminal
+    claude plugin uninstall engineering-loop@engineering-loop
 
-Or install it in Claude Code's message box, not in the terminal, in your project's folder:
+In Claude Code's message box, not in the terminal:
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
+Then, in Claude Code, in your project's folder:
+
     /engineering-loop:run make slugify join words with hyphens
-
-To update it, in the terminal, then restart Claude Code. To remove it, in the terminal:
-
-    # update
-    claude plugin update engineering-loop@engineering-loop
-    # remove
-    claude plugin uninstall engineering-loop@engineering-loop
 
 You need Claude Code on Linux or Windows via WSL, `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, it asks you once to set up.
 
