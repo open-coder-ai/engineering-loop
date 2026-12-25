@@ -7,6 +7,7 @@ import gate_launchers
 import gate_names
 import gate_options
 import gate_outbound
+import gate_person_settings
 import gate_program_writes
 import gate_programtext
 import gate_push
@@ -186,6 +187,10 @@ class JudgeCoreSimple:
         if program in ("rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS, *EDITORS):
             args = gate_sed.literal_dollars(tokens[1:], source) if program == "sed" else tokens[1:]
             return self.hook_files(program, args, folder)
+        swept = gate_person_settings.folder_refusal(program, tokens[1:], folder, self.start) \
+            if program == "find" else []
+        if swept:
+            return swept
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if gate_wrappers.runs_later(tokens, program_name):

@@ -119,13 +119,15 @@ class WrittenTextThatNamesTheVariable(PluginBase):
                        "/home/my__project", "/tmp/tmp__abcde", "/tmp/tmpab__", "/tmp/a__/x", "/home/__notes",
                        "/home/fish/x", "/tmp/tmp_sh", "/tmp/tmpabcdefsh", "/home/finish/refresh", "/data/50%xl"):
             self.assertFalse(self.refused(self.written("x = 1", folder)), folder)
-        for line in ("print('push and publish')", "print('%x bytes' % 2)", "print('a fish, a crash')"):
+        for line in ("print('push and publish')", "print('%x bytes' % 2)", "print('a fish, a crash')",
+                     "x = 'C:/work/my__'", "x = open('/work/a__/b')"):
             self.assertFalse(self.refused(self.written(line)), line)
 
     def test_the_code_those_letters_can_be_stays_refused(self):
         for line in ("x = 'qx{{ls}}'", "x = 'qx/ls/'", "x = '-qx(ls)'", "x = 'print qx {{ls}}'", "x = '1/qx[ls]'",
                      "x = 'qx|ls|'", "x = '%x(ls)'", "x = 'puts%x{{ls}}'", "x = '%x|ls|'",
                      "__import__('o' + 's')", "1/__import__('o' + 's')", "x = __builtins__", "x = open.__self__",
+                     "x = '__' + 'import' + '__'", 'x = "__" "import" "__"', "x = 'import__'", "x = '__'",
                      "x = getattr(m, '__imp' + 'ort__')", "x = vars()['__builtins__']",
                      "x = 'sh -c ls'", "x = '/opt/x/sh'", "x = 'run.sh'", "x = '/opt/x/ba' + 'sh'",
                      "x = ['fish', '-c']",

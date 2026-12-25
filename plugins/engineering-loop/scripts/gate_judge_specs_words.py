@@ -1,6 +1,7 @@
 """The interpreter and file-word rules of the specs-repo rules of the loop gate's judge."""
 import gate_folders
 import gate_judge_specs_code
+import gate_person_settings
 import gate_records
 import gate_records_inside
 import gate_trust
@@ -44,6 +45,7 @@ class JudgeSpecsWords:
             refused = [refused[0] + PLAIN_WRITE]
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)
+                                  + gate_person_settings.code_refusal(text, literals, folder, how, self.start)
                                   + refused))
 
     def words_reach(self, program, args, folder):

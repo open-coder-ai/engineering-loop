@@ -205,20 +205,26 @@ class Words(Inside):
                     "mv src/*.pyc build/", "rm -f *.pyc", "rm -rf build/*",
                     "cp *.py src/", 'cp slug.py "$HOME/x"')
 
-    def test_a_new_temporary_folder_wins_over_a_name_of_the_environment(self):
+    def test_a_name_of_the_environment_keeps_its_value(self):
+        """What a line gives a name does not win: the text of an assignment may stand where nothing runs it."""
         above = os.path.dirname(self.home)
-        with mock.patch.dict(os.environ, {"tmp": above, "WORK": above}):
-            self.passes('tmp=$(mktemp -d); cp -r src "$tmp"/; ls "$tmp"', 'WORK=`mktemp -d` && cp -r src "$WORK"/',
-                        'WORK="$(mktemp -d)"; cp -r src "${WORK}"/')
-            self.refuses('cp -r src "$tmp"/', 'false && WORK=$(mktemp -d); cp -r src "$WORK"/',
-                         f'WORK=$(mktemp -d); WORK={above}; cp -r src "$WORK"/',
-                         'if x; then WORK=$(mktemp -d); fi; cp -r src "$WORK"/')
+        with mock.patch.dict(os.environ, {"WORK": above, "TMP": above}):
+            self.refuses('cp -r src "$WORK"/', 'WORK=$(mktemp -d); cp -r src "$WORK"/', 'TMP=$(mktemp -d); cp -r src "$TMP"/',
+                         'WORK="$(mktemp -d)"; cp -r src "${WORK}"/', 'WORK=`mktemp -d` && cp -r src "$WORK"/',
+                         'false && WORK=$(mktemp -d); cp -r src "$WORK"/', '(WORK=$(mktemp -d)); cp -r src "$WORK"/',
+                         "echo 'WORK=$(mktemp) '; cp -r src \"$WORK\"/", 'echo "WORK=$(mktemp) "; cp -r src "$WORK"/',
+                         'if x; then WORK=$(mktemp -d); fi; cp -r src "$WORK"/',
+                         "cat <<'E'\nWORK=$(mktemp)\nE\ncp -r src \"$WORK\"/")
 
-    def test_on_windows_a_small_name_is_never_the_systems(self):
-        with mock.patch.dict(os.environ, {"tmp": "x", "TMP": "y"}):
-            self.assertIsNone(gate_shell_words.from_environment("tmp", windows=True))
-            self.assertEqual(gate_shell_words.from_environment("TMP", windows=True), "y")
-            self.assertEqual(gate_shell_words.from_environment("tmp", windows=False), "x")
+    def test_a_small_name_is_never_the_systems_in_capitals(self):
+        line = 'tmp=$(mktemp -d); cp -r src "$tmp"/; ls "$tmp"'
+        with mock.patch.dict(os.environ, {"TMP": os.path.dirname(self.home)}):
+            self.passes(line)
+            with mock.patch.object(gate_shell_words, "WINDOWS", True):
+                with mock.patch.dict(os.environ, {"tmp": os.path.dirname(self.home)}):  # as Windows answers
+                    self.passes(line)
+                self.assertIsNone(gate_shell_words.from_environment("Tmp"))
+                self.assertEqual(gate_shell_words.from_environment("TMP"), os.path.dirname(self.home))
 
     def test_a_word_that_spells_them_is_refused(self):
         self.refuses("rm -rf .e*", "rm -rf .*", f"rm -rf {FOLDER}", f"rm -rf \"$PWD/{FOLDER}\"", "rm -rf .eng$x",

@@ -18,7 +18,9 @@ Version 0.4.5.
   said in words that mean something, and a choice the builder made by itself is named ("Assumed: ...").
 - A commit's subject is made of words of your request that make sense alone, else of the run's name.
 - The card before the first run no longer promises a builder where the session builds a small task itself.
-- A folder made with `mktemp` under a name the environment holds too (`tmp` on Windows) is no longer taken for that one.
+- On Windows a small name such as `tmp` in a command is no longer taken for the system's `TMP`.
+- The guard keeps your own agent settings also where `CLAUDE_CONFIG_DIR` puts them, and the folder that holds them: no
+  agent removes or moves it, or copies a file or a tree over the settings.
 - A harmless line that writes a note is no longer refused because the folder's name holds letters such as `qx` or `__`, or
   ends in `sh` (`my__project`, `tmp_sh`).
 
@@ -45,7 +47,8 @@ Version 0.4.4.
   add and does not start.
 - The builder is told to run only the tests near its change; the program runs them all.
 - `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.
-- A record in the loop's home that Windows refuses for a moment is waited for and never taken for an empty one.
+- On Windows a record in the loop's home that is refused for a moment is waited for; before, the command stopped with
+  "cannot read" and its entry was not written.
 
 Version 0.4.3.
 

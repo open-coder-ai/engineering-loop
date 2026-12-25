@@ -1,14 +1,143 @@
-"""The person's own agent settings, which can switch hooks and plugins off: no agent writes them."""
+"""The person's own agent settings, which can switch hooks and plugins off: no agent writes them, removes the folder
+that holds them, or copies a file or a tree over them."""
+import fnmatch
 import os
+import re
+
+import gate_folders
+from gate_base import WRITE_VALUES
 
 FILES = (".claude/settings.json", ".claude/settings.local.json", ".claude.json")
+CONFIG_FILES = ("settings.json", "settings.local.json", ".claude.json")  # below the folder CLAUDE_CONFIG_DIR names
 REFUSAL = ("{name} is not changed by an agent ({how}): the person's own agent settings can switch hooks and plugins "
            "off; a person changes them.")
+REMOVES = re.compile(r"rmtree|remove_tree|rm_r|\b(?:rename|move|replace|rm|rmdir)(?:Sync)?\s*\(|Deno\.remove")
+RUNS = ("-exec", "-execdir", "-ok", "-okdir")
+NAMES, PATHS = ("-name", "-iname"), ("-path", "-ipath", "-wholename", "-iwholename")
+
+
+def files():
+    """Return the paths of these files as they are named, the folder in front made real."""
+    named = [os.path.expanduser("~/" + name) for name in FILES]
+    moved = os.environ.get("CLAUDE_CONFIG_DIR")
+    named += [os.path.join(os.path.expanduser(moved), name) for name in CONFIG_FILES] if moved else []
+    return [os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) for path in named]
 
 
 def refusal(path, folded, how, here, known):
     """Return the refusal for a write to one of them from a repository the loop judges, else []."""
-    mine = {folded(os.path.realpath(os.path.expanduser("~/" + name))) for name in FILES}
-    if folded(path) in mine and any(known(root) for root in here):
+    if folded(path) in {folded(os.path.realpath(name)) for name in files()} and any(known(root) for root in here):
         return [REFUSAL.format(name=path, how=how)]
     return []
+
+
+def written(paths, folder, how, start):
+    """Return the refusal for a write to one of them from the session's own folder, wherever the line went by cd."""
+    from gate_trust import folded
+    held = {folded(os.path.realpath(name)) for name in files()}
+    reached = [os.path.realpath(os.path.join(folder, os.path.expanduser(str(path)))) for path in paths]
+    return next((said(path, how, folder, start) for path in reached if folded(path) in held), [])
+
+
+def said(name, how, *folders):
+    """Return the refusal that names one of the files, where one of the folders is in a repository the loop judges."""
+    from gate_gitrepo import known  # here: both import what imports this module
+    from gate_trust import roots_of
+    return [REFUSAL.format(name=name, how=how)] if any(
+        known(root) for folder in dict.fromkeys(folders) if folder for root in roots_of(folder)) else []
+
+
+def below(folder, name):
+    """Return a file's path from a folder that holds it, else ''."""
+    from gate_trust import folded
+    held = folded(folder).rstrip(os.sep) + os.sep
+    return os.sep.join(name.split(os.sep)[held.count(os.sep):]) if folded(name).startswith(held) else ""
+
+
+def lands(program, args, target, source, name):
+    """Say whether a copy, link or move of a source into a target folder would put something at a settings file."""
+    rest = below(os.path.realpath(target), name)
+    if not rest:
+        return False
+    flags = "".join(word[1:] for word in args if re.fullmatch(r"-[A-Za-z]+", word))
+    alone = program != "rsync" and "T" in flags or "--no-target-directory" in args
+    if program == "ln" and os.path.islink(target.rstrip("/" + os.sep)) and (alone or "n" in flags or "--no-dereference" in args):
+        return True
+    if alone or not os.path.isdir(target) or os.path.basename(source) in (".", "..") \
+            or program == "rsync" and source.endswith(("/", os.sep)):  # what the source holds lands in the target itself
+        return not os.path.lexists(source) or os.path.lexists(os.path.join(source, rest)) \
+            or program == "rsync" and any(word.startswith("--del") for word in args)
+    first, _, more = rest.partition(os.sep)
+    return first.casefold() == os.path.basename(source.rstrip("/" + os.sep)).casefold() and (
+        not more or not os.path.lexists(source) or os.path.lexists(os.path.join(source, more)))
+
+
+def targeted(args):
+    """Return the folder a -t or --target-directory names, else None."""
+    for at, word in enumerate(args):
+        if word.startswith("--target-directory="):
+            return word.partition("=")[2]
+        if re.fullmatch(r"-[A-Za-z]*t|--target-directory", word) and at + 1 < len(args):
+            return args[at + 1]
+        if re.match(r"-t.", word):
+            return word[2:]
+    return None
+
+
+def swept(args, start, name):
+    """Say whether a find that deletes, or runs a program that does not only read, reaches a settings file from a start
+    folder, or for a program a folder that holds it: every pattern fits it (with -o, any), and none after ! does."""
+    from gate_trust import reads_only
+    rest, runs = below(start, name), any(
+        word in RUNS and not reads_only(os.path.basename(args[at + 1]), args[at + 2:])
+        for at, word in enumerate(args[:-1]))
+    kinds = [args[at + 1] for at, word in enumerate(args[:-1]) if word == "-type"]
+    if not rest or not runs and ("-delete" not in args or "-empty" in args or "d" in kinds):
+        return False
+    wanted = [(word in NAMES, args[at + 1].lower(), at and args[at - 1] in ("!", "-not"))
+              for at, word in enumerate(args[:-1]) if word in NAMES + PATHS]
+    parts, either = rest.split(os.sep), {"-o", "-or"} & set(args)
+    for count in range(1 if runs else len(parts), len(parts) + 1):
+        path = os.path.join(start, *parts[:count]).lower().replace(os.sep, "/")
+        fits = [fnmatch.fnmatchcase(os.path.basename(path) if only else path, pattern if only or pattern.startswith("/")
+                                    else "*" + pattern.lstrip(".~")) != bool(out) for only, pattern, out in wanted]
+        if not fits or (any(fits) if either else all(fits)):
+            return True
+    return False
+
+
+def folder_refusal(program, args, folder, start):
+    """Return the refusal for a command that takes away or replaces the folder these files lie in, or lands a file or a
+    copied tree on one of them; from a repository the loop judges, else []."""
+    from gate_gitrepo import operands
+    target = None
+    if program == "find":
+        given = args[:next((at for at, word in enumerate(args) if word[:1] in ("-", "!", "(")), len(args))]
+    elif program == "rm":
+        given = operands(args)
+    else:
+        given = operands(args, *({} if program == "rsync" else WRITE_VALUES[program if program != "mv" else "cp"]))
+        target = targeted(args) if program != "rsync" else None
+        given, target = (given, target) if target else (given[:-1], (given or [""])[-1])
+    paths = [path for word in given for made in gate_folders.braces(word) for path in gate_folders.named(made, folder)]
+    place = os.path.join(folder, os.path.expanduser(target)) if target else ""
+    for name in files():
+        gone = program in ("rm", "mv") and any(below(at, name) for path in paths
+                                               for at in {os.path.realpath(path), os.path.normpath(path)})
+        gone = gone or program == "find" and any(swept(args, os.path.realpath(path), name) for path in paths)
+        if gone or place and any(lands(program, args, place, path, name) for path in paths):
+            return said(name, program, folder, start)
+    return []
+
+
+def code_refusal(text, literals, folder, how, start):
+    """Return the refusal for an interpreter's code that writes one of them, or that removes or moves and names the very
+    folder they lie in."""
+    from gate_trust import folded
+    if not REMOVES.search(text):
+        return written(literals, folder, how, start)
+    home = os.path.realpath(os.path.expanduser("~"))
+    held = {folded(os.path.dirname(name)): name for name in files() if os.path.dirname(name) != home}
+    named = (folded(os.path.realpath(os.path.join(folder, os.path.expanduser(word)))) for word in literals)
+    return next((said(held[place], how, folder, start) for place in named if place in held), []) \
+        or written(literals, folder, how, start)

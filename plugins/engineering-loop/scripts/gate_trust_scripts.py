@@ -111,7 +111,7 @@ def without_own_folder(text):
 # pieces count only where they can be code: a person's folder may be called alexqx, my__project or tmp_sh
 SHELLS = r"""\b(?:(?:ba|da|a|z|k|c|tc|mk|pdk|lk|ya|rba|rk|rz|pw|s|r|o)?sh\b|fish\b(?=[ \t'",]+-))"""
 QX = r"""\bqx\s*[{(\[<]|(?<![\w/\\.-])qx\s*[^\w\s]|%x[^\w\s]"""
-DUNDER = r"""(?<!\w)__\w+__(?!\w)|(?<![\w/\\])__\w"""
+DUNDER = r"""(?<!\w)__\w+__(?!\w)|(?<![\w/\\])__|['"](?![A-Za-z]:\\)[^'"/\n]*__['"]"""  # whole, or a quoted piece
 FILLS_LATER = re.compile(SHELLS + "|" + QX + "|" + DUNDER + r"""|\b(?:perl|ruby|node|deno|bun)|"""
                          r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
                          r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""

@@ -3,6 +3,7 @@ import fnmatch
 import gate_folders
 import gate_layout2
 import gate_has_project
+import gate_person_settings
 import gate_records
 import gate_trust
 import loop_paths
@@ -202,8 +203,10 @@ class JudgeGitHome:
                    if program != "chmod" and self.protected_line(folder)]
         found = pending + self.specs_files(paths, folder, how) \
             + gate_trust.protected(paths, folder, how, known, hooks_folders) if program != "chmod" else []
+        found += gate_person_settings.written(paths, folder, how, self.start) if program != "chmod" else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
-            found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
+            found = list(dict.fromkeys(found + self.words_reach(program, args, folder)
+                                       + gate_person_settings.folder_refusal(program, args, folder, self.start)))
         found += self.link_targets(args, folder) if program == "ln" else []
         found += self.alternates_written(program, paths, folder, how)
         if program in ("rm", "mv"):

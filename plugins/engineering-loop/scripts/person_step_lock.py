@@ -47,8 +47,8 @@ def read_text(path):
 
 def record_text(path):
     """Return the text of a record that is written back changed, or None when there is no such file, and for nothing
-    else: os.path.exists also answers no for a file Windows refuses for a moment, and the record would be written back
-    without what it held. A refusal is waited out (Held when it lasts); every other error raises."""
+    else: os.path.exists answers no for any error of the look too, and the record would then be written back without
+    what it held. A refusal, as Windows gives one for a moment, is waited out (Held when it lasts); others raise."""
     try:
         return waiting(read_text, path)
     except FileNotFoundError:
