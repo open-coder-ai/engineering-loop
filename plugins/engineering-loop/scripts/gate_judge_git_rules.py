@@ -6,6 +6,7 @@ import gate_config
 import gate_folders
 import gate_layout2
 import gate_options
+import gate_records_carried
 import gate_records_inside
 import gate_has_project
 import gate_trust
@@ -184,6 +185,7 @@ class JudgeGitRules:
         if resolved:
             found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
             found += gate_records_inside.git_refusals(word, args, target)
+            found += gate_records_carried.moved_in(word, args, target)
         if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")
                          or gate_layout2.is_specs_repo(target, gate_folders.known_specs())):
             found += self.specs_rules(word, args, target)

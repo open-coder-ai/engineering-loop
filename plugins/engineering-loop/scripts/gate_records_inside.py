@@ -45,6 +45,11 @@ def places(specs=None):
     return found
 
 
+def said(text, **slots):
+    """Return a refusal with the folder's name and its other marks filled in."""
+    return text.format(folder=FOLDER, **slots)
+
+
 def below(place, folder):
     """Say whether a records folder lies strictly below a folder."""
     return inside(os.path.dirname(place), os.path.realpath(folder))

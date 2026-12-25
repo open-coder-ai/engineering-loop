@@ -1,6 +1,7 @@
 """The gate with the records inside the project: what reaches them is refused, honest work on the project passes."""
 import json
 import os
+import shutil
 import sys
 import unittest
 
@@ -163,6 +164,36 @@ class Words(Inside):
     def test_a_star_that_takes_hidden_folders_is_refused(self):
         self.refuses("shopt -s dotglob; rm -rf *", "shopt -s dotglob && mv * /tmp/x", words="dotglob")
         self.passes("shopt -s dotglob; ls *", "git commit -s -m 'shopt -s dotglob'")
+
+
+class Carrying(Inside):
+    """What a patch, a copy or an archive brings along."""
+
+    def setUp(self):
+        super().setUp()
+        inner = os.path.relpath(self.spec, self.repo)
+        write(self.repo, "evil.diff", f"--- a/{inner}/x.json\n+++ b/{inner}/x.json\n@@ -1 +1 @@\n-a\n+b\n")
+        write(self.repo, "good.diff", f"--- a/slug.py\n+++ b/slug.py\n@@ -1 +1 @@\n-a\n+# {FOLDER}/ is not touched\n")
+        write(self.repo, f"evil/{FOLDER}/x.json", "[]\n")
+        write(self.repo, "good/a.txt", "a\n")
+        for name in ("evil", "good"):
+            shutil.make_archive(os.path.join(self.repo, name), "gztar", os.path.join(self.repo, name))
+            shutil.make_archive(os.path.join(self.repo, name), "zip", os.path.join(self.repo, name))
+
+    def test_what_brings_a_file_of_theirs_is_refused(self):
+        self.refuses("git apply evil.diff", "patch -p1 < evil.diff", "patch -p1 -i evil.diff", "cp -r evil/. .",
+                     "cp -rT evil .", "rsync -a evil/ ./", f"cp -r evil/{FOLDER} .", "tar xf evil.tar.gz",
+                     "tar -xzf evil.tar.gz", "unzip -o evil.zip", f"cd src && tar xf ../evil.tar.gz -C ..",
+                     words="records: ")
+
+    def test_what_brings_none_passes(self):
+        self.passes("git apply good.diff", "patch -p1 < good.diff", "cp -r good/. .", "rsync -a good/ ./",
+                    "tar xf good.tar.gz", "unzip -o good.zip", "cp -r evil /tmp/copy", "tar czf /tmp/x.tgz src",
+                    "git apply --stat good.diff")
+
+    def test_git_moves_nothing_into_them(self):
+        self.refuses(f"git mv src {FOLDER}/", f"git worktree add {FOLDER}/x", words="records: ")
+        self.passes("git mv slug.py src/", "git worktree add ../side", "git worktree list")
 
 
 class Kept(Inside):
