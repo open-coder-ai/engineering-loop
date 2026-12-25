@@ -78,15 +78,17 @@ def link_dependencies(repo, tree):
         subfolders[:] = [] if deep else [name for name in subfolders if name not in (*DEPENDENCIES, ".git")]
 
 
-def ignored(repo):
-    """Return the files and folders git ignores in the repository, dependencies, caches and build output left out."""
+def ignored(repo, built=False):
+    """Return the files and folders git ignores in the repository, dependencies and caches left out; build output too
+    unless `built`."""
     listed = loop_paths.run_in(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                                timeout=600, env=suite_clone.git_environment(("ls-files",)))
     found = []
     for name in filter(None, listed.stdout.split("\0") if listed.returncode == 0 else []):
         parts = name.rstrip("/").split("/")
-        if set(parts) & (NOISE | set(DEPENDENCIES)) or parts[-1].endswith((".pyc", ".log")) or is_build_output(name):
+        if set(parts) & (NOISE | set(DEPENDENCIES)) or parts[-1].endswith((".pyc", ".log")) \
+                or not built and is_build_output(name):
             continue
         found.append(name)
     return found

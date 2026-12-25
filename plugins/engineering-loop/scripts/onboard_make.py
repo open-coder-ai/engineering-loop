@@ -87,6 +87,9 @@ def first_run_lines(text, plan):
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
         else:
             text = set_line(text, label, TO_DETECT, "no command found in the repo's own files")
+    if build := onboard_detect.build_command(plan["root"]):  # its own line only where there is one
+        text = re.sub(r"(?m)^- Unit tests:", lambda unit: f"- Build: `{build}`   <!-- detected; run in a clean copy "
+                      f"when a test there needs what it makes -->\n{unit.group(0)}", text, count=1)
     for label in ("Integration tests", "End-to-end tests", "Run locally (for smoke checks)"):
         text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
     text = set_line(text, "CI", ", ".join(found["ci"]) or "none", "detected from the repo's CI files")

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import lean_asked
 import lean_facts_new as new
+import lean_facts_lacks as lacks
 import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
@@ -54,6 +55,7 @@ def old_tests(copies, base, changed, now_tree, endless):
              "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
              "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
              "reasons": kinds.red_reasons(before, old.label), "package": None}
+    lacks.leave_out(facts, before)
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
     return facts, broken
@@ -159,12 +161,13 @@ def tested(copies, ctx, changed, listed):
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
-    missing = found.pop("package", None)
+    missing, lacked = found.pop("package", None), {}
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
                             {"broken": kept, "red_before": found["red_before"]}, getattr(evidence, "stopped", {}))
         new.unsaid_points(rows, brought)
+        lacked = lacks.said(copies, rows, kept, now_tree(), copies.tree("base", ctx.base))
         if not missing and brought["red"]:  # a package only the new code needs shows in the new tests alone
             before, now = (old.Suite(new.runs_on(copies, tree)[0])
                            for tree in (copies.tree("base", ctx.base), now_tree()))
@@ -179,7 +182,7 @@ def tested(copies, ctx, changed, listed):
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
-    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
+    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **lacked, **more}
 
 
 def reader(tree):

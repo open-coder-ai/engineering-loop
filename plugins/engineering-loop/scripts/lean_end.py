@@ -7,8 +7,8 @@ import lean_kinds as kinds
 import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, lint_unrun, new_red,
-                            no_pull_request, old_state, safe, timed_out, words)
+from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lacks_lines, lint_red, lint_unrun,
+                            new_red, no_pull_request, old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -102,6 +102,7 @@ def old_lines(facts):
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
+    out += lacks_lines(facts, NAMES)
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out

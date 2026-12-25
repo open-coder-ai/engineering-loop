@@ -123,6 +123,21 @@ def changed_tests(facts):
     return (facts.get("old_tests") or {}).get("changed") or []
 
 
+def lacks_lines(facts, most):
+    """Return the line on tests that need ignored build output a clean copy lacks, and what would build it there."""
+    held = facts.get("lacks")
+    if not held:
+        return []
+    names = [", ".join(safe(name, 100) for name in held[key][:most])
+             + (f" and {len(held[key]) - most} more" if len(held[key]) > most else "") for key in ("needs", "tests")]
+    how = ""
+    if held.get("failed"):
+        how = fill("lacks_failed", why=safe(held["failed"], 200))
+    elif held.get("offer"):
+        how = fill("lacks_offer", line=safe(held["offer"], 100))
+    return [fill("lacks", needs=names[0], names=names[1], how=how)]
+
+
 def kind_lines(facts, most):
     """Return the lines of ordinary cases: a lint that passed, the time limit, why old tests are red, a package."""
     old, lint = facts.get("old_tests") or {}, facts.get("lint") or {}

@@ -42,6 +42,12 @@ def holds(root, rule):
     return rule["file"] if os.path.exists(os.path.join(root, rule["file"])) else None
 
 
+def build_command(root):
+    """Return the command the project's own files name for building, or ""."""
+    return next((rule["command"] for rule in table()["build"] if holds(root, rule) and (
+        "with" not in rule or os.path.exists(os.path.join(root, rule["with"])))), "")
+
+
 def run_once(command, root, seconds, tail=None, env=None):
     """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:

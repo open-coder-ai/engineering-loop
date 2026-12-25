@@ -4,6 +4,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import lean_facts_lacks as lacks
 import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
@@ -23,6 +24,7 @@ class Copies:
         self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
         self.log, self.made, self.ran = [], {}, {}
         self.lock = threading.Lock()
+        self.build = lacks.Build(ctx.repo, ctx.settings)
 
     def tree(self, name, commit, edit=None):
         """Return the copy of that name, made of the commit and then edited."""
@@ -33,6 +35,19 @@ class Copies:
         return self.made[name]
 
     def run(self, tree, command, what, tests=True, one=False):
+        """Run one command in a copy; a test that needs ignored build output runs again once that is built there."""
+        if not tests:
+            return self.once(tree, command, what, tests, one)
+        if self.build.needed:
+            self.build.make(self, tree)
+        result = self.once(tree, command, what, tests, one)
+        result["lacks"] = self.build.lacks(result, tree)
+        if result["lacks"] and self.build.make(self, tree):
+            result = self.once(tree, command, what, tests, one)
+            result["lacks"] = self.build.lacks(result, tree)
+        return result
+
+    def once(self, tree, command, what, tests=True, one=False):
         """Run one command in a copy, keep its line for the facts and say it was done."""
         result = lean_tests.run(command, tree, self.shims, self.budget, tests, one, self.ctx.repo)
         with self.lock:

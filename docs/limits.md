@@ -26,6 +26,11 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
 - **What your ignored files hold.** Tests run in a clean copy. Installed dependencies and small settings files that git
   ignores are linked in; other ignored files are not there, and a test that needs one says nothing. An old test that is
   red only in the clean copy is said as that, not as failing before your change.
+- **Tests that need something you build first**, like a `dist/` folder that git ignores. With a line
+  `- Build: COMMAND` in `engineering-loop.md` the loop builds in the clean copy when a test needs it; a new setup writes
+  that line when it finds a build command. Without one, or when the build fails there, the end says “These tests
+  couldn't be run on a clean copy, which lacks `dist/` because git ignores it”, and names them. They count neither as
+  passed nor as red: the pull request can still be opened, and a point only they would show says *not shown*.
 - **A project with git submodules** can't have a lean run yet. It is refused at the start and nothing is changed.
 
 ## Saying what it must not do
