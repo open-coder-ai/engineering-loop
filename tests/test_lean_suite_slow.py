@@ -3,7 +3,7 @@ import sys
 import unittest
 
 from helpers import SCRIPTS
-from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, SHOUT, Project
+from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, PY, SHOUT, Project
 
 sys.path.insert(0, SCRIPTS)
 import lean_end  # noqa: E402
@@ -97,6 +97,21 @@ class SlowSuite(unittest.TestCase):
         hard = NEW_TEST + "\n\nclass Exit(unittest.TestCase):\n    def test_exit(self):\n        import os\n"
         facts = self.take({**CHANGE, "tests/test_exit.py": hard + "        os._exit(3)\n"})
         self.assertTrue(facts["new_tests"]["errors"] or facts["new_tests"]["red"], facts)
+
+    def test_a_second_suite_still_runs_whole_beside_a_slow_one(self):
+        base = {**SUITE, "flow.py": "from app import greet\n", "other/__init__.py": "",
+                "other/test_flow.py": "import unittest\n\nimport flow\n\n\nclass Flow(unittest.TestCase):\n"
+                                      "    def test_flow(self):\n        self.assertEqual(flow.greet('a'), 'hello a')\n"}
+        project = Project(self, base=base, change=BROKEN, limit=LIMIT)
+        with open(project.ctx.settings, "a", encoding="utf-8") as handle:
+            handle.write(f"- Integration tests: `{PY} -m unittest discover -s other -t .`\n")
+        first = project.take()
+        self.assertIn("other/test_flow.py::Flow::test_flow", first["old_tests"]["broken"], first)
+        self.assertLessEqual(waits(first), 2, first["commands"])
+        self.assertIn("-s other", "\n".join(lean_end.old_lines(first)))
+        project.ctx.earlier = first
+        later = lean_facts.take(project.ctx)
+        self.assertEqual((waits(later), later["old_tests"]["broken"]), (0, first["old_tests"]["broken"]), later)
 
     def test_a_suite_within_its_limit_is_as_before(self):
         facts = self.take(base=BASE, limit=None)

@@ -53,9 +53,8 @@ def old_tests(copies, base, changed, now_tree, endless):
         state, why, broken, red_before = old.compare(before, after, texts)
     alone, unended = [], False
     if any(run["end"] == "time" for run in [*before.runs, *after.runs]):  # the files near the change, alone
-        alone, more, red = near.run(copies, changed, texts, base_tree, probe)
-        broken += [row for row in more if row[0] not in {label for label, _ in broken}]
-        red_before = sorted({*red_before, *red})
+        alone, broken, red_before = near.beside(copies, changed, texts, (base_tree, probe), (before, after),
+                                                (broken, red_before))
         state, unended = "fail" if broken else "not-run", True
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,

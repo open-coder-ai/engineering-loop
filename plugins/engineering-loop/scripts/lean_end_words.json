@@ -29,6 +29,7 @@
   "old_broke": "- Old tests broken by this change: __NAMES__.",
   "old_cut": "- Old tests: not run to the end. __WHY__",
   "slow_suite": "- The whole suite did not end in __S__ s, so it is not known that every old test still passes; what did run: __DID__.",
+  "slow_whole": "every test of __NAMES__",
   "slow_old": "the old tests of __NAMES__ (each file alone)",
   "slow_new": "the named and new tests of __NAMES__",
   "slow_none": "no test file to its end",

@@ -106,7 +106,7 @@ def cover(copies, tree, files, stopped):
     runs, whole = runs_on(copies, tree)
     if not files or whole and ended(runs):
         return
-    if not whole and not stopped and not copies.late and ended(copies.suite(tree, "every test on the change").runs):
+    if not whole and not stopped and ended(copies.suite(tree, "every test on the change").runs):
         return
     held = {result["file"] for run in runs_on(copies, tree)[0] if run["end"] != "time" for result in run["tests"]}
     for path in files:
@@ -148,9 +148,12 @@ def check(copies, changed, texts, trees_of, old, stopped):
     errors = []
     if any(unexplained(run, listed, red_before) for run in runs):
         whole = copies.suite(copies.tree("now-whole", copies.commit), "every test on the change, once more")
-        judged = whole.runs if ended(whole.runs) else runs  # a suite too slow to say it: the first runs stand
+        said = {run["line"] for run in whole.runs if run["end"] != "time"}
+        judged = [run for run in whole.runs if run["line"] in said]  # a suite too slow to say it: the first stand
+        judged += [run for run in runs if run["line"] not in said]
         errors = [{"command": run["line"], "why": said_of(run, listed)}
                   for run in judged if unexplained(run, listed, red_before)]
+        errors = list({row["command"]: row for row in errors}.values())
     return {"count": counted(runs, files, texts), "errors": errors,
             "red": [{"test": name, "why": why} for name, (_, why) in sorted(suspects.items())]}
 

@@ -22,7 +22,7 @@ class Copies:
         self.ctx, self.commit, self.folder = ctx, commit, folder
         self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
         self.log, self.made, self.ran = [], {}, {}
-        self.late = None  # the run of every test without the change that did not end: none is tried after it
+        self.late = {}  # {command: its run} of those that did not end without the change: not run whole again
         self.lock = threading.Lock()
 
     def tree(self, name, commit, edit=None):
@@ -46,12 +46,12 @@ class Copies:
         """Run the test commands in a copy (else these, which name single files), once."""
         key = (tree, tuple(commands or ()))
         if key not in self.ran:
-            if self.late and not commands:  # not kept: nothing ran here, and each file may still run alone
-                return old.Suite([not_tried(self.late, command) for command in self.commands])
-            runs = [self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
+            late = {} if commands else self.late
+            runs = [not_tried(late[command], command) if command in late else
+                    self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
             self.ran[key] = old.Suite(runs)
             if not commands and tree == self.made.get("base"):
-                self.late = next((run for run in runs if run["end"] == "time"), None)
+                self.late.update({run["line"]: run for run in runs if run["end"] == "time"})
         return self.ran[key]
 
     def side_by_side(self, sides):

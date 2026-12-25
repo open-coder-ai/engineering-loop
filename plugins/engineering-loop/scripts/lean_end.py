@@ -92,8 +92,8 @@ def passed(rows):
 
 def slow_line(slow):
     """Return the one sentence for a suite that did not end within its limit: what is not known, and what did run."""
-    did = [fill(name, names=listed(slow[key])) for name, key in (("slow_old", "old"), ("slow_new", "new"))
-           if slow[key]]
+    kinds_of = (("slow_whole", "whole"), ("slow_old", "old"), ("slow_new", "new"))
+    did = [fill(name, names=listed(slow[key])) for name, key in kinds_of if slow.get(key)]
     return fill("slow_suite", s=slow["seconds"], did=" and ".join(did) or words()["slow_none"])
 
 
