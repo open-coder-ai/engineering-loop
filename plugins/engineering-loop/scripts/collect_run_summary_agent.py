@@ -151,7 +151,7 @@ def end(args):
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         if args.tokens is None:
             args.tokens = usage_tokens(load_or_empty(args.spec_dir), args.stage, args.agent, given_file)
-        file_text = read_text(args.findings_file)
+        file_text = read_text(findings_target(args.spec_dir, args.findings_file))
         counts, message = check_findings(file_text, args.findings_file)
         if counts is None:
             print(message)
