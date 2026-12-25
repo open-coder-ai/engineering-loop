@@ -652,14 +652,13 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
     (`cd "$(echo $R)"` as `cd "$R"`). `date` with an option that is not `-u` or `-d`, a format with a literal letter
     (`date +git`), `wc` with a file, and `echo` with an option or any other construct stay plain readers.
-  - Printed only (`gate_reads_inert.py`, best effort, in a repo git can read). A substitution that none of the above
-    reads is also read when every command that gets its output, through a variable or a pipe too, only prints whatever
-    its words are (`echo`, `printf` with a plain format, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `stat`, `du`, `cut`,
-    `tr`, `paste`, `basename`, `dirname`, `diff`, `git grep -e "$v"`, `sed -n` with numbers only) and redirects only to a
-    `.txt`, `.log`, `.csv` or `.out` file the line does not name again. The inner command must be a reader or a lister
-    (the list above, `ls`, `find` without an action, git's path listings), a tool's `--version`, or a test run, and is
-    judged on its own. `<(...)` is read this way only for `diff`. A sum `$((...))` is read when every binding of its
-    names in the line gives digits.
+  - One plain shape (`gate_reads_inert.py`, best effort, in a repo git can read). A substitution that none of the above
+    reads is also read when the whole line is nothing but: `cat`, `echo`, `printf` (a literal format of text), `head`,
+    `tail`, `wc`, `ls`, `grep`, `sort` and `uniq` (no file to write, no value in their words), `basename`, `dirname`,
+    `test` and `[` (one string or file test, values quoted), each written as a bare word; a lowercase `name=$(...)` of
+    such commands, used as `$name`; these joined by `;`, `&&`, a line end or `|`, with `>` or `>>` only into a relative
+    `.txt`, `.log`, `.csv` or `.out` file. Inside `$( )` there is one command or one pipe, and in the words of `echo`
+    and `printf` a file's text is a whole word. Anything else in the line keeps the refusal.
   - A Python script of the line (`python3 -c`, or a heredoc with a quoted delimiter) that is made of a closed list of
     calls, with each path it writes one plain string, writes only those paths (`gate_judge_specs_code.py`); in any other
     script every string counts as a path, as before.

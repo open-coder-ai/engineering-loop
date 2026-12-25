@@ -16,7 +16,6 @@ import os
 import re
 import shlex
 
-import gate_reads
 import loop_paths
 import person_step
 
@@ -184,33 +183,37 @@ def linked_step(command):
     return None
 
 
+# the programs a line with a text search may hold beside it, for the search's pattern to be left out
+BESIDE = ("grep", "rg", "head", "tail", "wc", "cat", "ls", "echo")
+RUNS_OPTION = ("--pre", "-O", "--open-files-in-pager")  # an option of a search that starts a program
+
+
 def without_patterns(command):
     """Return the line with the pattern of each plain text search taken out: what a search looks for changes nothing.
 
-    Only for a line of simple commands on one line, with no substitution and no redirection, where what a search prints
-    goes to the screen or into another filter; any other line is returned as it is, and read whole."""
-    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\]", command) or gate_reads.shadows(command):
+    Only for a line that is nothing but searches and a few programs that print, joined by ; && || or a pipe, with no
+    substitution, redirection, assignment or second line. Any other line is returned as it is, and read whole."""
+    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\(){}]", command):
         return command
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
         lexer.whitespace_split, lexer.commenters = True, ""
         tokens = list(lexer)
     except ValueError:
         return command
-    said, words, searched = [], [], False
+    said, words = [], []
     for token in [*tokens, ";"]:
         if token not in (";", "&&", "||", "|"):
-            if set(token) <= set(";&|()"):
+            if set(token) <= set(";&|"):
                 return command
             words.append(token)
             continue
         start = 2 if words[:2] == ["git", "grep"] else 1 if words[:1] in (["grep"], ["rg"]) else 0
-        if searched and words[:1] and words[0] not in ("grep", "head", "tail", "wc", "sort", "uniq", "cut"):
+        if words and not (start or words[0] in BESIDE) or any(word.startswith(RUNS_OPTION) for word in words):
             return command
         if start:
             at = next((at for at in range(start, len(words)) if not words[at].startswith("-")), None)
             words = words if at is None else words[:at] + words[at + 1:]
-        searched = token == "|" and (searched or bool(start))
         said += [shlex.join(words), token]
         words = []
     return " ".join(said)

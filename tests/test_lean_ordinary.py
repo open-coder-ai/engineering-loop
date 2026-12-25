@@ -7,19 +7,34 @@ FILES = (("src/app.py", "x = 1\n"), ("app.py", "def total():\n    pass\n"), ("cf
          ("names.txt", "a\n"), ("go.mod", "module x\ngo 1.22\n"),
          ("package.json", '{"name": "x", "devDependencies": {"jest": "1", "vitest": "1", "typescript": "1", '
                           '"eslint": "1"}}\n'))
-# Refused today, each for a reason the refusal names a way round; a new one here is a new stop for a run.
+# Refused today; a new one here is a new stop for a run.
 REFUSED = [
+    'echo "files: `ls src`" > list.txt',
     'v=$(grep ver cfg); git grep "$v"',
-    "names=$( (ls a*.py) | sort ); run-tests $names",
+    'names=$( (ls a*.py) | sort ); run-tests $names',
     'echo "x $(ls | paste -s)" >> notes; python3 step.py next',
-    "ls t/* | xargs -P 4 -I F sh -c 'python3 \"$1\"' _ F",
-    "git remote add origin /tmp/bare && git fetch",
-    "python3 -m pytest $(git diff --name-only | grep test_) -q",
+    'for n in 1 20 40; do sed -n "$n,$((n+5))p" app.py; done',
+    'n=$(grep -n "def total" app.py | cut -d: -f1); sed -n "$n,$((n+10))p" app.py',
+    'ls t/* | xargs -P 4 -I F sh -c \'python3 "$1"\' _ F',
+    'git remote add origin /tmp/bare && git fetch',
+    "wc -l $(git ls-files '*.py')",
+    "head -5 $(find . -name '*.java' | head -1)",
+    'python3 -m pytest $(git diff --name-only | grep test_) -q',
+    'files=$(git diff --name-only); echo $files',
+    'out=$(python3 -m unittest tests.test_app 2>&1); echo "$out" | tail -3',
+    'result=$(go test ./cart 2>&1 | tail -1); echo "$result"',
+    'cat <<EOF > list.txt\nbuilt on $(date +%F)\nEOF',
+    'for f in src/*.py; do echo "$f: $(wc -l < "$f")"; done',
+    'for f in $(ls tests); do echo "$f"; done',
     'if [ -f go.mod ]; then echo "go $(grep "^go " go.mod)"; fi',
-    "total=$(wc -l < app.py); echo $((total / 2))",
+    'diff <(sort a.txt) <(sort b.txt)',
+    'total=$(wc -l < app.py); echo $((total / 2))',
     'python3 -c "$(cat snippet.py)"',
     "find . -name '*.py' -newer $(ls -t src/*.py | tail -1)",
-    "version=$(node -p 'require(\"./package.json\").version'); echo $version",
+    'printf \'files: %s\\n\' "$(ls src | tr \'\\n\' \' \')"',
+    'version=$(node -p \'require("./package.json").version\'); echo $version',
+    'echo "py $(python3 --version 2>&1)"',
+    'ls -la "$(dirname "$(which python3)")"',
 ]
 
 

@@ -15,11 +15,11 @@ SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
 # The code a finding starts with when the run may go on by itself (the run skill reads it, and only at the start).
 GO_ON = "[go-on] "
 REFUSAL = (GO_ON + "the gate cannot read this command: {what} runs a command the gate does not see, or puts a "
-           "reader's output where the gate's rules look (docs/gate-layers.md lists what is read). Plain forms: "
-           "`echo \"$(a)\" > f` is `a > f`; `git grep \"$v\"` is `git grep -e \"$v\"`. Else write the command out "
-           "without it: run the inner command first, as its own call, and put its output into this one as plain text; "
-           "a commit message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
-           "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
+           "reader's output where the gate's rules look (docs/gate-layers.md lists what is read). "
+           "`echo \"$(a)\" > f` is `a > f`. Else write the command out without it: run the inner command first, as its "
+           "own call, and put its output into this one as plain text; a commit message goes in a file with "
+           "git commit -F, or in a heredoc with a quoted delimiter: git commit -F - <<'EOF'; text for a file goes in "
+           "with the Write tool.")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
                       "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
 WORD_BREAK = " \t\n;&|()<>"
@@ -164,11 +164,8 @@ def judged(text, folder=None, shadowed=False):
             unread.append(name)
             continue
         if kind == "$((":
-            # beside a command's output every binding of a name must give digits, else one literal number may do
-            fed = any(other["kind"] != "$((" for other in layout["subs"])
-            proved = gate_reads_inert.number_names(inner, text, text[:sub["start"]]) or not fed and arithmetic(
-                inner, text[:sub["start"]])
-            unread += [] if proved and not sub["nested"] and not gate_reads_inert.clouded(inner, text) else [name]
+            proved = arithmetic(inner, text[:sub["start"]]) and not gate_reads_inert.clouded(inner, text)
+            unread += [] if proved and not sub["nested"] else [name]
             continue
         if kind == "<(" or sub["nested"]:
             doubted.append((name, sub))
@@ -204,38 +201,15 @@ def judged(text, folder=None, shadowed=False):
         elif sort is None or sort == "read" and (sub["body"] or not gate_reads_uses.lands(
                 text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
             doubted.append((name, sub))
-    if doubted:  # read all the same where the output reaches only commands that print it (gate_reads_inert)
-        outer = [sub for sub in layout["subs"] if sub["kind"] != "$(("]
+    if doubted:  # read all the same when the whole line has the one plain shape (gate_reads_inert)
         readable = folder is None or gate_reads.value("git rev-parse --git-dir", folder, False) is not None
-        held = readable and gate_reads_inert.stays_put(with_sums(text, layout["subs"]), shifted(outer, layout["subs"]))
-        for name, sub in doubted:
-            within, _, more = judged(sub["raw"], folder) if held and sub["nested"] else ([], "", [])
-            if held and not within:
-                inners += [sub["raw"], *more]
-            else:
-                unread.append(name)
+        if readable and gate_reads_inert.plain_line(text) == len(layout["subs"]):
+            inners += [sub["raw"] for sub in layout["subs"]]  # each is judged as if typed on its own
+        else:
+            unread += [name for name, _ in doubted]
     for begin, end, value in sorted(splices, reverse=True):
         text = text[:begin] + value + text[end:]
     return list(dict.fromkeys(unread)), text, list(dict.fromkeys(inners))
-
-
-def sums(subs):
-    """Return the $(( )) of the line itself; a here-document body's places are its own."""
-    return [sub for sub in subs if sub["kind"] == "$((" and not sub["body"]]
-
-
-def with_sums(text, subs):
-    """Return the line with each $(( )) as a number."""
-    for sub in sorted(sums(subs), key=lambda item: -item["start"]):
-        text = text[:sub["start"]] + "1" + text[sub["end"]:]
-    return text
-
-
-def shifted(outer, subs):
-    """Return the substitutions with their places as they are once each $(( )) is a number (with_sums)."""
-    cut = [(sub["start"], sub["end"] - sub["start"] - 1) for sub in sums(subs)]
-    return [{**sub, "start": sub["start"] - sum(n for at, n in cut if at < sub["start"]),
-             "end": sub["end"] - sum(n for at, n in cut if at < sub["start"])} for sub in outer]
 
 
 def shadowed(text):

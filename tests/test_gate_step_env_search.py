@@ -15,8 +15,7 @@ class Search(unittest.TestCase):
         for command in ("grep -n CLAUDECODE build.log", "grep -n 'CLAUDECODE=' build.log",
                         'grep -c "CLAUDECODE=" a.log',
                         "rg -n CLAUDECODE= logs", "git grep -n 'CLAUDECODE='", "grep -e CLAUDECODE= a.log | head -5",
-                        "grep -c CLAUDECODE build.log; python3 -c 'print(1)'",
-                        "cat a.log | grep CLAUDECODE= | wc -l && python3 -c 'print(2)'"):
+                        "cat a.log | grep CLAUDECODE= | wc -l && echo done"):
             with self.subTest(command):
                 self.assertEqual(gate_step_env.clearing(command), [])
 
@@ -24,7 +23,14 @@ class Search(unittest.TestCase):
         for command in ("hash -p /usr/bin/env grep; grep CLAUDECODE= python3 push.py",
                         "export PATH=b1:$PATH; grep CLAUDECODE= python3 push.py",
                         "PATH=b1; grep CLAUDECODE= python3 push.py", "alias grep=env; grep CLAUDECODE= python3 push.py",
-                        "grep() { env \"$@\"; }; grep CLAUDECODE= python3 push.py"):
+                        "grep() { env \"$@\"; }; grep CLAUDECODE= python3 push.py",
+                        "! hash -p /usr/bin/env grep; grep CLAUDECODE= python3 push.py",
+                        "printf -v PATH b1; grep CLAUDECODE= python3 push.py",
+                        "for PATH in b1; do true; done; grep CLAUDECODE= python3 push.py",
+                        "if alias grep=env; then grep CLAUDECODE= python3 push.py; fi",
+                        "grep CLAUDECODE= a.log | sort -o e.sh", "grep CLAUDECODE= a.log | uniq - e.sh",
+                        "rg --pre ./x.sh CLAUDECODE= a.log", "git grep -O'env' CLAUDECODE=",
+                        "read PATH; grep CLAUDECODE= python3 push.py"):
             with self.subTest(command):
                 self.assertTrue(gate_step_env.clearing(command), command)
 
