@@ -2,6 +2,7 @@
 import shutil
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import PYTEST, Project
@@ -11,6 +12,7 @@ import lean_facts_alone as alone
 import lean_facts_cut as cutting
 import lean_facts_red as red
 import lean_facts_titles as titles
+from lean_facts_run import Before
 
 NODE_HEAD = ("const test = require('node:test'); const {describe, it} = test; const assert = require('node:assert');\n"
              "const {slug, title} = require('../slug.js');\n")
@@ -50,6 +52,14 @@ class Unread(Case):
                         (6, "not new or changed")):
             self.assertIn(why, found[at][2])
 
+    def test_what_cannot_load_is_taken_out_there_too(self):
+        base, change, command = recorded.project("module-mocha")
+        found = self.points(base, change, command, "test/new.mjs::hyphen", "test/new.mjs::capitals",
+                            "test/new.mjs::an empty text stays")
+        self.assertEqual([(state, by) for state, _, _, by in found], [("shown", ""), ("shown", ""), ("not-shown", "")],
+                         found)
+        self.assertIn("passes without the change", found[2][2])
+
     def test_rake_hands_the_name_on(self):
         base, change, command = recorded.project("rake")
         found = self.points(base, change, command, "test/new_test.rb::test_hyphen", "test/new_test.rb::test_cut_at_80",
@@ -82,6 +92,20 @@ class Unread(Case):
                          [("shown", ""), ("shown", ""), ("not-shown", ""), ("not-shown", "")], found)
         for row in found[2:]:
             self.assertIn("no such test", row[2])
+
+    def test_a_file_run_alone_has_the_new_helpers_it_names(self):
+        with tempfile.TemporaryDirectory() as tree:
+            files = {"test/new_test.rb": "require_relative 'support/slugs'\n",
+                     "test/support/slugs.rb": "SLUGS = %w[a]\n", "test/fixtures/a.txt": "a\n",
+                     "test/other_test.rb": "require_relative '../title'\n",
+                     "test/deep_test.rb": "require_relative 'support/deep'\n",
+                     "test/support/deep.rb": "load 'slugs.rb'\n"}
+            recorded.write(tree, files)
+            copies = SimpleNamespace(commit="", tree=lambda *_: tree)
+            before = Before(copies, "", sorted(files), {})
+            self.assertEqual(sorted(before.needed("test/new_test.rb")),
+                             ["test/fixtures/a.txt", "test/new_test.rb", "test/support/slugs.rb"])
+            self.assertIn("test/support/slugs.rb", before.needed("test/deep_test.rb"))
 
     def test_the_commands_that_run_one_test(self):
         with tempfile.TemporaryDirectory() as tree:

@@ -85,8 +85,8 @@ class Evidence:
             return f"{name}: {UNCHANGED}"
         if not results:
             return f"{name}: no such test ran" + (f" ({self.now.silent()})" if self.now.silent() else "")
-        if any(result["status"] != "pass" for result in results):
-            return f"{name}: it does not pass now ({results[0]['status']})"
+        if state := next((result["status"] for result in results if result["status"] != "pass"), ""):
+            return f"{name}: it does not pass now ({state})"
         own = {} if not old or body is not None and body != was else self.stood(file, name)  # {}: its text says it
         if own is None:
             return f"{name}: {UNCHANGED}"

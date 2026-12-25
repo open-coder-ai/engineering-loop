@@ -2,9 +2,11 @@
 import re
 
 import lean_facts_alone as single
+import lean_facts_cut as cutting
 import lean_facts_titles as titles
 import lean_kinds as kinds
 from lean_facts_old import Suite
+from lean_facts_points import CUTS
 from lean_facts_titles import ABSENT, UNCHANGED
 
 WHOLE = "by its whole file: the runner names no single test"
@@ -70,8 +72,7 @@ class Unread:
                 continue  # red for something else, as a limit on coverage: every test together is green
             if now["end"] != "pass":
                 return "it does not pass now"
-            beside = self.held.before.beside(file)
-            was = self.copies.run(beside, made.line, f"{name} alone without the change", one=True)
+            was = self.before(name, file, chain, made)
             if not single.counted(was["out"], made.count) or was["end"] == "time":
                 continue  # its file did not load: that says nothing of this test
             if was["end"] == "pass":
@@ -85,6 +86,20 @@ class Unread:
             missing, broken, _ = self.held.judge(was["out"])
             return "" if missing else f"red without the change, but {broken}"
         return None
+
+    def before(self, name, file, chain, made):
+        """Return the run of one test alone without the change; what keeps its file from loading there is taken out."""
+        texts, cut = {file: self.held.texts(file)}, None
+        for _ in range(CUTS):
+            was = self.copies.run(self.held.before.beside(file, cut), made.line, f"{name} alone without the change",
+                                  one=True)
+            missing, _, wanted = self.held.judge(was["out"])
+            if single.counted(was["out"], made.count) or was["end"] == "time" or not missing:
+                return was
+            cut, _ = cutting.without(file, cut or texts, was["out"], wanted, chain)
+            if not cut:
+                return was
+        return was
 
     def whole(self, file, chain):
         """Judge a file as a whole: it is green now, and red without the change for what the change brings."""

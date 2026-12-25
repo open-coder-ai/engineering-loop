@@ -141,6 +141,75 @@
    }
   }
  },
+ "module-mocha": {
+  "version": "12.0.3",
+  "runs": {
+   "base": {
+    "exit": 0,
+    "out": "\n\n  ✔ one word stays\n\n  1 passing (1ms)\n\n"
+   },
+   "base -g (^| )hyphen$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )capitals$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base+new": {
+    "exit": 1,
+    "out": "\n Exception during run: file://./test/new.mjs:2\nimport {slug, title} from '../slug.mjs';\n              ^^^^^\nSyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'\n"
+   },
+   "base+new -g (^| )hyphen$": {
+    "exit": 1,
+    "out": "\n Exception during run: file://./test/new.mjs:2\nimport {slug, title} from '../slug.mjs';\n              ^^^^^\nSyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'\n"
+   },
+   "base+new -g (^| )capitals$": {
+    "exit": 1,
+    "out": "\n Exception during run: file://./test/new.mjs:2\nimport {slug, title} from '../slug.mjs';\n              ^^^^^\nSyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'\n"
+   },
+   "base+new -g (^| )an.empty.text.stays$": {
+    "exit": 1,
+    "out": "\n Exception during run: file://./test/new.mjs:2\nimport {slug, title} from '../slug.mjs';\n              ^^^^^\nSyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'\n"
+   },
+   "change+new": {
+    "exit": 0,
+    "out": "\n\n  ✔ hyphen\n  ✔ capitals\n  ✔ an empty text stays\n  ✔ one word stays\n\n  4 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )hyphen$": {
+    "exit": 0,
+    "out": "\n\n  ✔ hyphen\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )capitals$": {
+    "exit": 0,
+    "out": "\n\n  ✔ capitals\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  ✔ an empty text stays\n\n  1 passing (1ms)\n\n"
+   },
+   "base+cut": {
+    "exit": 2,
+    "out": "\n\n  1) hyphen\n  2) capitals\n  ✔ an empty text stays\n  ✔ one word stays\n\n  2 passing (1ms)\n  2 failing\n\n  1) hyphen:\n\n      AssertionError [ERR_ASSERTION]: 'a b' == 'a-b'\n      + expected - actual\n\n      -a b\n      +a-b\n      \n      at Context.<anonymous> (file://./test/new.mjs:3:27)\n\n  2) capitals:\n     TypeError: title is not a function\n      at Context.<anonymous> (file://./test/new.mjs:4:35)\n\n\n\n"
+   },
+   "base+cut -g (^| )hyphen$": {
+    "exit": 1,
+    "out": "\n\n  1) hyphen\n\n  0 passing (1ms)\n  1 failing\n\n  1) hyphen:\n\n      AssertionError [ERR_ASSERTION]: 'a b' == 'a-b'\n      + expected - actual\n\n      -a b\n      +a-b\n      \n      at Context.<anonymous> (file://./test/new.mjs:3:27)\n\n\n\n"
+   },
+   "base+cut -g (^| )capitals$": {
+    "exit": 1,
+    "out": "\n\n  1) capitals\n\n  0 passing (1ms)\n  1 failing\n\n  1) capitals:\n     TypeError: title is not a function\n      at Context.<anonymous> (file://./test/new.mjs:4:35)\n\n\n\n"
+   },
+   "base+cut -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  ✔ an empty text stays\n\n  1 passing (1ms)\n\n"
+   }
+  }
+ },
  "own-rake": {
   "version": "rake, version 13.1.0",
   "runs": {
@@ -166,11 +235,11 @@
    },
    "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
     "exit": 1,
-    "out": "Run options: --seed 1\n\n# Running:\n\nF..\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+    "out": "Run options: --seed 1\n\n# Running:\n\n..F\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
    },
    "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
     "exit": 1,
-    "out": "Run options: --seed 1\n\n# Running:\n\n.F.\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+    "out": "Run options: --seed 1\n\n# Running:\n\nF..\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
    },
    "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
     "exit": 1,

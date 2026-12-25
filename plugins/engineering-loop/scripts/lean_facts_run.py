@@ -12,6 +12,7 @@ from loop_md import read_text
 from onboard_rules import settings_commands
 
 LINT = ("Lint / format / type check",)
+READ = 200_000  # signs of a test file, to see which helpers it names
 RED_BEFORE = "it was red before the change too"
 
 
@@ -95,14 +96,17 @@ class Before:
 
     def without(self, file, texts):
         """Return the runs of one file on the base with these texts, {path: text}: what cannot load is out of them."""
-        key = ("cut", file, *sorted(texts.items()))
+        what = f"{file} without the change and what cannot load there"
+        return self.copies.suite(self.holding(self.side, texts), what, self.narrowed.get(file))
+
+    def holding(self, paths, texts):
+        """Return a copy of the base with these test files of the change, and these texts where they are given."""
+        key = (*paths, *sorted(texts.items()))
         if key not in self.files:
-            tree = self.place(f"red-cut-{len(self.files)}", self.side)
+            self.files[key] = self.place(f"red-cut-{len(self.files)}", paths)
             for path, text in texts.items():
-                with open(os.path.join(tree, path), "w", encoding="utf-8", newline="") as handle:
+                with open(os.path.join(self.files[key], path), "w", encoding="utf-8", newline="") as handle:
                     handle.write(text)
-            what = f"{file} without the change and what cannot load there"
-            self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
         return self.files[key]
 
     def plain(self):
@@ -114,11 +118,21 @@ class Before:
         what = f"{file} as it stood before the change"
         return self.copies.suite(self.plain(), what, self.narrowed.get(file))
 
-    def beside(self, file):
-        """Return a copy of the base with one test file of the change, its conftests and its data."""
-        others = [path for path in self.side if path != file and not path.endswith("conftest.py")
-                  and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
-        return self.place(f"red {file}", [path for path in self.side if path not in others])
+    def needed(self, file):
+        """Return one test file of the change, its conftests, its data and the new helpers it names."""
+        now, found = self.copies.tree("now", self.copies.commit), [file]
+        found += [path for path in self.side if path != file and (
+            path.endswith("conftest.py") or set(path.split("/")[:-1]) & trees.SIDE_FOLDERS)]
+        for path in found:  # it grows: a helper may name another
+            with open(os.path.join(now, path), encoding="utf-8", errors="replace") as handle:
+                said = handle.read(READ)
+            found += [one for one in self.side if one not in found and re.search(
+                rf"(?<![\w-]){re.escape(os.path.splitext(os.path.basename(one))[0])}(?![\w-])", said)]
+        return found
+
+    def beside(self, file, texts=None):
+        """Return a copy of the base with one test file of the change and what it needs; `texts`: as `holding` has."""
+        return self.holding(self.needed(file), texts or {})
 
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""

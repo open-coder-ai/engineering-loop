@@ -3,6 +3,7 @@ import json
 import os
 
 from lean_samples import PY, write  # noqa: F401  (write: for the recording)
+import lean_facts_cut as cutting
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "lean_runner_output.json")
@@ -35,15 +36,29 @@ SAMPLES = {
         "change": {"slug.rb": "def slug(t)\n  t.split.join('-')\nend\n", "test/new_test.rb": RUBY_NEW},
         "args": [["test"], *(["test", "TEST=test/new_test.rb", f"TESTOPTS=--name={name}"] for name in (
             "test_hyphen", "test_cut_at_80", "test_empty"))]}}
+MODULE_HEAD = "import assert from 'assert';\n"
+MODULE_NEW = MODULE_HEAD + ("import {slug, title} from '../slug.mjs';\n"
+                            "it('hyphen', () => assert.equal(slug('a b'), 'a-b'));\n"
+                            "it('capitals', () => assert.equal(title('a'), 'A'));\n"
+                            "it('an empty text stays', () => assert.equal(slug(''), ''));\n")
+SAMPLES["module-mocha"] = {
+    "base": {"slug.mjs": "export const slug = (t) => t;\n", "test/old.mjs": MODULE_HEAD + (
+        "import {slug} from '../slug.mjs';\nit('one word stays', () => assert.equal(slug('a'), 'a'));\n")},
+    "change": {"slug.mjs": "export const slug = (t) => t.split(' ').join('-');\n"
+                           "export const title = (t) => t.toUpperCase();\n", "test/new.mjs": MODULE_NEW},
+    "args": [[], *(["-g", f"(^| ){name}$"] for name in ("hyphen", "capitals", "an.empty.text.stays"))]}
 SAMPLES["own-rake"] = {**SAMPLES["rake"], "base": {**SAMPLES["rake"]["base"], "Rakefile": OWN_RAKE}}
 
 # the stand-in: which tree it stands in is told by the files, what it was asked by its words
 STAND_IN = '''import json, os, sys
 folder = os.path.dirname(os.path.abspath(__file__))
-source = next(name for name in ("slug.js", "slug.rb") if os.path.exists(name))
+source = next(name for name in ("slug.js", "slug.mjs", "slug.rb") if os.path.exists(name))
 with open(source, encoding="utf-8") as handle:
     state = "change" if "split" in handle.read() else "base"
-state += "+new" if any(name.startswith("new") for name in os.listdir("test")) else ""
+for name in os.listdir("test"):
+    if name.startswith("new"):
+        with open(os.path.join("test", name), encoding="utf-8") as handle:
+            state += "+cut" if "= undefined;" in handle.read() else "+new"
 with open(os.path.join(folder, "recorded.json"), encoding="utf-8") as handle:
     run = json.load(handle)[" ".join([state, *sys.argv[1:]])]
 sys.stdout.reconfigure(encoding="utf-8")
@@ -56,13 +71,15 @@ def states(sample):
     """Return {state: files}: the base, the base with the change's tests, and the change."""
     new = {path: text for path, text in sample["change"].items() if path.startswith("test/")}
     base = sample["base"]
-    return {"base": base, "base+new": {**base, **new}, "change+new": {**base, **sample["change"]}}
+    cut = {path: cutting.script(path, text, "does not provide an export named 'title'") for path, text in new.items()}
+    held = {"base": base, "base+new": {**base, **new}, "change+new": {**base, **sample["change"]}}
+    return {**held, "base+cut": {**base, **cut}} if any(cut.values()) else held
 
 
 def project(tool):
     """Return (base files, change, command) of a sample whose runner is the stand-in."""
     with open(FIXTURE, encoding="utf-8") as handle:
         runs = json.load(handle)[tool]["runs"]
-    name = tool.removeprefix("own-")
+    name = tool.rpartition("-")[2]
     base = {**SAMPLES[tool]["base"], f"bin/{name}": STAND_IN, "bin/recorded.json": json.dumps(runs)}
     return base, SAMPLES[tool]["change"], f"{PY} bin/{name}" + (" test" if name == "rake" else "")
