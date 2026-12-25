@@ -62,6 +62,8 @@ def assigned_to(text, sub, breaks):
     if not found or text[end + quoted:stop].strip() or sent_on(text, start, end, quoted, breaks):
         return None
     name = found.group(1)
+    if "${" + name + "@" in text:  # ${name@P} runs what the value says
+        return None
     if not ASSIGNED_NAME.match(name) or name.endswith("proxy") or bool(quoted) != text[start - 1:start].endswith('"'):
         return None
     for use in re.finditer(r"\$\{?" + re.escape(name) + r"\b", text):

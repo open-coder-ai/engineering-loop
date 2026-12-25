@@ -110,3 +110,44 @@ def filter_reads(name, rest):
             word.startswith("-") and not word.startswith("--") and "o" in word) for word in rest) and (
                 name == "sort" or len([word for word in rest if not word.startswith("-")]) <= 1)
     return None
+
+
+SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
+
+
+def shell_arguments(rest):
+    """Return (index of the first word after a shell's options, whether -c was given): as loop_gate reads them."""
+    index, command = 0, False
+    while index < len(rest):
+        token = rest[index]
+        if token == "--":
+            index += 1
+            break
+        if len(token) < 2 or token[0] not in "-+":
+            break
+        index += 1
+        if token.startswith("--"):
+            index += 1 if token in ("--rcfile", "--init-file") else 0
+            continue
+        for letter in token[1:]:
+            index += 1 if letter in "oO" else 0
+            command = command or letter == "c" and token[0] == "-"
+    return index, command
+
+
+def runs_shell(words, program_name):
+    """Say whether the words run a shell or eval, directly or behind env or command (and their options)."""
+    while words and program_name(words[0]) in ("env", "command"):
+        words = words[1:]
+        while words and (words[0].startswith("-") or "=" in words[0]):
+            words = words[1:]
+    return bool(words) and (program_name(words[0]) in SHELLS or words[0] == "eval")
+
+
+def positional(tokens, program_name):
+    """Return the shell's name when the words are sh|bash|dash|zsh|ksh -c SCRIPT with arguments after it, else None."""
+    name = program_name(tokens[0]) if tokens else ""
+    if name not in SHELLS:
+        return None
+    index, command = shell_arguments(tokens[1:])
+    return name if command and index + 1 < len(tokens) - 1 else None

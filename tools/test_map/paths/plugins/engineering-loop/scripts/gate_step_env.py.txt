@@ -5,4 +5,5 @@ test_gate_project_active
 test_gate_records_env
 test_gate_step_env
 test_gate_step_env_driver_names
+test_gate_step_env_search
 test_skill_commands

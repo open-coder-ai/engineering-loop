@@ -35,6 +35,8 @@ Version 0.4.1.
   shows it.
 - Tests that need ignored build output are built first or named; a plain lock file update or one newer action tag no
   longer stops the pull request; the checks pass only when one of them passed, and the end says whose rule refuses.
+- The guard passes more of what only reads or prints (a plain text search, a substitution that is only printed, a script
+  that writes only what it opens), and a refusal with a plain form names it, so the run goes on without a person.
 - The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
   box of their own, so copying a box never installs the plugin and removes it again.
 - A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run

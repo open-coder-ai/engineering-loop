@@ -14,6 +14,7 @@ name, or a variable set inside a script the command runs (gate-layers.md).
 """
 import os
 import re
+import shlex
 
 import loop_paths
 import person_step
@@ -123,7 +124,8 @@ def changed(raw, tokens, env, variables):
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
 CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
+    r"\benv\b(?!:)[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|"
+    + prefixes("--ignore-environment") + ")"  # env -i
     r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
     r"|\bexport\b[^|;&\n]*\s-[A-Za-z]*n[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # export -n NAME
@@ -144,6 +146,9 @@ WHOLE_DICT = re.compile(
 TOUCHES = re.compile(
     r"\*\*\s*(?:\w+\.)*environ\b|\benviron\s*(?:\[[^\]\n]*\]\s*)?(?:[+|]?=(?!=))|\b(?:putenv|unsetenv|setenv|delenv)\b"
     r"|[(,]\s*env\s*=(?!=)|\bunset\b|\benv\s+-|\bdelete\s+process\.env")
+
+
+SEARCHES = re.compile(r"(?<![\w.-])(?:grep|rg)(?![\w.-])")
 
 
 def touches_environment(text):
@@ -178,15 +183,52 @@ def linked_step(command):
     return None
 
 
+# the programs a line with a text search may hold beside it, for the search's pattern to be left out
+BESIDE = ("grep", "rg", "head", "tail", "wc", "cat", "ls", "echo")
+RUNS_OPTION = ("--pre", "-O", "--open-files-in-pager")  # an option of a search that starts a program
+
+
+def without_patterns(command):
+    """Return the line with the pattern of each plain text search taken out: what a search looks for changes nothing.
+
+    Only for a line that is nothing but searches and a few programs that print, joined by ; && || or a pipe, with no
+    substitution, redirection, assignment or second line. Any other line is returned as it is, and read whole."""
+    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\(){}]", command):
+        return command
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split, lexer.commenters = True, ""
+        tokens = list(lexer)
+    except ValueError:
+        return command
+    said, words = [], []
+    for token in [*tokens, ";"]:
+        if token not in (";", "&&", "||", "|"):
+            if set(token) <= set(";&|"):
+                return command
+            words.append(token)
+            continue
+        start = 2 if words[:2] == ["git", "grep"] else 1 if words[:1] in (["grep"], ["rg"]) else 0
+        if words and not (start or words[0] in BESIDE) or any(word.startswith(RUNS_OPTION) for word in words):
+            return command
+        if start:
+            at = next((at for at in range(start, len(words)) if not words[at].startswith("-")), None)
+            words = words if at is None else words[:at] + words[at + 1:]
+        said += [shlex.join(words), token]
+        words = []
+    return " ".join(said)
+
+
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
     CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
-    found = CLEARING.search(command or "")
-    if not found and CODE_NAMING.search(command or ""):
+    command = without_patterns(command or "")
+    found = CLEARING.search(command)
+    if not found and CODE_NAMING.search(command):
         found = re.search(_M, command or "")  # an interpreter's code that names a marker can pop it
-    if not found and SCRIPT_WRITTEN.search(command or ""):  # a script this command writes may be run by it
+    if not found and SCRIPT_WRITTEN.search(command):  # a script this command writes may be run by it
         found = touches_environment(command) and re.search(_M, command)
     if not found:
         return []
