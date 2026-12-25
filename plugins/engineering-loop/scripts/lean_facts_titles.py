@@ -74,14 +74,14 @@ def fits(name, result):
 # the opening of a test, or of a function, in the languages whose runners are read by their exit code alone
 OPENING = re.compile(
     r"""(?:(?<![\w.])(?:it|test|specify|scenario|example|should|describe|context|subtest|def)(?:\.\w+)*\s*\(?\s*"""
-    r"""(['"`])((?:\\.|(?!\1).)*)\1"""
+    r"""(['"`])((?:\\.|(?!\1)[^\\\n])*)\1"""
     r"""|(?<![\w.])(?:def|func|fun|function|fn|void|sub|proc|Task)\s+(?:self\.)?(?:`([^`]+)`|(\w+)))""")
 # where each test has an opening of the above: elsewhere a title only has to stand in the file
 KNOWN = (*BESIDE, ".java", ".kt", ".cs", ".go", ".swift", ".ex", ".exs", ".sh", ".bash", ".bats")
 # in a shell `test` compares two texts
-SHELL = re.compile(r"""@test\s+(['"])((?:\\.|(?!\1).)*)\1|^\s*(?:function\s+(\w+)|(\w+)\s*\(\))""")
+SHELL = re.compile(r"""@test\s+(['"])((?:\\.|(?!\1)[^\\\n])*)\1|^\s*(?:function\s+(\w+)|(\w+)\s*\(\))""")
 NOTHING = re.compile(r"\s*(?:(?:#(?!\[)|//|/\*|\*|--|<!--).*)?$")  # an empty line, or one that is a comment
-BLOCK = re.compile(r"(?ms)^\s*/\*.*?\*/")
+BLOCK = re.compile(r"(?m)^[^\S\n]*/\*")  # where a block comment opens at the start of a line
 SKIPPED = re.compile(r"(?<![\w.])(?:x(?:it|test|describe|context|specify|example)|"
                      r"(?:it|test|describe|context|suite|specify)\.(?:skip|todo))\b\s*[(\s]")
 TAIL = re.compile(r"\s*(?:@.*|#\[.*|\[\w.*\]|[\]})>;,]*|end\b.*)$")  # what stands between two tests and is neither's
@@ -92,7 +92,16 @@ BROUGHT = re.compile(r"\s*(?:import|from|use|using|require|require_relative|requ
 
 def lines_of(source):
     """Return the lines of a file that are no comment."""
-    return [line for line in BLOCK.sub("", source).splitlines() if not NOTHING.match(line)]
+    kept, at = [], 0
+    for found in BLOCK.finditer(source):  # one pass: an opening with no end is looked for once, not from every line
+        if found.start() < at:
+            continue
+        end = source.find("*/", found.end())
+        if end < 0:
+            break
+        kept.append(source[at:found.start()])
+        at = end + 2
+    return [line for line in ("".join(kept) + source[at:]).splitlines() if not NOTHING.match(line)]
 
 
 def blocks(file, source):

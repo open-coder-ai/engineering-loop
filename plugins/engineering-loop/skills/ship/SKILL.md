@@ -63,8 +63,7 @@ Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and, before step 1, `merge-p
    hold, and say what you corrected. `write` prints the template placeholders still to fill (the CI line, Left open); fill them before the
    summary is committed. Keep `.run/` for now; step 8 commits a copy of its log, never
    `.run/` itself. Commit the specs repo.
-2. **Push** the branch and set its upstream: `git push -u origin [branch]`. Nothing in step 3 runs before this push has
-   succeeded: `check pr` refuses a branch with no upstream.
+2. **Push** the branch and set its upstream: `git push -u origin [branch]`. `check pr` refuses a branch with no upstream.
    **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 7 do not apply.
    **Folder mode** (no git): skip steps 2 to 7 and write the handoff folder with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --folder [dir] --anchor [hash] --base [snapshot]`; it refuses unless the verify record stands.
 3. **Pull request.** Only after the step 2 push has succeeded, run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
@@ -74,14 +73,14 @@ Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and, before step 1, `merge-p
    near 10 minutes (print mode) or at the shell's ceiling. In Claude Code start the
    Monitor tool, with a 30-minute timeout, on
    `while gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; gh pr checks [N]`
-   (`[N]` the pull request number; prints once, when none is pending); elsewhere run that command as a
+   (`[N]` the pull request number); elsewhere run that command as a
    background command and read its output every few minutes, or with no background command make one short
    `gh pr checks [N]` call every few minutes (exit 0: all passed, 1: one failed, 8: still pending). When CI never ran
    (no workflow, a billing block, no check reported), the CI line and your report say `CI: not run`, never passing or
    green, and the summary's CI line is `not run`. If 30 minutes pass with checks still pending, stop and report to the
    person with what is pending. Only if a check failed: before you act on it, read `references/ci-failure.md`.
    **After every push in this step, step 5 included, watch CI again
-   for the new head as above**; the three-round limit counts the rounds of both. At most three rounds.
+   for the new head as above**; the three-round limit counts the rounds of both.
    **While the pull request is open** (standalone runs only; project mode is unchanged), do these before step 5 and again whenever a push is next:
    - **Before every push.** (a) Before any `git fetch` in this step, run `git rev-parse origin/loop/[nnn]-[slug]`
      (layout 1 only, until P8 migrates it; in a split: `git rev-parse origin/loop/[feature]`) and keep that value as the expected remote head. Before each push, compare `git ls-remote origin loop/[nnn]-[slug]`
