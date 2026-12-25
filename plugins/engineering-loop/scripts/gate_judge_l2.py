@@ -4,6 +4,7 @@ import gate_gitargs
 import gate_layout2
 import gate_records
 import gate_records_carried
+import gate_records_find
 import gate_records_inside
 import loop_paths
 import os
@@ -52,10 +53,10 @@ class JudgeL2:
         found += gate_layout2.home_named(real, folder, "a command", data=data) if words else []
         specs = gate_folders.known_specs()
         if real and program_name(real[0]) == "find":
-            wide, specs = gate_records_inside.after_find(real, folder, specs)
+            wide, specs = gate_records_find.after_find(real, folder, specs)
             found += wide
-        found += gate_records_inside.dots(real, self.source or text) if real else []
         found += gate_records_carried.carried(real, folder, self.source or text) if real else []
+        found += gate_records_carried.line_dropped(tokens, folder, self.source or text)
         found += gate_layout2.specs_git_named(real, text, folder, specs, "a command", data=data) if words else []
         found += gate_layout2.account_named(real, text, folder, "a command", data=data) if words else []
         found += gate_layout2.verify_refusal(real, folder, specs, "a command") if words else []

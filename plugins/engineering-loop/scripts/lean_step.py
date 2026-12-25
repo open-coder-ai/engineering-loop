@@ -5,6 +5,7 @@ import sys
 import lean_beside
 import lean_commands
 import lean_drop
+import lean_lost
 import lean_modules
 import lean_next
 import lean_open
@@ -92,8 +93,11 @@ def next_step(args):
     if stopped:
         return refusal(stopped, name or NEW)
     given = given_flags(args)
+    back, lost = lean_lost.back(repo, name)
     if lean_setup.setup_needed(repo):
-        return lean_show.setup(repo, name, words_of(given), wishes_of(args))
+        return lean_show.setup(repo, name, words_of(given), wishes_of(args), lost)
+    if back:
+        print(back)
     came, unfit = records_start.begin(repo)
     if unfit:
         return refusal(unfit, name)
@@ -125,6 +129,7 @@ def next_step(args):
         lean_open.open_run(repo, name, given)
         lean_beside.keep_cut(repo, name, stood)
     ctx = lean_open.load(repo)
+    lean_lost.keep_settings(ctx.spec, ctx.settings)
     lean_open.ensure_request(ctx)
     if touched := lean_modules.changed(ctx):
         why = (f"files inside the submodule {', '.join(touched)} changed during the run, and a small run cannot commit "
@@ -145,6 +150,9 @@ def status(args):
     half = lean_beside.unfinished(repo, lean_open.feature_of(repo) or NEW)
     if half and not lean_open.feature_of(repo):  # a rebase stands on no branch
         return 0, half
+    lost = lean_lost.gone(repo, lean_open.feature_of(repo))
+    if lost:
+        return 0, lost
     listed = lean_runs.status(args.repo)
     if listed:
         return 0, listed
@@ -164,7 +172,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         if args.command == "drop":
-            code, said = lean_drop.drop(args.repo, args.name)
+            lost = lean_lost.gone(lean_open.top(args.repo), args.name, folder=True)
+            code, said = (1, lost) if lost else lean_drop.drop(args.repo, args.name)
         else:
             code, said = status(args) if args.command == "status" else next_step(args)
     except (lean_open.Refused, model_choice.Refused) as why:

@@ -77,19 +77,19 @@ class Stranger(Owner):
         self.strange()
         with self.assertRaises(loop_paths.NoSpecs):
             loop_paths.locate(self.repo)
-        self.assertEqual(onboard.project(self.repo)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
 
     def test_a_loop_home_that_was_lost_knows_nothing(self):
         self.set_up()
         os.remove(os.path.join(self.home, "repos.json"))
-        self.assertEqual(onboard.project(self.repo)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
 
     def test_a_tracked_folder_counts_when_a_sparse_checkout_leaves_it_off_the_disk(self):
         write(self.repo, ".engineering-loop/theirs.txt", "x\n")
         self.commit("theirs")
         self.git("sparse-checkout", "set", "tests")
         self.assertFalse(os.path.exists(self.own))
-        self.assertEqual(onboard.project(self.repo)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
 
 
 class Moved(Owner):
@@ -135,7 +135,7 @@ class Moved(Owner):
         self.assertFalse(loop_paths.configured(other))
         code, out = self.first(repo=other)
         self.assertIn("is a copy of another project's notes, which are still there", out)
-        self.assertEqual(onboard.project(other)["specs"], other + "-specs")
+        self.assertEqual(onboard.project(other, full=False)["specs"], other + "-specs")
         self.assertEqual(self.specs(), self.own)
 
 
@@ -144,7 +144,7 @@ class LeftOut(Owner):
 
     def test_a_gitignore_that_shows_every_folder_sends_a_new_setup_beside_the_project(self):
         write(self.repo, ".gitignore", "*\n!*/\n!*.py\n!*.md\n!.gitignore\n")
-        plan = onboard.project(self.repo)
+        plan = onboard.project(self.repo, full=False)
         self.assertEqual((plan["specs"], plan["why"]), (self.repo + "-specs", "shown"))
         self.assertIn("`.gitignore` would put `.engineering-loop` into your commits", self.first()[1])
 
@@ -175,14 +175,13 @@ class LeftOut(Owner):
         self.assertEqual(code, 1, out)
         self.assertIn("own commits hold a `.engineering-loop`", out)
 
-    def test_the_full_path_stops_too(self):
+    def test_a_reservation_stops_too(self):
         self.set_up()
         write(self.repo, ".gitignore", "!*/\n")
-        run_script("loop_features.py", "split", "add", "--single", env=self.env, cwd=self.repo)
-        code, out, err = run_script("loop_features.py", "add", "--name", "slug-words", "--split", "single", env=self.env,
-                                    cwd=self.repo)
+        code, out, err = run_script("loop_features.py", "split", "add", "--single", "--light", env=self.env, cwd=self.repo)
         self.assertNotEqual(code, 0, out)
         self.assertIn("nothing was started", out + err)
+        self.assertIn("does not leave", out + err)
 
 
 if __name__ == "__main__":

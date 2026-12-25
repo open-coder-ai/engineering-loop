@@ -7,6 +7,7 @@ import os
 import loop_paths
 import onboard_card_seen as seen
 import records_place
+import records_setup
 from gate_base import git
 from loop_md import clean_text, read_text
 from onboard_rules import settings_commands
@@ -126,8 +127,11 @@ def command(args, project):
         return 0
     wishes = {key: value for key, value in (("notes", args.specs), ("test_command", args.test_command),
                                             ("git_hooks", args.git_hooks)) if value is not None}
-    fit = lean_setup.planned(args.repo, project)["hooks"]
-    if wrong := onboard_changes.problems(args.repo, wishes, fit):
+    if stop := records_setup.full_stop(loop_paths, loop_paths.production_root(args.repo)):
+        print(f"{stop}\nDO: tell the person, and run that command only on their yes; then print the card again.")
+        return 1
+    fit = lean_setup.planned(args.repo, project, True)["hooks"]
+    if wrong := onboard_changes.problems(args.repo, wishes, fit, True):
         print(f"Nothing was made: {'; '.join(wrong.values())}.\nDO: tell the person and ask for another answer; never "
               "go on with the default by yourself.")
         return 1

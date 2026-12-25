@@ -1,4 +1,4 @@
-Not set up for the loop; nothing was started.
+__STATE__
 __NOTES__DO: show the person this card, whole and as it is; its last line is the one question:
 __CARD__
 DO: on yes, "as you recommend" or the like: run NEXT. On no, or with --no-questions: stop; nothing was made.

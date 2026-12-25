@@ -86,9 +86,9 @@ class ExistingProjectFolder(Base):
     def test_a_late_failure_takes_back_the_settings_file_and_the_next_run_goes_through(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        settings = os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md")
+        settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
         os.remove(settings)  # a person starts again: the folder and its claim stay
-        self.git(os.path.join(self.project, ".engineering-loop"), "commit", "-q", "-am", "remove the settings file")
+        self.git(os.path.join(self.top, "proj-specs"), "commit", "-q", "-am", "remove the settings file")
         with mock.patch.object(onboard_make, "git_hooks", side_effect=onboard_make.StepFailed("boom")):
             code, said = self.main("--remote", "local", "--git-hooks", "yes")
         self.assertEqual(code, 1, said)
@@ -101,7 +101,7 @@ class ExistingProjectFolder(Base):
     def test_a_settings_file_identical_to_the_committed_one_needs_no_commit(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        specs = os.path.join(self.project, ".engineering-loop")
+        specs = os.path.join(self.top, "proj-specs")
         settings = os.path.join(specs, "proj", "engineering-loop.md")
         before = self.git(specs, "rev-parse", "HEAD")
         os.remove(settings)  # removed and not committed: the rerun writes the same file
@@ -128,9 +128,9 @@ class ExistingProjectFolder(Base):
 
     def test_the_folder_the_run_did_not_make_and_its_claim_stay(self):
         self.onboard("run", "--remote", "local", "--git-init")
-        folder = os.path.join(self.project, ".engineering-loop", "proj")
+        folder = os.path.join(self.top, "proj-specs", "proj")
         os.remove(os.path.join(folder, "engineering-loop.md"))
-        self.git(os.path.join(self.project, ".engineering-loop"), "commit", "-q", "-am", "remove the settings file")
+        self.git(os.path.join(self.top, "proj-specs"), "commit", "-q", "-am", "remove the settings file")
         before = sorted(os.listdir(folder))
         with mock.patch.object(onboard_make, "git_hooks", side_effect=onboard_make.StepFailed("boom")):
             self.main("--remote", "local", "--git-hooks", "yes")
@@ -226,7 +226,7 @@ class IdentityFailure(Base):
         self.no_identity()
         code, _, said = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 1, said)
-        self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
+        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
         self.assertNotIn("in that clone", said)
         self.assertIn("git config --global user.name", said)
         self.assertIn("git config --global user.email", said)
@@ -238,7 +238,7 @@ class IdentityFailure(Base):
             handle.write("[user]\n\tname = Test Person\n\temail = person@example.com\n")
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        self.assertTrue(os.path.isdir(os.path.join(self.project, ".engineering-loop", ".git")))
+        self.assertTrue(os.path.isdir(os.path.join(self.top, "proj-specs", ".git")))
 
     def test_a_specs_clone_the_person_already_has_stays_and_its_own_fix_still_works(self):
         self.no_identity()
@@ -263,8 +263,6 @@ class StatusWithAFolderInTheWay(Base):
         os.mkdir(folder)
         with open(os.path.join(folder, "notes.txt"), "w", encoding="utf-8") as handle:
             handle.write("mine\n")
-        os.mkdir(os.path.join(self.project, ".engineering-loop"))
-        open(os.path.join(self.project, ".engineering-loop", "theirs"), "w", encoding="utf-8").close()
         code, out, err = run_script("onboard.py", "status", cwd=self.project, env=self.env)
         self.assertEqual(code, 2, out + err)
         self.assertIn("--specs", err)
@@ -276,7 +274,7 @@ class StatusWithAFolderInTheWay(Base):
     def test_status_without_a_folder_in_the_way_is_as_before(self):
         code, out, err = run_script("onboard.py", "status", cwd=self.project, env=self.env)
         self.assertEqual(code, 1, out + err)
-        self.assertIn(os.path.join("proj", ".engineering-loop"), out)
+        self.assertIn("proj-specs", out)
 
 
 if __name__ == "__main__":

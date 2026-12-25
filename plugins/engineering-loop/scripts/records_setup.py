@@ -4,11 +4,15 @@ import os
 import shutil
 import tempfile
 
+import interpreter
 import loop_paths_files as files
 from records_place import (
     COPY, FOLDER, TAKEN, inside, main_root, own_place, refused, same, standing, stranger, write_id,
 )
 
+FULL = (f"This project's notes lie in `{FOLDER}/`, set up by a small run, and the full path keeps its own in a folder "
+        "beside the project: nothing was started. To give the full path that folder, once no small run is open (the "
+        "notes in the project stay where they are): {command}")
 LINE = f"/{FOLDER}/"  # the line in .git/info/exclude
 
 
@@ -27,14 +31,31 @@ def default(root, home, projects, tracked=False, shown=False):
     return (beside, "shown") if shown else (place, "")
 
 
-def chosen(root, specs, loop, github=False):
+def full_stop(loop, root):
+    """Return why the full path does not start in a project whose records a small run put inside, with the command that
+    gives it a folder of its own; else ''."""
+    main = main_root(root)
+    try:
+        specs = loop.locate(root)["specs"] if root else ""
+    except loop.NotSet:
+        return ""
+    if not specs or not own_place(specs, main) or not os.path.isdir(specs):
+        return ""
+    beside = interpreter.path_word(main.replace("\\", "/") + "-specs")
+    return FULL.format(command=loop.own_command("set --init --specs", beside))
+
+
+def chosen(root, specs, loop, github=False, full=False):
     """Return (the records folder of a setup as a real path, why it is not the one inside: as `default` says, or
-    'named' or 'github'). `loop`: the loop_paths module, whose git says what the project tracks and shows."""
+    'named', 'github' or 'full'). `loop`: the loop_paths module, whose git says what the project tracks and shows;
+    `full`: a setup for the full path, whose records lie beside the project."""
     main = main_root(root)
     if specs:
         return os.path.realpath(os.path.expanduser(specs)), "named"
     if github:  # a clone of a repository on GitHub lies beside the project
         return os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs"), "github"
+    if full:
+        return os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs"), "full"
     in_git = os.path.lexists(os.path.join(main, ".git"))
     return default(root, loop.home(), loop.load()["projects"], in_git and tracked(loop, main),
                    in_git and not left_out(loop, main))
@@ -107,6 +128,18 @@ def keep_out(root):
     return path
 
 
+def new_repository(loop, path, own, ident=None):
+    """Make a records folder a git repository, with an id when it is the one inside; return why not, or ''."""
+    os.makedirs(path, exist_ok=True)
+    code, _, error = loop.run_git(path, "init", "-q")
+    loop.ANCHORS.pop(os.path.realpath(path), None)  # this step made the config: take its hash anew
+    if code != 0:
+        return f"git init in {path} failed: {error}"
+    if own:
+        write_id(path, ident)
+    return ""
+
+
 def made_ready(loop, path, root, init):
     """Check a records folder that is to be saved and, with `init`, make it a repository when it is none; return why
     that cannot be, or ''."""
@@ -117,12 +150,7 @@ def made_ready(loop, path, root, init):
     if why := refused(path, root) or stranger(path, root, projects):
         return why
     if init and not os.path.isdir(os.path.join(path, ".git")):
-        os.makedirs(path, exist_ok=True)
-        code, _, error = loop.run_git(path, "init", "-q")
-        if code != 0:
-            return f"git init in {path} failed: {error}"
-        if own_place(path, main_root(root)):
-            write_id(path)
+        return new_repository(loop, path, own_place(path, main_root(root)))
     return ""
 
 

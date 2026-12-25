@@ -196,7 +196,7 @@ def hook_event_judged(payload=None):
                     facts = gate_bootstrap.candidate(command, repo, payload.get("permission_mode")) \
                         if tool in (None, "Bash") else None
                     gate_bootstrap.ACTIVE["facts"] = facts
-                    reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
+                    reason = "\n".join(dict.fromkeys(file_judged(tool, at, repo, payload) for at in targets)).strip() \
                         if tool in FILE_TOOLS else judged(command, repo)
                     if str(tool).startswith("mcp__") and known(repo):
                         reason = gate_mcp_lean.refusals(tool, payload.get("tool_input") or {}, repo)

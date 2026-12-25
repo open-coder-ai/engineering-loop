@@ -7,6 +7,7 @@ import gate_agents
 import gate_bootstrap
 import gate_confread
 import gate_layout2
+import gate_records_carried
 import gate_trust
 import person_step
 from gate_gitrepo import hooks_folders, known
@@ -47,7 +48,7 @@ def path_values(found, kind=""):
     return []
 
 
-def file_judged(tool, path, repo):
+def file_judged(tool, path, repo, payload=None):
     """Return the hook's refusal for a file-tool call on one of the loop's own state files, else nothing.
 
     The hook matcher sends Write, Edit, MultiEdit and NotebookEdit calls here; a tool it does not name is not seen.
@@ -58,6 +59,7 @@ def file_judged(tool, path, repo):
     judge_.start = repo
     target, how = os.path.expanduser(path), f"the {tool} tool"
     found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
+    found += gate_records_carried.line_lost(tool, (payload or {}).get("tool_input"), repo)
     own = judge_.feature_session()
     found += gate_layout2.reach_findings([target], "", repo, own, how) if own else []
     return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""

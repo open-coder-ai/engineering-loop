@@ -10,11 +10,8 @@ import gate_folders
 import gate_gitargs
 import loop_paths
 from gate_base import git, names
-from gate_layout2_specs import reads_only
-from gate_layout2_verify import find_roots
 from records_place import FOLDER, inside, main_root, outside_projects, same
 
-MOST = 20000  # names of the records a find is compared with; more count as reached
 ADDED = ("specs repo: git {word} here would put {folder}/, the loop's own notes, into the project's commits. Name the "
          "project's own files instead.")
 STAGED = ("specs repo: {folder}/ holds the loop's own notes and never goes into a commit of the project. Take it "
@@ -23,15 +20,6 @@ PUSHED = ("specs repo: the commit to push holds {folder}/, the loop's own notes.
           "decides how it is taken out of the branch.")
 CLEANED = ("specs repo: git clean with two forces would delete {folder}/, the loop's notes and their history. One -f "
            "leaves it: git clean -fdx.")
-FOUND = ("specs repo: this find can reach {folder}/, the loop's own notes, and changes what it finds. Give it a -name "
-         "that no file there has (-name '*.py'), or leave the folder out before the action: "
-         "-not -path './{folder}/*' -type f.")
-DOTS = ("specs repo: with dotglob or GLOBIGNORE a * also takes {folder}/, the loop's own notes. Run it without, or "
-        "name the files.")
-TOPS = re.compile(r"(?:^|[\s;|&(])(?:rm|mv|shred|chmod|chown|sed|truncate|unlink)\b[^;|&\n]*\s(?:\./)?\*(?=[\s;|&)]|$)")
-PLAIN_NAME = re.compile(r"[\w.*?+@ -]+\Z")  # a pattern read here exactly as find reads it
-ACTS = ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
-JOINS = ("-o", "-or", ",", "(", ")", "\\(", "\\)")
 
 
 def places(specs=None):
@@ -135,85 +123,21 @@ def kept_out(repo, event, head="HEAD"):
     return [PUSHED.format(folder=FOLDER)] if held else []
 
 
-def held_names(place):
-    """Return the names of every file and folder of the records, the folder's own too; None when they are too many."""
-    found = {FOLDER}
-    for _, folders, files in os.walk(place):
-        found.update(folders, files)
-        if len(found) > MOST:
-            return None
-    return found
-
-
-def after_find(tokens, folder, specs):
-    """Return (the refusals, the specs repos still to be judged) of a find that acts on a tree the records lie in: it
-    passes when its tests, all before the first action, leave the records and the folders above them out."""
-    if reads_only(tokens) or not any(token in ACTS for token in tokens[1:]):
-        return [], specs
-    roots = find_roots(tokens) or ["."]
-    found, left = [], list(specs)
-    for place in places(specs):
-        above = [root for root in roots if below(place, os.path.join(folder, os.path.expanduser(root)))]
-        within = [root for root in roots if root not in above and (
-            inside(os.path.realpath(os.path.join(folder, root)), place)
-            or same(os.path.realpath(os.path.join(folder, root)), place))]
-        if within or not above:
-            continue
-        left.remove(place)
-        if not all(spared(tokens, root, folder, place) for root in above):
-            found = [FOUND.format(folder=FOLDER)]
-    return found, left
-
-
-def spared(tokens, root, folder, place):
-    """Say whether a find from this root changes nothing of the records: read from its own tests, never run."""
-    first = next(index for index, token in enumerate(tokens) if token in ACTS)
-    tests, act = tokens[tokens.index(root) + 1 if root in tokens else 1:first], tokens[first]
-    held = held_names(place)
-    between = os.path.relpath(os.path.dirname(place), os.path.realpath(os.path.join(folder, root))).split(os.sep)
-    above = {os.path.basename(root.rstrip("/")) or root, *between}
-    prune = ["-path", f"{root.rstrip('/')}/{FOLDER}", "-prune"] if between == ["."] else None
-    if prune and tests[:3] == prune and tests[3:4] and tests[3] in ("-o", "-or") and act != "-delete" \
-            and "-depth" not in tests:
-        tests, held = tests[4:], set()
-    if held is None or any(token in JOINS for token in tests):
-        return False
-    folders_too, index = True, 0
-    while index < len(tests):
-        token, value = tests[index], tests[index + 1] if index + 1 < len(tests) else ""
-        negated = token in ("!", "-not", "\\!")
-        if negated:
-            if value == "-path" and tests[index + 2:index + 3] == [f"{root.rstrip('/')}/{FOLDER}/*"] \
-                    and between == ["."]:
-                held = held & {FOLDER}
-            index += 3
-            continue
-        if token == "-type" and value == "f":
-            folders_too = False
-        if token in ("-name", "-iname") and PLAIN_NAME.match(value):
-            low = str.lower if token == "-iname" else str
-            held = {name for name in held if fnmatch.fnmatchcase(low(name), low(value))}
-            above = {name for name in above if fnmatch.fnmatchcase(low(name), low(value))}
-        index += 1
-    if not folders_too:
-        above = set()
-        held = held - {FOLDER}
-    return not held and (act == "-delete" or not above)
+def without_excludes(program, args):
+    """Return the words of an rsync without the patterns it leaves out; every other program's as they are."""
+    if program != "rsync":
+        return args
+    return [arg for index, arg in enumerate(args) if not arg.startswith("--exclude=")
+            and arg != "--exclude" and args[max(index - 1, 0)] != "--exclude"]
 
 
 def apart(word, folder, files):
     """Return the loop's files without those inside a project that this glob or built word cannot reach from its
     folder: only a part that spells a leading dot takes a hidden folder, and an empty start says nothing."""
     hidden = [part for part in re.split(r"[/\\]", word) if part.startswith(".") and part not in (".", "..")]
-    literal = [re.split(r"[$`*?\[]", part)[0] for part in hidden]
-    if any(fnmatch.fnmatch(FOLDER, part) or FOLDER.startswith(start) for part, start in zip(hidden, literal)):
+    built = [re.split(r"[$`]", part)[0] for part in hidden if re.search(r"[$`]", part)]  # what comes after is not known
+    if any(fnmatch.fnmatch(FOLDER, part) for part in hidden) or any(FOLDER.startswith(start) for start in built):
         return files
     here = os.path.realpath(folder)
     away = [os.path.normcase(one) + os.sep for one in places() if not inside(here, one) and not same(here, one)]
     return [file for file in files if not file.startswith(tuple(away))] if away else files
-
-
-def dots(tokens, line):
-    """Return the refusal of a line that has a plain * take hidden folders too and changes what a * names."""
-    given = "dotglob" in tokens and ("-s" in tokens or "-O" in tokens) or tokens[0].startswith("GLOBIGNORE=")
-    return [DOTS.format(folder=FOLDER)] if given and TOPS.search(line) and places() else []

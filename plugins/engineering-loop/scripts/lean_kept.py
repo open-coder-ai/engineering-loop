@@ -94,6 +94,7 @@ def restore(spec, run):
     found = record(spec)
     if not found:
         return
+    os.makedirs(run, exist_ok=True)
     for name, wanted in ((AT_OPEN, found["listed"]), (CHANGED_AT_OPEN, json.dumps(found["changed"]))):
         path = os.path.join(run, name)
         if not os.path.isfile(path) or read_text(path) != wanted:

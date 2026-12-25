@@ -102,12 +102,12 @@ def default_branch(root):
     named = loop_paths.git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or ""
     if named.startswith("origin/"):
         return named[len("origin/"):]
-    try:
-        with open(os.path.join(root, ".git", "HEAD"), encoding="utf-8") as handle:
-            head = handle.read().strip()
-    except OSError:
-        return "main"
-    return head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else "main"
+    head = onboard_detect.text_of(root, os.path.join(".git", "HEAD")).strip()  # '' when there is none
+    on = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else "main"
+    if not loop_paths.FEATURE_BRANCH.match(on):  # a run's own is never the default
+        return on
+    there = (loop_paths.git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/ma*") or "").split()
+    return "master" if "master" in there and "main" not in there else "main"
 
 
 def git_init(plan, undo):

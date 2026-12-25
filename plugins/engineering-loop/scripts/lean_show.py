@@ -13,6 +13,7 @@ import loop_paths
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+NOT_SET_UP = "Not set up for the loop; nothing was started."
 CUT = "cut.said"  # in the run folder: where the branch was cut from, then the lines on what is not in it
 
 
@@ -73,7 +74,12 @@ def points(ctx, code=0, name="points", **tokens):
 
 
 def changed(ctx):
-    """Return the step that has the recorded points.md put back."""
+    """Return the step that has the recorded points.md put back; the copy is written from the record, for a change
+    made to one may have reached both."""
+    import lean_record
+    text = (lean_record.get(ctx.spec, "points") or {}).get("text")
+    if text is not None and read(at(ctx, "points.kept.md")) != text:
+        write_atomic(at(ctx, "points.kept.md"), text)
     words = " ".join(interpreter.path_word(at(ctx, name)) for name in ("points.kept.md", "points.md"))
     wish = lean_open.q("next", ctx.feature, "--wish")
     return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run, wish=wish)
@@ -152,9 +158,10 @@ def said_by(row):
     return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
 
 
-def setup(repo, name, words, wishes=None):
+def setup(repo, name, words, wishes=None, lost=""):
     """Return the step for a project with no setup: the card, or its lines the person's changes give, its one question
-    and one command. Nothing is made or saved here."""
+    and one command. Nothing is made or saved here. `lost`: said in place of the first line, for a run whose notes went
+    away."""
     import onboard_card
     import onboard_card_seen
     import onboard_changes
@@ -167,7 +174,7 @@ def setup(repo, name, words, wishes=None):
     if not wishes:
         onboard_card_seen.mark()
     return step("setup-changed" if wishes else "setup", f"{command} && {lean_open.q('next', name, *words)}", 1,
-                card=onboard_card.framed(lines), notes=notes,
+                card=onboard_card.framed(lines), notes=notes, state=lost or NOT_SET_UP,
                 again=lean_open.q("next", name, *words, *onboard_changes.words(wishes)))
 
 

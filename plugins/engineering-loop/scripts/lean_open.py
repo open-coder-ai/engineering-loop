@@ -73,7 +73,7 @@ def reserve(repo, name):
     if spec:
         return spec
     for words in (("split", "add", "--single"), ("add", "--name", name, "--split", "single")):
-        done = script(repo, "loop_features.py", *words)
+        done = script(repo, "loop_features.py", *words, "--light")
         if done.returncode and words[0] == "add":
             raise Refused(f"the name {name} was not reserved: {(done.stdout + done.stderr).strip()[-300:]}\n"
                           "A taken name is never given a suffix: ask the person for another")

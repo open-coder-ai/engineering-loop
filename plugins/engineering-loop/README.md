@@ -127,15 +127,15 @@ The loop writes to two places and never mixes them.
 | Repo | What goes there |
 | --- | --- |
 | **Production repo**, the one being built | code and tests only, on the branch `loop/[nnn]-[slug]`, then a pull request |
-| **Specs repo**: `.engineering-loop/` in the project, left out by the project's git, or a folder you name | every spec, plan, verify record and run summary, the tests lock, the reservation `claim` file and the project's settings file. A run's working files (`.run/`) sit in its spec folder on disk and are never committed |
+| **Specs repo**: `.engineering-loop/` in the project for small runs, left out by the project's git; `<project>-specs` beside it for the full path; or a folder you name | every spec, plan, verify record and run summary, the tests lock, the reservation `claim` file and the project's settings file. A run's working files (`.run/`) sit in its spec folder on disk and are never committed |
 
 - One specs repo can serve many projects. Each gets a folder named after its production repo:
   `[specs repo]/[project]/engineering-loop.md` for the settings and `[specs repo]/[project]/[nnn]-[slug]/` per spec.
   A project run keeps one folder per split, `[specs repo]/[project]/[split]/`, with its own settings file and a
   folder for each feature, `[split]/[feature]/`.
 - Before the first run a card says where things go and asks once. Name another folder there, pass `--specs <folder>`
-  to `/engineering-loop:run`, or set `ENGINEERING_LOOP_SPECS`. If you name none, the notes go to `.engineering-loop/` in
-  the project: no remote, on that machine only. A project of several features needs a specs repo with a remote, outside.
+  to `/engineering-loop:run`, or set `ENGINEERING_LOOP_SPECS`. If you name none, a small run's notes go to
+  `.engineering-loop/` in the project and the full path's to `<project>-specs` beside it: no remote, on that machine only. A project of several features needs a specs repo with a remote, outside.
 - The link from a production repo to its specs repo is kept in your own folder (`~/.engineering-loop/repos.json`),
   in neither repo.
 - The loop commits to the specs repo directly on its default branch as it goes, and pushes. The production repo is

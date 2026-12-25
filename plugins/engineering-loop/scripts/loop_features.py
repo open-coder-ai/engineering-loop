@@ -11,6 +11,7 @@ from loop_features_git import (
     has_upstream,
     in_git,
     lock_folder,
+    opened,
     prepare,
     prepare_paths,
     push,
@@ -55,7 +56,7 @@ __all__ = ["FINAL", "TEMPLATE", "publish", "pushed_branch", "read_json", "reserv
 
 def split_add(args):
     """Create a split folder with its split.md, and the marker of layout 2 when the project has none yet."""
-    paths = prepare_paths(args)
+    paths = opened(args)
     lock = lock_folder(paths)
     try:
         prepare(paths)
@@ -84,7 +85,7 @@ def split_add(args):
 
 def add(args):
     """Reserve a feature name in a split and write its feature.md; the name is refused when taken, never suffixed."""
-    paths = prepare_paths(args)
+    paths = opened(args)
     for note in recover(paths):
         print(note)
     split, folder = reserve(paths, args.name, args.split)
@@ -203,6 +204,7 @@ def run(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     common.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
+    common.add_argument("--light", action="store_true", help="for a small run: its records may lie in the project")
     commands = parser.add_subparsers(dest="command", required=True)
     split = commands.add_parser("split", help="split commands")
     sub = split.add_subparsers(dest="split_command", required=True)

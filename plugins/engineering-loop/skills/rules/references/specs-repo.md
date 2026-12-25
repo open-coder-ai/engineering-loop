@@ -9,8 +9,8 @@ Two repos, never mixed:
   Documentation, README and changelog changes the work calls for are tasks in the plan, built in the build stage:
   nothing is added to the production repo after verify, and never in ship.
 - The **specs repo** holds everything the loop writes about the work, in this project's folder. By default it is
-  `.engineering-loop/` in the project: a git repository of its own that the project's git leaves out, never staged,
-  committed or copied. A folder the person named lies outside the project and can serve many projects.
+  `<project>-specs` beside the project; a small run's is `.engineering-loop/` in the project, a git repository of its own
+  that the project's git leaves out, never staged, committed or copied. One outside can serve many projects.
 
 `python "[plugin scripts path]/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the production key. If it says no specs repo is

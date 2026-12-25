@@ -81,10 +81,10 @@ def id_of(folder):
     return held.strip().decode("ascii") if ID.match(held) else ""
 
 
-def write_id(folder):
-    """Give a records repository that was just made its id."""
+def write_id(folder, ident=None):
+    """Give a records repository that was just made its id; `ident`: the one it had, for a folder made again."""
     with open(os.path.join(folder, ID_FILE), "x", encoding="ascii", newline="\n") as handle:
-        handle.write(secrets.token_hex(16) + "\n")
+        handle.write((ident or secrets.token_hex(16)) + "\n")
 
 
 def standing(projects, main):

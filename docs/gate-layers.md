@@ -307,12 +307,13 @@ Not seen: code in a script file, a web link a person follows.
   - a commit whose index holds the folder, and a push of a commit that does: in the agent's hook and in the git hooks,
     on any branch and whoever commits;
   - `git clean` with two forces that reaches it (one force leaves a repository of its own alone);
-  - a `find` from above it that deletes, writes or runs a program. It passes when its own tests, before the first
-    action, leave the records out: a `-name` no file there has, `-not -path './.engineering-loop/*' -type f`, or a
-    `-prune` of it;
+  - a write of `.git/info/exclude` that drops the folder's line (any other edit of that file passes);
+  - a `find` that names the folder and deletes, writes or runs a program there;
   - a patch, a copied folder or an archive unpacked in the project that holds a file of the folder, and `git mv`,
-    `git worktree add` or a submodule into it;
-  - `rm`, `mv` and the like on a bare `*` in a line that has a `*` take hidden folders (`dotglob`).
+    `git worktree add` or a submodule into it.
+- A command that sweeps the whole tree without naming the folder (`find . -name '*.md' -exec ...`, `grep -rl | xargs`,
+  `rsync --delete`) passes and may change or delete the notes: what a small run goes by lies in the loop's home, so it
+  puts back what is gone, or stops and says what changed.
 - A project that tracks a folder of that name keeps it: its records go beside the project, and none of this applies.
 
 ### A feature session and the specs repo (layout 2)

@@ -168,7 +168,7 @@ class TheSevenCommands(unittest.TestCase):
     def test_the_closing_line_names_the_session_and_the_count_of_the_settings_file(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        settings = os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md")
+        settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
         with open(settings, encoding="utf-8") as handle:
             left = sum(onboard_make.TO_DETECT in row for row in handle.read().splitlines())
         self.assertEqual(left, 7)

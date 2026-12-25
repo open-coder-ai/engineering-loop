@@ -15,6 +15,7 @@ test_loop_paths_nits_b
 test_no_git
 test_person_step
 test_project_step_layout2
+test_records_full
 test_records_owner
 test_records_place
 test_safe_git_honest

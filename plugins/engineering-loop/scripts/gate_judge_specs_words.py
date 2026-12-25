@@ -57,6 +57,7 @@ class JudgeSpecsWords:
         backtick. A glob or built word is matched against every run the settings know, not only its nearest folder.
         A run's files are looked up where the loop keeps them, never by walking a folder.
         """
+        args = gate_records_inside.without_excludes(program, args)
         expanded = [word for arg in args for word in gate_folders.braces(arg)]
         built = {word: gate_folders.glob_start(word, folder, gate_folders.BUILT)
                  for word in gate_folders.words_of(expanded) if EXPANSION.search(word)}

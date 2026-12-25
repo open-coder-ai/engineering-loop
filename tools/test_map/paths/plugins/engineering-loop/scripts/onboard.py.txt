@@ -20,6 +20,7 @@ test_onboard_fix_2
 test_onboard_suites
 test_project_addon
 test_quick_start
+test_records_full
 test_records_owner
 test_records_place
 test_safe_git

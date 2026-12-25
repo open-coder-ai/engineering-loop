@@ -131,7 +131,7 @@ class Setup(Placed):
 
     def test_a_github_repository_for_the_records_stays_beside_the_project(self):
         self.assertEqual(onboard.project(self.repo, remote="github")["specs"], self.repo + "-specs")
-        self.assertEqual(onboard.project(self.repo)["specs"], self.own)
+        self.assertEqual(onboard.project(self.repo, full=False)["specs"], self.own)
 
     def test_the_line_is_written_once_and_after_a_last_line_without_its_end(self):
         write(self.repo, ".git/info/exclude", "mine")
@@ -144,7 +144,7 @@ class Setup(Placed):
         self.assertEqual(self.onboard(*SHORT)[0], 0)
         write(self.repo, ".git/info/exclude", "")
         for words in (("split", "add", "--single"), ("add", "--name", "slug-words", "--split", "single")):
-            code, out, err = run_script("loop_features.py", *words, env=self.env, cwd=self.repo)
+            code, out, err = run_script("loop_features.py", *words, "--light", env=self.env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
 
@@ -164,7 +164,7 @@ class Taken(Placed):
 
     def beside(self, why):
         """Assert the sibling folder is offered, for this reason."""
-        plan = onboard.project(self.repo)
+        plan = onboard.project(self.repo, full=False)
         self.assertEqual((plan["specs"], plan["why"]), (self.repo + "-specs", why))
         code, out = self.onboard("status")
         self.assertEqual(code, 1, out)
@@ -196,10 +196,10 @@ class Taken(Placed):
 
     def test_the_home_folder_itself_and_a_loop_home_in_the_project(self):
         with mock.patch.dict(os.environ, {"HOME": self.repo, "USERPROFILE": self.repo}):
-            self.assertEqual(onboard.project(self.repo)["why"], "home")
+            self.assertEqual(onboard.project(self.repo, full=False)["why"], "home")
         for home in (self.own, os.path.join(self.own, "deep")):
             with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home}):
-                self.assertEqual(onboard.project(self.repo)["why"], "home")
+                self.assertEqual(onboard.project(self.repo, full=False)["why"], "home")
 
 
 class Clones(Placed):
@@ -215,7 +215,7 @@ class Clones(Placed):
         self.assertFalse(loop_paths.configured(other))
         with self.assertRaises(loop_paths.NoSpecs):
             loop_paths.locate(other)
-        self.assertEqual(onboard.project(other)["specs"], os.path.join(other, place.FOLDER))
+        self.assertEqual(onboard.project(other, full=False)["specs"], os.path.join(other, place.FOLDER))
 
     def test_two_clones_keep_two_folders(self):
         other = self.clone()
@@ -233,7 +233,7 @@ class Clones(Placed):
         tree = self.worktree()
         self.assertEqual(loop_paths.locate(tree)["specs"], self.own)
         self.assertTrue(loop_paths.configured(tree))
-        self.assertEqual(onboard.project(tree)["specs"], self.own)
+        self.assertEqual(onboard.project(tree, full=False)["specs"], self.own)
         write(tree, f"{place.FOLDER}/x", "x\n")
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all", repo=tree), "")
 

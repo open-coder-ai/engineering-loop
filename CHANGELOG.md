@@ -11,16 +11,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.4.4.
 
-- The loop's notes now lie in your project, in `.engineering-loop/`: a git repository of its own that your project's git
-  leaves out, so it is in no commit and no pull request. Name another folder with `--specs` or when setup asks. A project
-  set up before keeps its folder; a larger project (`idea-to-pr`) keeps its records outside, in a repository with a
-  remote.
+- The notes of small runs now lie in your project, in `.engineering-loop/`: a git repository of its own that your
+  project's git leaves out, so it is in no commit and no pull request. Name another folder with `--specs` or when setup asks. A project
+  set up before keeps its folder. The full path (`--full`) keeps its notes in `<project>-specs` beside the project, as
+  before; in a project that a small run set up it stops first and names the one command that gives it that folder. A
+  larger project (`idea-to-pr`) keeps its records outside, in a repository with a remote.
+- Notes that are deleted while a small run is open no longer end it: the loop says so, puts back the settings and the
+  points, and goes on; the work on the branch is untouched.
 - Before the first run in a project a card says how the work goes, what goes where and which tests run, and asks once.
   You can change the notes' folder, the test command and the git hooks there first: the changed lines are shown again,
   an answer that cannot be carried out is said, and nothing is made or saved before your yes. Every later run says its
   branch, tests and notes in three lines, and where to change them.
-- The guard keeps the notes out of your commits, and refuses an agent's `git clean -ffdx`, a forced add or a wide `find`
-  that would reach them. A `find` that names files the notes do not have passes.
+- The guard keeps the notes out of your commits, and refuses an agent's `git clean -ffdx`, a forced add or a command that
+  names the notes' folder to change it. A command over the whole tree passes.
 - A saved notes folder that was deleted is said once, and a new one is offered.
 - The notes are the loop's only when it made them itself: a `.engineering-loop` that came with an archive or a clone is
   never read, and yours then go beside the project. A project you move or rename keeps its notes and its open run; a

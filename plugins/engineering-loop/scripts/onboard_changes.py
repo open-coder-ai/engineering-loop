@@ -38,12 +38,14 @@ def writable(folder):
     return os.access(folder, os.W_OK | os.X_OK)
 
 
-def folder_problem(repo, value):
+def folder_problem(repo, value, full=False):
     """Return why the notes cannot go to a folder, or ''."""
     if not value.strip() or value == ASKED["notes"]:
         return "no folder was named"
     path, root = folder_of(repo, value), loop_paths.production_root(repo) or os.path.realpath(repo)
     if records_place.own_place(path, records_place.main_root(root)):
+        if full:
+            return "the full path keeps its notes outside the project"
         folder, why = records_setup.chosen(root, None, loop_paths)
         return "" if folder == path else f"{path} cannot hold them here: " + (
             {"taken": "it is there and the loop did not make it", "copy": "it is a copy of another project's notes",
@@ -83,11 +85,12 @@ def command_problem(repo, value):
     return "" if found else f"`{first}` was not found on this machine"
 
 
-def problems(repo, wishes, hooks_fit):
-    """Return {change: why it cannot be carried out}. `hooks_fit`: the project has no git hooks of its own."""
+def problems(repo, wishes, hooks_fit, full=False):
+    """Return {change: why it cannot be carried out}. `hooks_fit`: the project has no git hooks of its own; `full`: for
+    the full path."""
     found = {}
     if "notes" in wishes:
-        found["notes"] = folder_problem(repo, wishes["notes"])
+        found["notes"] = folder_problem(repo, wishes["notes"], full)
     if "test_command" in wishes:
         found["test_command"] = command_problem(repo, wishes["test_command"])
     if (hooks := wishes.get("git_hooks")) not in (None, "yes", "no"):
@@ -108,9 +111,9 @@ def kept(repo, folder):
     return settings if os.path.isfile(settings) else ""
 
 
-def applied(repo, wishes, project):
+def applied(repo, wishes, project, full=False):
     """Return (the plan, the test commands, their form on the card) with the changes in; nothing is made."""
-    plan = lean_setup.planned(repo, project)
+    plan = lean_setup.planned(repo, project, full)
     found = [one["command"] for one in onboard_short.candidates(plan["root"])]
     form = "tests" if found else "tests_ask"
     if "notes" in wishes:
@@ -163,10 +166,10 @@ def link_command(folder):
 def card_lines(repo, name, project, wishes, full=False, limits=None):
     """Return (the plan, the card's lines or, with changes, only the changed ones)."""
     note = lean_setup.gone(repo)
-    plan, tests, form = applied(repo, {}, project)
+    plan, tests, form = applied(repo, {}, project, full)
     first = onboard_card.card(repo, name, plan, tests, full, note, limits, form)
     if not wishes:
         return plan, first
-    plan, tests, form = applied(repo, wishes, project)
+    plan, tests, form = applied(repo, wishes, project, full)
     note = "" if plan["why"] == "named" else note
     return plan, difference(first, onboard_card.card(repo, name, plan, tests, full, note, limits, form))

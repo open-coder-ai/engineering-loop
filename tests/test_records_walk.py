@@ -1,11 +1,9 @@
-"""A light run and a full run with the records inside the project, known by the saved link alone."""
+"""A light run with the records inside the project, known by the saved link alone."""
 import os
 import unittest
 
 import records_known
-from full_walk import FIX_TASK, PLAN, FullWalk
 from lean_walk import LeanWalk
-from test_full_walk import FAILED, PASSED
 
 FOLDER = ".engineering-loop"
 
@@ -40,28 +38,6 @@ class LightAlone(Light):
     """The same with no remote."""
 
     remote = False
-
-
-class Full(Inside, FullWalk):
-    """The full path."""
-
-    def test_the_run_reaches_its_open_pull_request(self):
-        self.start()
-        self.spec()
-        self.plan()
-        self.baseline()
-        self.first_task()
-        self.verified(1, FAILED, 2)
-        self.assertFalse(self.names["CHECKOUT"].startswith(self.repo), "the verify copy lies in the project")
-        self.plan(PLAN + FIX_TASK, ("T01", "T02"))
-        self.fix_task()
-        self.branch_review()
-        self.verified(2, PASSED, 3)
-        self.py("verify_checkout.py", "clean CHECKOUT")
-        self.ship()
-        with open(os.path.join(self.top, "run-summary.md"), encoding="utf-8") as handle:
-            self.assertIn("PR open #7", handle.read())
-        self.kept_out()
 
 
 if __name__ == "__main__":

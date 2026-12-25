@@ -115,35 +115,56 @@ class Cleaning(Inside):
         self.passes("git clean -ffdx", cwd=os.path.join(self.repo, "src"))
 
 
-class Finding(Inside):
-    """A find from the project's top is judged by what it can match."""
+class Sweeping(Inside):
+    """On a light run, whose words rest on the loop's home, only what is aimed at the records is refused."""
 
-    def test_a_name_no_record_has_passes(self):
-        self.passes("find . -name '*.py' -exec sed -i s/a/b/ {} +", "find . -name '*.pyc' -delete",
-                    "find . -name '*.pyc' -exec rm {} \\;", "find . -name '__pycache__' -exec rm -rf {} +",
-                    "find . -type d -name __pycache__ -exec rm -rf {} +", "find src -name '*.md' -delete",
-                    "find . src -iname '*.PYC' -delete", f"find {self.repo} -name '*.pyc' -delete")
-
-    def test_leaving_the_folder_out_passes(self):
-        self.passes(f"find . -not -path './{FOLDER}/*' -type f -name '*.md' -exec sed -i s/a/b/ {{}} +",
-                    f"find . ! -path './{FOLDER}/*' -type f -delete",
-                    f"find . -not -path './{FOLDER}/*' -name '*.md' -exec sed -i s/a/b/ {{}} +",
-                    f"find . -path ./{FOLDER} -prune -o -type f -name '*.md' -exec sed -i s/a/b/ {{}} +")
-
-    def test_what_can_reach_them_is_refused_and_told_the_form(self):
-        self.passes("find . -name '*.json' -delete")  # the records hold none yet
+    def test_what_sweeps_over_them_passes(self):
         write(self.spec, "tests-lock.json", "{}\n")
-        self.refuses("find . -name '*.md' -exec sed -i s/a/b/ {} +", "find . -delete", "find . -type f -delete",
-                     "find . -name '*.json' -delete", "find . -exec rm -rf {} +", "find . -not -name '*.py' -delete",
-                     "find . -delete -name '*.py'", "find . -name '*.py' -o -name '*.md' -delete",
-                     f"find . -not -path './{FOLDER}/*' -exec rm -rf {{}} +", "find . -name HEAD -delete",
-                     f"find . -path ./{FOLDER} -prune -o -name '*.md' -delete", "find . -name '.e*' -exec rm -rf {} +",
-                     "find . -name '[.]engineering-loop' -exec rm -rf {} +", f"find {self.repo} -name '*.md' -delete",
-                     "cd src && find .. -name '*.md' -delete",
-                     f"find .. -name {os.path.basename(self.repo)} -exec rm -rf {{}} +", words="-not -path")
+        self.passes("find . -name '*.md' -exec sed -i s/a/b/ {} +", "find . -name '*.json' -exec jq . {} \\;",
+                    "find . -name '*.json' -exec python3 -m json.tool {} \\;", "find . -type f -exec chmod 644 {} +",
+                    "find . -type d -empty -delete", "find . -name '*~' -delete",
+                    "find . -path ./node_modules -prune -o -name '*.md' -exec sed -i s/a/b/ {} +",
+                    "find . -not -path './.git/*' -type f -exec sed -i s/a/b/ {} +",
+                    "find . -not -path '*/.*' -type f -exec sed -i s/a/b/ {} +",
+                    "find . \\( -name '*.js' -o -name '*.ts' \\) -exec sed -i s/a/b/ {} +", "rm -rf .*_cache",
+                    f"rsync -a --delete --exclude={FOLDER} ../other/ .", f"rsync -a --delete --exclude {FOLDER} ../o/ .",
+                    "grep -rl x . | xargs sed -i s/a/b/", "find . -name '*.json' | xargs rm", "ls -A | xargs rm -rf")
 
-    def test_a_find_in_the_records_is_refused_as_before(self):
-        self.refuses(f"find {FOLDER} -name '*.json' -delete", f"find {FOLDER} -name '*.pyc' -delete")
+    def test_what_is_aimed_at_them_is_refused(self):
+        self.refuses(f"find . -path './{FOLDER}/*' -delete", f"find . -name {FOLDER} -exec rm -rf {{}} +",
+                     "find . -name '.e*' -exec rm -rf {} +", "find . -name '[.]engineering-loop' -exec rm -rf {} +",
+                     f"find . -type f -exec cp x {FOLDER}/a \\;",
+                     f"find {FOLDER} -name '*.json' -delete", "rm -rf .e*")
+
+    def test_the_exclude_line_is_kept(self):
+        path = os.path.join(self.repo, ".git", "info", "exclude")
+        self.refuses("echo '' > .git/info/exclude", "rm .git/info/exclude", "truncate -s0 .git/info/exclude",
+                     "echo x | tee .git/info/exclude", "sed -i '/engineering-loop/d' .git/info/exclude",
+                     "cp /tmp/x .git/info/exclude", words="drops the line")
+        self.passes("echo build/ >> .git/info/exclude", "echo x | tee -a .git/info/exclude", "cat .git/info/exclude",
+                    "sed -i s/a/b/ .git/info/exclude", f"printf '/{FOLDER}/\\nx\\n' > .git/info/exclude",
+                    "echo exclude > notes.txt", "cp .git/info/exclude /tmp/x")
+        for tool, given, refused in (
+                ("Write", {"content": "x\n"}, True), ("Write", {"content": f"/{FOLDER}/\nx\n"}, False),
+                ("Edit", {"old_string": f"/{FOLDER}/\n", "new_string": ""}, True),
+                ("Edit", {"old_string": "x", "new_string": "y"}, False)):
+            event = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.repo, "session_id": "s-1",
+                     "tool_input": {"file_path": path, **given}}
+            out = run_script("loop_gate.py", "hook", env=self.env, cwd=self.repo, stdin=json.dumps(event))[1]
+            self.assertEqual("drops the line" in out, refused, (tool, given, out))
+
+
+class Finding(Inside):
+    """A find over the whole tree passes, whatever it names; one in the records is refused as in any specs repo."""
+
+    def test_a_wide_find_passes(self):
+        self.passes("find . -name '*.py' -exec sed -i s/a/b/ {} +", "find . -type f -delete", "find . -exec rm -rf {} +",
+                    "find . -name '*.json' -delete", "cd src && find .. -name '*.md' -delete",
+                    f"find {self.repo} -name '*.md' -delete", f"find . -path ./{FOLDER} -prune -o -name '*.md' -delete",
+                    f"find . -not -path './{FOLDER}/*' -type f -delete")
+
+    def test_a_find_in_the_records_is_refused(self):
+        self.refuses(f"find {FOLDER} -name '*.json' -delete", f"find . {FOLDER} -name '*.pyc' -delete")
 
 
 class Words(Inside):
@@ -157,9 +178,8 @@ class Words(Inside):
         self.refuses("rm -rf .e*", "rm -rf .*", f"rm -rf {FOLDER}", f"rm -rf \"$PWD/{FOLDER}\"", "rm -rf .eng$x",
                      f"mv {FOLDER} /tmp/x", f"rm -rf {FOLDER}/*")
 
-    def test_a_star_that_takes_hidden_folders_is_refused(self):
-        self.refuses("shopt -s dotglob; rm -rf *", "shopt -s dotglob && mv * /tmp/x", words="dotglob")
-        self.passes("shopt -s dotglob; ls *", "git commit -s -m 'shopt -s dotglob'")
+    def test_a_star_that_takes_hidden_folders_passes(self):
+        self.passes("shopt -s dotglob; rm -rf *", "shopt -s dotglob && mv * /tmp/x")
 
 
 class Carrying(Inside):
