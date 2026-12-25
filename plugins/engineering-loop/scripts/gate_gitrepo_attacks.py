@@ -43,7 +43,9 @@ REPO_OPTION_REFUSAL = ("git --git-dir, --work-tree or --namespace (or GIT_DIR, G
                        "moves the repo the command acts on: use git -C.")
 
 
-BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
+BUILT_REFUSAL = ("git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
+                 " Write the folder out, or set it on the same line as fixed text:"
+                 " D=/path/to/folder; git -C \"$D\" status.")
 
 
 OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "

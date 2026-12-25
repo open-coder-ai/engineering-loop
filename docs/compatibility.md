@@ -74,7 +74,7 @@ Not done, for all of them:
 - Codex needs its hook trusted at the start or in `/hooks` before it runs. By its source (2026-12-25) a trusted hook that
   crashes or times out refuses the call.
 - A second reader's answer is counted in Claude Code. For Codex and Copilot it is checked by unit tests only
-  (`tests/test_run_log_clients.py`), and Codex's hook file does not register the event it needs yet.
+  (`tests/test_run_log_clients.py`); the event Codex needs is registered; not seen in a real Codex run.
 - The Windows failure in `test_headless_rules` is being fixed separately, in [PR #546](https://github.com/open-coder-ai/engineering-loop/pull/546). Nothing here changes it.
 
 The start word differs by agent: see "Supported agents" in the

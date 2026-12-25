@@ -24,6 +24,9 @@ SIGN_IN = "Before the pull request: sign in with `gh auth login`."
 def no_identity(root, specs):
     """Say whether git cannot name an author or committer for the project or for the specs repository."""
     other = specs if os.path.isdir(os.path.join(specs, ".git")) else os.path.dirname(specs)
+    while not os.path.isdir(other) and os.path.dirname(other) != other:  # git cannot be asked in a missing folder
+        other = os.path.dirname(other)
+    other = other if os.path.isdir(other) else root  # a drive that is gone: the project's own answer
     return any(loop_paths.run_git(folder, "var", f"GIT_{role}_IDENT")[0] != 0
                for folder in (root, other) for role in ("AUTHOR", "COMMITTER"))
 
