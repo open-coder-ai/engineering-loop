@@ -204,7 +204,8 @@ def judged(text, folder=None, shadowed=False):
             doubted.append((name, sub))
     if doubted:  # read all the same where the output reaches only commands that print it (gate_reads_inert)
         outer = [sub for sub in layout["subs"] if sub["kind"] != "$(("]
-        held = gate_reads_inert.stays_put(with_sums(text, layout["subs"]), shifted(outer, layout["subs"]))
+        readable = folder is None or gate_reads.value("git rev-parse --git-dir", folder, False) is not None
+        held = readable and gate_reads_inert.stays_put(with_sums(text, layout["subs"]), shifted(outer, layout["subs"]))
         for name, sub in doubted:
             within, _, more = judged(sub["raw"], folder) if held and sub["nested"] else ([], "", [])
             if held and not within:

@@ -208,7 +208,8 @@ def pipelines(line):
         elif not words and token in OPENERS:
             continue
         elif not words and token in CLOSERS:  # what a whole loop or group is sent to is not followed
-            if index < len(tokens) and tokens[index] not in (*SEPARATORS, "<", *CLOSERS):
+            after = index + 2 if tokens[index:index + 1] == ["<"] else index
+            if after < len(tokens) and tokens[after] not in (*SEPARATORS, *CLOSERS):
                 return None
             continue
         else:
@@ -300,6 +301,11 @@ class Flow:
                 assigns = words and (all(NAME.match(word) for word in words) or listed)
                 gets = piped or any(self.held(word) for word in words) or any(
                     self.held(target) for _, target in redirects)
+                if gets and assigns and (redirects or len(commands) > 1):
+                    return False
+                if words[:1] != ["diff"] and any(self.subs[int(at)]["kind"] == "<("  # only diff reads one for us
+                                                 for word in words for at in MARKED.findall(word)):
+                    return False
                 if gets and not assigns:
                     if not words or not self.quiet(words) or not self.writes(redirects):
                         return False

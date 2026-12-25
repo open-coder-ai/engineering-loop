@@ -42,7 +42,9 @@ class Openings(unittest.TestCase):
                     "cat <<EOF | sh\n$(ls)\nEOF", "bash <<EOF\n$(ls)\nEOF", "echo $(ls) 3> a.txt >&3",
                     "echo $(ls); echo ok # x\nsh", "echo '<<E'\ncat $(ls) | sh\nE", 'echo "a $(cat f)"',
                     "cat $(find . -delete)", "cat $(rm x)", "echo $(python3 x.py)", "cat $(git diff)",
-                    "for f in $(cat y); do echo $f; done", "echo $(ls; rm x)"])
+                    "for f in $(cat y); do echo $f; done",
+                    "for a in 1; do echo $(ls); done < f | sh", "{ echo $(ls); } < f > run.sh",
+                    "for a in 1; do echo $(ls); done 2>&1 | sh", "x=$(cat f); echo $x > a.sh", "echo $(ls; rm x)"])
 
     def test_a_variable_that_holds_it(self):
         self.check(["files=$(git diff --name-only); echo $files",
@@ -67,9 +69,14 @@ class Openings(unittest.TestCase):
                     "a=1 n=$x; echo $((n+1))", "n=$(wc -l < f); read n < g; echo $((n+1))", "echo $((n+1))"])
 
     def test_a_process_substitution(self):
-        self.check(["diff <(sort a.txt) <(sort b.txt)", "cat <(git log -1)"],
-                   ["sh <(cat x)", ". <(cat x)", "python3 <(cat x)", "tee >(sh) < x", "diff <(sort a) <(sort b) | sh",
+        self.check(["diff <(sort a.txt) <(sort b.txt)", "diff -u <(git log -1) b.txt"],
+                   ["sh <(cat x)", "cat <(ls)", ". <(cat x)", "c=$(cat x) | sh",
+                    "c=$(cat x) > run.sh", "python3 <(cat x)", "tee >(sh) < x", "diff <(sort a) <(sort b) | sh",
                     "cat <(cat x) > run.sh"])
+
+    def test_a_refusal_names_the_plain_form(self):
+        for said in (gate_unread.refusals(["$("])[0], gate_unread.POSITIONAL_REFUSAL.format(shell="sh")):
+            self.assertIn("No person is needed", said)
 
 
 if __name__ == "__main__":

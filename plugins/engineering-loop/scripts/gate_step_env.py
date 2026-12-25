@@ -14,6 +14,7 @@ name, or a variable set inside a script the command runs (gate-layers.md).
 """
 import os
 import re
+import shlex
 
 import loop_paths
 import person_step
@@ -146,6 +147,9 @@ TOUCHES = re.compile(
     r"|[(,]\s*env\s*=(?!=)|\bunset\b|\benv\s+-|\bdelete\s+process\.env")
 
 
+SEARCHES = re.compile(r"(?<![\w.-])(?:grep|rg)(?![\w.-])")
+
+
 def touches_environment(text):
     """Say whether a script's text does more to an environment than read it: removes, copies, rewrites or replaces."""
     return bool(TOUCHES.search(text) or ENVIRONMENT.search(text) and WHOLE_DICT.search(text))
@@ -178,15 +182,48 @@ def linked_step(command):
     return None
 
 
+def without_patterns(command):
+    """Return the line with the pattern of each plain text search taken out: what a search looks for changes nothing.
+
+    Only for a line of simple commands on one line, with no substitution and no redirection, where what a search prints
+    goes to the screen or into another filter; any other line is returned as it is, and read whole."""
+    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\]", command):
+        return command
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
+        lexer.whitespace_split, lexer.commenters = True, ""
+        tokens = list(lexer)
+    except ValueError:
+        return command
+    said, words, searched = [], [], False
+    for token in [*tokens, ";"]:
+        if token not in (";", "&&", "||", "|"):
+            if set(token) <= set(";&|()"):
+                return command
+            words.append(token)
+            continue
+        start = 2 if words[:2] == ["git", "grep"] else 1 if words[:1] in (["grep"], ["rg"]) else 0
+        if searched and words[:1] and words[0] not in ("grep", "head", "tail", "wc", "sort", "uniq", "cut"):
+            return command
+        if start:
+            at = next((at for at in range(start, len(words)) if not words[at].startswith("-")), None)
+            words = words if at is None else words[:at] + words[at + 1:]
+        searched = token == "|" and (searched or bool(start))
+        said += [shlex.join(words), token]
+        words = []
+    return " ".join(said)
+
+
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
     CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
-    found = CLEARING.search(command or "")
-    if not found and CODE_NAMING.search(command or ""):
+    command = without_patterns(command or "")
+    found = CLEARING.search(command)
+    if not found and CODE_NAMING.search(command):
         found = re.search(_M, command or "")  # an interpreter's code that names a marker can pop it
-    if not found and SCRIPT_WRITTEN.search(command or ""):  # a script this command writes may be run by it
+    if not found and SCRIPT_WRITTEN.search(command):  # a script this command writes may be run by it
         found = touches_environment(command) and re.search(_M, command)
     if not found:
         return []
