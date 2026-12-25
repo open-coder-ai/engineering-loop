@@ -20,7 +20,9 @@ from verify_record_summaries import (  # noqa: F401  (re-exported: other code re
     UNEXPECTED, EXIT, FAILURE_TOKEN, OK_WORD, cargo_total, maven_total, unittest_passes, pass_clause_cores,
     strip_pass_clauses, unittest_total, numbers, case_passes,
 )
-from verify_record_table import results_findings, seal
+from verify_record_table import SEALED, results_findings, seal
+
+AT_RETURN = "not yet a pass: the table is sealed when the verifier returns"
 
 
 def findings(spec_dir, repo, merge=False, pull_request=False, rev="HEAD"):
@@ -40,6 +42,16 @@ def unsealed(spec_dir):
     import agent_seal_review  # here: it reads the loop's home, which no other check of the record needs
     why = agent_seal_review.verify_refusal(spec_dir)
     return [why] if why else []
+
+
+def left_to_the_return(spec_dir, found):
+    """Return the findings without the missing seal's, when the verifier is still at work and nothing is sealed."""
+    import agent_seal_review  # here, as in unsealed
+    text = read(os.path.join(spec_dir, "verify.md")) or ""
+    if not found or SEALED.search(text) or not agent_seal_review.verifier_at_work(spec_dir):
+        return found
+    seals = results_findings(text) + unsealed(spec_dir)
+    return [finding for finding in found if finding not in seals]
 
 
 def stamp_line(spec_dir, repo):
@@ -107,6 +119,10 @@ def main(argv=None):
             return 0
         found = problems(args.spec_dir, args.repo) if args.form else \
             findings(args.spec_dir, args.repo, args.merge, args.pr)
+        waiting = False
+        if not (args.form or args.merge or args.pr):  # the verifier checks its own record before it returns
+            left = left_to_the_return(args.spec_dir, found)
+            found, waiting = left, left != found
     except (CannotCheck, CannotJudge) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -115,6 +131,9 @@ def main(argv=None):
         for finding in found:
             print(f"- {finding}")
         return 1
+    if waiting:
+        print(f"verify record: form and staleness hold; {AT_RETURN}")
+        return 0
     print("verify record: pass" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
     if repeat_state(args.spec_dir, args.repo)[1]:
         print("repeat new tests: no new test")

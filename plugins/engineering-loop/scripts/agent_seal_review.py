@@ -183,6 +183,16 @@ def verify_refusal(spec_dir):
             "with its RUN-LOG line.")
 
 
+def verifier_at_work(spec_dir):
+    """Say whether the plugin's verifier was asked, has not returned, and its start is open in the run log."""
+    entry = record_of(spec_dir).get(KEY, {}).get(VERIFIER)
+    if not required(spec_dir) or entry is None or "text" in entry:  # the hook writes "text" at the return
+        return False
+    from collect_run_summary_log import load_or_empty
+    from collect_run_summary_record import open_runs
+    return bool(open_runs(load_or_empty(spec_dir)).get(("verify", VERIFIER)))
+
+
 def same_head(one, other):
     """Say whether two forms of a commit id name one commit."""
     short = min(len(one), len(other))

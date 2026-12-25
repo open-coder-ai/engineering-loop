@@ -262,6 +262,29 @@ class Correction(RepoCase):
         code, out, err = run_script("loop_gate.py", "check", "pr", "--repo", self.repo, env=env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
 
+    def test_in_the_verifiers_own_call_the_missing_seal_is_a_note_and_only_there(self):
+        write(self.spec, "spec.md", SPEC)
+        code, stamp = self.script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, stamp)
+        table = VERIFY.replace("__STAMP__", stamp.strip())
+        check = ("verify_record.py", "check", self.spec, "--repo", self.repo)
+        seen = {}
+
+        def inside():
+            write(self.spec, "verify.md", table)
+            seen["plain"] = self.script(*check)
+            seen["merge"] = self.script(*check, "--merge")
+            seen["seal"] = self.script("verify_record.py", "seal", self.spec)
+
+        agent_call(self, self.spec, self.repo, "verifier-agent", work=inside)
+        code, out = seen["plain"]
+        self.assertEqual(code, 0, out)
+        self.assertIn("sealed when the verifier returns", out)
+        self.assertNotIn("verify record: pass", out)
+        self.assertEqual((seen["merge"][0], seen["seal"][0]), (1, 1), seen)
+        code, out = self.script(*check)  # returned and not sealed: a refusal as before
+        self.assertEqual(code, 1, out)
+
 
 if __name__ == "__main__":
     unittest.main()
