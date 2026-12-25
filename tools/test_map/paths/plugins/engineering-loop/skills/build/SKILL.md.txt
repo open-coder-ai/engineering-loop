@@ -47,6 +47,7 @@ test_loop_md_bounded
 test_loop_subject_forms
 test_manifests
 test_model_choice
+test_named_files
 test_never_rules
 test_on_demand_rules
 test_onboard_fix_2

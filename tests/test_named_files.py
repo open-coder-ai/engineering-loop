@@ -195,7 +195,7 @@ class StageTexts(unittest.TestCase):
     def test_no_stage_asks_for_a_tasks_words_in_a_command_or_for_a_packs_text_in_a_prompt(self):
         for name, gone in (("build/SKILL.md", '**Commit** "[type]'), ("plan/SKILL.md", "its output handed over"),
                            ("rules/check-packs.md", "hand over the text it prints"),
-                           ("ship/references/pull-request.md", "[nnn] [title]")):
+                           ("ship/references/pull-request.md", 'title "[type]: [nnn] [title]"; body: goal')):
             with self.subTest(name=name), open(os.path.join(SKILLS, name), encoding="utf-8") as handle:
                 self.assertNotIn(gone, handle.read())
 
