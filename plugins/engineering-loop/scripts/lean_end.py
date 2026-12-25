@@ -33,6 +33,8 @@ def headline(facts):
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
+    if unasked := facts.get("unasked"):
+        worst.append(fill("unasked_first", n=len(unasked)))
     if lint_red(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
@@ -99,6 +101,8 @@ def old_lines(facts):
         out = [passed(changed_tests(facts))]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
+    if unasked := facts.get("unasked"):
+        out.append(fill("old_unasked", names=listed([f"{row['test']} ({row['how']})" for row in unasked])))
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))

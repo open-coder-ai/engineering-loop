@@ -82,7 +82,7 @@ def follow(ctx, facts):
         write_atomic(show.at(ctx, "repair.json"), json.dumps({"sent": mark["sent"] + again, "pending": False}))
         if again:
             return send_back(ctx, rows)
-        if facts["answers"]:
+        if facts["answers"] or facts.get("unasked"):
             return on_answer(ctx)
         return end(ctx) if rows else read_or_end(ctx, facts)
     tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
@@ -90,14 +90,14 @@ def follow(ctx, facts):
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
-    if facts["answers"]:  # nothing is committed until the person says which
+    if facts["answers"] or facts.get("unasked"):  # nothing is committed until the person says which
         return on_answer(ctx)
     said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
     return said or (end(ctx) if rows else read_or_end(ctx, facts))
 
 
 def on_answer(ctx):
-    """Say the red test that was asked for, as often as asked: only a new wish goes on from here."""
+    """Say the test that waits for the person, as often as asked: only a new wish goes on from here."""
     import lean_asked
     import lean_facts
     import lean_kinds

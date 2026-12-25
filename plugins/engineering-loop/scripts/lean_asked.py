@@ -98,8 +98,13 @@ def weigh(ctx, facts):
 
 
 def question(ctx, facts, open_rows):
-    """Record that the run waits for the person's word and return the step that says what the red test shows."""
+    """Record that the run waits for the person's word and return the step that names the tests it waits for."""
     import lean_record
+    if not facts["answers"]:
+        lines = [f"  - {row['how']}: {safe(row['test'])}" for row in facts["unasked"]]
+        lines += [f"  - also open: {safe(row, 200)}" for row in open_rows if " nobody asked for that: " not in row]
+        lean_record.put(ctx.spec, "step", "answer")
+        return show.step("old-test-asked", show.again_line(ctx) + " --wish", tests="\n".join(lines))
     read = readers(ctx, facts["base"])[0]
     lines = []
     for row in facts["answers"]:
