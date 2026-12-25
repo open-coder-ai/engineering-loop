@@ -18,6 +18,7 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "open_findings.py",  # imported by the gate, the run summary and close_review.py; no command of its own
     "lean_beside.py",
     "lean_builder.py", "lean_check.py", "lean_check_stop.py",
     "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",

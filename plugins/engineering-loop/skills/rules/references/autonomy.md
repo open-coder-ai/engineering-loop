@@ -35,7 +35,8 @@ Other files named here are in the rules skill's folder, one level up, unless the
 - **Exhausted fix rounds are not a question.** When the rounds of a stage (Limits) end with blocking findings left,
   run one more round automatically. If blocking findings still remain, go on and list each as open in the pull request
   body under "Assumed while you were away". This is about findings; a task whose tests still fail is failed, as
-  Limits says. A blocking security finding is the exception: never build, ship or go
+  Limits says. `check pr` refuses such a finding until a person accepts it: give the person the command the refusal
+  prints and stop there. A blocking security finding is the exception: never build, ship or go
   on with one open; that stays a stop.
 - **Never ask whether to continue to the next stage.** Asking "Shall I continue into build?" is a stop these rules do
   not allow: when a stage ends, start the next one in the same turn.
