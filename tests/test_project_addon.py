@@ -83,6 +83,34 @@ class NoKeptFileNeedsOne(unittest.TestCase):
                 found += [f"{stem} imports {name}" for name in names if name in gone]
         self.assertEqual(found, [])
 
+    def test_no_script_of_the_light_loop_reaches_an_add_on_module_when_it_starts(self):
+        """Walk every import a script makes as it is loaded, and theirs: none may end in an add-on file."""
+        gone = {os.path.basename(name)[:-3] for name in add_on_files() if name.endswith(".py")}
+        scripts = os.path.join(ROOT, PLUGIN, "scripts")
+        entries = sorted(os.path.basename(path)[:-3] for pattern in ("lean_*.py", "gate_*lean*.py", "onboard*.py")
+                         for path in glob.glob(os.path.join(scripts, pattern)))
+        self.assertIn("lean_step", entries)
+        reached = {stem: stem for stem in entries}  # {module: the chain that loads it}
+        todo, found = list(entries), []
+        while todo:
+            stem = todo.pop()
+            with open(os.path.join(scripts, f"{stem}.py"), encoding="utf-8") as handle:
+                waiting = list(ast.parse(handle.read()).body)
+            while waiting:
+                node = waiting.pop()
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    continue  # what a function imports is loaded when it is called, not at the start
+                waiting += ast.iter_child_nodes(node)
+                names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else \
+                    [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
+                for name in names:
+                    if name in gone:
+                        found.append(f"{reached[stem]} -> {name}")
+                    elif name not in reached and os.path.isfile(os.path.join(scripts, f"{name}.py")):
+                        reached[name] = f"{reached[stem]} -> {name}"
+                        todo.append(name)
+        self.assertEqual(sorted(found), [])
+
 
 def walk_ids():
     """Return the id of every test of the walk modules, as the loader finds them in the copy."""

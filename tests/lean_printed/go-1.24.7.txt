@@ -1,0 +1,10 @@
+# sample/bad [sample/bad.test]
+bad/a_test.go:5:30: undefined: None
+--- FAIL: TestRed (0.00s)
+    --- FAIL: TestRed/deep_one (0.00s)
+        a_test.go:6: x
+FAIL
+FAIL	sample	0.002s
+FAIL	sample/bad [build failed]
+ok  	sample/sub	0.004s
+FAIL

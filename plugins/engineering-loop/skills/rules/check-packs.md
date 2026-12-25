@@ -23,10 +23,11 @@ Each pack has five sections, and each agent applies its own:
   On each task's diff, `python [plugin scripts path]/select_checks.py diff --base [commit the task started from] --plan
   [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
   each one: a check of the work against the plan.
-- **Hand over the section, not the file.** Give each agent only the section it applies, with its other inputs: add
-  `--section Plan|Tests|Code|Review|Verify` to `select_checks.py plan` or `diff`, and hand over the text it prints
-  under each pack (`--only security,dependencies` limits it to those packs). The planner agent is handed
-  `select_checks.py packs --section Plan`: the Plan section of every pack, which is how it chooses the areas. An agent
+- **Hand over the sections' file, not the pack.** Give each agent only the section it applies, with its other inputs: add
+  `--section Plan|Tests|Code|Review|Verify --out [spec-folder]/.run/handoff/handed-[stage]-[agent].md` to
+  `select_checks.py plan` or `diff` and name that file in the prompt, never paste it (`--only security,dependencies`
+  limits it to those packs). The planner agent's file is written by
+  `select_checks.py packs --section Plan --out [spec-folder]/.run/handoff/handed-plan-packs.md`: the Plan section of every pack, which is how it chooses the areas. An agent
   told only the area's name has not been given the pack; one handed the whole file has been given the other four
   sections it does not apply.
 - **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches

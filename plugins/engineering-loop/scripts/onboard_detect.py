@@ -2,9 +2,11 @@
 import json
 import os
 import re
+import signal
 import subprocess
 
 import loop_paths
+import loop_run_ended
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "detect_commands.json")
 MARK_DEFAULT = "default: written by setup, change it any time"
@@ -42,18 +44,47 @@ def holds(root, rule):
     return rule["file"] if os.path.exists(os.path.join(root, rule["file"])) else None
 
 
+def ended(command, root, seconds, env):
+    """Run a command line; when the time runs out end what it started too (a watcher stays otherwise), and raise."""
+    held = loop_run_ended.job()  # Windows: what the shell starts joins it before the shell runs
+    with subprocess.Popen(command, shell=True, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env,
+                          creationflags=held.flags, start_new_session=os.name != "nt") as started:
+        try:
+            held.adopt(started)
+            out, err = started.communicate(timeout=seconds)
+        finally:
+            if started.poll() is None:
+                if os.name != "nt":
+                    os.killpg(started.pid, signal.SIGKILL)
+                started.kill()
+            held.end()
+            held.close()
+    return subprocess.CompletedProcess(command, started.returncode, out, err)
+
+
+def telling(lines):
+    """Return the five lines that say why: Gradle's last lines never do, its reason stands under a heading."""
+    at = next((number for number, line in enumerate(lines) if line.startswith("* What went wrong:")), None)
+    return lines[-5:] if at is None else lines[at:at + 5]
+
+
+def build_command(root):
+    """Return the command the project's own files name for building, or ""."""
+    return next((rule["command"] for rule in table()["build"] if holds(root, rule) and (
+        "with" not in rule or os.path.exists(os.path.join(root, rule["with"])))), "")
+
+
 def run_once(command, root, seconds, tail=None, env=None):
     """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:
-        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False,
-                              env=None if env is None else {**os.environ, **env})
+        done = ended(command, root, seconds, None if env is None else {**os.environ, **env})
     except subprocess.TimeoutExpired:
         return False, f"did not finish in {seconds} seconds"
     except OSError as error:
         return False, f"could not start: {error}"
     if tail is not None:
-        tail += [line[:160] for line in (done.stdout + done.stderr).strip().splitlines()[-5:]]
+        tail += [line[:160] for line in telling((done.stdout + done.stderr).strip().splitlines())]
     if done.returncode == 0:
         return True, "passed"
     last = ((done.stderr or done.stdout).strip().splitlines() or [""])[-1][:120]
@@ -77,6 +108,10 @@ def commands(root, runner=run_once, try_commands=False):
         else:
             passed, said = runner(one["command"], root, facts["run_timeout_seconds"])
             one.update(state="passed" if passed else "failed", said=said)
+    if "unit" in found:
+        import onboard_suites  # here: it reads this module's rules
+        found["unit"]["more"] = onboard_suites.tried(root, found["unit"]["command"], runner if try_commands else None,
+                                                     facts["run_timeout_seconds"])
     return found
 
 
@@ -118,6 +153,9 @@ def report(found):
         one = found["commands"].get(key)
         lines.append(f"{name}: " + (f"`{one['command']}` (from {one['source']}): {one['said']}" if one else
                                     "no command found in the repo's own files"))
+        lines += [f"{name}, a further suite: `{more['command']}` (from {more['source']}): {more['said']}"
+                  + ("; it is not saved, and each run's end says it was not run" if more["state"] == "failed" else "")
+                  for more in (one or {}).get("more", [])]
     return lines
 
 
@@ -149,8 +187,8 @@ def question(found, models_given):
     asked = [] if models_given else ["the model for each of explore, write, review and lead (never assumed; "
                                      "a small, a mid and the strongest model is the usual choice)"]
     asked += [f"a working command for {label} ({why})" for label, why in unsettled(found)]
-    waiting = [f"`{one['command']}`" for key in ("unit", "lint") if (one := found["commands"].get(key))
-               and one["state"] == "unrun"]
+    waiting = [f"`{each['command']}`" for key in ("unit", "lint") if (one := found["commands"].get(key))
+               for each in (one, *one.get("more", [])) if each["state"] == "unrun"]
     if waiting:
         asked.append(f"your yes to run {' and '.join(waiting)} once (they come from this repo's own files)")
     return ("Setup needs only: " + "; ".join(asked) + ".") if asked else ""

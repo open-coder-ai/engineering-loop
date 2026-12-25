@@ -7,6 +7,7 @@ import sys
 
 from interpreter import agent_image  # noqa: F401  (project_run reads it from here)
 from loop_paths_wincalls import alive_windows  # noqa: F401  (project_run reads it from here)
+from loop_run_ended import SUSPENDED
 from project_run_session import JOB_EXTENDED_LIMITS, job_limits
 
 
@@ -17,11 +18,41 @@ def taskkill(pid):
     subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], executable=program, capture_output=True, timeout=30)
 
 
+def resumer():
+    """Return what lets a suspended child run (ntdll's NtResumeProcess), or None where a child is not suspended."""
+    if sys.platform != "win32":
+        return None
+    try:
+        resume = ctypes.WinDLL("ntdll").NtResumeProcess
+        resume.argtypes = [ctypes.c_void_p]
+        return resume
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
+
+
+def start_in_job(argv, join, **kwargs):
+    """Start a child and put it in its job with `join` before it runs anything: on Windows it starts suspended, joins,
+    then runs, so no process it starts is outside the job. One that cannot be let run is ended and an OSError raised."""
+    resume = resumer()
+    if resume:
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | SUSPENDED
+    process = subprocess.Popen(argv, **kwargs)
+    try:
+        join(process)
+        if resume and resume(ctypes.c_void_p(int(process._handle))) != 0:
+            raise OSError("it stayed suspended")
+    except BaseException:
+        process.kill()
+        raise
+    return process
+
+
 def join_job(process):
     """On Windows, put a just-started child in its own Job Object, so end_group ends its whole tree; else nothing.
 
     A Windows tree dissolves when its leader exits, so taskkill /T cannot find the grandchildren; a job keeps them.
-    Best effort: a process the child starts before it joins is not in the job. Any failure leaves taskkill alone.
+    Best effort: a process the child starts before it joins is not in the job (start_in_job starts it suspended, so it
+    starts none). Any failure leaves taskkill alone.
     """
     if sys.platform != "win32":
         return

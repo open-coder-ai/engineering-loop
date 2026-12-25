@@ -30,14 +30,20 @@ LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
     "lean_beside.py",
-    "lean_builder.py", "lean_check.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
+    "lean_builder.py", "lean_check.py", "lean_check_stop.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
+    "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
     "lean_end_say.py", "lean_end_title.py", "lean_points_text.py",
-    "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py",
+    "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
+    "lean_facts_new.py", "lean_new_packages.py", "lean_new_readers.py",
     "lean_facts_old.py", "lean_facts_origin.py", "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py",
+    "lean_facts_lacks.py",
     "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py",
     "lean_asked.py", "lean_kept.py", "lean_kinds.py",
-    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_limits.py", "lean_modules.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py",
+    "lean_open.py",
+    "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
+    "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py",
     "lean_place.py", "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py",
     "lean_record.py", "lean_runs.py", "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py",
@@ -49,6 +55,7 @@ LIBRARIES = (
     "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
+    "gate_fed.py",  # the texts a shell is given on stdin: read by the gate, no CLI
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
@@ -83,6 +90,7 @@ LIBRARIES = (
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
       # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
@@ -98,7 +106,7 @@ LIBRARIES = (
     # H5b gate_judge_gh split
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
     # H5b gate_judge_specs split
-    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
+    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py", "gate_judge_specs_code.py",
     "gate_judge_specs_shell.py",
     "gate_script_words.py",
     # H5b gate_gitrefs split
@@ -145,7 +153,7 @@ LIBRARIES = (
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_settings.py",
-    "preflight_settings_calls.py","preflight_token.py",
+    "preflight_settings_calls.py","preflight_token.py", "process_start.py",
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
@@ -193,7 +201,8 @@ LIBRARIES = (
     # R1 project_guard (#485)
     "project_guard_blocks.py",
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
-    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_values.py",
+    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py",
+    "gate_reads_inert.py", "gate_reads_forms.py", "gate_values.py",
     "gate_values_line.py", "gate_values_run.py",
     "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",

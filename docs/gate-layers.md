@@ -652,6 +652,16 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
     (`cd "$(echo $R)"` as `cd "$R"`). `date` with an option that is not `-u` or `-d`, a format with a literal letter
     (`date +git`), `wc` with a file, and `echo` with an option or any other construct stay plain readers.
+  - One plain shape (`gate_reads_inert.py`, best effort, in a repo git can read). A substitution that none of the above
+    reads is also read when the whole line is nothing but: `cat`, `echo`, `printf` (a literal format of text), `head`,
+    `tail`, `wc`, `ls`, `grep`, `sort` and `uniq` (no file to write, no value in their words), `basename`, `dirname`,
+    `test` and `[` (one string or file test, values quoted), each written as a bare word; a lowercase `name=$(...)` of
+    such commands, used as `$name`; these joined by `;`, `&&`, a line end or `|`, with `>` or `>>` only into a relative
+    `.txt`, `.log`, `.csv` or `.out` file. Inside `$( )` there is one command or one pipe, and in the words of `echo`
+    and `printf` a file's text is a whole word. Anything else in the line keeps the refusal.
+  - A Python script of the line (`python3 -c`, or a heredoc with a quoted delimiter) that is made of a closed list of
+    calls, with each path it writes one plain string, writes only those paths (`gate_judge_specs_code.py`); in any other
+    script every string counts as a path, as before.
   - `name=$(READER)` (a lowercase name, the substitution the whole value, the assignment's output going nowhere else)
     is read: the text is held in a variable the gate cannot read, so a later command that runs `$name`, passes it
     to a shell, `eval`, a wrapper (`env`, `xargs`, `find`, `sudo`, `command` and the like), `git` or `gh`, pipes it on, or

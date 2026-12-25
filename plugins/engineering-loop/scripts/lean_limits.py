@@ -32,6 +32,13 @@ PATTERNS = {name: compiled(forms) for name, forms in FORMS.items()}
 # a form that begins its clause speaks to the helper; `without committing` in the middle of one may mean the product
 SURE = {name: compiled([form for form in forms if form.startswith(START)]) for name, forms in FORMS.items()}
 LOOSE = {name: compiled([form for form in forms if not form.startswith(START)]) for name, forms in FORMS.items()}
+# what opens a sentence, or stands before its colon, when it says how the program shall work: a flag, a mode, a case
+RUN = (r"(?:you|we|i|done|finished|ready|possible|needed|all|everything|anything|something|unsure|in doubt|not sure|it|"
+       r"(?:the |any |a )?(?:tests?|work|changes?|build|run|checks?|code|suite|lint))\b")
+PRODUCT = re.compile(r"(?i)^\W*(?:with|under|in)\b[^,]*(?:--\w|\b(?:mode|flag|option|switch)\b)[^,]*,|"
+                     r"^\W*(?:with|under|in)\s*,|"
+                     rf"^\W*(?:if|when|whenever|unless|while)\s+(?!{RUN})[^,]*,|"
+                     r"^[^:]*(?:--\w|\b(?:mode|flag|option|switch)\b)[^:]*:")
 ALLOWS = re.compile(r"(?i)^\W*(?:(?:ok(?:ay)?|actually|and|so|but)[,:]?\s+)*"
                     r"(?:(?:you (?:may|can)|go ahead and|please|now)\s+)+(?:now\s+)?"
                     r"(commit|push|open (?:a |the )?(?:pull[ -]request|pr))"
@@ -86,6 +93,12 @@ def sentences(request):
     return [part.strip() for block in plain(request) for part in re.split(lean_points.SPLIT, block) if part.strip()]
 
 
+def of_the_product(sentence, form):
+    """Say whether every place a form is found at stands after words on how the program shall work."""
+    opening = PRODUCT.search(sentence)
+    return bool(opening) and all(found.start() >= opening.end() - 1 for found in form.finditer(sentence))
+
+
 def standing(request, first, written):
     """Return (the limits, sentences the program could not be sure of, sentences that lifted one).
 
@@ -94,14 +107,16 @@ def standing(request, first, written):
     """
     given, held, lifted, loose = len(sentences(first)), set(), [], []
     for at, sentence in enumerate(sentences(request)):
-        named = [name for name in NAMES if SURE[name].search(sentence) or says_only(sentence, [name])]
+        plainly = [name for name in NAMES if SURE[name].search(sentence)]
+        doubted = [name for name in plainly if of_the_product(sentence, SURE[name])]
+        named = [name for name in NAMES if name in plainly and name not in doubted or says_only(sentence, [name])]
         if named:
             held.update(expand(named))
         elif at >= given and (found := ALLOWS.match(sentence)):
             gone = set(LIFTS.get(found[1].lower(), NAMES)) & held
             held -= gone
             lifted += [sentence] if gone else []
-        elif maybe := [name for name in NAMES if LOOSE[name].search(sentence)]:
+        elif maybe := [name for name in NAMES if name in doubted or LOOSE[name].search(sentence)]:
             loose.append((sentence, maybe))
     limits = expand([*held, *written])
     return limits, [(sentence, names) for sentence, names in loose if not set(names) <= set(limits)], lifted

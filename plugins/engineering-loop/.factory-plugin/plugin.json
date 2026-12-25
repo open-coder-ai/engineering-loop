@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Give an agent one small task, approve a short brief, merge one pull request. Bigger work: from idea to one governed pull request.",
   "hooks": "./hooks/droid-hooks.json"
 }

@@ -10,10 +10,18 @@ import lean_facts_red as red
 import onboard_detect
 from check_sizing import is_test
 
+# the verbs test and cover ask for a test when what they name is code, a case or a claim: "test the connection before
+# the upload starts" and "cover images must not be cut off" speak of the program
+CODE_NAME = r"(?:\w+\(\)|[\w-]+(?:[/._][\w-]+)+|\w*_\w+|(?-i:[a-z]+[A-Z]\w*)|`[^`]+`)"
+THING = r"(?:function|method|class|module|helper|parser)"
+AFTER = r"\s*(?:$|[.,;:!?)]|(?:with|for|on|when|in|and)\b)"
+TEST_VERB = (rf"(?:(?:test|cover)\s+(?:(?:that|how)\b|(?:the\s+)?(?:{CODE_NAME}(?:\s+{THING})?|[\w-]+\s+{THING}){AFTER}"
+             r"|(?!page|mode|data|server|account)[\w-]+\s*[.!]?\s*$)"
+             r"|cover\b[^.]*\b(?:with\s+(?:\w+\s+){0,2}tests?|(?:edge|corner|error|empty)\s+cases?|branch(?:es)?)\b)")
 # the word alone is no request ("a cover page", "a test mode"): it is asked for as a thing, a verb or with a test
 ASKS_TEST = re.compile(r"(?i)\b(?:tests?|specs?|coverage)\b(?=\s*(?:$|[.,;:)!?]|(?:for|that|which|to|of|on|about|"
                        r"around|covering|cases?|and|in|when|too|also|as\s+well|please|here|now|by)\b))|"
-                       r"^\s*test\s+(?!page|mode|data|server|account)|"
+                       rf"^\s*{TEST_VERB}|"
                        r"\bcover\b[^.]*\bwith\s+(?:a\s+)?tests?\b")
 ASKED = "the test asked for is there and passes"
 STANDS = "it can't be run without the change, because it stands in the changed file"

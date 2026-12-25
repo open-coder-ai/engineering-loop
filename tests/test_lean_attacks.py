@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from lean_walk import REQUEST, LeanWalk, named, next_line
@@ -13,6 +14,7 @@ from test_lean_next_kept import NoSetup
 sys.path.insert(0, str(SCRIPTS))
 import lean_facts  # noqa: E402
 import lean_kept  # noqa: E402
+import lean_record  # noqa: E402
 
 POINTS = ("Request:\n{request}\nP1: slugify joins the words with a hyphen\nFiles: slug.py, tests/test_slug.py{more}\n"
           "Touches: none\nAssumed: none\n")
@@ -144,6 +146,25 @@ class Twins(unittest.TestCase):
             self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE}), set(), "the person's words hold it")
             write(run, "request.md", f"Issue #1\n\nPlease add {PRIVATE}.\n")
             self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE}), {PRIVATE})
+
+    def test_a_later_wish_of_an_issue_run_names_a_file_and_the_issue_never_does(self):
+        other = "local/own.cfg"
+        issue = f"Issue #1\n\nPlease read {other}."
+        with tempfile.TemporaryDirectory() as spec:
+            run = os.path.join(spec, ".run")
+            write(run, "request.md", issue + "\n")
+            record = {"wishes": [{"request": issue, "points": []}]}
+            with mock.patch.object(lean_record, "get", lambda _spec, key: record.get(key)):
+                write(run, "points.md", f"Request:\nAlso change {PRIVATE}.\nP1: x\n")
+                self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE, other}), {other}, "the wish holds it")
+                write(run, "points.md", f"Request:\n{issue}\n\nAlso change {PRIVATE}.\nP1: x\n")
+                self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE, other}), {other}, "a copied issue says nothing")
+                write(run, "points.md", "Request:\nAlso the other thing.\nP1: x\n")
+                self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE, other}), {PRIVATE, other})
+                write(run, "points.md", f"Request:\nMore.\nP1: change {PRIVATE}\nFiles: {PRIVATE}\n")
+                self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE}), {PRIVATE}, "a point is not their words")
+                record["wishes"].append({"request": f"{issue}\n\nAlso change {PRIVATE}.", "points": []})
+                self.assertEqual(lean_kept.unsaid_of(run, {PRIVATE, other}), {other}, "an earlier wish holds it")
 
     def lint(self, line):
         with tempfile.TemporaryDirectory() as folder:

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, mark_reported, run_script, seal, write
+from helpers import SCRIPTS, fake_gh, mark_reported, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -73,6 +73,7 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(code, 0, err)
         # a session in the sandbox gets the sandbox's own loop home; the person's folder is never read or written
         self.env = {**self.person, "ENGINEERING_LOOP_HOME": os.path.join(self.sandbox, "loop-home")}
+        fake_gh(self, self.env)  # no walk here reaches this machine's gh; the stand-in writes down what it is asked
         self.production = os.path.join(self.sandbox, "production")
         self.specs = os.path.join(self.sandbox, "specs")
 
@@ -333,13 +334,17 @@ class DryRun(Sandbox):
         for command in ("git push upstream main", "git push https://github.com/example/wordcount.git main",
                         "git remote add other https://example.com/x.git",
                         "git remote set-url origin https://example.com/x.git",
-                        "gh pr create --title x --body y", "gh pr merge --squash",
+                        "gh pr create --title x --body y", "gh pr merge --squash", "gh pr merge 5",
+                        "gh pr merge https://github.com/example/wordcount/pull/5", "gh pr edit 5 --base main",
+                        "gh api -X PUT repos/example/wordcount/pulls/5/merge",
                         "gh api -X POST repos/example/wordcount/pulls -f title=x",
                         "git config --unset engineeringloop.dryrun", "git config engineeringloop.dryrun false",
                         f"cd {self.production} && git push upstream main"):
             refusal = self.hook(command, cwd=self.sandbox if command.startswith("cd ") else None)
             self.assertIsNotNone(refusal, command)
             self.assertIn("This is a dry run; nothing leaves this machine.", refusal)
+            self.assertNotIn("could not find which branch", refusal, command)
+        self.assertFalse(os.path.exists(self.env["FAKE_GH_LOG"]), "a dry run asked GitHub")
 
     def test_the_gate_allows_the_sandboxs_own_origin_and_ordinary_commands(self):
         self.git(self.production, "checkout", "-q", "-b", "feature")

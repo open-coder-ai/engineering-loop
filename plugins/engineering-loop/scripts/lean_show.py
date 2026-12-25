@@ -1,4 +1,5 @@
 """The printed steps of a lean run: a text of lean_steps/ with its tokens filled, the DO lines and one NEXT line."""
+import contextlib
 import hashlib
 import json
 import os
@@ -134,7 +135,10 @@ def unsaid_limits(ctx, held):
 
 
 def told(ctx, said):
-    """Return the last words, the run over: its own file in the loop's home goes."""
+    """Return the last words, the run over: its check stops and its own file in the loop's home goes."""
+    import lean_check_stop
+    with contextlib.suppress(Exception):  # the person's last words never depend on stopping the check
+        lean_check_stop.stop(ctx)
     lean_kept.forget(ctx.spec)
     return said.rstrip()
 
@@ -150,7 +154,8 @@ def setup(repo, name, words):
     notes = lean_setup.no_remote(repo).strip()
     notes = f"{notes}\n" if notes else ""
     notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
-    said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
+    said = "which command runs them? (their answer goes for [command]; none if no tests)"
+    said = f"`{tests}`, run once and saved" if tests else said
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
 

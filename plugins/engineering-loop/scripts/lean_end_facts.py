@@ -4,6 +4,8 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = "a rule of this plugin: "  # begins a guard row that no rule of the project's own made
+SCRIPTS = "scripts not known: "  # begins a packages row on a lock file that does not say what runs at an install
 RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
@@ -63,7 +65,10 @@ def old_state(facts):
 
 
 def timed_out(facts):
-    """Return the seconds of the first command stopped at its limit, or None."""
+    """Return the suite's time limit when a run of every test did not end, else the seconds of the first command
+    stopped at its limit, else None."""
+    if held := ((facts.get("old_tests") or {}).get("slow") or {}).get("seconds"):
+        return held
     return next((row.get("seconds", 0) for row in facts.get("commands") or [] if row.get("end") == "time"), None)
 
 
@@ -82,9 +87,33 @@ def open_points(facts):
 
 
 def guard_errors(facts):
-    """Return the findings of the project's rules that block, as words."""
-    return [safe(line.removeprefix("error: ")) for line in facts.get("guard") or []
+    """Return the findings of the plugin's and the project's rules that block, as words."""
+    return [safe(line.removeprefix("error: "), 300) for line in facts.get("guard") or []
             if str(line).startswith("error: ")]
+
+
+def package_lines(facts, most):
+    """Return the lines on packages: the new ones, the files not read, and where an install may run code unsaid."""
+    rows = [str(row) for row in facts.get("packages") or []]
+    kinds = (("packages", ""), ("unchecked", "not checked: "), ("scripts", SCRIPTS))
+    marks = tuple(mark for _, mark in kinds if mark)
+    held = {name: [row[len(mark):] for row in rows if (row.startswith(mark) if mark else not row.startswith(marks))]
+            for name, mark in kinds}
+    return [fill(name, names=", ".join(safe(one, 100) for one in found[:most])
+                 + (f" and {len(found) - most} more" if len(found) > most else ""))
+            for name, found in held.items() if found]
+
+
+def guard_lines(facts, most):
+    """Return the first findings that block, each with whose rule it is."""
+    return [fill("guard_plugin" if line.startswith(PLUGIN) else "guard", says=line.removeprefix(PLUGIN))
+            for line in guard_errors(facts)[:most]]
+
+
+def guard_first(facts):
+    """Return the headline's words for findings that block: whose rules refuse part of the change."""
+    whose = {line.startswith(PLUGIN) for line in guard_errors(facts)}
+    return [fill(name) for name, plugin in (("guard_first", False), ("guard_plugin_first", True)) if plugin in whose]
 
 
 def lint_red(facts):
@@ -115,12 +144,27 @@ def new_red(facts):
 def no_pull_request(facts):
     """Say whether the facts forbid publishing: a secret, a broken old test, a red new one or a rule's refusal."""
     return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or new_red(facts)
-                or guard_errors(facts))
+                or facts.get("unasked") or guard_errors(facts))
 
 
 def changed_tests(facts):
     """Return the old tests the request asked to change, each {"test", "how", "point"}."""
     return (facts.get("old_tests") or {}).get("changed") or []
+
+
+def lacks_lines(facts, most):
+    """Return the line on tests that need ignored build output a clean copy lacks, and what would build it there."""
+    held = facts.get("lacks")
+    if not held:
+        return []
+    names = [", ".join(safe(name, 100) for name in held[key][:most])
+             + (f" and {len(held[key]) - most} more" if len(held[key]) > most else "") for key in ("needs", "tests")]
+    how = ""
+    if held.get("failed"):
+        how = fill("lacks_failed", why=safe(held["failed"], 200))
+    elif held.get("offer"):
+        how = fill("lacks_offer", line=safe(held["offer"], 100))
+    return [fill("lacks", needs=names[0], names=names[1], how=how)]
 
 
 def kind_lines(facts, most):
@@ -136,3 +180,25 @@ def kind_lines(facts, most):
         how = fill("install_with", line=safe(missing["install"], 100)) if missing.get("install") else ""
         out.append(fill("not_installed", name=safe(missing["name"], 80), how=how))
     return out
+
+
+def listed(names, limit=3):
+    """Return the first names and how many more there are."""
+    held = [safe(name, 100) for name in names[:limit]]
+    return ", ".join(held) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def passed(rows, unrun=()):
+    """Return that the old tests pass, leaving out those the change removed or rewrote; `unrun`: suites not run."""
+    removed = sum(row.get("how") == "removed" for row in rows)
+    said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
+            (len(rows) - removed, "changed")) if n]
+    return fill("old_pass_but", what=" and ".join(said)) if rows else fill(
+        "old_pass_ran" if unrun else "old_pass")
+
+
+def slow_line(slow):
+    """Return the one sentence for a suite that did not end within its limit: what is not known, and what did run."""
+    kinds_of = (("slow_whole", "whole"), ("slow_old", "old"), ("slow_new", "new"))
+    did = [fill(name, names=listed(slow[key])) for name, key in kinds_of if slow.get(key)]
+    return fill("slow_suite", s=slow["seconds"], did=" and ".join(did) or words()["slow_none"])

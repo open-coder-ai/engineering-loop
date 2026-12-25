@@ -1,5 +1,7 @@
-"""What of a request is prose: a closed code fence is left out, and a heading that asks for something is found."""
+"""What of points.md is the person's: where the request ends, and what of it is prose, headings that ask among it."""
 import re
+
+NUMBERED = re.compile(r"P(\d+):")
 
 # the headings an issue or its template brings by itself; English only, and any other heading of words asks
 SECTION = re.compile(
@@ -33,3 +35,25 @@ def headings(text):
         if bare.startswith("#") and said and not SECTION.match(said):
             found.append((number, said))
     return found
+
+
+def first_point(lines):
+    """Return the index of the run's first point, or None: the last `P1:` of the lines right before the last `Files:`.
+    What stands above it is the request, whose own lines may start with P0: and P1:, the usual names of priorities."""
+    end = max((at for at, line in enumerate(lines) if line.startswith("Files:")), default=len(lines))
+    first = end
+    while first > 1 and (NUMBERED.match(lines[first - 1]) or lines[first - 1].startswith("Background:")
+                         or not lines[first - 1].strip()):
+        first -= 1
+    numbered = [at for at in range(first, end) if NUMBERED.match(lines[at])]
+    return next((at for at in reversed(numbered) if lines[at].startswith("P1:")), numbered[0] if numbered else None)
+
+
+def request_part(text):
+    """Return what stands under `Request:` in points.md, or ""."""
+    lines = text.lstrip("\ufeff").splitlines()
+    start = next((at for at, line in enumerate(lines) if line.startswith("Request:")), None)
+    if start is None:
+        return ""
+    first = first_point(lines)
+    return "\n".join([lines[start][8:], *lines[start + 1:first if first is not None else len(lines)]]).strip()

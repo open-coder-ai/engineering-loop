@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import interpreter  # noqa: E402
@@ -94,6 +94,7 @@ class RealRepo(unittest.TestCase):
         env = {"HOME": home, "USERPROFILE": home, "ENGINEERING_LOOP_HOME": "", "ENGINEERING_LOOP_SPECS": "",
                "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "T",
                "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        fake_gh(self, env)  # setup asks gh who is signed in: nobody, and never this machine's
 
         def git(*args):
             subprocess.run(["git", "-C", repo, *args], capture_output=True, check=True, env={**os.environ, **env})

@@ -1,0 +1,39 @@
+
+
+  ✓ fake
+  ✔ top
+  slug
+    ✔ one word stays
+    - later
+    deep
+      1) two, words
+
+  hooked
+    2) "before each" hook for "never"
+
+
+  2 passing (4ms)
+  1 pending
+  2 failing
+
+  1) slug
+       deep
+         two, words:
+
+      AssertionError [ERR_ASSERTION]: 1 == 2
+      + expected - actual
+
+      -1
+      +2
+
+      at Context.<anonymous> (test/a.js:2:115)
+      at process.processImmediate (node:internal/timers:484:21)
+
+  2) hooked
+       "before each" hook for "never":
+     Error: hook
+      at Context.<anonymous> (test/a.js:4:53)
+      at process.processImmediate (node:internal/timers:484:21)
+
+
+

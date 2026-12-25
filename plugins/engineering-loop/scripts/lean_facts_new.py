@@ -5,7 +5,8 @@ import re
 import lean_facts_red as red
 import lean_facts_tree as trees
 
-HOLDS = re.compile(r"\bdef test|\b(?:it|test|describe)(?:\.\w+)*\(|\bfunc Test|#\[(?:\w+::)*test\]")
+HOLDS = re.compile(r"\bdef test|\b(?:it|test|describe)(?:\.\w+)*\(|\bfunc Test|#\[(?:\w+::)*test\]|"
+                   r"\bfunction test|\b(?:it|test)\s+['\"]")
 TAIL, WIDE = 3, 300  # how many of a failure's last lines are said, and how long they may be
 
 
@@ -39,6 +40,11 @@ def runs_on(copies, tree):
     suites = {key: suite for key, suite in copies.ran.items() if key[0] == tree}
     runs = {id(run): run for suite in suites.values() for run in suite.runs}
     return list(runs.values()), (tree, ()) in suites
+
+
+def ended(runs):
+    """Say whether none of these runs was ended at a time limit."""
+    return all(run["end"] != "time" for run in runs)
 
 
 def red_tests(runs, files, known):
@@ -99,17 +105,16 @@ def cover(copies, tree, files, stopped):
     """See that every test command ran whole on the change: a test can fail only beside the others. Where a file's
     run did not end, run each other file that no run there has held, alone."""
     runs, whole = runs_on(copies, tree)
-    if whole or not files:
+    if not files or whole and ended(runs):
         return
-    if not stopped:
-        copies.suite(tree, "every test on the change")
+    if not whole and not stopped and ended(copies.suite(tree, "every test on the change").runs):
         return
-    held = {result["file"] for run in runs for result in run["tests"]}
+    held = {result["file"] for run in runs_on(copies, tree)[0] if run["end"] != "time" for result in run["tests"]}
     for path in files:
         if path in stopped or any(path == one or path.endswith("/" + one) for one in held if one):
             continue
-        commands = copies.narrowed(tree, [path])
-        copies.suite(tree, f"the new tests of {path} on the change", commands or None)
+        if commands := copies.narrowed(tree, [path]):
+            copies.suite(tree, f"the new tests of {path} on the change", commands)
 
 
 def again(copies, files, suspects):
@@ -136,6 +141,8 @@ def check(copies, changed, texts, trees_of, old, stopped):
     runs, _ = runs_on(copies, tree)
     before, _ = runs_on(copies, base)
     known = set(old["broken"]) | set(old["red_before"]) | {key for run in before for key in run["loads"]}
+    needs = {name for run in runs for name in run.get("lacks", {})}  # could not run in a clean copy: said as that
+    known |= needs | {path for name in needs for path in loaded_file(name, files)}
     suspects = red_tests(runs, files, known)
     if suspects:
         suspects = again(copies, files, suspects)
@@ -144,8 +151,12 @@ def check(copies, changed, texts, trees_of, old, stopped):
     errors = []
     if any(unexplained(run, listed, red_before) for run in runs):
         whole = copies.suite(copies.tree("now-whole", copies.commit), "every test on the change, once more")
+        judged = [run for run in whole.runs if run["end"] != "time"]
+        if not ended(whole.runs):  # too slow to say it: a red of the first runs that names no test to run alone stands
+            judged += [run for run in runs if not run["loads"]
+                       and all(result["status"] != "fail" for result in run["tests"])]
         errors = [{"command": run["line"], "why": said_of(run, listed)}
-                  for run in whole.runs if unexplained(run, listed, red_before)]
+                  for run in judged if unexplained(run, listed, red_before)]
     return {"count": counted(runs, files, texts), "errors": errors,
             "red": [{"test": name, "why": why} for name, (_, why) in sorted(suspects.items())]}
 

@@ -21,7 +21,10 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
     """The gh rules of the loop gate's judge."""
 
     def contain_gh(self, rest, folder):
-        """Return what a dry run refuses in a gh command: a pull request, or an api call that writes."""
+        """Return what a dry run refuses in a gh command: a pull request opened, edited or merged, or an api write.
+
+        A refusal here ends the judging: the rules after it may ask GitHub, and a dry run asks it nothing.
+        """
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         if word not in ("pr", "api") or dry_run_sandbox(folder) is None:
             return []
@@ -29,7 +32,7 @@ class JudgeGh(JudgeGhRules, JudgeGhApi):
         if word == "pr":
             kind = subcommand(args, GH_VALUE_FLAGS)[1]
             return [DryRun(f"gh pr {kind}: a dry run stops before the pull request.")] if kind in (
-                "create", "merge") else []
+                "create", "merge", "edit") else []
         method = api_method(args)
         fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
         if (method or ("POST" if fields else "GET")) != "GET":

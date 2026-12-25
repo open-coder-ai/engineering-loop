@@ -207,7 +207,8 @@ an agent can still commit a secret shape they do not match.
 
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
 `Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (setup's first run writes 80 agent runs and a cap of 5000000 tokens; edit the line to change either, `none` for no limit)
-and `Models` (`unset` until the person names a model for each of four groups). The steps' budget, time limit, stall limit, stop rule and
+and `Models` (`unset` until the person names a model for each of four groups). `Build` is a command the loop runs in a
+clean copy when a test there needs build output git ignores; setup writes the line when it finds such a command. The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
 

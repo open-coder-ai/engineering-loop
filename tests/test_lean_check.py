@@ -64,11 +64,13 @@ class Check(LeanWalk):
         with open(os.path.join(run, "check.json"), encoding="utf-8") as handle:
             return json.load(handle)["pid"]
 
-    def until_over(self, line, calls=100, run=None):
+    def until_over(self, line, calls=100, run=None, heard=None):
         """Type the line until it no longer says still checking; return that step. With the run folder, a check that
-        is not over after so many calls fails with what it wrote and for how long it has run."""
+        is not over after so many calls fails with what it wrote and for how long it has run. heard takes every reply."""
         for _ in range(calls):
             out = self.step(line)
+            if heard is not None:
+                heard.append(out)
             if "Still checking" not in out:
                 return out
         self.fail(f"{out} || {self.check_said(run)}" if run else out)
@@ -137,6 +139,8 @@ class Check(LeanWalk):
         self.assertLess(time.monotonic() - began, 5, "the call must not stay with the check")
         self.assertIn("Still checking", out)
         self.assertNotIn("the named tests ran", out)  # a call that returns before the check has said anything
+        self.assertIn("The work is safe in ", out)
+        self.assertIn(" on branch loop/", out)
         self.assertEqual(next_line(out), line)
         self.setting("facts-quiet", 0)
         self.reported(run)
@@ -145,6 +149,16 @@ class Check(LeanWalk):
         self.assertIn("the named tests ran", out)
         self.assertIn("not committed yet", self.until_over(line))
         self.assertEqual(self.taken(), 1)
+
+    def test_a_dropped_run_stops_its_check(self):
+        line, run = self.built()
+        self.short()
+        self.setting("facts-sleep", 60)
+        self.assertIn("Still checking", self.step(line))
+        self.assertIn("is dropped.", self.step(line.replace(" next ", " drop ")))
+        lock = lean_check.try_lock(os.path.join(run, "check.alive"))
+        self.assertTrue(lock, "the check is still at work")
+        lock.close()
 
     def test_a_killed_check_is_started_once_more_then_could_not_check(self):
         line, run = self.built()
@@ -181,11 +195,11 @@ class Check(LeanWalk):
         write(self.repo, "slug.py", CODE + "# one more line\n")
         self.setting("facts-sleep", 3)
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        said = out = self.step(line)
-        if "Still checking" in out:  # two checks need not end within one call
-            out = self.until_over(line, 8, run)
-            said += out
-        self.assertIn("The tree changed while it was checked", said)
+        out = self.step(line)
+        heard = [out]
+        if "Still checking" in out:  # two checks need not end within one call, and any reply may be the one that says it
+            out = self.until_over(line, 8, run, heard)
+        self.assertIn("The tree changed while it was checked", "".join(heard))
         self.assertIn("not committed yet", out, self.check_said(run))
         self.assertEqual(self.taken(), 2)
 

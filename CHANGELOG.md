@@ -9,6 +9,41 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.1.
+
+- First setup and first runs fit more projects: a watching jest script runs once, PHPUnit is found, a first Maven test
+  counts, slow or missing tests are said as they are, bracketed test folders run by name.
+- On the full path, agent prompts and shell lines name the file that holds a project's text instead of quoting it, so a
+  strict workplace hook finds far less to refuse; docs/limits.md says which words are still typed.
+- A new package in any manifest now gets a second reader, and a reader that says it could not open the change no longer
+  counts as having read it.
+- A run now says what is true after you rebase, amend, merge, rename, delete or reset its branch, instead of repeating
+  a refused push or saying nothing changed.
+- The guard reads redirection words, heredoc ends, comments and case patterns as bash does, checked against bash
+  itself.
+- Small runs work with submodules, report formatter hooks and later wishes truly, run from a folder named copy, and ask
+  for setup unambiguously.
+- A test suite too slow for its time limit no longer hides what broke: the tests near the change run alone, the limit
+  is waited for once, and setup keeps the command.
+- A run that is dropped or over stops its own check and nothing else.
+- Old tests are read one by one in jest, vitest, mocha, minitest, rspec and phpunit however they are started, and a
+  second test suite is found at setup or named at the end as not run.
+- An old test that is removed, emptied or skipped though nobody asked waits for the person; one that expects something
+  else now goes to a second reader. An old test whose import, fixture, case table or golden file had to change no longer
+  blocks the pull request.
+- A point is shown only by the test it names; the end says when only a whole file, or one test for several points,
+  shows it.
+- Tests that need ignored build output are built first or named; a plain lock file update or one newer action tag no
+  longer stops the pull request; the checks pass only when one of them passed, and the end says whose rule refuses.
+- The guard passes more of what only reads or prints (a plain text search, a substitution that is only printed, a script
+  that writes only what it opens), and a refusal with a plain form names it, so the run goes on without a person.
+- The guard answers within its time also for a very long command, and says so when it refuses one.
+- The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
+  box of their own, so copying a box never installs the plugin and removes it again.
+- A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run
+  before anything is looked up.
+- On Windows, a test suite's program joins its job before it runs, so a child it starts at once is stopped with it.
+
 Version 0.4.0.
 
 `/engineering-loop:run` now takes one request to a pull request without stopping for you in between. A model builds;

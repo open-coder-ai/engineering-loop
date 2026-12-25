@@ -1153,6 +1153,11 @@ class NoGh(Case):
         hide = mock.patch.object(interpreter, "present", lambda name: None if name == "gh" else real(name))
         hide.start()
         self.addCleanup(hide.stop)
+        path = {}
+        helpers.fake_gh(self, path)  # check 8 starts `gh` by its name: it meets one that says nothing
+        standing = mock.patch.dict(os.environ, path)
+        standing.start()
+        self.addCleanup(standing.stop)
 
     def test_check_2_is_not_run_without_gh_and_still_asks_git_about_origin(self):
         status, message = self.status(preflight.check_repo, gh=["gh"])

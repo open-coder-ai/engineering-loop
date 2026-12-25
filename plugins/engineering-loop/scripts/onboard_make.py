@@ -55,8 +55,7 @@ def settings_text(template, plan):
         ("Commit subjects", "conventional"), ("Small-task line", "5 files"),
         ("Budget per run", f"{plan['runs']} agent runs · {plan['tokens']} tokens"),
         *((label, TO_DETECT) for label in ("Install", "Unit tests", "Integration tests", "End-to-end tests",
-                                           "Lint / format / type check", "Run locally (for smoke checks)", "CI")),
-    ):
+                                           "Lint / format / type check", "Run locally (for smoke checks)", "CI")),):
         text = set_line(text, label, value)
     return first_run_lines(text, plan) if plan.get("detected") else text
 
@@ -79,7 +78,9 @@ def first_run_lines(text, plan):
             why = f": `{one['command']}` {one['said']}" if one else ""
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT + why)
         elif one and one["state"] != "failed":
-            text = set_line(text, label, f"`{one['command']}`", f"detected from {one['source']}; {one['said']}")
+            each = [one, *(more for more in one.get("more", []) if more["state"] != "failed")]
+            text = set_line(text, label, ", ".join(f"`{more['command']}`" for more in each),
+                            "; ".join(f"detected from {more['source']}; {more['said']}" for more in each))
         elif one:
             text = set_line(text, label, TO_DETECT, f"`{one['command']}` from {one['source']} {one['said']}: not "
                             "recorded as working")
@@ -87,6 +88,9 @@ def first_run_lines(text, plan):
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
         else:
             text = set_line(text, label, TO_DETECT, "no command found in the repo's own files")
+    if build := onboard_detect.build_command(plan["root"]):  # its own line only where there is one
+        text = re.sub(r"(?m)^- Unit tests:", lambda unit: f"- Build: `{build}`   <!-- detected; run in a clean copy "
+                      f"when a test there needs what it makes -->\n{unit.group(0)}", text, count=1)
     for label in ("Integration tests", "End-to-end tests", "Run locally (for smoke checks)"):
         text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT)
     text = set_line(text, "CI", ", ".join(found["ci"]) or "none", "detected from the repo's CI files")

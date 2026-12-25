@@ -17,6 +17,7 @@ test_git_routing
 test_guard_packs_choice
 test_headless_rules
 test_lazy_fetch_direct
+test_onboard_wild
 test_person_step
 test_preflight
 test_project_accept
@@ -66,6 +67,7 @@ test_specs_hooks
 test_specs_round7
 test_state_integrity
 test_suite_clone
+test_suite_start
 test_verify_checkout
 test_windows_portability
 test_windows_small_path

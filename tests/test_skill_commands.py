@@ -19,14 +19,19 @@ HELPERS = {
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
     "lean_beside.py",
-    "lean_builder.py", "lean_check.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
+    "lean_builder.py", "lean_check.py", "lean_check_stop.py",
+    "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
+    "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
     "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
-    "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py",
+    "lean_modules.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
+    "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py", "lean_new_packages.py", "lean_new_readers.py",
+    "lean_facts_lacks.py",
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
-    "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_kept.py",
+    "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py", "lean_kept.py",
     "lean_kinds.py",
-    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_limits.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_place.py", "lean_points.py", "lean_points_text.py",
     "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
@@ -38,7 +43,9 @@ HELPERS = {
     "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
+    "gate_fed.py",  # the texts a shell is given on stdin: imported by the gate, never run on its own
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "lean_modules.py",  # the submodules of a small run: imported by the small run's steps, never run on its own
     "gate_last_net.py",  # the hook's time: imported by loop_gate_hook.py, never run on its own
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
@@ -46,6 +53,7 @@ HELPERS = {
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "onboard_rules.py", "agent_seal.py", "agent_identity.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
@@ -87,7 +95,7 @@ HELPERS = {
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: no CLI
     # H5b gate_judge_specs split
-    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
+    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py", "gate_judge_specs_code.py",
     "gate_judge_specs_shell.py",
     # H5b gate_gitrefs split
     "gate_gitrefs_push.py",
@@ -138,7 +146,7 @@ HELPERS = {
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_settings.py",
-    "preflight_settings_calls.py","preflight_token.py",
+    "preflight_settings_calls.py","preflight_token.py", "process_start.py",
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
@@ -189,7 +197,8 @@ HELPERS = {
     "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
-    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_values.py", "gate_values_line.py", "gate_values_run.py",
+    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_reads_uses.py",
+    "gate_reads_inert.py", "gate_reads_forms.py", "gate_values.py", "gate_values_line.py", "gate_values_run.py",
 "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py", "dry_run_agent.py", "dry_run_repeat.py",

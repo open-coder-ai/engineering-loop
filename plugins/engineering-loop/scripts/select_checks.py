@@ -1,5 +1,7 @@
 """Pick the check packs for a task from what its plan says it touches, and from what its diff really touches."""
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
@@ -7,7 +9,7 @@ import sys
 import check_dependencies
 import loop_folder
 from check_sizing import changed_files, task_id
-from loop_md import console_replace, shown, stop
+from loop_md import console_replace, shown, stop, write_atomic
 from select_checks_areas import (
     SENSITIVE_AREA,
     areas_of_diff,
@@ -48,8 +50,56 @@ def pack_section(path, name):
 def print_section(name, path, section):
     """Print one pack's section under a line naming the pack, its path and the section."""
     body = pack_section(path, section)
-    print(shown(f"{name} pack, {section} section ({path}):"))
-    print(body if body is not None else f"(this pack has no {section} section: read the file)")
+    with held_back():
+        print(shown(f"{name} pack, {section} section ({path}):"))
+        print(body if body is not None else f"(this pack has no {section} section: read the file)")
+
+
+def out_file(path):
+    """Return the --out path; stop unless its name is handed-*.md: this program writes over no other file."""
+    if not re.fullmatch(r"handed-[A-Za-z0-9._-]+\.md", os.path.basename(path)):
+        stop("--out takes a file named handed-<something>.md")
+    return path
+
+
+class Kept(io.StringIO):
+    """The whole output, for --out; what is printed beside it leaves the packs' sections out."""
+
+    def __init__(self, shows):
+        super().__init__()
+        self.shows, self.quiet = shows, False
+
+    def write(self, text):
+        if not self.quiet:
+            self.shows.write(text)
+        return super().write(text)
+
+
+def run(args):
+    """Run the subcommand; with --out, keep its whole output in that file and print it without the sections."""
+    if not args.out:
+        return args.run(args)
+    target = out_file(args.out)
+    kept = Kept(sys.stdout)
+    with contextlib.redirect_stdout(kept):
+        code = args.run(args)
+    os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    write_atomic(target, kept.getvalue())
+    print(shown(f"sections written to {target}: name this file in the agent's prompt"))
+    return code
+
+
+@contextlib.contextmanager
+def held_back():
+    """With --out, keep what is written inside out of what is printed."""
+    was = getattr(sys.stdout, "quiet", None)
+    if was is not None:
+        sys.stdout.quiet = True
+    try:
+        yield
+    finally:
+        if was is not None:
+            sys.stdout.quiet = was
 
 
 def report(title, found, areas, sections=None, only=None):
@@ -177,6 +227,7 @@ def main(argv=None):
         sub.add_argument("--only", help="with --section: only for these areas, for example security,dependencies")
     for sub in (pln, dif, pks):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+        sub.add_argument("--out", help="write the output, the sections with it, to this handed-*.md file")
         sub.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
         sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
         sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
@@ -186,7 +237,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     ROOTS.append(os.path.realpath(args.repo))
     try:
-        return args.run(args)
+        return run(args)
     except Exception as error:  # noqa: BLE001 - exit 1 is UNDECLARED, so a checker bug must exit 2
         print(shown(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}"))
         return 2

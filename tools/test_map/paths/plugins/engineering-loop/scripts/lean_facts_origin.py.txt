@@ -1,3 +1,4 @@
 test_figure
 test_lean_facts_ignored
+test_lean_facts_lacks
 test_skill_commands

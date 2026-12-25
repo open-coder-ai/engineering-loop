@@ -46,7 +46,7 @@ def numbered(rows):
 
 def changed_tests(facts):
     """Return [{"test", "point"}] of the existing tests the change altered or removed and a point is said to ask for."""
-    found = (facts.get("old_tests") or {}).get("changed") or []
+    found = [*((facts.get("old_tests") or {}).get("changed") or []), *(facts.get("otherwise") or [])]
     return [{"test": str(one["test"]), "point": str(one.get("point") or "")}
             for one in found if isinstance(one, dict) and one.get("test")]
 
@@ -72,7 +72,8 @@ def question(ctx, tests, rows):
         return ""
     return "\n" + filled("lean_reader_tests.txt", {
         "POINTS": points_text(ctx),
-        "TESTS": "\n".join(f"{one['test']} (said to be asked for by {one['point']})" for one in tests)})
+        "TESTS": "\n".join(f"{one['test']} (said to be asked for by {one['point']})" if one["point"] else
+                           f"{one['test']} (no point is said to ask for it)" for one in tests)})
 
 
 def within(text):
@@ -111,7 +112,7 @@ def inputs(ctx, facts, role, rows, tests):
              for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"))}
     paths["PROMPT"] = f"{lean_place.folder(ctx.spec)}/{role}.md"  # the one file the call names
     short = {"signals": facts.get("signals") or [], "files": facts.get("files") or {},
-             "packages": facts.get("packages") or [],
+             "packages": facts.get("packages") or [], "new_packages": facts.get("new_packages") or [],
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}
     values = {"DIFF": paths["DIFF"], "FACTS": paths["FACTS"], "REPO": ctx.repo.replace("\\", "/"),
               "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}

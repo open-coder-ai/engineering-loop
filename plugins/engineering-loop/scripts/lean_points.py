@@ -2,7 +2,7 @@
 import re
 import lean_limits
 import lean_points_text
-from loop_md import read_text, write_atomic
+from lean_facts_titles import COMMA, PLAIN, split as split_tests
 
 TOUCHES = ("public", "data", "security", "package")
 MARKER = "[hidden text removed]"  # what scrub_content.py leaves where it took hidden text out of an issue
@@ -19,7 +19,7 @@ FILLER = frozenset(
     "question questions below following".split())
 NEGATIONS = frozenset("not no never without none nothing cannot don't doesn't won't can't shouldn't mustn't".split())
 ABBREVIATION = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.", re.IGNORECASE)
-ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|[a-z]\))\s+(?:\[[ xX]\]\s+)?")
+ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|[a-z]\)|P\d:|\[P\d\]:?)\s+(?:\[[ xX]\]\s+)?")
 SPLIT = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])|(?<!\s)(?:\s*,)?\s+\band[, ]+also\b\s*", re.IGNORECASE)
 POINT = re.compile(r"^P(\d+):\s*(.*?)\s*$")
 BACKGROUND = re.compile(r"^Background:\s*(.*?)\s*$")  # a sentence of the request that asks for nothing
@@ -173,9 +173,7 @@ def parse_points(text, request=""):
     while end > 0 and (BACKGROUND.match(lines[end - 1]) or not lines[end - 1]):
         end -= 1
     background = [found.group(1) for found in map(BACKGROUND.match, lines[end:files_at]) if found and found.group(1)]
-    at = end - 1
-    while at > 0 and (POINT.match(lines[at]) or not lines[at]):
-        at -= 1
+    at = (lean_points_text.first_point(lines[:files_at]) or end) - 1
     points = [POINT.match(line) for line in lines[at + 1:end] if line]
     if not points:
         raise Wrong("no `P1:` line right before `Files:` (one line a point)")
@@ -206,23 +204,24 @@ def parse_points(text, request=""):
             "assumed": [] if assumed.lower() == "none" else [line for line in assumed.splitlines() if line.strip()]}
 
 
-def split_tests(value):
-    """Return the test names of a line, a comma inside brackets being part of a name."""
-    return [name.strip().strip("`") for name in re.split(r",(?![^\[]*\])", value) if name.strip()]
+def misnamed(test):
+    """Say whether a name is not one `file::test`: a title in words may hold a comma or a semicolon, no other name."""
+    file, _, title = test.partition("::")
+    return not title or bool(re.search(r";\s*\w+:\s*\S+::", title)) or (
+        file.endswith(PLAIN) and bool(COMMA.search(title) or ";" in title))
 
 
 def shown_tests(name, value):
     """Return the tests of a point, and the old tests it says it changes or removes."""
     wrong = Wrong(f"{name} must be `file::test, file::test`, `not done: why` or `no test: why`; after tests only "
                   "`; changes: file::test` and `; removes: file::test`")
-    first, *more = [part.strip() for part in value.split(";")]
+    first, *more = re.split(r";\s*(changes|removes):", value)
     found = {"tests": split_tests(first)}
-    for part in more:
-        label, colon, names = part.partition(":")
-        if not colon or label not in ("changes", "removes") or label in found:
+    for label, names in zip(more[::2], more[1::2]):
+        if label in found:
             raise wrong
         found[label] = split_tests(names)
-    if not all(tests and all("::" in test for test in tests) for tests in found.values()):
+    if not all(tests and not any(map(misnamed, tests)) for tests in found.values()):
         raise wrong
     return found
 

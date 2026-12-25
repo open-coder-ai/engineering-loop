@@ -53,8 +53,8 @@ Before step 1, read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` and its `models.md`,
    header line for the current commit, spec.md and the lock file. If the
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default branch] --section Verify`
-   (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default branch] --section Verify
+   --out [spec-folder]/.run/handoff/verify/handed-packs.md` (`git merge-base HEAD [default branch]`; an item: the project branch).
    Before you start the verifier, read `references/verifier-run.md`: what it is given and how it runs commands. Then start `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
    session) never `run_in_background`, never end your turn while it or any other subagent or background command is
    live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify

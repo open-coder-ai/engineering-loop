@@ -8,6 +8,7 @@ import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
+import lean_modules
 from check_sizing import is_test
 from gate_base import git, names, secret_paths
 from lean_named import somebody_named
@@ -19,6 +20,7 @@ RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspac
 SIDE_FOLDERS = {"__snapshots__", "testdata", "__fixtures__", "fixtures"}
 SECTIONS = {"pyproject.toml": re.compile(r"^\[\[?\s*tool\.pytest\b"), "setup.cfg": re.compile(r"^\[tool:pytest\]"),
             "tox.ini": re.compile(r"^\[pytest\]")}
+COLLECTED = set()  # of one take: test files whose names do not say so, as the test command ran them
 PACKAGE_KEYS = ("jest", "vitest", "mocha")
 SCRIPT_KEYS = ("test", "pretest", "posttest")
 
@@ -37,7 +39,7 @@ def note_untracked(run, repo):
     held = os.path.join(run, AT_OPEN)
     if not os.path.exists(held):
         os.makedirs(run, exist_ok=True)
-        write_atomic(held, "\0".join(untracked(repo)))
+        write_atomic(held, "\0".join(untracked(repo, build_output=True)))
 
 
 def there_at_open(run):
@@ -80,10 +82,16 @@ def taken(repo, run):
     theirs = opened | changed_before(repo, run)
     import lean_kept  # here: it imports this module
     said = lean_kept.counted(run, said, theirs)
-    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(theirs)]))  # staged or not
-    found = differing(repo) - secret
+    new = untracked(repo, build_output=True)
+    secret = set(secret_paths([*new, *sorted(theirs)]))  # staged or not
+    found = (differing(repo) | {name for name in new if name in said | built}) - secret  # named: no build output
     mine = {name for name in found if name in said or name in built and name not in theirs}
     return mine, sorted(found - mine)
+
+
+def only_built(repo, run):
+    """Return the untracked files left out of the change as build output, those there at open not among them."""
+    return sorted(set(untracked(repo, build_output=True)) - differing(repo) - there_at_open(run) - taken(repo, run)[0])
 
 
 def left_out(repo, run):
@@ -136,7 +144,7 @@ def copy(repo, commit, folder, also=""):
     place = tempfile.mkdtemp(prefix="copy-", dir=folder)
     try:
         tree = suite_clone.checkout(repo, place, commit)
-        links = verify_checkout.refuse_outside_the_commit(tree, commit)
+        links = verify_checkout.refuse_outside_the_commit(tree, commit, modules=True)
         verify_checkout.refuse_escaping_links(tree, links)
         if also and suite_clone.git(tree, "cat-file", "-e", f"{also}^{{commit}}")[0] != 0:
             suite_clone.git(tree, "fetch", "--quiet", "--update-shallow", repo, also)  # a shallow source: not copied
@@ -146,13 +154,14 @@ def copy(repo, commit, folder, also=""):
     origin.link_dependencies(repo, tree)
     origin.copy_settings(repo, tree)
     origin.redirect(repo, tree)
+    lean_modules.fill_copy(repo, tree)
     return tree
 
 
 def is_side(path):
     """Say whether a file belongs to the tests: a test, a conftest, a snapshot or test data."""
     parts = path.split("/")
-    return (is_test(path) or parts[-1] == "conftest.py" or parts[-1].endswith((".snap", ".ambr"))
+    return (is_test(path) or path in COLLECTED or parts[-1] == "conftest.py" or parts[-1].endswith((".snap", ".ambr"))
             or bool(SIDE_FOLDERS & set(parts[:-1])))
 
 

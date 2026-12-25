@@ -1,3 +1,7 @@
 test_figure
 test_gate_clock_net
+test_gate_clock_seeds
+test_gate_entry_limits
+test_gate_judging_time
+test_gate_parse
 test_skill_commands

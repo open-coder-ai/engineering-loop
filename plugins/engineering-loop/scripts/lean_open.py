@@ -9,10 +9,10 @@ import close_witness
 import interpreter
 import lean_facts_tree
 import lean_kept
+import lean_modules
 import loop_paths
 import loop_run_ended
 import preflight_settings
-import verify_checkout
 from gate_base import git
 from loop_md import read_text, stop, write_atomic
 
@@ -94,6 +94,9 @@ def make_branch(repo, name, default, fresh=False):
     if git(repo, "remote").strip():
         git(repo, "fetch", "-q", "origin", default)
         start = f"origin/{default}"
+        if not fresh and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
+            git(repo, "fetch", "-q", "origin", f"refs/heads/{branch}")  # the run's work, as pushed
+            start = "FETCH_HEAD"
     git(repo, "checkout", "-q", "--no-track", "-B" if fresh else "-b", branch, start)
 
 
@@ -150,7 +153,7 @@ def refuse_other_run(spec, name):
 
 def setup_stop(repo):
     """Return why nothing may start in this checkout, or None."""
-    return verify_checkout.submodule_refusal(repo) or preflight_settings.settings_stop(repo)
+    return lean_modules.refusal(repo) or preflight_settings.settings_stop(repo)
 
 
 def check_settings_lines(path):

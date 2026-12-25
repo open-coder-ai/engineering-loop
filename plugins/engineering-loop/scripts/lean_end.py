@@ -2,21 +2,18 @@
 import re
 
 import lean_end_claims
+import lean_end_shown
 import lean_end_title
 import lean_kinds as kinds
 import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, lint_unrun, new_red,
-                            no_pull_request, old_state, safe, timed_out, words)
+from lean_end_facts import (changed_tests, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
+                            lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed, safe,
+                            slow_line, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
-
-
-def listed(names, limit=NAMES):
-    """Return the first names and how many more there are."""
-    held = [safe(name, 100) for name in names[:limit]]
-    return ", ".join(held) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+BROKEN = 10  # broken old tests named
 
 
 def headline(facts):
@@ -30,15 +27,18 @@ def headline(facts):
         worst.append(fill("broke_one") if count == 1 else fill("broke_many", n=count))
     elif old_state(facts) == "fail":
         worst.append(fill("fail_first"))
+    elif old.get("unsure"):
+        worst.append(fill("unsure_first"))
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
+    if unasked := facts.get("unasked"):
+        worst.append(fill("unasked_first", n=len(unasked)))
     if lint_red(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
         worst.append(fill("lint_norun_first"))
-    if guard_errors(facts):
-        worst.append(fill("guard_first"))
+    worst += guard_first(facts)
     missed, unshown, total = ids(facts, "not-done"), ids(facts, "not-shown"), len(points)
     done = total - len(missed) - len(unshown)
     if not total:
@@ -51,6 +51,7 @@ def headline(facts):
         counted = [fill("some", done=done, n=total)]
         counted += [fill("not_done", ids=", ".join(missed))] if missed else []
         counted += [fill("not_shown", ids=", ".join(unshown))] if unshown else []
+    counted[1:1] = lean_end_shown.left_open(facts)
     return " ".join(f"{part}." for part in ["; ".join(worst), "; ".join(counted)] if part) or fill("no_facts")
 
 
@@ -59,9 +60,8 @@ def point_lines(facts):
     out = []
     for point in facts.get("points") or []:
         why = safe(point.get("why") or "", 200) or fill("no_test" if point["state"] == "not-shown" else "no_reason")
-        note = f" ({safe(point['why'], 200)})" if point["state"] == "shown" and point.get("why") else ""
         out.append(fill("point_" + point["state"], id=point["id"], text=safe(point["text"], POINT), why=why,
-                        tests=listed(point.get("tests") or []), note=note))
+                        tests=listed(point.get("tests") or []), note=lean_end_shown.note(facts, point)))
     return out
 
 
@@ -69,8 +69,8 @@ def changed_lines(facts):
     """Return the lines right after the first: points a new wish changed, old tests changed to fit, and new files
     left out of the change."""
     rows = changed_tests(facts)
-    said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
-                 point=row.get("point")) for row in rows]
+    said = [fill("removed_row" if row.get("how") == "removed" else "same_row" if row.get("same") else "changed_row",
+                 test=safe(row.get("test"), 100), point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
     out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
            for row in facts.get("rewished") or []]
@@ -81,27 +81,32 @@ def changed_lines(facts):
     return out
 
 
-def passed(rows):
-    """Return that the old tests pass, leaving out those the change removed or rewrote."""
-    removed = sum(row.get("how") == "removed" for row in rows)
-    said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
-            (len(rows) - removed, "changed")) if n]
-    return fill("old_pass_but", what=" and ".join(said)) if rows else fill("old_pass")
-
-
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
     why = safe(old.get("why") or "", 200)
+    slow = old.get("slow")
     if old.get("broken"):
-        out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
+        cut_off = slow_line(slow) if slow else fill("old_cut", why=why) if why else ""
+        out = [fill("old_broke", names=listed(old["broken"], BROKEN))] + ([cut_off] if cut_off else [])
+    elif slow:
+        out = [slow_line(slow)]
     elif state == "pass":
-        out = [passed(changed_tests(facts))]
+        out = [passed(changed_tests(facts), old.get("unrun"))]
+    elif old.get("unsure"):
+        out = [fill("old_unsure", why=why)]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
+    if unasked := facts.get("unasked"):
+        out.append(fill("old_unasked", names=listed([f"{row['test']} ({row['how']})" for row in unasked])))
+    if otherwise := facts.get("otherwise"):
+        out.append(fill("old_otherwise", names=listed([row["test"] for row in otherwise])))
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
+    if old.get("unrun"):
+        out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
+    out += lacks_lines(facts, NAMES)
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out
@@ -122,7 +127,7 @@ def change_lines(facts):
     if red := new_red(facts):
         asked = any(kinds.ASKS_TEST.search(point["text"]) for point in facts.get("points") or [])
         out.append(fill("new_red", names=listed(red)) + (fill("found_bug") if asked else ""))
-    out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
+    out += guard_lines(facts, ROWS)
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
@@ -130,13 +135,11 @@ def change_lines(facts):
         out += [fill("from_before", name=listed([name])) for name in theirs[:ROWS]]
     if left := facts.get("left_as_is"):
         out.append(fill("unnamed_one" if len(left) == 1 else "unnamed_many", n=len(left), names=listed(left)))
+    if modules := facts.get("modules"):
+        out.append(fill("modules", names=listed(modules)))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
-    packages = facts.get("packages") or []
-    if new := [name for name in packages if not name.startswith("not checked: ")]:
-        out.append(fill("packages", names=listed(new)))
-    if unread := [name.removeprefix("not checked: ") for name in packages if name.startswith("not checked: ")]:
-        out.append(fill("unchecked", names=listed(unread)))
+    out += package_lines(facts, NAMES)
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
     return out + kind_lines(facts, NAMES)
@@ -221,7 +224,9 @@ def where(ctx, facts, ci):
         return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
-    return out + ([fill("ci_" + ci)] if named and "ci_" + str(ci) in words() else [])
+    reported = listed(pull.get("reported") or [])
+    ci = "passed_but" if ci == "passed" and reported else ci
+    return out + ([fill("ci_" + ci, names=reported)] if named and "ci_" + str(ci) in words() else [])
 
 
 def last_words(ctx, ci):

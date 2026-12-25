@@ -1,11 +1,14 @@
 """points.md and shown.md are read strictly, and no sentence of the request may stand in no point."""
 import sys
+import tempfile
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
+import lean_facts_sheet as sheet  # noqa: E402
 import lean_points  # noqa: E402
+import lean_points_text  # noqa: E402
 
 
 def points(*texts):
@@ -106,6 +109,27 @@ class Parse(unittest.TestCase):
         held = lean_points.parse_points(document(request="Label it:\nP1: urgent\nplease."))
         self.assertIn("P1: urgent", held["request"])
 
+    def test_a_requests_own_priority_lines_are_no_points(self):
+        wish = "P0: slug crashes on None.\nP1: slug must join words with a hyphen.\nP2: Fix logout."
+        body = "P1: slug crashes on None.\nP2: slug must join words with a hyphen.\nP3: Fix logout."
+        texts = ["slug crashes on None.", "slug must join words with a hyphen.", "Fix logout."]
+        for request in (wish, wish + "\nThanks a lot!", "Please:\n\n" + wish + "\n"):
+            with self.subTest(request):
+                held = lean_points.parse_points(document(request=request, body=body))
+                self.assertEqual(held["request"], request.strip())
+                self.assertEqual([point["text"] for point in held["points"]], texts)
+                self.assertEqual(lean_points.missing(held["request"], held["points"]), [])
+                with tempfile.TemporaryDirectory() as run:
+                    write(run, "points.md", document(request=request, body=body, files="slug.py"))
+                    listed, files, _ = sheet.read_points(run)
+                self.assertEqual((listed, files), (list(zip(("P1", "P2", "P3"), texts)), "slug.py"))
+        self.assertEqual(lean_points.missing(wish, points(*texts[:2])), ["Fix logout."])
+        self.assertEqual(lean_points_text.request_part(document(request=wish, body=body)), wish)
+
+    def test_only_the_requests_lines_are_no_points_yet(self):
+        with self.assertRaisesRegex(lean_points.Wrong, "nothing stands under"):
+            lean_points.parse_points(document(request="P1: a crash", body="P2: a hyphen"))
+
     def test_what_does_not_read_is_refused(self):
         for bad in (document().replace("Request:\n", ""), document(body="P2: a"), document(body="- a"),
                     document(files=""), document(touches="nothing"), document(touches="none, data"),
@@ -132,6 +156,15 @@ class Shown(unittest.TestCase):
         self.assertEqual(found["P1"], {"tests": ["tests/t.py::a", "tests/t.py::b[x,y]"]})
         self.assertEqual(found["P2"], {"not_done": "no network"})
         self.assertEqual(found["P3"], {"no_test": "a comment"})
+
+    def test_a_title_in_words_may_hold_a_comma_or_a_semicolon(self):
+        line = "P1: t/a.test.js::joins words, in lower case; always, t/b.test.js::b; changes: t/o.test.js::one, two"
+        self.assertEqual(lean_points.parse_shown(line, points("a"))["P1"], {
+            "tests": ["t/a.test.js::joins words, in lower case; always", "t/b.test.js::b"],
+            "changes": ["t/o.test.js::one, two"]})
+        for bad in ("P1: t.py::a, b", "P1: t.py::a; b", "P1: t.rs::a, b", "P1: a.js::x; drops: b.js::y", "P1: a, b"):
+            with self.assertRaises(lean_points.Wrong, msg=bad):
+                lean_points.parse_shown(bad, points("a"))
 
     def test_old_tests_a_point_changes_or_removes_are_handed_on(self):
         found = lean_points.parse_shown("P1: t.py::a; changes: old.py::b; removes: old.py::c, old.py::d",

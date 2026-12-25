@@ -4,9 +4,16 @@ test_lean_end
 test_lean_end_claims
 test_lean_end_kept
 test_lean_end_say
+test_lean_end_shown
 test_lean_facts_ignored
+test_lean_facts_lacks
+test_lean_facts_started
 test_lean_facts_windows
 test_lean_gate
 test_lean_repairs
 test_lean_ship
+test_lean_ship_checks
+test_lean_suite_slow
+test_lean_supply_updates
+test_onboard_suites
 test_skill_commands

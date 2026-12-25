@@ -71,6 +71,11 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
   rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject.
+  A task's words are not typed into a command: `python "[plugin scripts path]/render_task_extract.py" [spec-folder]
+  --task T[nn] --message [nnn] --repo [repo]` (`--tests` for a tests commit) writes the subject to a file; read that file,
+  then run the `git commit -s -F` line it printed. The settings file's `own` rule: edit that file with your file tool.
+  In a pull request title `[title]` is the feature's name; its body is written with the Write tool to
+  `[spec-folder]/.run/handoff/pr-body.md` and given with `--body-file`.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:

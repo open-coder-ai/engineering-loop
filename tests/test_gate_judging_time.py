@@ -18,6 +18,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
+import gate_last_net  # noqa: E402
 import gate_hooks  # noqa: E402
 import gate_shell  # noqa: E402
 import loop_gate  # noqa: E402
@@ -64,6 +65,9 @@ class SlowToRead(unittest.TestCase):
     def test_a_one_mebibyte_one_word_command_is_refused(self):
         self.refused("echo " + "a" * (1 << 20))
 
+    def test_a_one_word_command_just_under_the_length_limit_is_refused_by_the_time(self):
+        self.refused("echo " + "a" * (127 << 10))
+
     def test_many_substitutions_are_refused(self):
         self.refused("echo " + "$(x)" * (1 << 14))
 
@@ -88,7 +92,10 @@ class ReadInTime(unittest.TestCase):
 
     def test_a_sixty_four_kibibyte_command_is_allowed(self):
         said = hook_answer("echo " + "a" * (1 << 16), clock="real")[0]
-        self.assertEqual(said, "")
+        if gate_last_net.CUTS:
+            self.assertEqual(said, "")
+        else:  # no signal can stop a long reading (Windows): so much outside heredoc bodies is not started on
+            self.assertIn("it holds more than 16 KB outside heredoc bodies.", said)
 
     def test_split_words_gives_what_shlex_gives(self):
         for text in ("a 'b c' \"d e\" f\\ g", "x=1 y='$(z)'", "it's", "a\\", "", "  ", "'a''b'\"c\"d"):

@@ -3,10 +3,11 @@
 The days and what was expected of each were written before the first walk (30 days); walked again at 736f5a4.
 26 of the 30 held then. Asserted here: 6, 7, 8, 10, 14, 15, 16, 17, 20, 24, 25, 29 and 30. Not asserted here,
 although they held: 1-5, 9, 11-13, 19, 21 and 26-28.
-Did not hold: 18 (after a formatter hook the step says once that a made commit is not committed yet), 22 and 23 (a
-repository with a submodule is refused at the start) and, until the gate took a `$` in single quotes, 24.
+Did not hold, and are asserted since each was repaired: 18 (a step's words after a formatter hook), 22 and 23 (a
+repository with a submodule) and 24 (a `$` in single quotes).
 """
 import os
+import shutil
 import subprocess
 import unittest
 
@@ -14,6 +15,7 @@ from helpers import write
 from lean_walk import CODE, TEST, LeanWalk, commands, named, next_line
 
 OVER = "The run is over."
+MADE = "The commit was made"
 NO_NT = unittest.skipIf(os.name == "nt", "needs file modes or paths past 260 characters")
 
 
@@ -181,9 +183,85 @@ class Days(Day):
         out = self.to_commit()
         (line,) = commands(out)
         self.shell(line, code=1)
-        self.assertIn(OVER, self.finish(self.step(next_line(out))))
+        again = self.step(next_line(out))
+        self.assertNotIn(MADE, again)
+        self.assertIn(OVER, self.finish(again))
         self.assertIn(b"# formatted", self.blob("slug.py"))
         self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_day_18_a_hook_that_formats_after_the_commit_took_the_files(self):
+        self.hook_file("grep -q formatted slug.py || echo '# formatted' >> slug.py\n")
+        out = self.to_commit()
+        self.assertNotIn(MADE, out)
+        (line,) = commands(out)
+        self.shell(line)
+        out = self.step(next_line(out))
+        self.assertIn(MADE, out)
+        self.assertIn("slug.py", out)
+        self.assertNotIn("The change is checked and not committed yet.", out)
+        self.assertEqual(self.step(next_line(out)), out)  # said the same while the line is not run
+        self.assertIn(OVER, self.finish(out))
+        self.assertIn(b"# formatted", self.blob("slug.py"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def submodule(self):
+        """Give the project a submodule lib/ that an old test imports, committed and pushed."""
+        other = self.repo + "-lib"
+        os.makedirs(other)
+        self.addCleanup(shutil.rmtree, other, True)
+        self.git("init", "-q", "-b", "main", repo=other)
+        write(other, "__init__.py", "")
+        write(other, "kit.py", "SEP = '-'\n")
+        self.git("add", "-A", repo=other)
+        self.git("commit", "-q", "-m", "kit", repo=other)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "lib")
+        write(self.repo, "tests/test_kit.py", "import unittest\n\nfrom lib import kit\n\n\nclass Kit(unittest.TestCase):\n"
+              "    def test_sep(self):\n        self.assertEqual(kit.SEP, '-')\n")
+        self.commit("a submodule")
+        self.git("push", "-q", "origin", "main")
+
+    def test_day_22_a_submodule_the_task_does_not_touch(self):
+        self.submodule()
+        last = self.day()
+        self.assertIn("every one that passed before still passes", last)
+        self.assertIn("Tested with the submodules as they are on this computer", last)
+        self.assertNotIn("Already failing", last)
+        self.assertEqual(self.pushed(), {"slug.py", "tests/test_slug.py"})
+
+    def test_day_23_a_submodule_the_person_has_moved_on(self):
+        self.submodule()
+        lib = os.path.join(self.repo, "lib")
+        write(lib, "more.py", "X = 1\n")
+        self.git("add", "-A", repo=lib)
+        self.git("commit", "-q", "-m", "more", repo=lib)
+        last = self.day()
+        self.assertIn("nobody named", last)
+        self.assertIn("lib", last)
+        self.assertEqual(self.pushed(), {"slug.py", "tests/test_slug.py"})
+        self.assertEqual(self.git("status", "--porcelain").split(), ["M", "lib"])
+
+    def test_a_builder_that_writes_inside_a_submodule_stops_the_run(self):
+        self.submodule()
+
+        def build(out, folder):
+            self.build(out)
+            write(self.repo, "lib/kit.py", "SEP = '-'\nMORE = 1\n")
+
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        build(out, None)
+        said = self.step(next_line(out), code=1)
+        self.assertIn("inside the submodule lib", said)
+        write(self.repo, "lib/kit.py", "SEP = '-'\n")
+        self.assertIn(OVER, self.finish(self.step(next_line(said))))
+
+    def test_a_submodule_that_was_never_checked_out_is_said_before_anything_starts(self):
+        self.submodule()
+        self.git("submodule", "deinit", "-q", "-f", "lib")
+        out = self.step(self.first(), code=1)
+        self.assertIn("lib has none", out)
+        self.assertIn("git submodule update --init", out)
 
 
 def load_tests(loader, tests, pattern):

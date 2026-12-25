@@ -1,0 +1,62 @@
+
+ RUN  v5.1.2 /work/app
+
+ ❯ a.test.js (5 tests | 2 failed | 1 skipped) 9ms
+   ❯ slug (3)
+     ❯ deep (1)
+       × two, words 5ms
+   ❯ hooked (1)
+     × never 1ms
+ ❯ dead.test.js (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  dead.test.js [ dead.test.js ]
+Error: Cannot find module './none.js' imported from /work/app/dead.test.js
+ ❯ dead.test.js:2:1
+      1| import {it} from 'vitest';
+      2| import './none.js';
+       | ^
+      3| it('never', () => {});
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  a.test.js > slug > deep > two, words
+AssertionError: 1 == 2
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ a.test.js:2:115
+      1| import {it, describe, beforeEach} from 'vitest';import assert from 'as…
+      2| describe('slug', () => { it('one word stays', () => {}); describe('dee…
+       |                                                                                                                   ^
+      3| it('top', () => { console.log('  ✓ fake'); });
+      4| describe('hooked', () => { beforeEach(() => { throw new Error('hook');…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  a.test.js > hooked > never
+Error: hook
+ ❯ a.test.js:4:53
+      2| describe('slug', () => { it('one word stays', () => {}); describe('dee…
+      3| it('top', () => { console.log('  ✓ fake'); });
+      4| describe('hooked', () => { beforeEach(() => { throw new Error('hook');…
+       |                                                     ^
+      5|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 2 passed | 1 skipped (5)
+   Start at  03:59:04
+   Duration  198ms (import 40%, tests 26%, worker 18%, transform 16%, environment 1%)
+

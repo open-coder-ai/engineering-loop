@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+rootdir: /work/app
+plugins: anyio-4.15.1
+collected 4 items
+
+tests/test_a.py Fs.F                                                     [100%]
+
+=================================== FAILURES ===================================
+_________________________________ A.test_boom __________________________________
+
+self = <test_a.A testMethod=test_boom>
+
+>   def test_boom(self): raise ValueError('x')
+                         ^^^^^^^^^^^^^^^^^^^^^
+E   ValueError: x
+
+tests/test_a.py:5: ValueError
+__________________________________ A.test_red __________________________________
+
+self = <test_a.A testMethod=test_red>
+
+>   def test_red(self): self.fail('x')
+                        ^^^^^^^^^^^^^^
+E   AssertionError: x
+
+tests/test_a.py:4: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_a.py::A::test_boom - ValueError: x
+FAILED tests/test_a.py::A::test_red - AssertionError: x
+==================== 2 failed, 1 passed, 1 skipped in 0.02s ====================

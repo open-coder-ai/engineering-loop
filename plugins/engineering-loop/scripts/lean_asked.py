@@ -10,7 +10,9 @@ import lean_show as show
 from gate_base import git
 from lean_end_facts import safe
 from lean_end_title import DOCS
+from lean_facts_collected import is_tests
 from lean_facts_tree import is_side
+from lean_points_text import request_part
 from loop_md import clean_text, read_text
 
 # the point's own verb has a test as its object: "add tests", "cover x with"; "add a test command" does not
@@ -18,7 +20,7 @@ ONLY_TEST = re.compile(
     r"(?i)^\W*(?:(?:please|also|now)[\s,]+)*(?:(?:add|write|create|include|give)\s+(?:(?:me|us)\s+)?"
     r"(?:(?:a|an|one|two|three|some|more|the|new|few|another|missing|unit|regression|integration|failing|\d+)\s+)*"
     r"(?:tests?|specs?|(?:test\s+)?coverage)\b(?![\s-]*(?:mode|flag|button|command|option|page|endpoint|runner|harness"
-    r"|suite|framework|helper|fixture|server|data)\b)|(?:test|cover)\s)")
+    rf"|suite|framework|helper|fixture|server|data)\b)|{kinds.TEST_VERB})")
 AND_MORE = re.compile(
     r"(?i)(?:\b(?:and|then|also)|[;,])\s+(?:(?:then|also|please)\s+)*(?:fix|make|change|repair|implement|remove|delete"
     r"|rename|update|refactor|correct|add(?!\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:tests?|specs?)\b))\b")
@@ -33,9 +35,8 @@ def only_a_test(texts):
 
 def request_words(run, text):
     """Return the person's own words: what stands under `Request:` in points.md, and an issue's request.md."""
-    found = re.search(r"(?ms)^Request:(.*?)(?=^P\d+:|\Z)", text)
     issue = os.path.join(run, "request.md")
-    return (found[1] if found else "") + (read_text(issue) if os.path.isfile(issue) else "")
+    return request_part(text) + "\n" + (read_text(issue) if os.path.isfile(issue) else "")
 
 
 def not_named(paths, words):
@@ -63,7 +64,7 @@ def source_changed(ctx, facts):
     """Return the changed files that are no test's and no document's."""
     now, was = readers(ctx, facts["base"])
     return [path for path in facts["files"]["changed"]
-            if not DOCS.search(path) and not kinds.only_tests({path}, is_side, was, now)]
+            if not DOCS.search(path) and not kinds.only_tests({path}, is_tests(facts), was, now)]
 
 
 def body_of(read, name):
@@ -98,8 +99,13 @@ def weigh(ctx, facts):
 
 
 def question(ctx, facts, open_rows):
-    """Record that the run waits for the person's word and return the step that says what the red test shows."""
+    """Record that the run waits for the person's word and return the step that names the tests it waits for."""
     import lean_record
+    if not facts["answers"]:
+        lines = [f"  - {row['how']}: {safe(row['test'])}" for row in facts["unasked"]]
+        lines += [f"  - also open: {safe(row, 200)}" for row in open_rows if " nobody asked for that: " not in row]
+        lean_record.put(ctx.spec, "step", "answer")
+        return show.step("old-test-asked", show.again_line(ctx) + " --wish", tests="\n".join(lines))
     read = readers(ctx, facts["base"])[0]
     lines = []
     for row in facts["answers"]:

@@ -51,6 +51,22 @@ def commands(text):
     return found
 
 
+def boxes(text):
+    """Return each box of a page as its command lines: what one copy button, or one selection, takes."""
+    found, fenced, held = [], False, []
+    for raw in text.splitlines() + [""]:
+        indented = raw.startswith("    ") and not raw.startswith("    -")
+        if raw.startswith("```"):
+            fenced = not fenced
+        elif fenced or indented:
+            held += [raw.strip()] if raw.strip() and not raw.strip().startswith("#") else []
+            continue
+        if held:
+            found.append(held)
+        held = []
+    return found
+
+
 def shown():
     """Return (file, command) for every command in every quick-start section."""
     return [(name, line) for name, headings in SECTIONS for heading in headings
@@ -73,6 +89,16 @@ class EveryCommandIsChecked(unittest.TestCase):
             elif line.startswith("/plugin install "):
                 self.assertEqual(line.split()[-1], f"{plugin['name']}@{market['name']}", where)
                 self.assertIn(plugin["name"], [entry["name"] for entry in market["plugins"]], where)
+            elif line.startswith("claude plugin "):
+                # the terminal forms: add the marketplace, install, update, uninstall the plugin
+                words = line.split()
+                if words[2] == "marketplace" and words[3] == "update":
+                    self.assertEqual(words[4:], [market["name"]], where)
+                elif words[2] == "marketplace":
+                    self.assertEqual(words[3:], ["add", slug], where)
+                else:
+                    self.assertIn(words[2], ("install", "update", "uninstall"), where)
+                    self.assertEqual(words[3:], [f"{plugin['name']}@{market['name']}"], where)
             elif line.startswith("/engineering-loop:"):
                 skill = line.split()[0].split(":")[1]
                 self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", skill, "SKILL.md")), where)
@@ -221,12 +247,29 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertIn("/engineering-loop:run make slugify join words with hyphens",
                       commands(section(self.TEXT, "Quick start")))
 
+    def test_no_box_mixes_install_with_uninstall_and_the_first_holds_the_two_install_lines(self):
+        install = ["claude plugin marketplace add open-coder-ai/engineering-loop",
+                   "claude plugin install engineering-loop@engineering-loop"]
+        for name in ("README.md", "docs/quick-start.md", "docs/getting-started.md",
+                     "plugins/engineering-loop/README.md"):
+            held = boxes(read(name))
+            terminal = [box for box in held if any(line.startswith("claude plugin ") for line in box)]
+            self.assertEqual(terminal[0], install, name)
+            for box in held:
+                verbs = {word for line in box for word in ("install", "uninstall", "update")
+                         if re.match(rf"(claude |/)plugin (marketplace )?{word}\b", line)}
+                self.assertLessEqual(len(verbs), 1, f"{name}: {box}")
+            removes = [box for box in held if any(" uninstall " in line for line in box)]
+            self.assertTrue(removes and all(len(box) == 1 for box in removes), f"{name}: {removes}")
+
     def test_the_readme_speaks_of_coding_agents_and_says_once_which_were_tried(self):
         self.assertEqual(self.TEXT.count("A plugin for coding agents. A model builds"), 1)
         self.assertNotIn("A plugin for Claude Code", self.TEXT)
         start = section(self.TEXT, "Quick start")
         self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "
-                      "them yet. In Claude Code, type these in your project's folder:", start)
+                      "them yet. In a terminal:", start)
+        self.assertIn("In Claude Code's message box, not in the terminal:", start)
+        self.assertIn("Then, in Claude Code, in your project's folder:", start)
         self.assertIn("You need Claude Code on Linux", start)
         self.assertEqual(self.TEXT.count("ten other agents"), 1)
 

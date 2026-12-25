@@ -88,3 +88,145 @@ def without_plugin_scripts(text):
         if used.get(name) and used[name] == sum(1 for found in t.VARIABLE_USE.findall(original) if name in found):
             text = re.sub(rf"(?<![\w])({name})=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s'\"|;&<>()`$]+)", r"\1=", text, count=1)
     return text
+
+
+def without_own_folder(text):
+    """Return the text with this plugin's own folder blanked, so that a word of that path (copy, move, link) is not
+    read as a call that writes. Only the pattern search reads this; the words are taken from the text as it stands."""
+    own = trust().PLUGIN_ROOT
+    named = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
+    roots = {own, named if named and os.path.realpath(named) == own else own}
+    forms = {form for root in roots for form in (root, root.replace("\\", "/"))}
+    for root in sorted(forms, key=len, reverse=True):
+        text = re.sub(re.escape(root) + r"(?![\w.-])", "PLUGIN", text)
+    return text
+
+
+# what can fill a variable after the shell has left it as written: a later shell, or code that asks the environment;
+# only Python code is let off, as the other interpreters have their own ways to put values into a string
+FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
+                         r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
+                         r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""
+                         r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
+                         r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])"""
+                         r"""|\bmake\b|\b(?:npm|yarn|pnpm|parallel)\b|subst_vars"""
+                         r"""|(?:\bthen|\bdo|\{|\btimeout(?:[ \t]+[\w=.-]+){0,6}?[ \t])"""
+                         r"""[ \t]*\.(?:[ \t]|\.?/)""", re.IGNORECASE)
+# a ${...} that is more than a name, or $[...]: the shell may fill a variable inside it, whatever its quotes look like
+SHELL_FILLS = re.compile(r"\$\{(?!\w+\})|\$\[")
+
+
+# programs that run nothing a line has written; one of them may be python, once
+HARMLESS = re.compile(r"python[\d.]*|py|mkdir|cd|cat|echo|printf|ls|head|tail|wc|grep|true|test")
+REDIRECT = re.compile(r"(?<!\d)\d*(?:<<-?|>>|>&|>\||[<>])[ \t]*&?[ \t]*[^\s;&|()<>]*")
+
+
+def runs_nothing_written(bare):
+    """Say whether a line, its quoted words and heredoc bodies taken out, starts only harmless programs and one python
+    at most: what it writes it then cannot also run."""
+    pythons = 0
+    for command in re.split(r"[;&|\n(){}]", REDIRECT.sub(" ", bare)):
+        program = next((word for word in command.split() if not re.match(r"[A-Za-z_]\w*=", word)), "")
+        if program and not HARMLESS.fullmatch(program):
+            return False
+        pythons += program.startswith("py")
+    return pythons <= 1
+
+
+def literal_spans(text):
+    """Return the (start, end) spans of a command text the shell passes on as written: inside single quotes, and the
+    body of a heredoc whose delimiter is quoted. None when the quotes or a delimiter are not plainly read, or when the
+    line starts a program that could run what it writes."""
+    spans, waiting, quote, at, opened, bare = [], [], "", 0, 0, []
+    for line in text.split("\n"):
+        start, at = at, at + len(line) + 1
+        if waiting and not quote:
+            if line.strip() == waiting[0][0]:
+                waiting.pop(0)
+            elif waiting[0][1]:
+                spans.append((start, at))
+            elif SHELL_FILLS.search(line):
+                return None
+            continue
+        here = 0
+        bare.append("\n")
+        while here < len(line):
+            char = line[here]
+            if not quote and not (char == "#" and (not here or line[here - 1] in " \t;&|(")):
+                bare.append("_" if char in "'\"\\" else "<<_" if line.startswith("<<", here) else char)
+            if quote == "'":
+                if char == "'":
+                    spans.append((opened, start + here))
+                    quote = ""
+            elif SHELL_FILLS.match(line, here):
+                return None
+            elif char == "\\":
+                here += 1
+            elif quote:
+                quote = "" if char == quote else quote
+            elif char in "'\"":
+                quote, opened = char, start + here
+            elif char == "#" and (not here or line[here - 1] in " \t;&|("):
+                break
+            elif line.startswith("<<<", here):
+                return None
+            elif line.startswith("<<", here):
+                found = HEREDOC_START.match(line, here)
+                if not found or line[found.end():found.end() + 1] not in ("", " ", "\t", ";", "&", "|", "<", ">", ")"):
+                    return None
+                waiting.append((found.group(2), bool(found.group(1)) or "\\" in found.group(0)))
+                here = found.end() - 1
+            here += 1
+    return None if quote or not runs_nothing_written("".join(bare)) else spans
+
+
+def shell_filled(text):
+    """Return the text with the plugin's variables filled where something fills them: everywhere, unless nothing but
+    the shell could and the shell leaves that place as written. A text that only names a variable there is data."""
+    fill = trust().filled
+    spans = None if FILLS_LATER.search(text) else literal_spans(text)
+    if spans is None:
+        return fill(text)
+    out, last = [], 0
+    for first, end in spans:
+        out += [fill(text[last:first]), text[first:end]]
+        last = end
+    return "".join([*out, fill(text[last:])])
+
+
+BRACKETS = re.compile(r"(openSync(?=\s*\())?(open(?=\s*\())?\s*\(|\)|,|['\"][wa]")
+WRITE_MODE = re.compile(r"""\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]""")
+
+
+def opens_to_write(text):
+    """Say whether an open call has a writing mode after a comma, or an openSync call a writing flag, however many
+    calls stand before it inside its brackets. One pass, left to right."""
+    stack, inside = [], {"openSync": 0, "open": 0}
+    for found in BRACKETS.finditer(text):
+        token = found[0]
+        if token == ")":
+            if stack and (call := stack.pop()):
+                inside[call] -= 1
+        elif token == ",":
+            if inside["open"] and WRITE_MODE.match(text, found.end()):
+                return True
+        elif token.endswith("("):
+            call = found[1] or found[2]
+            stack.append(call)
+            if call:
+                inside[call] += 1
+        elif inside["openSync"]:
+            return True
+    return False
+
+
+def writes(text, patterns):
+    """Say whether a command text writes: an open call with a writing mode, or one of the writing calls."""
+    plain = without_own_folder(text)
+    return opens_to_write(plain) or any(pattern.search(plain) for pattern in patterns)
+
+
+def plain_way(how):
+    """Return what more to say where an interpreter's call was refused only for text that names the plugin."""
+    said = " To only write text that names the plugin, write the file with the file tool."
+    return said if "interpreter" in how else ""

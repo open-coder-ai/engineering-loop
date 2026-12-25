@@ -4,14 +4,17 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import lean_facts_lacks as lacks
 import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
 import lean_tests
+import onboard_suites
 from loop_md import read_text
 from onboard_rules import settings_commands
 
 LINT = ("Lint / format / type check",)
+READ = 200_000  # signs of a test file, to see which helpers it names
 RED_BEFORE = "it was red before the change too"
 
 
@@ -22,7 +25,9 @@ class Copies:
         self.ctx, self.commit, self.folder = ctx, commit, folder
         self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
         self.log, self.made, self.ran = [], {}, {}
+        self.late = {}  # {command: its run} of those that did not end without the change: not run whole again
         self.lock = threading.Lock()
+        self.build = lacks.Build(ctx.repo, ctx.settings)
 
     def tree(self, name, commit, edit=None):
         """Return the copy of that name, made of the commit and then edited."""
@@ -33,8 +38,20 @@ class Copies:
         return self.made[name]
 
     def run(self, tree, command, what, tests=True, one=False):
+        """Run one command in a copy; one that needs ignored build output runs again once that is built there."""
+        if self.build.needed:
+            self.build.make(self, tree)
+        result = self.once(tree, command, what, tests, one)
+        result["lacks"] = self.build.lacks(result, tree)
+        if result["lacks"] and self.build.make(self, tree):
+            result = self.once(tree, command, what, tests, one)
+            result["lacks"] = self.build.lacks(result, tree)
+        return result
+
+    def once(self, tree, command, what, tests=True, one=False):
         """Run one command in a copy, keep its line for the facts and say it was done."""
         result = lean_tests.run(command, tree, self.shims, self.budget, tests, one, self.ctx.repo)
+        result["cut"] = result.get("cut") or tests and onboard_suites.stopped(tree, result)
         with self.lock:
             self.log.append({"line": command, "seconds": result["seconds"], "end": result["end"]})
             if self.said:
@@ -45,8 +62,12 @@ class Copies:
         """Run the test commands in a copy (else these, which name single files), once."""
         key = (tree, tuple(commands or ()))
         if key not in self.ran:
-            runs = [self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
+            late = {} if commands else self.late
+            runs = [not_tried(late[command], command) if command in late else
+                    self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
             self.ran[key] = old.Suite(runs)
+            if not commands and tree == self.made.get("base"):
+                self.late.update({run["line"]: run for run in runs if run["end"] == "time"})
         return self.ran[key]
 
     def side_by_side(self, sides):
@@ -65,6 +86,11 @@ class Copies:
         for command in self.commands:
             found += named.commands(command, lean_tests.recipe(command, tree), files)
         return list(dict.fromkeys(found))
+
+
+def not_tried(late, command):
+    """Return the run of a command that was not started, the suite being too slow: ended at the limit, no result."""
+    return {**late, "line": command, "seconds": 0, "ran": False, "out": "", "tests": [], "loads": {}, "read": False}
 
 
 class Before:
@@ -88,31 +114,54 @@ class Before:
 
     def of(self, file):
         """Return the runs that say how one file's tests do without the change."""
-        if file not in self.narrowed:
-            return self.suite()
+        if file not in self.narrowed:  # one file that does not load ends some runners before any other's test
+            return self.alone(file) if any(run.get("died") for run in self.suite().runs) else self.suite()
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 
-    def without(self, file, text):
-        """Return the runs of one file on the base with this text, its failing imports taken out."""
-        key = ("cut", file, text)
+    def without(self, file, texts):
+        """Return the runs of one file on the base with these texts, {path: text}: what cannot load is out of them."""
+        what = f"{file} without the change and what cannot load there"
+        return self.copies.suite(self.holding(self.side, texts), what, self.narrowed.get(file))
+
+    def holding(self, paths, texts):
+        """Return a copy of the base with these test files of the change, and these texts where they are given."""
+        key = (*paths, *sorted(texts.items()))
         if key not in self.files:
-            tree = self.place(f"red-cut-{len(self.files)}", self.side)
-            with open(os.path.join(tree, file), "w", encoding="utf-8", newline="") as handle:
-                handle.write(text)
-            what = f"{file} without the change and its new imports"
-            self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
+            self.files[key] = self.place(f"red-cut-{len(self.files)}", paths)
+            for path, text in texts.items():
+                with open(os.path.join(self.files[key], path), "w", encoding="utf-8", newline="") as handle:
+                    handle.write(text)
         return self.files[key]
+
+    def plain(self):
+        """Return the copy of the base with its own tests."""
+        return self.copies.tree("base", self.base)
+
+    def own(self, file):
+        """Return the runs of one test file, or of every one, as they stood before the change."""
+        what = f"{file} as it stood before the change"
+        return self.copies.suite(self.plain(), what, self.narrowed.get(file))
+
+    def needed(self, file):
+        """Return one test file of the change, its conftests, its data and the new helpers it names."""
+        now, found = self.copies.tree("now", self.copies.commit), [file]
+        found += [path for path in self.side if path != file and (
+            path.endswith("conftest.py") or set(path.split("/")[:-1]) & trees.SIDE_FOLDERS)]
+        for path in found:  # it grows: a helper may name another
+            with open(os.path.join(now, path), encoding="utf-8", errors="replace") as handle:
+                said = handle.read(READ)
+            found += [one for one in self.side if one not in found and re.search(
+                rf"(?<![\w-]){re.escape(os.path.splitext(os.path.basename(one))[0])}(?![\w-])", said)]
+        return found
+
+    def beside(self, file, texts=None):
+        """Return a copy of the base with one test file of the change and what it needs; `texts`: as `holding` has."""
+        return self.holding(self.needed(file), texts or {})
 
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""
-        if file not in self.files:
-            others = [path for path in self.side if path != file and not path.endswith("conftest.py")
-                      and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
-            paths = [path for path in self.side if path not in others]
-            tree = self.place(f"red-{len(self.files)}", paths)
-            self.files[file] = self.copies.suite(tree, f"{file} without the change")
-        return self.files[file]
+        return self.copies.suite(self.beside(file), f"{file} without the change")
 
     def __getattr__(self, name):
         """Answer as the suite does: tests, runs, silent."""
@@ -139,7 +188,10 @@ def lint(copies, ctx):
             unrun = unrun or f"`{command}`: {why}"
         elif result["end"] == "fail":
             was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
-            if was["end"] == "pass":
+            if was["lacks"]:
+                needs = ", ".join(sorted(set(was["lacks"].values())))
+                unrun = unrun or f"`{command}` needs {needs}, which git ignores and a clean copy lacks"
+            elif was["end"] == "pass":
                 tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
                 return {"state": "fail", "why": f"`{command}`: {tail}"}
             red_before = True

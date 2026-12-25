@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 
-import lean_facts_report as report
+import lean_facts_runners as runners
 import loop_gate_hook
 import loop_run_ended
 import suite_clone
@@ -26,8 +26,9 @@ JUDGING = threading.Lock()  # the gate's judgement keeps state of its own: one c
 OUTSIDE = "the tests used the project's installed code, not this copy"
 MAX_OUTPUT = 40 * 1024 * 1024
 NONE_RAN = re.compile(r"(?i)\bno tests? (?:ran|found|were found|to run|files? found)\b|\bran 0 tests\b|"
-                      r"\bcollected 0 items\b|\b0 passing\b|\[no test files\]")
-STOPS = re.compile(r"(?<![\w-])(?:--bail|-failfast|--failfast|--fail-fast)(?![\w-])")  # runners with no reporter
+                      r"\bcollected 0 items\b|\b0 passing\b(?!(?s:.{0,60}?)\d failing)|\[no test files\]|"
+                      r"(?<!\d)0 (?:examples|runs|tests), 0 (?:failures(?!, \d+ error)|assertions)")
+LINKS = re.compile(r"&&|\|\||[;|]")  # what stands between the commands of a line
 FAILED = re.compile(r"(?m)\b[1-9]\d* (?:failed|failing|failures?)\b|^(?:FAIL|FAILED|not ok)\b")
 
 
@@ -108,7 +109,8 @@ def environment(tree, shims, report_file, origin):
                 "PYTHONPATH": os.pathsep.join(filter(None, paths)),
                 "PYTEST_ADDOPTS": " ".join(filter(None, [env.get("PYTEST_ADDOPTS"), "-p lean_pytest_report",
                                                           "-p no:cacheprovider --continue-on-collection-errors"])),
-                "GOFLAGS": " ".join(filter(None, [env.get("GOFLAGS"), "-json", "-count=1"]))})
+                "GOFLAGS": " ".join(filter(None, [env.get("GOFLAGS"), "-json", "-count=1"])),
+                **runners.switched_on(env, shims)})
     return env
 
 
@@ -130,7 +132,7 @@ def recipe(command, tree):
 def extended(command, text, json_file):
     """Return the command with the flags that make jest, vitest and cargo say everything."""
     words = command.split()
-    js = re.search(r"(?<![\w-])(jest|vitest)(?![\w-])", text)
+    js = re.search(r"(?<![\w-])(jest|vitest)(?![\w-])", LINKS.split(text)[-1])  # added words reach the last one alone
     node = words[:1] and words[0] in ("npm", "yarn", "pnpm", "npx", "jest", "vitest")
     if js and node:
         into = f"--outputFile={shlex.quote(json_file)}"
@@ -140,30 +142,6 @@ def extended(command, text, json_file):
     if words[:2] == ["cargo", "test"] and "--no-fail-fast" not in words:
         return " ".join(["cargo", "test", "--no-fail-fast", *words[2:]])
     return command
-
-
-def module_name(tree):
-    """Return go.mod's module name, or ""."""
-    path = os.path.join(tree, "go.mod")
-    found = re.search(r"(?m)^module\s+(\S+)", read_text(path)) if os.path.isfile(path) else None
-    return found.group(1) if found else ""
-
-
-def read_results(run, text, tree, report_file, json_file):
-    """Fill run with the tests the command's runner reported; "read" says single tests are named."""
-    tests, loads, whole = report.reported(report_file, tree)
-    found = report.jest_json(json_file, tree)
-    if found:
-        tests, loads = tests + found[0], {**loads, **found[1]}
-    named = bool(tests or loads or found)
-    if not named and re.search(r"\bgo\b", text):
-        tests, loads, named = report.go_json(run["out"], module_name(tree))
-    if not named and re.search(r"\bcargo\b", text):
-        tests, loads, named = report.cargo_text(run["out"])
-    wanted = re.search(r"(?<![\w-])(pytest|unittest|jest|vitest)(?![\w-])|node\s+--test|\bgo test\b|\bcargo test\b",
-                       text)
-    stopped = report.cut(report_file) or bool(STOPS.search(text)) and any(one["status"] == "fail" for one in tests)
-    run.update(tests=tests, loads=loads, read=named, whole=whole, expected=bool(wanted), cut=stopped)
 
 
 def judge(run, code):
@@ -184,7 +162,7 @@ def judge(run, code):
     elif run["read"] and not ran:
         run.update(end="fail", ran=False, why="no tests ran")
     elif not run["read"] and NONE_RAN.search(run["out"]):
-        run.update(end="fail", ran=False, why="no tests ran")
+        run.update(end="fail", ran=False, why="no tests ran", empty=code == 0)
     elif run["expected"] and not run["read"]:
         run.update(end="fail", ran=False, why=f"the runner reported no result (exit {code})")
     elif code:
@@ -200,7 +178,7 @@ def run(command, tree, shims, budget, tests=True, named=False, origin=""):
     seconds = budget.seconds(named)
     result = {"line": command, "seconds": 0, "end": "time", "why": "the time for all commands was used up",
               "limit": seconds, "out": "", "tests": [], "loads": {}, "read": False, "whole": True, "ran": True,
-              "expected": False}
+              "expected": False, "tally": None}
     if not seconds:
         result["ran"] = False
         return result
@@ -229,7 +207,7 @@ def run(command, tree, shims, budget, tests=True, named=False, origin=""):
         if os.path.exists(report_file + ".outside"):
             result.update(end="fail", ran=False, why=OUTSIDE, outside=True)
         elif tests:
-            read_results(result, text, tree, report_file, json_file)
+            runners.read_results(result, text, tree, report_file, json_file)
             judge(result, code)
         elif code is None:
             result.update(end="time", why=f"did not end in {seconds:g} s")

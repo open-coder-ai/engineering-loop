@@ -10,7 +10,7 @@ import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_develop import developing, new_git
-from gate_trust_scripts import without_plugin_scripts
+from gate_trust_scripts import plain_way, shell_filled, without_plugin_scripts, writes
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
 from gate_trust_tar import HERE, UNKNOWN, other_places, rsync_words, tar_env, tar_places
@@ -48,16 +48,15 @@ PLUGIN_REFUSAL = ("{name} is in the engineering-loop plugin this gate runs from,
                   "hooks and skills judge every later command, so no agent session changes them; a person updates "
                   "the plugin.")
 WRITES = (
-    re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
-               r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
+    re.compile(r"""\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|\bjson\.dump\s*\(|"""
+               r"""\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
                r"""symlink|link|chmod|extractall|extract|makedirs|mkdir|rmdir|removedirs|touch)\s*\("""),
     re.compile(r"\b(?:write(?:Text)?File|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
-               r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]|"
+               r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|"
                r"\bDeno\.(?:write|remove|rename|create|open|truncate|copy|symlink|link|chmod)\w*"),
     re.compile(r"""['"]\s*\+?(?:>|>>|\+<)|\b(?:unlink|rename|truncate|symlink|link|sysopen|copy|move|chmod)\b"""),
     re.compile(r"""\b(?:File|IO)\.(?:write|binwrite|open|new|delete|unlink|rename|truncate|symlink|link|chmod)\b|"""
-               r"""\bFileUtils\b|['"][wa]b?\+?['"]"""),
-)
+               r"""\bFileUtils\b|['"][wa]b?\+?['"]"""),)
 WORD = re.compile(r"""'([^'\n]*)'|"([^"\n]*)"|([^\s'"()\[\]{},;=|&<>`]+)""")
 MAX_WORDS = 400
 CACHE = None  # a dict while one hook call runs: git's answers do not change within it
@@ -103,11 +102,12 @@ def written_words(text):
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
     piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
-    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
+    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too, save
+    where the shell leaves them as written and nothing else on the line could fill them (shell_filled).
     """
-    if not any(pattern.search(text) for pattern in WRITES):
+    if not writes(text, WRITES):
         return []
-    text = filled(without_plugin_scripts(text))
+    text = shell_filled(without_plugin_scripts(text))
     found, pending = [], [text]
     while pending and len(found) < MAX_WORDS * 4:
         for single, double, bare in WORD.findall(pending.pop()):
@@ -391,7 +391,7 @@ def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    return [sentence.format(name=paths[0], how=how)]
+    return [sentence.format(name=paths[0], how=how) + plain_way(how)]
 
 
 # Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.
