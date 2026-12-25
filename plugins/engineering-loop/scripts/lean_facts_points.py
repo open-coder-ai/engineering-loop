@@ -22,7 +22,7 @@ def matches(name, result):
     if not chain:
         return False
     where = result["file"]
-    if where.endswith((".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts")):
+    if where.endswith((".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rb", ".php")):
         same = where == file or where.endswith("/" + file) or file.endswith("/" + where)
     else:  # go names the package folder, cargo's unit tests nothing
         same = not where or os.path.dirname(file) == where

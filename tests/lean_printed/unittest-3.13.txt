@@ -1,0 +1,23 @@
+Es.F
+======================================================================
+ERROR: test_boom (test_a.A.test_boom)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/app/tests/test_a.py", line 5, in test_boom
+    def test_boom(self): raise ValueError('x')
+                         ^^^^^^^^^^^^^^^^^^^^^
+ValueError: x
+
+======================================================================
+FAIL: test_red (test_a.A.test_red)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/work/app/tests/test_a.py", line 4, in test_red
+    def test_red(self): self.fail('x')
+                        ~~~~~~~~~^^^^^
+AssertionError: x
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+FAILED (failures=1, errors=1, skipped=1)

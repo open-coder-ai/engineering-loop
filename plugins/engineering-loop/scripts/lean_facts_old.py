@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_facts_points as points
+import lean_facts_printed as printed
 import lean_facts_red as red
 import lean_kinds as kinds
 from check_sizing import is_test
@@ -56,7 +57,7 @@ def label(suite, key):
 def file_of(key, tests_at_base):
     """Return the files of the base that can hold a test: its own file, or (go, cargo) by the name it defines."""
     _, file, name = key
-    if file.endswith((".py", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rs")):
+    if file.endswith((".py", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rs", ".rb", ".php")):
         return [path for path in tests_at_base if path == file or path.endswith("/" + file)]
     function = re.escape(name.split("::")[0])
     return [path for path, text in tests_at_base.items() if (not file or os.path.dirname(path) == file)
@@ -74,7 +75,9 @@ def compare(base, after, texts):
         return "not-run", why if elsewhere else kinds.before_words(why, texts), [], []
     before = base.statuses()
     red_before = sorted({label(base, key) for key, status in before.items()
-                         if status == "fail" and key[2] != "(exit code)"})
+                         if status == "fail" and key[2] not in ("", "(exit code)")}
+                        | {name for run in base.runs if not run["read"] and run["end"] != "pass"
+                           for name in printed.red_names(run)})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
         now = after.statuses()
@@ -82,11 +85,19 @@ def compare(base, after, texts):
                 if status == "pass" and now.get(key) == "fail" and key[2] not in ("", "(exit code)")]
         return "fail" if seen else "not-run", why, seen, red_before
     now = after.statuses()
+    plain = {number: printed.compared(was, run) for number, (was, run) in enumerate(zip(base.runs, after.runs))
+             if not was["read"] and not run["read"]}  # the passing tests of these have no name
     broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
-              for key, status in before.items() if status == "pass" and now.get(key) != "pass"]
+              for key, status in before.items()
+              if status == "pass" and now.get(key) != "pass" and not (key[0] in plain and not key[2])]
+    broken += [(name, []) for names, _, _ in plain.values() for name in names]
     quiet = [run for run, was in zip(after.runs, base.runs) if not run["ran"] and was["ran"]]
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
-    ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"]
+    ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"
+           and key[0] not in plain] + ["pass" if passed else "fail" for _, _, passed in plain.values()]
+    blind = next((why for _, why, _ in plain.values() if why), "")
+    if blind and not broken:
+        return "not-run", blind, broken, red_before
     if "pass" not in ran:
         why = "no test passed before the change" if ran else kinds.before_words("no tests ran", texts)
         return "not-run", why, broken, red_before

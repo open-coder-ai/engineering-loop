@@ -88,8 +88,8 @@ class Before:
 
     def of(self, file):
         """Return the runs that say how one file's tests do without the change."""
-        if file not in self.narrowed:
-            return self.suite()
+        if file not in self.narrowed:  # one file that does not load ends some runners before any other's test
+            return self.alone(file) if any(run.get("died") for run in self.suite().runs) else self.suite()
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 

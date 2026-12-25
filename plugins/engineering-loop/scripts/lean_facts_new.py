@@ -5,7 +5,8 @@ import re
 import lean_facts_red as red
 import lean_facts_tree as trees
 
-HOLDS = re.compile(r"\bdef test|\b(?:it|test|describe)(?:\.\w+)*\(|\bfunc Test|#\[(?:\w+::)*test\]")
+HOLDS = re.compile(r"\bdef test|\b(?:it|test|describe)(?:\.\w+)*\(|\bfunc Test|#\[(?:\w+::)*test\]|"
+                   r"\bfunction test|\b(?:it|test)\s+['\"]")
 TAIL, WIDE = 3, 300  # how many of a failure's last lines are said, and how long they may be
 
 

@@ -102,6 +102,7 @@ def python_text(source, chain):
 
 
 STARTS = re.compile(r"^\s*(?:(?:export\s+)?(?:it|test|describe)(?:\.\w+)*\s*\(|func\s|(?:pub\s+)?(?:async\s+)?fn\s|"
+                    r"(?:it|test|specify|describe|context)\s+['\"]|def\s|public\s+(?:static\s+)?function\s|"
                     r"#\[(?:\w+::)*test)")
 
 
@@ -111,7 +112,7 @@ def text_of(path, source, chain):
     if path.endswith(".py"):
         return python_text(source, [*chain[:-1], name])
     lines = source.splitlines()
-    opening = re.compile(rf"""(?:['"`]{re.escape(name)}['"`]|\b(?:func|fn)\s+{re.escape(name)}\b)""")
+    opening = re.compile(rf"""(?:['"`]{re.escape(name)}['"`]|\b(?:func(?:tion)?|fn|def)\s+{re.escape(name)}(?!\w))""")
     for start, line in enumerate(lines):
         if opening.search(line):
             end = next((at for at in range(start + 1, len(lines)) if STARTS.match(lines[at])), len(lines))
@@ -130,8 +131,8 @@ def imported_from(source, missing):
 
 def uses(body, source, missing):
     """Say whether a test's own text names something that was missing when its file did not load."""
-    wanted = imported_from(source, missing)
-    return bool(wanted & set(WORD.findall("\n".join(body.splitlines()[1:]))))
+    wanted, (first, *rest) = imported_from(source, missing), body.splitlines() or [""]
+    return bool(wanted & set(WORD.findall("\n".join([first.partition("=>")[2], *rest]))))  # its title is no use
 
 
 # unittest's own comparisons: any other call may hide a check, so a test that has one is not spoken of

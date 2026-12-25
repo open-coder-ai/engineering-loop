@@ -3,6 +3,9 @@ import json
 import os
 import re
 
+from loop_md import read_text
+
+
 def forward(path, tree):
     """Return a runner's path relative to the tree, with forward slashes; "" for none."""
     if not path:
@@ -39,7 +42,7 @@ def reported(path, tree):
             found = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if "cut" in found:
+        if "cut" in found or "claim" in found:
             continue
         if "start" in found:
             started += 1
@@ -83,13 +86,30 @@ def jest_json(path, tree):
 GO_ERROR = re.compile(r"^(?:\./)?([\w./-]+\.go):\d+:\d+: (.*)$")
 
 
+def modules(tree):
+    """Return {go module's name: its folder} of the go.mod files to three levels."""
+    found = {}
+    for where, folders, names in os.walk(tree):
+        inside = os.path.relpath(where, tree).replace("\\", "/")
+        deep = inside.count("/") >= 2
+        folders[:] = [] if deep else [name for name in folders if name not in ("node_modules", "vendor", ".git")]
+        if "go.mod" in names:
+            name = re.search(r"(?m)^module\s+(\S+)", read_text(os.path.join(where, "go.mod")))
+            found.update({name.group(1): "" if inside == "." else inside} if name else {})
+    return found
+
+
 def go_json(out, module):
-    """Read `go test -json` output: (tests, {package folder: build error}, whether it was go's)."""
+    """Read `go test -json` output: (tests, {package folder: build error}, whether it was go's).
+
+    `module`: the module's name, or {name: folder} of several."""
     tests, outputs, builds, loads, seen = [], {}, {}, {}, False
+    places = module if isinstance(module, dict) else {module: ""}
 
     def folder(package):
         package = package.split(" ")[0]
-        return "" if package == module else package[len(module) + 1:] if package.startswith(module + "/") else package
+        near = max((name for name in places if name and f"{package}/".startswith(name + "/")), key=len, default=None)
+        return package if near is None else (places[near] + package[len(near):]).strip("/")
 
     for line in out.splitlines():
         if not line.startswith("{"):
@@ -98,6 +118,8 @@ def go_json(out, module):
             event = json.loads(line)
             action = event["Action"]
         except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if not (event.get("Package") or event.get("ImportPath")):
             continue
         seen = True
         package = folder(event.get("Package") or event.get("ImportPath") or "")

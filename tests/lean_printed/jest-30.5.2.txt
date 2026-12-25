@@ -1,0 +1,56 @@
+FAIL ./a.test.js
+  ● Console
+
+    console.log
+        ✓ fake
+
+      at Object.log (a.test.js:3:27)
+
+  ● slug › deep › two, words
+
+    assert.equal(received, expected)
+
+    Expected value to be equal to:
+      2
+    Received:
+      1
+
+      1 | const assert = require('assert');
+    > 2 | describe('slug', () => { it('one word stays', () => {}); describe('deep', () => { it('two, words', () => { assert.equal(1, 2); }); }); it.skip('later', () => {}); });
+        |                                                                                                                   ^
+      3 | it('top', () => { console.log('  ✓ fake'); });
+      4 | describe('hooked', () => { beforeEach(() => { throw new Error('hook'); }); it('never', () => {}); });
+      5 |
+
+      at Object.equal (a.test.js:2:115)
+
+  ● hooked › never
+
+    hook
+
+      2 | describe('slug', () => { it('one word stays', () => {}); describe('deep', () => { it('two, words', () => { assert.equal(1, 2); }); }); it.skip('later', () => {}); });
+      3 | it('top', () => { console.log('  ✓ fake'); });
+    > 4 | describe('hooked', () => { beforeEach(() => { throw new Error('hook'); }); it('never', () => {}); });
+        |                                                     ^
+      5 |
+
+      at Object.<anonymous> (a.test.js:4:53)
+
+FAIL ./dead.test.js
+  ● Test suite failed to run
+
+    Cannot find module './none.js' from 'dead.test.js'
+
+    > 1 | require('./none.js');
+        | ^
+      2 | it('never', () => {});
+      3 |
+
+      at Resolver._throwModNotFoundError (../../js/node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.require (dead.test.js:1:1)
+
+Test Suites: 2 failed, 2 total
+Tests:       2 failed, 1 skipped, 2 passed, 5 total
+Snapshots:   0 total
+Time:        0.235 s, estimated 1 s
+Ran all test suites.
