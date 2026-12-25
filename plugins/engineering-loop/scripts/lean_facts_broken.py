@@ -22,15 +22,14 @@ def old_tests(copies, base, changed, now_tree, endless):
     probe = copies.tree(f"old-{known}", copies.commit, lambda tree: settings.extend(
         trees.old_tests_copy(tree, base, changed, copies.commands)))
     texts = once.texts_of(base_tree, base)
-    other = probe if endless or once.differs(changed, settings) else now_tree()
-    sides = [(other, "the old tests on the change")]
-    if other == probe and once.differs(changed, settings):  # nothing passes without a whole run of the change
+    other = probe if endless or old.needs_own_run(changed, settings) else now_tree()  # a test more: one run serves
+    sides = [(other, "the old tests on the change" if other == probe else "every test on the change")]
+    if other == probe and once.differs(changed, settings):
         sides.append((now_tree(), "every test on the change"))
     kept = None if (base_tree, ()) in copies.ran else copies.kept
     if not kept:
         sides.insert(0, (base_tree, "the old tests without the change"))
     results = copies.side_by_side(sides)
-    after = results[0 if kept else 1]
     if kept and once.agrees(old.Suite(kept), results):
         before = copies.ran[(base_tree, ())] = old.Suite(kept)
     else:
@@ -39,6 +38,10 @@ def old_tests(copies, base, changed, now_tree, endless):
     trees.COLLECTED |= collected.files(before.runs, base_tree, changed)
     if len(trees.COLLECTED) > known:  # the old text of these is the one to run
         return old_tests(copies, base, changed, now_tree, endless)
+    again = [once.alone_again(copies, before, *side) for side in sides if side[0] != base_tree]
+    after = again[0]
+    if other != probe and once.differs(changed, settings) and any(run["end"] == "time" for run in after.runs):
+        after = copies.suite(probe, "the old tests on the change")  # what hangs may be new: the old ones run too
     state, why, broken, red_before = old.compare(before, after, texts)
     ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
     slow_before = any(run["end"] == "time" for run in before.runs)

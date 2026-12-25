@@ -198,7 +198,8 @@ def tested(copies, ctx, changed, listed):
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
     if copies.commands and not early:
         near.slow(copies, found, now_tree())
-        found["hangs"] = [clean_text(line)[:300] for line in once.hangs(copies, ctx.base)]
+        for name, lines in zip(("hangs", "unknown"), once.hangs(copies, ctx.base)):
+            found[name] = [clean_text(line)[:300] for line in lines]
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **lacked, **more}
 
 

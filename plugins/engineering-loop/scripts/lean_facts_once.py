@@ -106,11 +106,29 @@ def red_near(copies, base, changed):
     return facts, broken
 
 
+def quick(run):
+    """Say whether a run ended in at most half of its limit."""
+    return run["end"] != "time" and run["seconds"] <= run["limit"] / 2
+
+
+def alone_again(copies, before, tree, what):
+    """Return the change's runs of one copy, run once more with nothing beside them when the limit cut a command
+    that took over half of it without the change."""
+    suite = copies.suite(tree, what)
+    slow = {run["line"] for run in before.runs if run["end"] != "time" and not quick(run)}
+    if not any(run["end"] == "time" and run["ran"] and run["line"] in slow for run in suite.runs):
+        return suite
+    del copies.ran[(tree, ())]
+    return copies.suite(tree, f"{what}, alone")
+
+
 def hangs(copies, base):
-    """Return the commands that ran every test to the end without the change and not on it."""
-    base_tree = copies.tree("base", base)
-    before = copies.ran.get((base_tree, ()))
-    ended = {run["line"] for run in before.runs if run["end"] != "time"} if before else set()
+    """Return (the commands that do not end on the change, those of which that is not known): each ended without
+    it. It hangs only where it ended there in half the limit, in this check."""
+    before = copies.ran.get((copies.tree("base", base), ()))
+    ended = {run["line"]: run for run in before.runs if run["end"] != "time"} if before else {}
     changes = {tree for name, tree in copies.made.items() if name.startswith(("now", "old-"))}
-    return sorted({run["line"] for (tree, lines), suite in copies.ran.items() if tree in changes and not lines
-                   for run in suite.runs if run["end"] == "time" and run["ran"] and run["line"] in ended})
+    late = {run["line"] for (tree, lines), suite in copies.ran.items() if tree in changes and not lines
+            for run in suite.runs if run["end"] == "time" and run["ran"] and run["line"] in ended}
+    hung = {line for line in late if not copies.kept and quick(ended[line])}
+    return sorted(hung), sorted(late - hung)

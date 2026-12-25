@@ -56,6 +56,12 @@ class Once(unittest.TestCase):
         self.assertEqual(whole(later), ["pass"] * 2, later["commands"])
         self.assertEqual(later["old_tests"]["state"], "pass", later)
 
+    def test_a_new_test_file_alone_takes_two_whole_runs_and_one_with_a_kept_base(self):
+        project = Project(self)
+        first = project.take()
+        self.assertEqual((whole(first), first["old_tests"]["state"]), (["pass"] * 2, "pass"), first["commands"])
+        self.assertEqual(whole(again(project, first)), ["pass"], first)
+
     def test_a_base_with_a_red_test_is_not_kept(self):
         red = OTHER.replace("assertTrue(True)", "assertTrue(False)")
         self.assertNotIn("base_runs", Project(self, base={**BASE, "tests/test_far.py": red}).take())
@@ -65,11 +71,11 @@ class Once(unittest.TestCase):
         first = project.take()
         with mock.patch.dict(os.environ, {"SAMPLE_SETTING": "other"}):
             later = again(project, first)
-        self.assertEqual(len(whole(later)), 3, later["commands"])
+        self.assertEqual(len(whole(later)), 2, later["commands"])
         with open(project.ctx.settings, encoding="utf-8") as handle:
             text = handle.read().replace(UNITTEST, f"{UNITTEST} -b")
         write(os.path.dirname(project.ctx.settings), {"engineering-loop.md": text})
-        self.assertEqual(len(whole(again(project, first), f"{UNITTEST} -b")), 3)
+        self.assertEqual(len(whole(again(project, first), f"{UNITTEST} -b")), 2)
 
     def test_a_break_that_shows_only_beside_another_file_is_seen_in_an_altered_one(self):
         base = {**BASE, "app.py": SOURCE + "LOUD = False\n", "tests/test_a_sets.py": SETS}
@@ -101,7 +107,7 @@ class Once(unittest.TestCase):
                     write(project.repo, {"app.py": change})
                     later = again(project, first)
                     self.assertEqual(later["old_tests"]["broken"], broken, later)
-                    self.assertEqual(len(whole(later)) >= 3, True, later["commands"])
+                    self.assertEqual(len(whole(later)) >= 2, True, later["commands"])
                     os.remove(flag)
 
     def test_an_old_test_no_longer_collected_is_seen_beside_a_kept_base(self):
@@ -168,7 +174,7 @@ class Near(unittest.TestCase):
         needs = NEW_TEST.replace("self.assertEqual", "import found  # noqa\n        self.assertEqual")
         change = {**CHANGE, "tests/test_a_path.py": path, "tests/extra/found.py": "", "tests/test_shout.py": needs}
         facts = self.early(change=change)
-        self.assertEqual(len(whole(facts)), 3, facts)  # not sent back on the run alone: the suite is run whole
+        self.assertEqual(len(whole(facts)), 2, facts)  # not sent back on the run alone: the suite is run whole
 
     def test_only_a_test_asked_and_red_still_takes_the_whole_suite(self):
         change = {"other.py": "WORD = 'x'\n", "tests/test_shout.py": NEW_TEST}
@@ -201,6 +207,33 @@ class Hang(unittest.TestCase):
         write(project.repo, {"app.py": ADDED})
         later = again(project, first)
         self.assertEqual((later["old_tests"]["state"], lean_end.no_pull_request(later)), ("pass", False), later)
+
+
+class Slow(unittest.TestCase):
+    """A change's run that hit the limit, where the base needed over half of it, is run once more alone."""
+
+    def take(self, wait):
+        """Take the facts of a suite that needs most of its limit; `wait`: what the change's test does more."""
+        far = ("import os, time, unittest\n\nimport app\n\n\nclass Far(unittest.TestCase):\n    def test_far(self):\n"
+               f"        time.sleep(5)\n        {wait}\n")
+        base = {**BASE, "tests/test_far.py": far}
+        return Project(self, base=base, change={**CHANGE, "app.py": ADDED + "WAIT = 30\n"}, limit=8).take()
+
+    def test_one_that_ends_alone_is_no_hang(self):
+        with tempfile.TemporaryDirectory() as outside:
+            mark = os.path.join(outside, "ran").replace("\\", "/")
+            facts = self.take(f"if getattr(app, 'WAIT', 0) and not os.path.exists('{mark}'):\n"
+                              f"            open('{mark}', 'w').close()\n            time.sleep(30)")
+        self.assertEqual(whole(facts), ["pass", "time", "pass"], facts["commands"])
+        self.assertEqual((facts["old_tests"]["state"], facts["old_tests"]["hangs"], facts["old_tests"]["unknown"]),
+                         ("pass", [], []), facts)
+
+    def test_one_that_does_not_end_alone_is_said_as_not_known(self):
+        facts = self.take("time.sleep(getattr(app, 'WAIT', 0))")
+        self.assertEqual(facts["old_tests"]["hangs"], [], facts)
+        self.assertEqual(facts["old_tests"]["unknown"], [UNITTEST], facts)
+        self.assertFalse(lean_end.no_pull_request(facts), facts)
+        self.assertIn("not known whether", "\n".join(lean_end.change_lines(facts)))
 
 
 if __name__ == "__main__":

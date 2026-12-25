@@ -127,8 +127,9 @@ def change_lines(facts):
     if red := new_red(facts):
         asked = any(kinds.ASKS_TEST.search(point["text"]) for point in facts.get("points") or [])
         out.append(fill("new_red", names=listed(red)) + (fill("found_bug") if asked else ""))
-    if hung := (facts.get("old_tests") or {}).get("hangs"):
-        out.append(fill("hangs", names=listed([f"`{line}`" for line in hung])))
+    for name in ("hangs", "unknown"):
+        if late := (facts.get("old_tests") or {}).get(name):
+            out.append(fill(name, names=listed([f"`{line}`" for line in late])))
     out += guard_lines(facts, ROWS)
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):

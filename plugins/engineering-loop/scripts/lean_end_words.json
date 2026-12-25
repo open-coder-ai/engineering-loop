@@ -47,6 +47,7 @@
   "red_before": "- Already failing before this change: __NAMES__.",
   "red_in_copy": "- Red in a clean copy of the project, which lacks __N__ file(s) git ignores; they say nothing here: __NAMES__.",
   "hangs": "- The change does not end: __NAMES__ ended without it and not on it. No pull request is opened and the commits stay on the branch: you decide, with a new wish, a higher `Command time limit` or your own pull request.",
+  "unknown": "- It is not known whether __NAMES__ ends on the change: it did not end within its limit, and without the change it needed over half of it, or was not run in this check.",
   "new_red": "- Red on the change: __NAMES__. No pull request is opened and the commits stay on the branch: you decide, with a new wish or your own pull request.",
   "found_bug": " A new test may fail on the code as it is because it found the bug it was asked to find.",
   "source_anyway": "A source file was changed though only a test was asked for: __NAMES__",
