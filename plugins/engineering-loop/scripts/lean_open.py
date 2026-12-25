@@ -94,6 +94,9 @@ def make_branch(repo, name, default, fresh=False):
     if git(repo, "remote").strip():
         git(repo, "fetch", "-q", "origin", default)
         start = f"origin/{default}"
+        if not fresh and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
+            git(repo, "fetch", "-q", "origin", f"refs/heads/{branch}")  # the run's work, as pushed
+            start = "FETCH_HEAD"
     git(repo, "checkout", "-q", "--no-track", "-B" if fresh else "-b", branch, start)
 
 

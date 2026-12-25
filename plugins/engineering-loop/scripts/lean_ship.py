@@ -14,6 +14,8 @@ import interpreter
 import lean_end
 import lean_end_git as ask
 import lean_limits
+import lean_moved
+import lean_open
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request, unrun_words
@@ -174,13 +176,22 @@ def ship(ctx):
         limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
         names = ask.uncommitted(ctx, facts)
         if not names and not (facts.get("files") or {}).get("changed") and ask.unchanged(ctx):
+            if lost := lean_moved.lost_commit(ctx):
+                drop = lean_open.q("drop", ctx.feature)
+                return fill("step_commit_gone", sha=lost[:12], branch=ctx.branch, drop=drop), again(ctx)
             put(ctx, over=facts.get("tree"))
             return fill("step_nothing"), ""
         if names and not facts.get("secrets") and limit != "no commit":
             return unmade(ctx, facts, names, commit(ctx, names))
         if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
             return done(ctx, "not-run")
-        if moved := ask.behind(ctx):
+        moved = ask.behind(ctx)
+        if not names and lean_moved.in_default(ctx):
+            put(ctx, over=facts.get("tree"))
+            return fill("step_in_default", default=f"origin/{ctx.default}"), ""
+        if said := lean_moved.apart(ctx):
+            return said, again(ctx)
+        if moved:
             return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
         if not ask.pushed(ctx):
             return push(ctx, facts), again(ctx)
