@@ -98,7 +98,7 @@ LIBRARIES = (
     # H5b gate_judge_gh split
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
     # H5b gate_judge_specs split
-    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
+    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py", "gate_judge_specs_code.py",
     "gate_judge_specs_shell.py",
     "gate_script_words.py",
     # H5b gate_gitrefs split

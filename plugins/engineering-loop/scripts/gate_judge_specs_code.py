@@ -1,0 +1,175 @@
+"""The paths a small Python script of a command line writes, when the whole script can be read.
+
+The older reading takes every string of the code as a path it may write (gate_trust.written_words), so a "/" given to
+split, or a made-up "../x" in the text of a test, counted as a write to a folder above the plugin. Here a script is read
+with Python's own parser against a closed list of what it may do: build text, and read or write files whose paths are
+plain strings. Anything else (another call or import, a path built at run time, a name given twice) is not read, and
+the older reading stands."""
+import ast
+import re
+
+LIMIT = 100_000
+MODULES = ("json", "re", "os", "os.path", "sys", "textwrap", "pathlib")
+CALLS = ("open", "Path", "print", "len", "range", "enumerate", "sorted", "reversed", "str", "int", "list", "dict",
+         "set", "tuple", "min", "max", "sum", "zip", "isinstance", "repr", "any", "all")
+# methods of text, lists, dicts, open files, matches and the listed modules: none writes anywhere but an opened file
+METHODS = frozenset((
+    "replace", "split", "rsplit", "splitlines", "join", "strip", "rstrip", "lstrip", "startswith", "endswith", "format",
+    "upper", "lower", "find", "index", "count", "partition", "rpartition", "append", "extend", "insert", "items",
+    "keys", "values","get", "isdigit", "encode", "decode", "read", "write", "writelines", "readlines", "readline", "sub",
+    "search", "match", "findall", "finditer", "group", "escape", "compile", "loads", "dumps", "load", "dump", "dedent",
+    "basename", "dirname", "exit", "sort", "add", "update", "setdefault", "pop", "close", "flush", "seek", "tell"))
+PATH_METHODS = ("read_text", "write_text", "read_bytes", "write_bytes", "exists", "is_file")
+SYS_NAMES = ("stdout", "stderr", "stdin", "argv")
+COMMAND = (
+    re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+(?:-\s+)?<<\s*(['"])(?P<end>\w+)\1[ \t]*\n"""
+               r"""(?P<code>.*?)\n\2\s*$""", re.DOTALL),
+    re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+-c\s+'(?P<code>[^']*)'\s*$"""),
+    re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+-c\s+"(?P<code>[^"$`\\]*)"\s*$"""),
+)
+
+
+class Unread(Exception):
+    """The script does something this reading does not hold."""
+
+
+def written_paths(command):
+    """Return the paths a command's Python script may write, else None when the line or the script is not read."""
+    found = next((match for match in (form.match(command) for form in COMMAND) if match), None)
+    if found is None or len(command) > LIMIT:
+        return None
+    delimiter = found.groupdict().get("end")
+    if delimiter and delimiter in found.group("code").split("\n"):  # the shell ends the script there, not here
+        return None
+    try:
+        return Script(ast.parse(found.group("code"))).paths()
+    except (Unread, SyntaxError, ValueError, RecursionError):
+        return None
+
+
+def text_of(node):
+    """Return a plain string constant's text, else None."""
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def opens_to_write(call):
+    """Say whether an open() call may write; a mode that is not a plain string may."""
+    mode = call.args[1] if len(call.args) > 1 else next((k.value for k in call.keywords if k.arg == "mode"), None)
+    return mode is not None and (text_of(mode) is None or bool(set(text_of(mode)) & set("wax+")))
+
+
+class Script:
+    """One parsed script: its names, and each node held against the closed list."""
+
+    def __init__(self, tree):
+        """Note each name the script binds, and the parent of each node."""
+        self.tree, self.stored, self.values, self.modules, self.parents = tree, {}, {}, set(), {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                self.parents[child] = node
+            if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+                self.stored[node.id] = self.stored.get(node.id, 0) + 1
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                self.values[node.targets[0].id] = node.value
+            if isinstance(node, ast.Import):
+                if any(one.asname or one.name not in MODULES for one in node.names):
+                    raise Unread
+                self.modules.update(one.name.partition(".")[0] for one in node.names)
+            if isinstance(node, ast.ImportFrom):
+                if node.module != "pathlib" or [(one.name, one.asname) for one in node.names] != [("Path", None)]:
+                    raise Unread
+        if set(self.stored) & (set(CALLS) | self.modules):
+            raise Unread
+
+    def plain(self, node):
+        """Return the path a node names: a string, or a name given one string once."""
+        if isinstance(node, ast.Name) and self.stored.get(node.id) == 1:
+            node = self.values.get(node.id)
+        found = text_of(node)
+        if found is None or "\0" in found:
+            raise Unread
+        return found
+
+    def is_path(self, node):
+        """Say whether a node is Path(one plain path)."""
+        return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Path" \
+            and len(node.args) == 1 and not node.keywords
+
+    def path_name(self, name):
+        """Say whether a name holds a Path, given once."""
+        return self.stored.get(name) == 1 and self.is_path(self.values.get(name))
+
+    def paths(self):
+        """Return every path the script may write; raise Unread for anything not on the list."""
+        written = []
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.Global,
+                                 ast.Nonlocal, ast.Starred, ast.Await, ast.Yield, ast.YieldFrom, ast.Delete)):
+                raise Unread
+            if isinstance(node, ast.keyword) and node.arg in (None, "opener"):
+                raise Unread
+            if isinstance(node, ast.Name):
+                self.name(node)
+            elif isinstance(node, ast.Attribute):
+                self.attribute(node)
+            elif isinstance(node, ast.Call):
+                written += self.call(node)
+        return list(dict.fromkeys(written))
+
+    def name(self, node):
+        """Hold one use of a name: bound here, a module, or a listed function where it is called."""
+        parent = self.parents.get(node)
+        if node.id.startswith("__"):
+            raise Unread
+        if not isinstance(node.ctx, ast.Load):
+            return
+        if node.id in CALLS:
+            if not (isinstance(parent, ast.Call) and parent.func is node):
+                raise Unread
+        elif self.path_name(node.id):
+            if not (isinstance(parent, ast.Attribute) and parent.attr in PATH_METHODS):
+                raise Unread
+        elif node.id not in self.stored and node.id not in self.modules:
+            raise Unread
+
+    def attribute(self, node):
+        """Hold one attribute: a listed method that is called, or a stream or argument list of sys."""
+        parent, owner = self.parents.get(node), node.value
+        called = isinstance(parent, ast.Call) and parent.func is node
+        if isinstance(owner, ast.Name) and owner.id == "sys" and node.attr in SYS_NAMES:
+            return
+        if isinstance(owner, ast.Name) and owner.id == "os":
+            if node.attr != "path":
+                raise Unread
+            return
+        path = self.is_path(owner) or isinstance(owner, ast.Name) and self.path_name(owner.id)
+        if not called or node.attr not in (PATH_METHODS if path else METHODS):
+            raise Unread
+
+    def call(self, node):
+        """Return the paths one call writes; hold that it is a listed call."""
+        if isinstance(node.func, ast.Name):
+            if node.func.id not in CALLS:
+                raise Unread
+            if node.func.id == "Path":
+                held = self.parents.get(node)
+                assigned = isinstance(held, ast.Assign) and len(held.targets) == 1 and isinstance(
+                    held.targets[0], ast.Name) and self.path_name(held.targets[0].id)
+                if not (assigned or isinstance(held, ast.Attribute) and held.attr in PATH_METHODS):
+                    raise Unread
+                self.plain(node.args[0]) if len(node.args) == 1 else None
+                return []
+            if node.func.id != "open":
+                return []
+            target = node.args[0] if node.args else None
+            path = self.plain(target)
+            return [path] if opens_to_write(node) else []
+        if not isinstance(node.func, ast.Attribute):
+            raise Unread
+        if node.func.attr in ("write_text", "write_bytes"):
+            owner = node.func.value
+            owner = self.values.get(owner.id) if isinstance(owner, ast.Name) else owner
+            if not self.is_path(owner):
+                raise Unread
+            return [self.plain(owner.args[0])]
+        return []
