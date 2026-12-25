@@ -87,7 +87,7 @@ failing tests named in `baseline.md`).
    `references/fix-round.md` (it holds "When a task keeps failing" and "A SPEC GAP").
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
-   its output; a refusal goes to the same agent as a fix round. **Commit** the task (`references/specs-repo.md`, Commit subjects, of the rules skill), record the task in
+   its output; a refusal goes to the same agent as a fix round. **Commit** the task, its subject "[type]: [nnn] T[nn] title" written to a file, not typed (rules skill, `references/specs-repo.md`, Commit subjects), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
    printed) beside the agents, findings, wrong reports caught and rounds already recorded, then update
    progress.md for stage build (the rules' `.run/` entry).

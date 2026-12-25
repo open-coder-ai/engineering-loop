@@ -65,7 +65,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   test revert`. In the production repo: a task commit is `[type]: [nnn] T[nn] title`, where `[type]` is the task's
   `Type:` line in plan.md (`feat` when a task has none); a tests commit is `test: [nnn] T[nn] tests: title`, and its
   `tests:` marker stays so the gate can tell it from a task of type `test`; a pull request title is `[type]: [nnn]
-  [feature]`, with the one type of its tasks, or `feat` when they differ. In the specs repo the subject is `chore: notes
+  [title]`, with the one type of its tasks, or `feat` when they differ. In the specs repo the subject is `chore: notes
   [project] [nnn] [stage word]`, and `[stage word]` is one of: `spec`, `plan`, `T[nn] tests locked`, `verify`, `run
   summary`, `settings`, `progress`, `approval`; use no other word. A commit a script writes (status, reservations, layout, dry run) is `chore(loop): description`, from `scripts/commit_subjects.json`; `loop` is the one scope. The older `[nnn] T[nn] tests: title` still counts as a
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
@@ -74,7 +74,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   A task's words are not typed into a command: `python "[plugin scripts path]/render_task_extract.py" [spec-folder]
   --task T[nn] --message [nnn] --repo [repo]` (`--tests` for a tests commit) writes the subject to a file; read that file,
   then run the `git commit -s -F` line it printed. The settings file's `own` rule: edit that file with your file tool.
-  A pull request title is `[type]: [nnn] [feature]`; its body is written with the Write tool to
+  In a pull request title `[title]` is the feature's name; its body is written with the Write tool to
   `[spec-folder]/.run/handoff/pr-body.md` and given with `--body-file`.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the

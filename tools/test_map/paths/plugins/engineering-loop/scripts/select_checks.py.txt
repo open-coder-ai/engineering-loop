@@ -7,6 +7,7 @@ test_folder_mode_e2e
 test_folder_scripts
 test_git_routing
 test_lazy_fetch_direct
+test_named_files
 test_printed_names
 test_select_checks
 test_select_checks_layout2

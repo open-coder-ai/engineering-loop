@@ -1,2 +1,3 @@
 test_headless_rules
+test_named_files
 test_run_render
