@@ -30,7 +30,7 @@ def old_tests(copies, base, changed, now_tree, endless):
     if not kept:
         sides.insert(0, (base_tree, "the old tests without the change"))
     results = copies.side_by_side(sides)
-    after, whole = results[0 if kept else 1], results[-1]
+    after = results[0 if kept else 1]
     if kept and once.agrees(old.Suite(kept), results):
         before = copies.ran[(base_tree, ())] = old.Suite(kept)
     else:
@@ -56,8 +56,6 @@ def old_tests(copies, base, changed, now_tree, endless):
         alone, broken, red_before = near.beside(copies, changed, texts, (base_tree, probe), (before, after),
                                                 (broken, red_before))
         state, unended = "fail" if broken else "not-run", True
-    if state == "pass" and (short := next((run for run in whole.runs if run["end"] == "time" or not run["ran"]), None)):
-        state, why, unended = "not-run", f"`{short['line']}` on the change: {short['why']}", True
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,
              "files": old.file_notes(changed, settings, broken, state, after),

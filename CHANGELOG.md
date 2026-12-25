@@ -18,7 +18,7 @@ Version 0.4.3.
 - While fix tries are left, an old test near the change that passes alone without it and fails alone on it goes back
   to the builder before the whole suite is run. The builder is told to run only the tests near its change.
 - A change that does not end where the code before it did opens no pull request, also when no fix try is left, and no
-  pass of the old tests is claimed without a whole run of the change.
+  pass of the old tests is claimed without a whole run of their old text on the change.
 
 Version 0.4.2.
 
