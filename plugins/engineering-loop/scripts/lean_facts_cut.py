@@ -6,7 +6,7 @@ import lean_facts_red as red
 
 SCRIPT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 # where a compiler says an error is (a warning says the same of a place), and what opens a declaration
-PLACES = {".go": re.compile(r"(?m)^(?:vet: )?(?:\./)?(?P<file>[\w./-]+\.go):(?P<line>\d+):\d+: (?P<said>.*)$"),
+PLACES = {".go": re.compile(r"(?m)^(?:vet: )?(?:\.[/\\])?(?P<file>[\w./\\-]+\.go):(?P<line>\d+):\d+: (?P<said>.*)$"),
           ".rs": re.compile(r"(?m)^error(?:\[\w+\])?: (?P<said>.*)\n"
                             r"\s*--> (?P<file>[\w./\\-]+\.rs):(?P<line>\d+):\d+$")}
 OPENS = {".go": re.compile(r"(?:func|type|var|const|import)\b"),

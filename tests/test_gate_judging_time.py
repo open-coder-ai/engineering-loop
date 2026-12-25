@@ -64,6 +64,9 @@ class SlowToRead(unittest.TestCase):
     def test_a_one_mebibyte_one_word_command_is_refused(self):
         self.refused("echo " + "a" * (1 << 20))
 
+    def test_a_one_word_command_just_under_the_length_limit_is_refused_by_the_time(self):
+        self.refused("echo " + "a" * (127 << 10))
+
     def test_many_substitutions_are_refused(self):
         self.refused("echo " + "$(x)" * (1 << 14))
 

@@ -1,7 +1,9 @@
 """An old test whose import, fixture, table or golden file had to change: excused when that is what it had to do."""
+import tempfile
 import unittest
+from unittest import mock
 
-from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
+from helpers import SCRIPTS, write  # noqa: F401  (hermetic environment first)
 from lean_samples import PYTEST, Project, lean_facts
 
 SLUG = "def slugify(t):\n    return '-'.join(t.split())\n"
@@ -51,6 +53,16 @@ class Reach(unittest.TestCase):
         facts = self.take(base, change,
                           "P1: tests/test_name.py::test_new_name; changes: tests/test_slug.py::test_words\n")
         self.assertTrue(facts["old_tests"]["broken"], facts)
+
+    def test_a_file_is_read_only_under_its_own_spelling(self):
+        """Where the system finds client.py as Client.py, a class that is gone would seem to be a file that is there."""
+        import lean_facts_broken
+        with tempfile.TemporaryDirectory() as folder:
+            write(folder, "tests/client.py", CLIENT)
+            read = lean_facts_broken.reader(folder)
+            with mock.patch.object(lean_facts_broken.os.path, "isfile", return_value=True):
+                self.assertEqual((read("tests/Client.py"), read("Tests/client.py")), ("", ""))
+            self.assertEqual((read("tests/client.py"), read("./tests/client.py")), (CLIENT, CLIENT))
 
     def test_a_renamed_class_in_a_fixture(self):
         new = FIXTURE.replace("client.Client()", "client.ApiClient()")

@@ -55,6 +55,7 @@ LIBRARIES = (
     "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
+    "gate_fed.py",  # the texts a shell is given on stdin: read by the gate, no CLI
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
@@ -107,7 +108,7 @@ LIBRARIES = (
     # H5b gate_judge_gh split
     "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py", "gate_ghwrites.py",
     # H5b gate_judge_specs split
-    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
+    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py", "gate_judge_specs_code.py",
     "gate_judge_specs_shell.py",
     "gate_script_words.py",
     # H5b gate_gitrefs split
@@ -202,7 +203,8 @@ LIBRARIES = (
     # R1 project_guard (#485)
     "project_guard_blocks.py",
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
-    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py", "gate_reads_forms.py", "gate_values.py",
+    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_unlinked.py", "gate_bootstrap.py", "gate_reads.py", "gate_reads_uses.py",
+    "gate_reads_inert.py", "gate_reads_forms.py", "gate_values.py",
     "gate_values_line.py", "gate_values_run.py",
     "gate_hooks_lock.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",

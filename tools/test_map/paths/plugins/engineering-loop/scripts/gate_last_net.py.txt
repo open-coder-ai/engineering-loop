@@ -1,3 +1,4 @@
 test_figure
 test_gate_clock_net
+test_gate_entry_limits
 test_skill_commands

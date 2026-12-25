@@ -28,12 +28,13 @@ MODULE = re.compile(r"""^\s*from\s+([\w.]+)|(['"][^'"]+['"])|^\s*import\s+([\w.,
 
 def stem(path):
     """Return a path's file name without its extensions."""
-    return posixpath.basename(path).split(".")[0]
+    return posixpath.basename(path.replace("\\", "/")).split(".")[0]
 
 
 def module_added(module, added):
     """Say whether the change adds the module a runner could not find."""
-    if module.startswith((".", "/")):
+    module = module.replace("\\", "/")  # Node names a missing file by its whole Windows path
+    if module.startswith((".", "/")) or module[1:3] == ":/":
         return any(stem(path) in (stem(module), posixpath.basename(module)) for path in added)
     spelled = module.replace(".", "/")
     return any(f"/{path}".find(f"/{spelled}/") >= 0 or f"/{path}".endswith(f"/{spelled}.py") for path in added)
@@ -79,7 +80,7 @@ def judge(err, names, added, changed=()):
         for module in re.findall(pattern, err):
             if not module_added(module, added):
                 return False, f"broken setup: the module or package {module} is not there", []
-            missing.append(re.split(r"[./]", SOURCE.sub("", module.rstrip("/")))[-1])
+            missing.append(re.split(r"[./\\]", SOURCE.sub("", module.rstrip("/\\")))[-1])
     for pattern in NAMES:
         for name in re.findall(pattern, err):
             if name in names:

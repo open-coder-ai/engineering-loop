@@ -3,19 +3,23 @@ import os
 import re
 
 import gate_reads
+import gate_reads_inert
 import gate_reads_uses
 from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutions
+from gate_reads_forms import SHELLS, positional, runs_shell, shell_arguments  # noqa: F401  (read from here)
 from gate_shell_quotes import is_sum
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
 ITEM_SESSION = "ENGINEERING_LOOP_ITEM_SESSION"
-SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
-REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see, or puts a reader's output "
-           "where the gate's rules look (docs/gate-layers.md lists what is read). Write the command out without it: "
-           "run the inner command first,as its own call, and put its output into this one as plain text; a commit "
-           "message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
-           "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
+# The code a finding starts with when the run may go on by itself (the run skill reads it, and only at the start).
+GO_ON = "[go-on] "
+REFUSAL = (GO_ON + "the gate cannot read this command: {what} runs a command the gate does not see, or puts a "
+           "reader's output where the gate's rules look (docs/gate-layers.md lists what is read). "
+           "`echo \"$(a)\" > f` is `a > f`. Else write the command out without it: run the inner command first, as its "
+           "own call, and put its output into this one as plain text; a commit message goes in a file with "
+           "git commit -F, or in a heredoc with a quoted delimiter: git commit -F - <<'EOF'; text for a file goes in "
+           "with the Write tool.")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
                       "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
 WORD_BREAK = " \t\n;&|()<>"
@@ -150,26 +154,32 @@ def judged(text, folder=None, shadowed=False):
     """
     layout = {"subs": [], "breaks": [-1]}
     plain = scan(text, layout=layout)[1]
-    unread, splices, inners = [], [], []
+    unread, splices, inners, doubted = [], [], [], []
     if shadowed or gate_reads.shadows(plain):  # a name may run something else here, so no substitution is read
         return list(dict.fromkeys(sub["kind"][:2] if sub["kind"] != "`" else "`" for sub in layout["subs"])), text, []
     for sub in layout["subs"]:
         kind, inner = sub["kind"], sub["inner"]
         name = kind if kind in NAMES else "$("
-        if kind in ("<(", ">(") or inner is None or sub["nested"]:
+        if kind == ">(" or inner is None:
             unread.append(name)
             continue
         if kind == "$((":
-            unread += [] if arithmetic(inner, text[:sub["start"]]) else [name]
+            proved = arithmetic(inner, text[:sub["start"]]) and not gate_reads_inert.clouded(inner, text)
+            unread += [] if proved and not sub["nested"] else [name]
+            continue
+        if kind == "<(" or sub["nested"]:
+            doubted.append((name, sub))
             continue
         if stand := None if sub["body"] else gate_reads_uses.argument_value(text, sub, layout["breaks"]):
             splices.append((sub["start"], sub["end"], stand))
             inners.append(sub["raw"])
             continue
         listed = gate_reads.for_list(text, sub, layout["breaks"])
-        if listed is not None:  # a for loop's list: only git's own path listing, in a loop that keeps it in
-            unread += [] if listed else [name]
-            inners += [sub["raw"]] if listed else []
+        if listed is not None:  # a for loop's list: git's own path listing, or a variable that only gets printed
+            if listed:
+                inners.append(sub["raw"])
+            else:
+                doubted.append((name, sub))
             continue
         sort = gate_reads.sort(inner)
         inners += [sub["raw"]] if sort else []
@@ -182,14 +192,21 @@ def judged(text, folder=None, shadowed=False):
             continue
         if sort == "value" and not sub["body"] and folder is not None:
             begin = command_start(layout["breaks"], sub["start"]) + 1  # where its command starts
-            value = None if MOVES.search(text[:begin]) else gate_reads.value(inner, folder, sub["quoted"])
+            moved = MOVES.search(text[:begin])
+            value = None if moved else gate_reads.value(inner, folder, sub["quoted"])
             if value is None:
-                unread.append(name)
+                (unread if moved else doubted).append(name if moved else (name, sub))
             else:
                 splices.append((sub["start"], sub["end"], value))
         elif sort is None or sort == "read" and (sub["body"] or not gate_reads_uses.lands(
                 text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
-            unread.append(name)
+            doubted.append((name, sub))
+    if doubted:  # read all the same when the whole line has the one plain shape (gate_reads_inert)
+        readable = folder is None or gate_reads.value("git rev-parse --git-dir", folder, False) is not None
+        if readable and gate_reads_inert.plain_line(text) == len(layout["subs"]):
+            inners += [sub["raw"] for sub in layout["subs"]]  # each is judged as if typed on its own
+        else:
+            unread += [name for name, _ in doubted]
     for begin, end, value in sorted(splices, reverse=True):
         text = text[:begin] + value + text[end:]
     return list(dict.fromkeys(unread)), text, list(dict.fromkeys(inners))
@@ -210,41 +227,3 @@ def constructs(text):
 def refusals(found):
     """Return the refusal for the constructs the gate refuses unread, else an empty list."""
     return [REFUSAL.format(what=", ".join(NAMES[item] for item in found))] if found else []
-
-
-def shell_arguments(rest):
-    """Return (index of the first word after a shell's options, whether -c was given): as loop_gate reads them."""
-    index, command = 0, False
-    while index < len(rest):
-        token = rest[index]
-        if token == "--":
-            index += 1
-            break
-        if len(token) < 2 or token[0] not in "-+":
-            break
-        index += 1
-        if token.startswith("--"):
-            index += 1 if token in ("--rcfile", "--init-file") else 0
-            continue
-        for letter in token[1:]:
-            index += 1 if letter in "oO" else 0
-            command = command or letter == "c" and token[0] == "-"
-    return index, command
-
-
-def runs_shell(words, program_name):
-    """Say whether the words run a shell or eval, directly or behind env or command (and their options)."""
-    while words and program_name(words[0]) in ("env", "command"):
-        words = words[1:]
-        while words and (words[0].startswith("-") or "=" in words[0]):
-            words = words[1:]
-    return bool(words) and (program_name(words[0]) in SHELLS or words[0] == "eval")
-
-
-def positional(tokens, program_name):
-    """Return the shell's name when the words are sh|bash|dash|zsh|ksh -c SCRIPT with arguments after it, else None."""
-    name = program_name(tokens[0]) if tokens else ""
-    if name not in SHELLS:
-        return None
-    index, command = shell_arguments(tokens[1:])
-    return name if command and index + 1 < len(tokens) - 1 else None

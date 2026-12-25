@@ -50,6 +50,10 @@ OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a fil
                    "(an absolute, ~ or .. path, or two paths in a folder that is no repo).")
 
 
+# a word that only reads as a revision (before the folder it is cloned into is there, a diff of two is no diff of files)
+REVISION = re.compile(r"^(?:HEAD(?:[~^]\d*)*|[0-9a-f]{40})$")
+
+
 def moves_repo(options):
     """Say whether git's own options carry --git-dir, --work-tree or --namespace, or an abbreviation of one."""
     names = ("--git-dir", "--work-tree", "--namespace")
@@ -96,7 +100,10 @@ def outside_paths(args, where):
 
 def two_paths_outside_a_repo(word, args, where):
     """Say whether a git diff names two or more paths in a folder that is in no work tree (an implicit --no-index)."""
-    return word == "diff" and len(path_arguments(args)) >= 2 and not work_tree_top(where)
+    if word != "diff" or len(path_arguments(args)) < 2 or work_tree_top(where):
+        return False
+    return not all(REVISION.match(token) and not os.path.lexists(os.path.join(where, token))  # HEAD~6 HEAD: no files
+                   for token in path_arguments(args))
 
 
 def signs_are_letters(line):

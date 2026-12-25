@@ -12,11 +12,13 @@ or `set -a`, by `export -n`, `read` or `printf -v` and a later export, by `expor
 variable holds, a step run through xargs or from an interpreter's own code, a copy of the script under another
 name, or a variable set inside a script the command runs (gate-layers.md).
 """
+import bisect
 import os
 import re
 
 import loop_paths
 import person_step
+from gate_reads_forms import without_patterns
 
 OWN_NAMES = {"run_in_checkout.py": ("ENGINEERING_LOOP_ALLOWED",),  # what the driver sets for an item session: the
              "run_in_worktree.py": ("ENGINEERING_LOOP_FEATURE", "CLAUDE_PROJECT_DIR")}  # script reads it from the env
@@ -122,21 +124,54 @@ def changed(raw, tokens, env, variables):
 
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
-CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
-    r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
-    r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
-    r"|\bexport\b[^|;&\n]*\s-[A-Za-z]*n[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # export -n NAME
-    r"|\b(?:declare|typeset)\b[^|;&\n]*\s(?:\+[A-Za-z]*x|-[A-Za-z]*n)[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # +x, -n
-    r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
+# A pattern of parts with any text of one command between them is read part by part: as one pattern `a[^;]*b` searches
+# to the end from every a, and a long line of them outlasts the hook's time.
+_SEPARATORS = r"[|;&\n]"
+_PIPED = r"[;&\n]"  # for a heredoc, whose command may pipe
+_END = _M + r"\b"
+
+
+def chain(*parts, gap=_SEPARATORS):
+    """Return the parts compiled, each after the first found at every place it can begin."""
+    return ([re.compile(parts[0]), *(re.compile(f"(?=({part}))") for part in parts[1:])], re.compile(gap))
+
+
+CLEARING = (
+    chain(r"\benv\b", r"\s(?:-(?=[0A-Za-z]*i)[0A-Za-z]+(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment")
+          + r")"),  # env -i
+    chain(r"\benv\b", r"\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _END),  # env -u NAME
+    chain(r"\bunset\b", r"\b" + _END),  # unset NAME
+    chain(r"\bexport\b", r"\s-(?=[A-Za-z]*n)[A-Za-z]+\s", r"\b" + _END),  # export -n NAME
+    chain(r"\b(?:declare|typeset)\b", r"\s(?:\+(?=[A-Za-z]*x)|-(?=[A-Za-z]*n))[A-Za-z]+\s", r"\b" + _END),  # +x, -n
 )
+MARKER_SET = re.compile(r"(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))")  # NAME= or NAME=anything but 1
 _INTERPRETER = r"(?:python[\d.]*|py|node(?:js)?|ruby|perl|php|deno|bun|lua|bash|sh|zsh|dash|ksh)"
 _RUN = r"(?<![\w.-])" + _INTERPRETER  # a command word, not the extension of a file name (lift.py, run.sh)
-CODE_NAMING = re.compile(
-    _RUN + r"\b[^|;&\n]*\s-[A-Za-z]*[ceE]\b"  # inline code: python -c, node -e, perl -e, bash -c
-    r"|" + _RUN + r"\b[^;&\n]*<<"  # a heredoc or here-string fed to an interpreter
-    r"|\|\s*" + _INTERPRETER + r"\b(?:\s+-\S*)*\s*(?:[;&|\n]|\Z)")  # a script piped into an interpreter's stdin
-SCRIPT_WRITTEN = re.compile(r"\.(?:py|php|lua|sh|bash|zsh)\b[^;&\n]*<<")  # a heredoc written to a script
+CODE_NAMING = (
+    chain(_RUN + r"\b", r"\s-[A-Za-z]*[ceE]\b"),  # inline code: python -c, node -e, perl -e, bash -c
+    chain(_RUN + r"\b", "<<", gap=_PIPED),  # a heredoc or here-string fed to an interpreter
+)
+PIPED_IN = re.compile(r"\|\s*" + _INTERPRETER + r"\b(?:\s+-[^\s;&|]*)*\s*(?:[;&|\n]|\Z)")  # piped into its stdin
+SCRIPT_WRITTEN = (chain(r"\.(?:py|php|lua|sh|bash|zsh)\b", "<<", gap=_PIPED),)  # a heredoc written to a script
+
+
+def chained(chains, text):
+    """Return the text one of the chains matches, else None, in time that grows with the text's length."""
+    for parts, gap in chains:
+        ends = [(found.end(), found.start()) for found in parts[0].finditer(text)]
+        breaks = [found.start() for found in gap.finditer(text)] if ends else []
+        for part in parts[1:]:
+            reached = []
+            for found in part.finditer(text) if ends else ():
+                at = bisect.bisect_right(ends, (found.start(), len(text))) - 1
+                if at >= 0:
+                    after = bisect.bisect_left(breaks, ends[at][0])
+                    if after == len(breaks) or breaks[after] >= found.start():
+                        reached.append((found.end(1), ends[at][1]))
+            ends = sorted(reached)
+        if ends:
+            return text[ends[0][1]:ends[0][0]]
+    return None
 ENVIRONMENT = re.compile(r"environ|process\.env|\bENV\b")
 # What does more to an environment than a plain read of it, whichever name it is given at run time.
 WHOLE_DICT = re.compile(
@@ -144,6 +179,8 @@ WHOLE_DICT = re.compile(
 TOUCHES = re.compile(
     r"\*\*\s*(?:\w+\.)*environ\b|\benviron\s*(?:\[[^\]\n]*\]\s*)?(?:[+|]?=(?!=))|\b(?:putenv|unsetenv|setenv|delenv)\b"
     r"|[(,]\s*env\s*=(?!=)|\bunset\b|\benv\s+-|\bdelete\s+process\.env")
+
+
 
 
 def touches_environment(text):
@@ -178,19 +215,24 @@ def linked_step(command):
     return None
 
 
+# the programs a line with a text search may hold beside it, for the search's pattern to be left out
+
+
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
     CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
-    found = CLEARING.search(command or "")
-    if not found and CODE_NAMING.search(command or ""):
-        found = re.search(_M, command or "")  # an interpreter's code that names a marker can pop it
-    if not found and SCRIPT_WRITTEN.search(command or ""):  # a script this command writes may be run by it
-        found = touches_environment(command) and re.search(_M, command)
+    text = command = without_patterns(command or "")
+    set_marker, named = MARKER_SET.search(text), re.search(_M, text)
+    found = chained(CLEARING, text) or set_marker and set_marker.group(0)
+    if not found and named and (PIPED_IN.search(text) or chained(CODE_NAMING, text) is not None):
+        found = named.group(0)  # an interpreter's code that names a marker can pop it
+    if not found and named and chained(SCRIPT_WRITTEN, text) is not None and touches_environment(text):
+        found = named.group(0)  # a script this command writes may be run by it
     if not found:
         return []
     step = next((name for name in person_step.STEPS if name in command), None) or linked_step(command) or "any step"
-    marker = next((name for name in MARKERS if name in found.group(0)), None) or next(
+    marker = next((name for name in MARKERS if name in found), None) or next(
         (name for name in MARKERS if name in command), MARKERS[0])
     return [CLEARING_REFUSAL.format(marker=marker, step=step)]

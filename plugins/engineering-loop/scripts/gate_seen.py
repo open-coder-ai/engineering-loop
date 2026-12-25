@@ -82,7 +82,7 @@ def rule_ids(reason):
     for line in (reason or "").splitlines():
         if not line.startswith("- "):
             continue
-        label = line[2:].partition(":")[0].strip().casefold()
+        label = line[2:].removeprefix("[go-on] ").partition(":")[0].strip().casefold()
         label = "commit message" if label.startswith("commit message line ") else label
         found.append(label if label in LABELS else OTHER)
     return found

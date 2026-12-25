@@ -20,7 +20,7 @@ def command_of(pid):
             return handle.read().decode("utf-8", "surrogateescape").replace("\0", " ")
     try:
         done = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True,
-                              errors="replace", timeout=10, check=False)
+                              encoding="utf-8", errors="replace", timeout=10, check=False)
     except FAILS:
         return ""
     return done.stdout.strip()
@@ -52,7 +52,7 @@ def parents():
                     found.append((int(entry), int(handle.read().rsplit(b")", 1)[1].split()[1])))
         return found
     done = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True, timeout=30,
-                          check=False)
+                          encoding="utf-8", errors="replace", check=False)
     return [tuple(map(int, line.split())) for line in done.stdout.splitlines()]
 
 

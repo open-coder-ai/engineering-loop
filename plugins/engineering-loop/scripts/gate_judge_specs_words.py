@@ -1,5 +1,6 @@
 """The interpreter and file-word rules of the specs-repo rules of the loop gate's judge."""
 import gate_folders
+import gate_judge_specs_code
 import gate_records
 import gate_trust
 import loop_paths
@@ -16,6 +17,10 @@ from gate_once import once, reading
 from gate_judge_specs_names import PYTHON_WRITE, PYTHON_STRING, held_state_files
 
 
+PLAIN_WRITE = (" Where the script writes only the project's files: write them with the Write or Edit tool, or give "
+               "open() each path as one plain string and do nothing else in the script.")
+
+
 class JudgeSpecsWords:
     """The interpreter and file-word rules of the specs-repo rules of the loop gate's judge."""
 
@@ -27,13 +32,17 @@ class JudgeSpecsWords:
 
     def inline_reached(self, text, folder):
         """Return inline_writes' answer, looked up afresh."""
-        literals = gate_trust.written_words(text)
+        read = gate_judge_specs_code.written_paths(text)  # a script read in full: only what it opens to write
+        literals = gate_trust.written_words(text) if read is None else read
         how = "an interpreter's code writes it"
         reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)
                    if not gate_trust.at_root(path) and gate_trust.in_plugin(path, above=True)]
+        refused = gate_trust.plugin_refusal(reached, folder, how)
+        if refused and read is None and not gate_trust.in_plugin(reached[0]):  # a folder above it, perhaps only named
+            refused = [refused[0] + PLAIN_WRITE]
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)
-                                  + gate_trust.plugin_refusal(reached, folder, how)))
+                                  + refused))
 
     def words_reach(self, program, args, folder):
         """Return the refusal for a cp, mv, ln, install, rsync or rm whose words reach a run's own files.

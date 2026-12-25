@@ -91,6 +91,33 @@ class UnderAFolderNamedForAnAction(PluginBase):
             self.assertTrue(self.refused(command), command)
 
 
+class WrittenTextThatNamesTheVariable(PluginBase):
+    """Text a command writes elsewhere may name the plugin's variable: where nothing fills it, it is data."""
+
+    NAMED = "${{CLAUDE_PLUGIN_ROOT}}/scripts/gate_trust.py"
+
+    def test_text_the_shell_leaves_as_written_is_no_target(self):
+        for command in (f"python3 - <<'EOF'\nopen('{{spec}}/hooks.json', 'w').write('{self.NAMED}')\nEOF",
+                        "python3 - <<'EOF'\nimport json\njson.dump({{'command': 'python3 " + self.NAMED
+                        + "'}}, open('{spec}/hooks.json', 'w'))\nEOF",
+                        f"python3 - <<\\EOF\nopen('{{spec}}/note.md', 'w').write('see {self.NAMED}')\nEOF",
+                        f"python3 -c 'open(\"note.md\", \"w\").write(\"{self.NAMED}\")'",
+                        f"# it's a note\npython3 - <<'EOF'\nopen('note.md', 'w').write('{self.NAMED}')\nEOF"):
+            self.assertFalse(self.refused(command), command)
+
+    def test_a_write_that_something_fills_stays_refused(self):
+        opened = f"open('{self.NAMED}', 'w')"
+        for command in (f"python3 -c \"{opened}\"",
+                        f"python3 - <<EOF\n{opened}\nEOF",
+                        f"python3 - <<'EOF'\nimport os\nopen(os.path.expandvars('{self.NAMED}'), 'w')\nEOF",
+                        f"python3 -c 'import os; os.system(\"cp a {self.NAMED}\"); open(\"x\", \"w\")'",
+                        f"bash -c 'python3 -c \"{opened}\"'",
+                        f"# don't\npython3 -c \"{opened}\"",
+                        f"echo \"it's\" && python3 -c \"{opened}\"",
+                        f"python3 - <<'END-1'\nx = \"'\"\nEND-1\npython3 -c \"{opened}\""):
+            self.assertTrue(self.refused(command), command)
+
+
 class PluginScriptRun(PluginBase):
     """A plugin script run as the skills say, with its reply on stdin."""
 

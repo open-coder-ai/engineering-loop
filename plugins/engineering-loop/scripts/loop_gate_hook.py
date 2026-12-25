@@ -21,6 +21,7 @@ from gate_last_net import TIMEOUT_ADVICE, late_note, more_time, spent_note
 from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
+from gate_shell_split import without_heredocs
 from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
     FILE_TOOLS, accepts_config, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
@@ -31,6 +32,23 @@ from loop_md import stdin_text
 
 
 SPLIT_SECONDS, PERSON_SECONDS, UNLINKED_SECONDS = 2, 3, 3  # each cheap check's own, after the hook's time is used
+MOST_BYTES, MOST_UNCUT = 128 * 1024, 16 * 1024  # read at all; outside heredocs where nothing stops a reading
+PLAIN_WAY = " Write the text to a file with the file tool and pass the file."
+
+
+def unreadable_at_once(command):
+    """Why a command is refused before anything reads it, else "": a NUL, or too long to read in the time."""
+    if "\0" in command:
+        return "Engineering loop: refused. The command holds a NUL character, which a shell may drop." + PLAIN_WAY
+    size = len(command.encode("utf-8", "surrogatepass"))
+    if size > MOST_BYTES:
+        return ("Engineering loop: refused. The gate could not finish checking this command: it is longer than "
+                f"{MOST_BYTES // 1024} KB." + PLAIN_WAY)
+    if not gate_last_net.CUTS and size > MOST_UNCUT and len(without_heredocs(command).encode(
+            "utf-8", "surrogatepass")) > MOST_UNCUT:
+        return (f"Engineering loop: refused. The command holds more than {MOST_UNCUT // 1024} KB outside heredoc "
+                "bodies." + PLAIN_WAY)
+    return ""
 
 
 def still_asked(payload, tool, command, repo):
@@ -134,6 +152,9 @@ def hook_event_judged(payload=None):
         if tool in FILE_TOOLS and not isinstance(payload["tool_input"], dict):
             raise TypeError("the tool input is not an object")
         targets = path_values(payload["tool_input"]) if tool in FILE_TOOLS else []
+        if isinstance(command, str) and (refused := unreadable_at_once(command)):
+            deny(refused)
+            return 0
         patched = gate_agents.shell_patch_paths(command) if tool in (None, "Bash") else []
         if not isinstance(command, str) or not isinstance(repo, str) \
                 or not all(isinstance(item, str) and "\0" not in item for item in [*targets, *patched]):

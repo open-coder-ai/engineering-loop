@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
+from helpers import CPU, SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import git, write
 
 import lean_end
@@ -476,9 +476,9 @@ class Bounds(unittest.TestCase):
                 old, new = lock_read.read(name, made(count, "1.0.0", False)), lock_read.read(name, made(count, "1.0.1", True))
                 rounds = []
                 for _ in range(3):
-                    start = time.process_time()
+                    start = CPU()  # the wall clock on Windows, whose processor time steps by 16 ms
                     self.assertEqual(lock_update.compared(old, new)[0], "")
-                    rounds.append(time.process_time() - start)
+                    rounds.append(CPU() - start)
                 took.append(min(rounds))
             with self.subTest(name):
                 self.assertLess(took[1] / max(took[0], 1e-4), 24, took)  # eight when it grows with the file, 64 with its square
