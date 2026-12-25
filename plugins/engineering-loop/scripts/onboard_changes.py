@@ -11,6 +11,7 @@ import onboard_card
 import onboard_short
 import onboard_suites
 import records_place
+import records_setup
 from loop_md import clean_text
 
 FLAGS = {"notes": "--notes", "test_command": "--test-command", "git_hooks": "--git-hooks"}
@@ -43,10 +44,11 @@ def folder_problem(repo, value):
         return "no folder was named"
     path, root = folder_of(repo, value), loop_paths.production_root(repo) or os.path.realpath(repo)
     if records_place.own_place(path, records_place.main_root(root)):
-        folder, why = records_place.chosen(root, None, loop_paths)
+        folder, why = records_setup.chosen(root, None, loop_paths)
         return "" if folder == path else f"{path} cannot hold them here: " + (
-            "it is there and is not the loop's" if why == "taken" else
-            "this is your home folder or holds the loop's own")
+            {"taken": "it is there and the loop did not make it", "copy": "it is a copy of another project's notes",
+             "shown": "the project's .gitignore would put them into its commits"}.get(
+                why, "this is your home folder or holds the loop's own"))
     if loop_paths.is_home_or_records(path):
         return f"{path} is the loop's own folder"
     if problem := records_place.refused(path, root):
@@ -54,7 +56,7 @@ def folder_problem(repo, value):
     there = nearest(path)
     if not os.path.isdir(there):
         return f"{there} is not a folder"
-    if problem := records_place.unfit(path):
+    if problem := records_setup.unfit(path):
         return problem
     top = loop_paths.production_root(there)
     if top and not records_place.same(top, path):

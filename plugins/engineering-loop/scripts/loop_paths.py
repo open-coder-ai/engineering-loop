@@ -26,6 +26,7 @@ import loop_run_ended
 import loop_unasked
 import interpreter
 import records_place
+import records_setup
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
@@ -1549,7 +1550,8 @@ def locate(repo, specs=None, owners=True):
         raise NoSpecs(Later(lambda: f"no specs repo is set for {key}; run: "
                                     f"{own_command('set --specs <folder of the specs repo>')}"))
     path = os.path.realpath(os.path.expanduser(path))
-    if why := records_place.refused(path, root):
+    strange = "" if source == ENV_SPECS else records_place.stranger(path, root, saved["projects"])
+    if why := records_place.refused(path, root) or strange:
         raise NotSet(why)
     if is_home_or_records(path):
         raise NotSet(f"the specs repo {path} is the loop's own folder or its driver records ({home()}); "
@@ -1558,7 +1560,7 @@ def locate(repo, specs=None, owners=True):
     folder = os.path.join(path, name)
     settings = os.path.join(folder, SETTINGS)
     for owner in (folder_claim(folder), folder_owner(settings)) if owners else ():
-        if owner and not same_repo(owner, key) and owner.rstrip("/") != root.rstrip("/"):
+        if owner and not same_repo(owner, key) and owner.rstrip("/") not in records_place.names_of(entry, root):
             raise NotSet(
                 f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "
                 + own_command("set --specs", interpreter.path_word(path), "--name <name>")
@@ -1721,19 +1723,13 @@ def save(args):
     if root is None:
         return folder_context.set_specs(sys.modules[__name__], args)
     path = os.path.realpath(os.path.expanduser(args.specs))
-    if why := records_place.refused(path, root):
-        print(f"error: {why}", file=sys.stderr)
-        return 2
     if is_home_or_records(path):
         print(f"error: the specs repo cannot be the loop's own folder {home()} or its project-run records folder",
               file=sys.stderr)
         return 2
-    if args.init and not os.path.isdir(os.path.join(path, ".git")):
-        os.makedirs(path, exist_ok=True)
-        code, _, error = run_git(path, "init", "-q")
-        if code != 0:
-            print(f"error: git init in {path} failed: {error}", file=sys.stderr)
-            return 2
+    if why := records_setup.made_ready(sys.modules[__name__], path, root, args.init):
+        print(f"error: {why}", file=sys.stderr)
+        return 2
     if production_root(path) is None:
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
               file=sys.stderr)
@@ -1750,7 +1746,7 @@ def save(args):
     earlier = records_place.entry_of(saved, key, root)
     name = args.name or earlier.get("name") or os.path.basename(key)
     saved["projects"] = records_place.with_link(saved["projects"], key, root, path, name)
-    records_place.git_leaves_out(path, root)
+    records_setup.git_leaves_out(path, root)
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)

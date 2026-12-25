@@ -3,7 +3,7 @@ import json
 import os
 
 import loop_paths
-import records_place
+import records_start
 from loop_md import clean_text as shown
 from loop_md import write_atomic
 from loop_paths import Failed, NotSet, git, run_git
@@ -87,7 +87,8 @@ def prepare(paths):
         write_atomic(marker, loop_paths.LAYOUT_LINE + "\n")
     loop_paths.claim_folder(paths)
     loop_paths.keep_working_files_out(paths["specs"])
-    records_place.git_leaves_out(paths["specs"], paths["production"])
+    if why := records_start.begin(paths["production"])[1]:
+        raise NotSet(why)
     files = [marker, os.path.join(paths["folder"], loop_paths.CLAIM), os.path.join(paths["specs"], loop_paths.IGNORE)]
     new = [path for path in files if os.path.exists(path) and in_git(paths) and loop_paths.untracked_file(
         paths["specs"], path)]

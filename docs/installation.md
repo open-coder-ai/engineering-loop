@@ -74,13 +74,15 @@ not verified on a real install for this page.
 Before the first run a card says all this for your project and asks once. The notes go elsewhere when:
 
 - you name a folder (`--specs <folder>`, or say it when the card asks);
-- the project already has a file or folder named `.engineering-loop`, or is your home folder: then `<project>-specs`
-  beside it;
+- the project has a `.engineering-loop` that the loop did not make there (nothing in it is read), its `.gitignore` would
+  put the folder into your commits, or it is your home folder: then `<project>-specs` beside it;
 - you work on a larger project with several features (`idea-to-pr`): it needs a specs repo with a remote, outside the
   project;
 - the project was set up before 0.4.4: it keeps the folder it has. Nothing is moved.
 
-Each clone has its own notes; a linked worktree uses its main checkout's. `git clean -fdx` and `git stash` leave the
+Each clone and each copy of a project has its own notes; a linked worktree uses its main checkout's. A project you move
+or rename finds its notes again. **Archives, plain copies and Docker builds of the project folder take the notes along**:
+leave `.engineering-loop` out of them (`.dockerignore`, `--exclude`). `git clean -fdx` and `git stash` leave the
 folder alone. **`git clean -ffdx` deletes it, with the history of the notes.** Tools that walk the project without asking
 git may see it: Prettier does, so add `.engineering-loop` to `.prettierignore` if it reports the notes.
 

@@ -35,7 +35,9 @@
     "saved": "__PATH__",
     "named": "__PATH__, the folder you named",
     "github": "__PATH__, a copy of a private repository on GitHub",
-    "taken": "__PATH__, beside this project: it has something else named `.engineering-loop`",
+    "taken": "__PATH__, beside this project: it has a `.engineering-loop` that I did not make, and I read nothing in it",
+    "copy": "__PATH__, beside this project: `.engineering-loop` here is a copy of another project's notes, which are still there",
+    "shown": "__PATH__, beside this project: its `.gitignore` would put `.engineering-loop` into your commits",
     "home": "__PATH__, beside this project: this is your home folder or holds the loop's own"
   },
   "tests": "**Tests:** __TESTS__, run once when we start and saved.",

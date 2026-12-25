@@ -136,9 +136,6 @@ def specs_repo(plan, undo):
         if made:
             undo.remove_tree("the specs folder", made)
         plan["specs_made"] = True
-        code, _, error = loop_paths.run_git(path, "init", "-q")
-        if code != 0:
-            raise StepFailed(f"git init in the specs folder {path} failed: {error}")
     undo.restore_file("the specs repo's .gitignore", os.path.join(path, loop_paths.IGNORE))
     undo.restore_exclude(path, plan["root"])
     undo.restore_file("the saved links", os.path.join(loop_paths.home(), "repos.json"))

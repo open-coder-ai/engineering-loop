@@ -101,7 +101,7 @@ class Light(Card):
     def test_a_taken_name_says_why_the_notes_lie_beside_the_project(self):
         write(self.repo, ".engineering-loop/theirs.txt", "x\n")
         text = "\n".join(self.printed(self.first()[1]))
-        self.assertIn(f"`{self.repo}-specs`, beside this project: it has something else named".replace("\\", "/"), text)
+        self.assertIn(f"`{self.repo}-specs`, beside this project: it has a `.engineering-loop` that I did not make".replace("\\", "/"), text)
         self.assertNotIn(INSIDE, text)
 
     def test_the_printed_line_sets_it_up_as_the_card_says_and_the_run_opens(self):

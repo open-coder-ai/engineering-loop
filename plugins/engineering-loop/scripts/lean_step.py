@@ -14,6 +14,7 @@ import lean_show
 import lean_wish
 import loop_paths
 import model_choice
+import records_start
 from gate_base import CannotCheck
 from loop_md import console_replace
 
@@ -93,6 +94,11 @@ def next_step(args):
     given = given_flags(args)
     if lean_setup.setup_needed(repo):
         return lean_show.setup(repo, name, words_of(given), wishes_of(args))
+    came, unfit = records_start.begin(repo)
+    if unfit:
+        return refusal(unfit, name)
+    if came:
+        print(came)
     if set_up := lean_setup.changed_after(repo, wishes_of(args)):
         return refusal(set_up, name)
     nothing = lean_runs.before_next(repo, args)

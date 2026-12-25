@@ -35,7 +35,7 @@ HELPERS = {
     "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_place.py", "lean_points.py", "lean_points_text.py",
     "gate_records_carried.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",
-    "records_place.py",
+    "records_place.py", "records_setup.py", "records_start.py",
     "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
     "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",

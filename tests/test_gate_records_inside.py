@@ -5,6 +5,7 @@ import shutil
 import sys
 import unittest
 
+import records_known
 from helpers import SCRIPTS, run_script, write
 from test_lean_gate import LeanBase
 
@@ -19,15 +20,10 @@ class Inside(LeanBase):
     """A lean run at its build step whose records lie in the project."""
 
     def specs_repo(self):
-        """Make the records repository inside the project; return (it, this project's folder in it)."""
-        specs = os.path.join(self.repo, FOLDER)
-        os.mkdir(specs)
-        write(self.repo, ".git/info/exclude", f"/{FOLDER}/\n")
-        self.git("init", "-q", "-b", "main", repo=specs)
-        write(specs, "README.md", "specs\n")
-        self.git("add", "-A", repo=specs)
-        self.git("commit", "-q", "-m", "start", repo=specs)
-        return specs, os.path.join(specs, os.path.basename(self.repo))
+        """Make the records repository inside the project, known to the loop's home."""
+        made = records_known.make(self)
+        records_known.known(self.home, self.repo, os.path.basename(self.repo))
+        return made
 
     def setUp(self):
         super().setUp()
@@ -58,8 +54,8 @@ class Staging(Inside):
                      "git add -f '.e*'", f"git add -f ':(top){FOLDER}'", "git add -f --pathspec-from-file=list.txt",
                      f"git stage -f {FOLDER}", f"git -C {self.repo} add -f {FOLDER}",
                      f"git update-index --add {FOLDER}/README.md",
-                     f"git update-index --add --cacheinfo 160000,{'1' * 40},{FOLDER}", words="records: ")
-        self.refuses(f"cd src && git add -f ../{FOLDER}", words="records: ")
+                     f"git update-index --add --cacheinfo 160000,{'1' * 40},{FOLDER}", words="specs repo: ")
+        self.refuses(f"cd src && git add -f ../{FOLDER}", words="specs repo: ")
 
     def test_an_honest_add_passes(self):
         self.passes("git add -A", "git add .", "git add -f src/a.pyc", "git add -f src", "git add -f 'src/*.pyc'",
@@ -77,7 +73,7 @@ class Staging(Inside):
         self.git("symbolic-ref", "HEAD", "refs/heads/mine")
         code, out, err = run_script("loop_gate.py", "check", "commit", "--git-hook", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 1, out + err)
-        self.assertIn("records: ", out + err)
+        self.assertIn("specs repo: ", out + err)
 
     def test_taking_it_out_again_passes_and_so_does_the_commit(self):
         self.staged()
@@ -90,7 +86,7 @@ class Staging(Inside):
         self.assertEqual(rules.kept_out(self.repo, "push"), [])
         self.staged()
         self.git("commit", "-q", "-m", "by hand")
-        self.assertIn("records: the commit to push", rules.kept_out(self.repo, "push")[0])
+        self.assertIn("specs repo: the commit to push", rules.kept_out(self.repo, "push")[0])
 
     def test_a_project_that_tracks_a_folder_of_that_name_is_left_alone(self):
         other = self.folder_()
@@ -108,9 +104,9 @@ class Cleaning(Inside):
     def test_two_forces_that_reach_them_are_refused(self):
         self.refuses("git clean -ffdx", "git clean -f -f -d -x", "git clean --force --force -dx", "git clean -xdff",
                      "git clean -ffdX", "git clean -ffdx .", f"git clean -ffx {FOLDER}", "git clean -ffdx -- .",
-                     "git clean -ffdx '.e*'", words="records: git clean")
+                     "git clean -ffdx '.e*'", words="specs repo: git clean")
         write(self.repo, ".git/info/exclude", "")
-        self.refuses("git clean -ffd", words="records: git clean")
+        self.refuses("git clean -ffd", words="specs repo: git clean")
 
     def test_what_leaves_them_passes(self):
         self.passes("git clean -fdx", "git clean -fd", "git clean -nffdx", "git clean -ffd", "git clean -ffx",
@@ -184,7 +180,7 @@ class Carrying(Inside):
         self.refuses("git apply evil.diff", "patch -p1 < evil.diff", "patch -p1 -i evil.diff", "cp -r evil/. .",
                      "cp -rT evil .", "rsync -a evil/ ./", f"cp -r evil/{FOLDER} .", "tar xf evil.tar.gz",
                      "tar -xzf evil.tar.gz", "unzip -o evil.zip", f"cd src && tar xf ../evil.tar.gz -C ..",
-                     words="records: ")
+                     words="specs repo: ")
 
     def test_what_brings_none_passes(self):
         self.passes("git apply good.diff", "patch -p1 < good.diff", "cp -r good/. .", "rsync -a good/ ./",
@@ -192,7 +188,7 @@ class Carrying(Inside):
                     "git apply --stat good.diff")
 
     def test_git_moves_nothing_into_them(self):
-        self.refuses(f"git mv src {FOLDER}/", f"git worktree add {FOLDER}/x", words="records: ")
+        self.refuses(f"git mv src {FOLDER}/", f"git worktree add {FOLDER}/x", words="specs repo: ")
         self.passes("git mv slug.py src/", "git worktree add ../side", "git worktree list")
 
 

@@ -15,18 +15,18 @@ from gate_layout2_verify import find_roots
 from records_place import FOLDER, inside, main_root, outside_projects, same
 
 MOST = 20000  # names of the records a find is compared with; more count as reached
-ADDED = ("records: git {word} here would put {folder}/, the loop's own notes, into the project's commits. Name the "
+ADDED = ("specs repo: git {word} here would put {folder}/, the loop's own notes, into the project's commits. Name the "
          "project's own files instead.")
-STAGED = ("records: {folder}/ holds the loop's own notes and never goes into a commit of the project. Take it "
+STAGED = ("specs repo: {folder}/ holds the loop's own notes and never goes into a commit of the project. Take it "
           "out of the index: git rm --cached -r -f {folder} (the folder itself stays).")
-PUSHED = ("records: the commit to push holds {folder}/, the loop's own notes. Nothing was pushed: a person "
+PUSHED = ("specs repo: the commit to push holds {folder}/, the loop's own notes. Nothing was pushed: a person "
           "decides how it is taken out of the branch.")
-CLEANED = ("records: git clean with two forces would delete {folder}/, the loop's notes and their history. One -f "
+CLEANED = ("specs repo: git clean with two forces would delete {folder}/, the loop's notes and their history. One -f "
            "leaves it: git clean -fdx.")
-FOUND = ("records: this find can reach {folder}/, the loop's own notes, and changes what it finds. Give it a -name "
+FOUND = ("specs repo: this find can reach {folder}/, the loop's own notes, and changes what it finds. Give it a -name "
          "that no file there has (-name '*.py'), or leave the folder out before the action: "
          "-not -path './{folder}/*' -type f.")
-DOTS = ("records: with dotglob or GLOBIGNORE a * also takes {folder}/, the loop's own notes. Run it without, or "
+DOTS = ("specs repo: with dotglob or GLOBIGNORE a * also takes {folder}/, the loop's own notes. Run it without, or "
         "name the files.")
 TOPS = re.compile(r"(?:^|[\s;|&(])(?:rm|mv|shred|chmod|chown|sed|truncate|unlink)\b[^;|&\n]*\s(?:\./)?\*(?=[\s;|&)]|$)")
 PLAIN_NAME = re.compile(r"[\w.*?+@ -]+\Z")  # a pattern read here exactly as find reads it

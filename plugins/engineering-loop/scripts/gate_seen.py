@@ -71,7 +71,7 @@ LABELS = ("item approval", "project approval", "split approval", "feature approv
           "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
           "the gate could not check this commit", "the gate could not check this push", "folder mode",
           "public repository", "gist", "repository secret", "release", "workflow", "token", "secret file", "publish",
-          "claude controls", "install", "lean", "records")
+          "claude controls", "install", "lean")
 OTHER = "other"
 DENIES = "denies"  # in a session's entry: {rule id: count}, never a command, a path or an argument
 

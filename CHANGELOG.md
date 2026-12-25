@@ -22,6 +22,11 @@ Version 0.4.4.
 - The guard keeps the notes out of your commits, and refuses an agent's `git clean -ffdx`, a forced add or a wide `find`
   that would reach them. A `find` that names files the notes do not have passes.
 - A saved notes folder that was deleted is said once, and a new one is offered.
+- The notes are the loop's only when it made them itself: a `.engineering-loop` that came with an archive or a clone is
+  never read, and yours then go beside the project. A project you move or rename keeps its notes and its open run; a
+  copy of a project gets its own. When your `.gitignore` would put the folder into your commits, a run says the line to
+  add and does not start.
+- The builder is told to run only the tests near its change; the program runs them all.
 - `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.
 
 Version 0.4.3.

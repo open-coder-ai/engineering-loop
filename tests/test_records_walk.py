@@ -2,8 +2,8 @@
 import os
 import unittest
 
+import records_known
 from full_walk import FIX_TASK, PLAN, FullWalk
-from helpers import run_script, write
 from lean_walk import LeanWalk
 from test_full_walk import FAILED, PASSED
 
@@ -14,22 +14,13 @@ class Inside:
     """A project whose records folder is its own `.engineering-loop/`."""
 
     def specs_repo(self):
-        """Make the records repository inside the project; return (it, this project's folder in it)."""
-        specs = os.path.join(self.repo, FOLDER)
-        os.mkdir(specs)
-        write(self.repo, ".git/info/exclude", f"/{FOLDER}/\n")
-        self.git("init", "-q", "-b", "main", repo=specs)
-        write(specs, "README.md", "specs\n")
-        self.git("add", "-A", repo=specs)
-        self.git("commit", "-q", "-m", "start", repo=specs)
-        return specs, os.path.join(specs, os.path.basename(self.repo))
+        """Make the records repository inside the project."""
+        return records_known.make(self)
 
     def setUp(self):
         super().setUp()
         del self.env["ENGINEERING_LOOP_SPECS"]
-        code, out, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--name",
-                                    os.path.basename(self.project), env=self.env, cwd=self.repo)
-        self.assertEqual(code, 0, out + err)
+        records_known.known(self.env["ENGINEERING_LOOP_HOME"], self.repo, os.path.basename(self.project))
 
     def kept_out(self):
         """Assert that no commit of the project and no line of its status names the records."""

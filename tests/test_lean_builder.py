@@ -210,6 +210,11 @@ class Orders(Folder):
         self.assertNotIn(os.path.basename(self.ctx.spec), said.split("RUN-LOG: ")[1], "no word of the run in a call")
         self.assertNotIn("\\", said)
 
+    def test_the_builder_is_told_to_run_the_tests_near_its_change_only(self):
+        builder.order(self.ctx, self.helper)
+        self.assertIn("- Run only the tests near your change, never every test: the program runs them all. "
+                      f"{builder.table()['run_seconds']} seconds a run at most.", self.prompt())
+
     def test_a_full_id_is_given_to_the_agent_call_by_its_short_name(self):
         said = builder.order(self.ctx, dict(self.helper, model="claude-opus-5-6"))
         self.assertIn("model opus,", said)

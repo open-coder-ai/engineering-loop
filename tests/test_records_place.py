@@ -15,6 +15,7 @@ import lean_facts_origin  # noqa: E402
 import loop_paths  # noqa: E402
 import onboard  # noqa: E402
 import records_place as place  # noqa: E402
+import records_setup  # noqa: E402
 
 ORIGIN = "https://github.com/acme/tool.git"
 SHORT = ("run", "--short", "--no-models", "--runs", "80", "--tokens", "5000000", "--git-hooks", "yes")
@@ -106,7 +107,7 @@ class Setup(Placed):
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
 
     def test_a_setup_that_fails_takes_the_folder_and_the_line_back(self):
-        exclude = place.exclude_file(self.repo)
+        exclude = records_setup.exclude_file(self.repo)
         with open(exclude, "rb") as handle:
             before = handle.read()
         with mock.patch.object(onboard.make, "settings_file", side_effect=onboard.make.StepFailed("no")):
@@ -134,9 +135,9 @@ class Setup(Placed):
 
     def test_the_line_is_written_once_and_after_a_last_line_without_its_end(self):
         write(self.repo, ".git/info/exclude", "mine")
-        self.assertTrue(place.keep_out(self.repo))
-        self.assertIsNone(place.keep_out(self.repo))
-        with open(place.exclude_file(self.repo), encoding="utf-8") as handle:
+        self.assertTrue(records_setup.keep_out(self.repo))
+        self.assertIsNone(records_setup.keep_out(self.repo))
+        with open(records_setup.exclude_file(self.repo), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "mine\n/.engineering-loop/\n")
 
     def test_a_reservation_writes_a_lost_line_again(self):

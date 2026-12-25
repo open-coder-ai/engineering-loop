@@ -1,0 +1,132 @@
+"""Which folder a setup takes for a project's records, how it is made, and how git leaves the one inside out."""
+import contextlib
+import os
+import shutil
+import tempfile
+
+import loop_paths_files as files
+from records_place import (
+    COPY, FOLDER, TAKEN, inside, main_root, own_place, refused, same, standing, stranger, write_id,
+)
+
+LINE = f"/{FOLDER}/"  # the line in .git/info/exclude
+
+
+def default(root, home, projects, tracked=False, shown=False):
+    """Return (folder, why it is not the one inside): why is '' (it is), 'home', 'taken', 'copy' or 'shown'. `tracked`:
+    the project's own commits hold something of that name; `shown`: its .gitignore has git see the folder anyway."""
+    main = main_root(root)
+    place = os.path.join(main, FOLDER)
+    beside = os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs")
+    home, person = os.path.realpath(home), os.path.realpath(os.path.expanduser("~"))
+    if same(main, person) or same(place, home) or inside(home, place):
+        return beside, "home"
+    state = standing(projects, main)[0]
+    if tracked or state in (TAKEN, COPY):
+        return beside, "copy" if state == COPY and not tracked else "taken"
+    return (beside, "shown") if shown else (place, "")
+
+
+def chosen(root, specs, loop, github=False):
+    """Return (the records folder of a setup as a real path, why it is not the one inside: as `default` says, or
+    'named' or 'github'). `loop`: the loop_paths module, whose git says what the project tracks and shows."""
+    main = main_root(root)
+    if specs:
+        return os.path.realpath(os.path.expanduser(specs)), "named"
+    if github:  # a clone of a repository on GitHub lies beside the project
+        return os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs"), "github"
+    in_git = os.path.lexists(os.path.join(main, ".git"))
+    return default(root, loop.home(), loop.load()["projects"], in_git and tracked(loop, main),
+                   in_git and not left_out(loop, main))
+
+
+def tracked(loop, main):
+    """Say whether the project's own git holds something of that name, on the disk or not (a sparse checkout)."""
+    return bool(loop.git(main, "ls-files", "--", f":(icase){FOLDER}"))
+
+
+def left_out(loop, main):
+    """Say whether git leaves the folder out, asked of git itself: a .gitignore of the project counts more than the
+    exclude line. Before the folder is made, a small repository in the temporary folder with the same two files is
+    asked; only the files at the top speak of a folder there."""
+    if os.path.isdir(os.path.join(main, FOLDER)) and has_line(exclude_file(main)):
+        return loop.run_git(main, "check-ignore", "-q", "--no-index", "--", FOLDER)[0] == 0
+    with tempfile.TemporaryDirectory() as folder:
+        folder = os.path.realpath(folder)
+        os.mkdir(os.path.join(folder, FOLDER))
+        if loop.run_git(folder, "init", "-q")[0] != 0:
+            return False
+        rules = os.path.join(main, ".gitignore")
+        if os.path.isfile(rules):
+            shutil.copyfile(rules, os.path.join(folder, ".gitignore"))
+        with contextlib.suppress(FileNotFoundError):
+            os.makedirs(os.path.dirname(exclude_file(folder)), exist_ok=True)
+            shutil.copyfile(exclude_file(main), exclude_file(folder))
+        keep_out(folder)
+        return loop.run_git(folder, "check-ignore", "-q", "--no-index", "--", FOLDER)[0] == 0
+
+
+def unfit(folder):
+    """Return why an existing folder cannot become the records repository, or ''."""
+    if not os.path.lexists(folder) or os.path.isdir(os.path.join(folder, ".git")):
+        return ""
+    if os.path.isdir(folder) and not os.listdir(folder):
+        return ""
+    return (f"{folder} exists, is not {'empty' if os.path.isdir(folder) else 'a folder'} and is not a git repository: "
+            "choose another with --specs, or move it away")
+
+
+def exclude_file(root):
+    """Return the exclude file git reads for this project and its worktrees, in no commit."""
+    return os.path.join(files.git_dirs(main_root(root), contained=False)[-1], "info", "exclude")
+
+
+def has_line(path):
+    """Say whether an exclude file holds the folder's line."""
+    try:
+        with open(path, "rb") as handle:
+            return LINE.encode() in (line.strip() for line in handle.read().splitlines())
+    except OSError:
+        return False
+
+
+def keep_out(root):
+    """Have git leave the folder inside out of this project's status and commits; return the file when it was
+    written, else None."""
+    path = exclude_file(root)
+    try:
+        with open(path, "rb") as handle:
+            held = handle.read()
+    except FileNotFoundError:
+        held = b""
+    if LINE.encode() in (line.strip() for line in held.splitlines()):
+        return None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "ab") as handle:
+        handle.write((b"" if not held or held.endswith(b"\n") else b"\n") + LINE.encode() + b"\n")
+    return path
+
+
+def made_ready(loop, path, root, init):
+    """Check a records folder that is to be saved and, with `init`, make it a repository when it is none; return why
+    that cannot be, or ''."""
+    try:
+        projects = loop.read_links(loop.home())["projects"]
+    except loop.Unreadable:
+        projects = {}
+    if why := refused(path, root) or stranger(path, root, projects):
+        return why
+    if init and not os.path.isdir(os.path.join(path, ".git")):
+        os.makedirs(path, exist_ok=True)
+        code, _, error = loop.run_git(path, "init", "-q")
+        if code != 0:
+            return f"git init in {path} failed: {error}"
+        if own_place(path, main_root(root)):
+            write_id(path)
+    return ""
+
+
+def git_leaves_out(path, root):
+    """Write the exclude line when these records lie inside the project."""
+    if own_place(path, main_root(root)):
+        keep_out(root)

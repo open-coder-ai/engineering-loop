@@ -50,6 +50,7 @@ import onboard_short
 import onboard_remote as remote
 import onboard_resume
 import records_place
+import records_setup
 import onboard_status
 from loop_md import console_replace
 from onboard_undo import Undo
@@ -77,8 +78,8 @@ def project(repo, specs=None, git_init=False, remote=None):
                               "recommended answer; folder mode is the setup skill's, for a person who refuses git)")
     key = loop_paths.project_key(root) if inside else root
     name = os.path.basename(key.rstrip("/\\")) or "project"
-    folder, why = records_place.chosen(root, specs, loop_paths, remote == "github")
-    if problem := records_place.refused(folder, root) or records_place.unfit(folder):
+    folder, why = records_setup.chosen(root, specs, loop_paths, remote == "github")
+    if problem := records_place.refused(folder, root) or records_setup.unfit(folder):
         raise make.StepFailed(problem)
     chock = loop_paths.git(root, "ls-files", ".chock") if inside else ""
     return {"root": root, "key": key, "name": name, "specs": folder, "why": why, "is_repo": inside is not None,

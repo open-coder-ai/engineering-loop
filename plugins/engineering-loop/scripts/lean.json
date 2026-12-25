@@ -49,7 +49,7 @@
     "- Give each point a test of its own, and name a test by its title as the runner prints it.",
     "- Never change an old test to make it pass. Only when a point itself asks for other behaviour;",
     "  then name that test after changes: or removes: in the file below.",
-    "- Give each run __SECONDS__ seconds at most. Stop a longer one and say so.",
+    "- Run only the tests near your change, never every test: the program runs them all. __SECONDS__ seconds a run at most.",
     "- Do not commit or push.",
     "- A package nobody named: do not install it, write `not done: needs <package>`.",
     "- Write \"not done\" or \"no test\" where that is the truth. That is no failure.",

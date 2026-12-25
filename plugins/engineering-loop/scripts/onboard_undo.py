@@ -3,6 +3,7 @@ import os
 
 import loop_paths
 import records_place
+import records_setup
 
 
 class Undo:
@@ -42,7 +43,7 @@ class Undo:
     def restore_exclude(self, specs, root):
         """Record the project's exclude file when these records go inside the project: git's own, in no commit."""
         if records_place.own_place(specs, records_place.main_root(root)):
-            self.restore_file("the project's .git/info/exclude", records_place.exclude_file(root))
+            self.restore_file("the project's .git/info/exclude", records_setup.exclude_file(root))
 
     def rollback(self):
         """Undo every recorded step, last first, trying all of them; return the labels of those that failed."""

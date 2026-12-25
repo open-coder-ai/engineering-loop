@@ -10,8 +10,8 @@ from gate_layout2_base import program_of
 from records_place import FOLDER, inside, same
 
 READ, MEMBERS = 8 << 20, 50000  # bytes of a patch, members of an archive; what is larger is not looked through
-CARRIED = ("records: {program} would write into {folder}/, the loop's own notes: {source} holds a file of that folder. "
-           "Leave it out of what is {done}.")
+CARRIED = ("specs repo: {program} would write into {folder}/, the loop's own notes: {source} holds a file of that "
+           "folder. Leave it out of what is {done}.")
 COPIERS = {"cp": "copied", "rsync": "copied", "ditto": "copied"}
 UNPACKERS = {"tar": "unpacked", "bsdtar": "unpacked", "gtar": "unpacked", "unzip": "unpacked"}
 FED = re.compile(r"(?<!<)<\s*([^\s<>|;&()]+)")

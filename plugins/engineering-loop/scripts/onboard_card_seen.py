@@ -26,7 +26,7 @@ def mark(session=None):
     session = session or os.environ.get("CLAUDE_CODE_SESSION_ID")
     if session:
         try:
-            os.close(os.open(place(session), os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600))
+            os.close(os.open(place(session), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except OSError:
             pass  # without the mark nobody is reminded, and nothing else changes
 
