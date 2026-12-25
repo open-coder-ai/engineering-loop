@@ -124,7 +124,7 @@ def changed(raw, tokens, env, variables):
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
 CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
+    r"\benv\b(?!:)[^|;&\n]*\s(?:-[0A-Za-z]*i[0A-Za-z]*(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment") + ")"  # env -i
     r"|\benv\b[^|;&\n]*\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
     r"|\bexport\b[^|;&\n]*\s-[A-Za-z]*n[A-Za-z]*\s[^|;&\n]*\b" + _M + r"\b"  # export -n NAME

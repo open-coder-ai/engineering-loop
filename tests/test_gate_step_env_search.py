@@ -20,6 +20,14 @@ class Search(unittest.TestCase):
             with self.subTest(command):
                 self.assertEqual(gate_step_env.clearing(command), [])
 
+    def test_the_env_key_of_a_workflow_is_no_env_command(self):
+        for command in (r"printf 'env:\n  A: 1\nsteps:\n  - run: make\n' > ci.yml", "echo 'env: - run: make'"):
+            with self.subTest(command):
+                self.assertEqual(gate_step_env.clearing(command), [])
+        for command in ("env - git commit -m x", "env -i git commit -m x", "env A=1 -i git status"):
+            with self.subTest(command):
+                self.assertTrue(gate_step_env.clearing(command), command)
+
     def test_a_search_beside_or_feeding_a_change_is_refused(self):
         for command in ("grep x f; CLAUDECODE= git commit -m x", "grep x f && unset CLAUDECODE",
                         "grep CLAUDECODE= f | sh", "grep CLAUDECODE= f > e.sh; . ./e.sh",
