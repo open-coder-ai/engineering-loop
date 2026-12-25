@@ -1,5 +1,6 @@
 """The folder of notes inside a project when it, or its git folder, is gone: made again with the id the loop's home
-knows, as long as the home can vouch for every file there. And the runs whose notes another folder would leave behind."""
+knows, as long as the home can vouch for every file there. And the runs whose notes another folder would leave
+behind."""
 import hashlib
 import os
 

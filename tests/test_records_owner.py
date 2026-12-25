@@ -5,7 +5,7 @@ import shutil
 import sys
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, rmtree, run_script, write
 from lean_walk import named, next_line
 from test_onboard_card import Card
 from test_records_place import ORIGIN
@@ -61,7 +61,7 @@ class Stranger(Owner):
         self.set_up()
         self.assertEqual(self.specs(), self.repo + "-specs")
         self.assertFalse(os.path.exists(os.path.join(self.repo, "owned")))
-        shutil.rmtree(self.repo + "-specs")
+        rmtree(self.repo + "-specs")
 
     def test_it_is_not_taken_by_name_either(self):
         folder = self.strange()
@@ -73,7 +73,7 @@ class Stranger(Owner):
 
     def test_one_that_takes_the_place_of_ours_is_not_ours(self):
         self.set_up()
-        shutil.rmtree(self.own)
+        rmtree(self.own)
         self.strange()
         with self.assertRaises(loop_paths.NoSpecs):
             loop_paths.locate(self.repo)

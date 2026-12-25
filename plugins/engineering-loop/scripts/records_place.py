@@ -38,7 +38,9 @@ def inside(path, root, paths=os.path):
 
 
 def main_root(root):
-    """Return the main checkout of a linked worktree, else the root itself. No git is started."""
+    """Return the main checkout of a linked worktree, else the root itself, spelled as the saved links have it (git
+    prints forward slashes on Windows). No git is started."""
+    root = os.path.realpath(root) if root else root
     if not root or not os.path.isfile(os.path.join(root, ".git")):
         return root
     try:

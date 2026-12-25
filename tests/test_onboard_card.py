@@ -1,12 +1,11 @@
 """The card before the first run in a project: every line true for the run at hand, printed whole, asked once."""
 import json
 import os
-import shutil
 import sys
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, rmtree, run_script, write
 from lean_walk import named, next_line
 from test_records_place import ORIGIN, Placed
 
@@ -76,7 +75,7 @@ class Light(Card):
         self.assertNotIn("I open one pull request", text)
 
     def test_with_no_test_command(self):
-        shutil.rmtree(os.path.join(self.repo, "tests"))
+        rmtree(os.path.join(self.repo, "tests"))
         out = self.first()[1]
         text = "\n".join(self.printed(out))
         self.assertIn("Which one runs them?", text)
@@ -122,7 +121,7 @@ class Light(Card):
     def test_a_saved_folder_that_is_gone_is_said_once_and_the_one_inside_is_offered(self):
         old = os.path.join(self.side, "deleted", "tool-specs")
         self.assertEqual(self.link(old)[0], 0)
-        shutil.rmtree(os.path.dirname(old))
+        rmtree(os.path.dirname(old))
         text = "\n".join(self.printed(self.first()[1]))
         self.assertIn(INSIDE + " (the folder saved for this project is gone)", text)
         self.assertNotIn(old.replace("\\", "/"), text)
@@ -136,7 +135,7 @@ class Light(Card):
 
     def test_records_deleted_by_a_forced_clean_are_said_and_made_again(self):
         self.assertEqual(self.link(self.own)[0], 0)
-        shutil.rmtree(self.own)
+        rmtree(self.own)
         self.assertIn(INSIDE + " (the folder saved", "\n".join(self.printed(self.first()[1])))
 
     def test_a_saved_folder_that_is_there_is_used(self):

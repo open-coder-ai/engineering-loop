@@ -2,13 +2,12 @@
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, SH, write
+from helpers import SCRIPTS, SH, rmtree, write
 from lean_walk import next_line
 from test_onboard_card import Card
 from test_records_place import ORIGIN
@@ -153,7 +152,7 @@ class Untouched(Changing):
         self.assertEqual(held(self.repo, self.home, self.side), before)
 
     def test_a_home_that_is_not_there_is_not_made(self):
-        shutil.rmtree(self.home)
+        rmtree(self.home)
         self.first()
         self.change("--git-hooks", "no")
         self.assertFalse(os.path.exists(self.home))

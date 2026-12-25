@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import records_known
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, rmtree, run_script, write
 from lean_walk import next_line
 from test_lean_lost import Swept
 from test_records_owner import SETUP, Owner
@@ -26,7 +26,7 @@ class FullPath(Owner):
 
     def test_no_reservation_or_write_after_the_folder_was_deleted(self):
         self.set_up()
-        shutil.rmtree(self.own)
+        rmtree(self.own)
         for words in (("split", "add", "--single"), ("add", "--name", "slug-words"), ("recover",),
                       ("move", "slug-words", "--to", "single"), ("drop", "slug-words")):
             code, out, err = run_script("loop_features.py", *words, env=self.env, cwd=self.repo)
@@ -173,7 +173,7 @@ class Doubt(Owner):
         self.assertEqual(self.onboard(*SETUP, cwd=copy)[0], 0)
         self.assertEqual(self.first(repo=copy)[0], 0)
         self.assertEqual(self.specs(copy), os.path.realpath(beside))
-        shutil.rmtree(beside)
+        rmtree(beside)
 
     def test_with_both_there_neither_is_called_the_copy(self):
         copy = self.copied(away=False)
@@ -196,7 +196,7 @@ class OpenRun(Swept):
         self.assertIn("The run is over.", self.onward(out)[-1])
         code, said, err = run_script("loop_paths.py", "set", "--init", "--specs", other, env=self.env, cwd=self.repo)
         self.assertEqual(code, 0, said + err)
-        shutil.rmtree(other)
+        rmtree(other)
 
     def test_the_same_folder_again_is_no_change(self):
         self.until("built")

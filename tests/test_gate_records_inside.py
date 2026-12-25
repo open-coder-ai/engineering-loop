@@ -197,7 +197,8 @@ class Words(Inside):
     """Globs and words built at run time."""
 
     def test_a_word_that_says_nothing_of_them_passes(self):
-        self.passes('tmp=$(mktemp -d); cp -r src "$tmp"/; ls "$tmp"', "mv src/*.pyc build/", "rm -f *.pyc", "rm -rf build/*",
+        self.passes('made=$(mktemp -d); cp -r src "$made"/; ls "$made"',  # not $tmp: on Windows that is TMP
+                    "mv src/*.pyc build/", "rm -f *.pyc", "rm -rf build/*",
                     "cp *.py src/", 'cp slug.py "$HOME/x"')
 
     def test_a_word_that_spells_them_is_refused(self):

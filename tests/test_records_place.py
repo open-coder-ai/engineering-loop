@@ -229,6 +229,11 @@ class Clones(Placed):
         self.assertEqual(code, 2, out)
         self.assertIn("another clone", out)
 
+    def test_a_project_is_found_however_its_path_is_spelled(self):
+        for spelled in (self.repo + os.sep, os.path.join(self.repo, "tests", ".."), self.repo.replace("\\", "/")):
+            self.assertEqual(place.standing(loop_paths.load()["projects"], place.main_root(spelled))[0], place.OURS)
+            self.assertTrue(place.held_here(loop_paths, spelled))
+
     def test_a_linked_worktree_uses_its_main_checkouts_folder(self):
         tree = self.worktree()
         self.assertEqual(loop_paths.locate(tree)["specs"], self.own)
