@@ -105,7 +105,8 @@ def artefacts(spec_dir, events):
     found = list(os.listdir(close)) if os.path.isdir(close) else []
     found += [f"a {event['kind']} line of {AGENT}" for event in events if event.get("agent") == AGENT]
     accepted = held_record().get(os.path.realpath(spec_dir)) or []
-    return found + ["a row a person accepted"] * any(row.get("of") != "review" for row in accepted)
+    closing = any(not (isinstance(row, dict) and row.get("of") == "review") for row in accepted)
+    return found + ["a row a person accepted"] * closing
 
 
 def pr_findings(spec_dir, head):
