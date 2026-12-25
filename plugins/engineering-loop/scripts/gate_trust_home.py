@@ -11,8 +11,8 @@ HANDED_ON = (
                r"(?:remove|unlink|rmtree|rmdir|rename|truncate)\b"),
 )
 HOME_SOURCE = re.compile(r"Path\.home\(\)|expanduser[ \t]*\(|\bHOME\b|\bUSERPROFILE\b")
-# literal pieces the code joins: given to join, or set side by side with / or +
-PIECES = re.compile(r"""(?:['"][\w./-]*['"][ \t]*[,/+][ \t]*)+['"][\w./-]*['"]""")
+# literal pieces the code joins: given to join, set side by side with / or +, or a chain of joinpath calls
+PIECES = re.compile(r"""(?:['"][\w./-]*['"][ \t]*(?:[,/+]|\)[ \t]*\.joinpath\()[ \t]*)+['"][\w./-]*['"]""")
 PIECE = re.compile(r"""['"]([\w./-]*)['"]""")
 
 

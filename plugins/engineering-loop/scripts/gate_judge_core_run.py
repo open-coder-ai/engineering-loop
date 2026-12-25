@@ -4,13 +4,13 @@ import gate_folders
 import gate_layout2
 import gate_lines
 import gate_push
-import gate_reads_args
 import gate_records
 import gate_step_env
 import gate_unread
 import gate_wrappers
 import loop_paths
 import os
+import re
 import shlex
 from gate_base import (
     BUILT, CARRIED, COMMAND_ENV, ENV_SET, GITWORD, GIT_VALUE_FLAGS, POSITIONAL, REDIRECTED, SCRIPT, SCRIPT_DEPTH,
@@ -22,6 +22,17 @@ from gate_gitrepo import feeds_writer, item_branch_known, judges, judges_config,
 from gate_judge_core_names import READ_BY_WORDS, WRAPPER_REFUSAL
 from gate_judge_core_texts import ENV_REFUSAL, STDIN_CONFIG_REFUSAL, STDIN_GIT_REFUSAL
 from gate_shell import git_folder, inner_command, program_name, programs, subcommand, words
+
+DEFINES = re.compile(r"(?<![\w$.-])[\w.-]+\s*\(\s*\)\s*[{(]|(?<![\w.-])function[ \t]+[\w.-]+")
+BEFORE_EVAL = ("then", "do", "else", "if", "while", "until", "time", "command", "builtin", "!", "{")
+
+
+def defines_by_eval(tokens, text):
+    """Say whether a listed command is an eval whose own words define a function."""
+    if tokens[0] != SCRIPT:
+        return False
+    program = next((word for word in words(text) if word not in BEFORE_EVAL), "")
+    return program == "eval" and bool(DEFINES.search(tokens[1]))
 
 
 class JudgeCoreRun:
@@ -37,14 +48,14 @@ class JudgeCoreRun:
             found += gate_step_env.clearing(command)
         if first and backstop(command):
             found.append(backstop(command))
-        if first and GITWORD.search(command) and gate_reads_args.defines_by_eval(command) and judges(cwd):
-            found.append(f"{UNREADABLE} (eval defines a function, so the words after it may not be what they read as).")
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
         moves = []
         listing = programs(command, cwd, moves=moves)
+        if first and GITWORD.search(command) and any(defines_by_eval(*one[::2]) for one in listing) and judges(cwd):
+            found.append(f"{UNREADABLE} (eval defines a function, so the words after it may not be what they read as).")
         if first:
             self.visited = {cwd, *(folder for _, folder, _ in [*listing, *moves])}
         reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input

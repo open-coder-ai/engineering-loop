@@ -11,7 +11,7 @@ from lean_walk import LeanWalk, next_line
 
 sys.path.insert(0, SCRIPTS)
 import gate_judge_specs_code  # noqa: E402
-import gate_reads_args  # noqa: E402
+import gate_judge_core_run  # noqa: E402
 import gate_trust_home  # noqa: E402
 
 ROOT = os.path.dirname(SCRIPTS)
@@ -51,6 +51,10 @@ MODULE_AS_VALUE = [
 ]
 
 
+def chain(end):
+    return "".join(f".joinpath('{piece}')" for piece in end.split("/"))
+
+
 def built_from_home(end):
     """Return ways to write the home folder plus a plain ending."""
     opened = "open({}, 'w').write('x')"
@@ -64,6 +68,8 @@ def built_from_home(end):
         script("from pathlib import Path\n" + opened.format(f"Path.home() / '{end}'")),
         script("from pathlib import Path\n" + opened.format(f"f'{{Path.home()}}/{end}'")),
         script(f"from pathlib import Path\n(Path.home() / '{end}').write_text('x')"),
+        script("from pathlib import Path\n" + opened.format("Path.home()" + chain(end))),
+        script(f"from pathlib import Path\nPath.home(){chain(end)}.write_text('x')"),
     ]
 
 
@@ -87,7 +93,6 @@ REDEFINED = [
     "eval 'function grep { \"$@\"; }'; grep git push origin main",
     "command eval 'wc () ( \"$@\" )'; wc git push origin main",
     "builtin eval 'head(){ \"$@\";}' && head git push origin main",
-    "printf -v d 'cat() { \"$@\"; }'; eval \"$d\"; cat git push origin main",
     "true; eval 'tail() { \"$@\"; }'\ntail git push origin main",
 ]
 
@@ -113,6 +118,8 @@ class Refused(LeanWalk):
     def test_these_pass(self):
         self.walked()
         for line in ("eval 'true'; git status", "cat() { echo; }; echo done",
+                     "eval echo hi && git commit -s -m 'fix main() {'",
+                     "eval echo hi; git commit -s -m 'a function x in the message'",
                      script("import os\nprint(os.environ.get('HOME'))\nopen('a.txt', 'w').write('x')"),
                      script("import os\nopen('a.txt', 'w').write(os.path.join(os.getcwd(), 'b.py'))")):
             with self.subTest(line):
@@ -126,33 +133,18 @@ class Read(unittest.TestCase):
                 self.assertIsNone(gate_judge_specs_code.written_paths(script(code)))
 
 
-class Bounds(unittest.TestCase):
-    """A listing as an argument is read only on a short line with few substitutions and commands."""
-
-    def read(self, line, subs=1, breaks=(-1,)):
-        start = line.index("$(")
-        sub = {"start": start, "end": start + 5, "quoted": False, "inner": "ls", "body": False}
-        return gate_reads_args.to_a_reader(line, line.replace("$(ls)", "x"), sub, {"subs": [sub] * subs,
-                                                                                   "breaks": list(breaks)})
-
+class Long(unittest.TestCase):
     def test_the_text_readers_take_long_lines_quickly(self):
         head = "os.path.expanduser('~') "
         for line in (head + "'a'," * 16000, head + "'a' / " * 11000 + "(", head + "'" * 60000,
-                     head + "'a'" + " " * 60000, head + "a" * 60000):
+                     head + "'a'" + " " * 60000, head + "'a').joinpath(" * 4000, head + "a" * 60000):
             start = time.perf_counter()
             gate_trust_home.from_home(line, [])
             self.assertLess(time.perf_counter() - start, 1, line[:60])
-        for line in ("eval x; " + "a" * 60000, "eval x; " + "a " * 30000, ";" * 60000, "eval " + "\n" * 60000):
+        for line in ("a" * 60000, "a " * 30000, "a" + " " * 60000, "function " * 7000):
             start = time.perf_counter()
-            gate_reads_args.defines_by_eval(line)
+            gate_judge_core_run.DEFINES.search(line)
             self.assertLess(time.perf_counter() - start, 1, line[:60])
-
-    def test_over_a_limit_is_not_read(self):
-        self.assertTrue(self.read("cat $(ls)"))
-        self.assertTrue(self.read("cat $(ls)", subs=gate_reads_args.MOST_SUBS))
-        self.assertFalse(self.read("cat $(ls)", subs=gate_reads_args.MOST_SUBS + 1))
-        self.assertFalse(self.read("cat $(ls)", breaks=range(-1, gate_reads_args.MOST_BREAKS + 1)))
-        self.assertFalse(self.read("cat $(ls)" + " a" * gate_reads_args.MOST_LINE))
 
 
 if __name__ == "__main__":

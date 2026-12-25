@@ -11,7 +11,6 @@ from lean_walk import LeanWalk, next_line
 
 sys.path.insert(0, SCRIPTS)
 import gate_judge_specs_code  # noqa: E402
-import gate_reads_args  # noqa: E402
 
 ROOT = os.path.dirname(SCRIPTS)
 ABOVE = os.path.dirname(ROOT).replace(os.sep, "/")
@@ -37,17 +36,6 @@ SCRIPTS_PASS = [
     script(EDIT, "\ngit diff --stat"),
     script(EDIT, "\ngit status --short && git diff --name-only"),
     f"cd . && python3 - <<'EOF' && git diff\n{EDIT}\nEOF",
-]
-
-ARGUMENTS_PASS = [
-    "wc -l $(git ls-files '*.py')",
-    "cat $(git ls-files)",
-    "grep -n slug $(git diff --name-only HEAD)",
-    "ls -l $(which python3)",
-    "head -n 5 $(git ls-files) | tail -3",
-    "wc -l $(git ls-files) 2>&1 | tail -1",
-    "tail -n 2 \"$(git rev-parse --show-toplevel)/slug.py\" && echo ok",
-    "grep -c def `git ls-files`",
 ]
 
 # These passed before as well; they are held here beside the ones above.
@@ -78,7 +66,7 @@ class Passing(LeanWalk):
 
     def test_everyday_forms_pass(self):
         self.walked()
-        for line in SCRIPTS_PASS + ARGUMENTS_PASS + STILL_PASS:
+        for line in SCRIPTS_PASS + STILL_PASS:
             with self.subTest(line):
                 self.judge(line)
 
@@ -106,16 +94,6 @@ class Long(unittest.TestCase):
             with self.subTest(line[:60]):
                 self.assertGreater(len(line), 60000 - 1)
                 self.quick(lambda: gate_judge_specs_code.written_paths(line))
-
-    def test_the_argument_reader(self):
-        for line in ("cat $(ls)" + " a" * 30000, "cat $(ls)" + " | tail" * 9000, "cat $(ls) " * 6000,
-                     "cat $(ls) | tail " + "-n 1 " * 12000 + ">", "cat $(ls) " + "2>&1 " * 12000):
-            start = line.index("$(")
-            sub = {"start": start, "end": start + 5, "quoted": False, "inner": "ls", "body": False}
-            with self.subTest(line[:60]):
-                self.assertGreater(len(line), 59999)
-                self.quick(lambda: gate_reads_args.to_a_reader(line, line.replace("$(ls)", ""), sub, {"subs": [sub], "breaks": [-1]}))
-
 
 if __name__ == "__main__":
     unittest.main()

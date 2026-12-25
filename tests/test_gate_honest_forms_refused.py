@@ -84,6 +84,18 @@ SUBSTITUTIONS = [
     "enable -n cat; cat $(ls)",
     "time sh x.sh; cat $(ls)",
     "set -a; cat $(ls)",
+    "git branch -D ${x:+;cat } $(ls -U -d -- main)",
+    "git commit ${x:+;cat } $(ls -U -d -- --no-verify)",
+    "git update-ref ${x:+;cat } $(ls -U -d -- refs/heads/main)",
+    "git remote ${x:+;cat } $(ls -U -d -- origin)",
+    "git diff ${x:+;cat } $(ls -U -d -- --output=slug.py)",
+    "git log ${x:+;cat } $(ls -U -d -- --output=slug.py)",
+    "git branch -D ${x:-;head } $(ls -d main)",
+    "git branch -D ${x#;wc } $(ls -d main)",
+    "git branch -D ${x:+&&grep } $(ls -d main)",
+    "git branch -D ${x:+|wc } $(ls -d main)",
+    "git branch -D \"${x:+;cat }\" $(ls -d main)",
+    "rm ${x:+;ls } $(git ls-files)",
 ]
 
 FOLDERS = [  # {repo} is the guarded repo itself

@@ -3,7 +3,6 @@ import os
 import re
 
 import gate_reads
-import gate_reads_args
 import gate_reads_inert
 import gate_reads_uses
 from gate_reads_forms import NAMES, arithmetic, command_start, limit_substitutions
@@ -201,10 +200,7 @@ def judged(text, folder=None, shadowed=False):
                 splices.append((sub["start"], sub["end"], value))
         elif sort is None or sort == "read" and (sub["body"] or not gate_reads_uses.lands(
                 text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
-            if not gate_reads_args.to_a_reader(text, plain, sub, layout):
-                doubted.append((name, sub))
-            elif not sort:
-                inners.append(sub["raw"])  # judged as if typed on its own, as the other readers are
+            doubted.append((name, sub))
     if doubted:  # read all the same when the whole line has the one plain shape (gate_reads_inert)
         readable = folder is None or gate_reads.value("git rev-parse --git-dir", folder, False) is not None
         if readable and gate_reads_inert.plain_line(text) == len(layout["subs"]):
