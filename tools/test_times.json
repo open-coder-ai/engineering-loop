@@ -339,7 +339,7 @@
   "test_preflight_token": 1.0,
   "test_process_ancestry_reuse": 0.1,
   "test_project_accept": 75.1,
-  "test_project_addon": 48.3,
+  "test_project_addon": 156.0,
   "test_project_amend_cancel_layout2": 189.4,
   "test_project_amend_layout2": 175.1,
   "test_project_base_moved": 39.1,
@@ -10346,6 +10346,16 @@
   "test_lean_walk.Walks.test_broken_off_between_two_writes_the_reader_is_still_asked": 3.852,
   "test_lean_walk.Walks.test_no_questions_is_said_at_the_points_step": 1.137,
   "test_lean_walk.Walks.test_the_build_step_says_who_builds_in_one_line": 1.492,
-  "test_lean_walk.NoRemote.test_it_is_checked_committed_and_said_to_be_nowhere_else": 4.546
+  "test_lean_walk.NoRemote.test_it_is_checked_committed_and_said_to_be_nowhere_else": 4.546,
+  "test_project_addon.WithoutTheAddOn.test_the_safety_cases_pass": 41.358,
+  "test_project_addon.WithoutTheAddOn.test_every_walk_is_in_exactly_one_group": 0.402,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_0": 19.797,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_1": 16.128,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_2": 12.337,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_3": 12.959,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_4": 14.727,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_5": 14.784,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_6": 9.285,
+  "test_project_addon.WithoutTheAddOn.test_the_lean_walks_pass_group_7": 10.51
  }
 }

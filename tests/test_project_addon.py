@@ -16,9 +16,16 @@ from helpers import RepoCase, write
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADD_ON = os.path.join(ROOT, "tests", "project_addon_files.json")
 PLUGIN = os.path.join("plugins", "engineering-loop")
-# The walks run on the copy, side by side with the safety cases: whole lean runs to the pull request.
-# The rest run on the full tree.
+# The walks run on the copy, each in a process of its own: whole lean runs to the pull request. The rest run on the
+# full tree. Their ids are spread over GROUPS test methods, so that the shard tool can put them on different shards.
 WALKS = ("test_lean_walk",)
+GROUPS, AT_ONCE = 8, 4
+LIST = """import sys, unittest
+stack = [unittest.TestLoader().loadTestsFromName(name) for name in sys.argv[1:]]
+while stack:
+    one = stack.pop()
+    stack.extend(one) if isinstance(one, unittest.TestSuite) else print(one.id())
+"""
 SAID = "the project add-on of engineering-loop is not installed"
 
 
@@ -75,20 +82,50 @@ class NoKeptFileNeedsOne(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+def walk_ids():
+    """Return the id of every test of the walk modules, as the loader finds them in the copy."""
+    found = run("-c", LIST, *WALKS, cwd=os.path.join(COPY["root"], "tests"), stdin="")
+    assert found.returncode == 0, found.stderr[-4000:]
+    return sorted(found.stdout.split())
+
+
+def group(ids, number):
+    """Return the ids of one group: every GROUPS-th of the sorted list, so each id is in exactly one."""
+    return ids[number::GROUPS]
+
+
 class WithoutTheAddOn(unittest.TestCase):
     """The copy with the add-on's files deleted."""
 
-    def test_the_main_lean_walks_and_the_safety_cases_pass(self):
-        tests = os.path.join(COPY["root"], "tests")
-        jobs = [(("-m", "unittest", name), tests) for name in WALKS]
-        jobs.append(((os.path.join("tools", "safety_cases.py"),), COPY["root"]))
-        with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
-            done = list(pool.map(lambda job: run(*job[0], cwd=job[1], stdin=""), jobs))
-        for (words, _), result in zip(jobs, done):
-            self.assertEqual(result.returncode, 0, f"{words}: {(result.stdout + result.stderr)[-4000:]}")
+    def test_the_safety_cases_pass(self):
+        done = run(os.path.join("tools", "safety_cases.py"), cwd=COPY["root"], stdin="")
+        self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-4000:])
         with open(os.path.join(ROOT, "evals", "safety", "results.json"), encoding="utf-8") as handle:
             counts = json.load(handle)["counts"]
-        self.assertIn(" · ".join(f"{word}: {count}" for word, count in counts.items()), done[-1].stdout)
+        self.assertIn(" · ".join(f"{word}: {count}" for word, count in counts.items()), done.stdout)
+
+    def test_every_walk_is_in_exactly_one_group(self):
+        found = walk_ids()
+        self.assertTrue(found)
+        self.assertTrue(all(one.split(".")[0] in WALKS for one in found), found)  # a module that fails to load is not
+        self.assertEqual(sorted(one for number in range(GROUPS) for one in group(found, number)), found)
+        self.assertEqual(len(set(found)), len(found))
+
+    def walks(self, number):
+        """Run the walks of one group on the copy, a few at a time; a failure names its test."""
+        tests = os.path.join(COPY["root"], "tests")
+        ids = group(walk_ids(), number)
+        self.assertTrue(ids)
+        with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 1, AT_ONCE)) as pool:
+            done = list(pool.map(lambda one: run("-m", "unittest", one, cwd=tests, stdin=""), ids))
+        for one, result in zip(ids, done):
+            with self.subTest(one):
+                self.assertEqual(result.returncode, 0, f"{one}: {(result.stdout + result.stderr)[-4000:]}")
+
+
+for NUMBER in range(GROUPS):
+    setattr(WithoutTheAddOn, f"test_the_lean_walks_pass_group_{NUMBER}",
+            lambda self, number=NUMBER: self.walks(number))
 
 
 class ARepoWithAProject(RepoCase):
