@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from collect_run_summary_ci import with_ci_line
+from collect_run_summary_ci import moved_since, with_ci_line
 from collect_run_summary_gate import LINE as GATE_LINE, gate_line
 from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
 from collect_run_summary_record import FAILURE_LINE, open_runs
@@ -173,7 +173,10 @@ def write(args):
     text = fill_rows(text, events, args.spec_dir, None if result == DEFAULT_RESULT else result)
     if kind:
         text = stopped_result(text, kind, args.failed if kind == "failed" else args.parked, events)
-    text = with_ci_line(text, getattr(args, "ci_state", None), getattr(args, "ci_detail", None))
+    state, detail = getattr(args, "ci_state", None), getattr(args, "ci_detail", None)
+    if state == "passed" and moved_since(args.spec_dir, getattr(args, "repo", ".")):
+        state, detail = "unknown", "the branch is not at the verified commit"
+    text = with_ci_line(text, state, detail)
     spend = spend_line(args.session_result)
     extra = [gate_line(args.repo, events[0]["time"] if events else None)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
