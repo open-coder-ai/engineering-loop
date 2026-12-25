@@ -7,10 +7,13 @@ import unittest
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import BASE, NEW_TEST, OLD_TEST, PY, PYTEST, SHOUT, UNITTEST, Project, lean_facts, write
 
+import check_settings
+import lean_commands
 import lean_end
-import lean_end_claims
 import lean_facts_lacks as lacks
 import onboard_detect
+import onboard_make
+from onboard_rules import settings_commands
 
 MAKE = "import shutil\nshutil.copy('src.py', 'made.py')\n"
 SOURCE = "def greet(name):\n    return 'hello ' + name\n"
@@ -177,6 +180,22 @@ class Words(unittest.TestCase):
         first = lean_end.words()["lacks"].split("__")[0].removeprefix("- ").strip()
         self.assertIn(first, page)
         self.assertIn("- Build: COMMAND", page)
+
+    def test_a_new_setup_writes_the_build_line_only_where_there_is_one(self):
+        with open(check_settings.TEMPLATE, encoding="utf-8") as handle:
+            template = handle.read()
+        for files, line in (({"package.json": '{"scripts": {"build": "tsc", "test": "jest"}}\n'}, ["npm run build"]),
+                            ({"package.json": '{"scripts": {"test": "jest"}}\n'}, [])):
+            root = Project(self, base=files).repo
+            commands = onboard_detect.commands(root, lambda *_: (True, "passed"), True)
+            plan = {"name": "p", "key": "k", "branch": "main", "guardrails": "none", "chock": "no", "runs": 80, "tokens": "1",
+                    "models": dict.fromkeys(check_settings.GROUPS, "m"), "root": root, "short": True,
+                    "detected": {"commands": commands, "branch": "main", "ci": []}}
+            settings = os.path.join(root, "settings.md")
+            write(root, {"settings.md": onboard_make.settings_text(template, plan)})
+            self.assertEqual(settings_commands(settings, ("Build",)), line)
+            self.assertEqual(settings_commands(settings, ("Unit tests",)), ["npm test"])
+            self.assertEqual("Build" in lean_commands.now(settings), bool(line))  # shown to the person with the others
 
     def test_the_build_command_of_a_project(self):
         script = '{"scripts": {"build": "tsc"}}\n'

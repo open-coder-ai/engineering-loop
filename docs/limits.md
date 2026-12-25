@@ -41,6 +41,10 @@ other words are only as good as the model's reading, so look at the `Limits:` li
 A limit said in plain words, like "do not push", stays for the run. Only words like "You may push now" in a later wish
 lift it, and the end of the run quotes them. The program can't tell whether the agent copied those words from you.
 
+Words that speak of your program are not taken for a limit: "With --dry-run, do not push" or "If the tag exists already,
+do not push it". The agent is asked once whether you meant the run, and the end names a sentence that was not read as a
+limit. To limit the run, say it in a sentence of its own.
+
 ## What it does not protect you against
 
 The loop has a guard. It reads each command and file change before it happens and stops the known wrong ones: a forced

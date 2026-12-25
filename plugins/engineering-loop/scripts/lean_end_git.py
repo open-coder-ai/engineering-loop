@@ -13,6 +13,9 @@ from loop_md import read_text
 
 # a workflow that starts for a pull request, or for every push: `on: push` with no filter
 ON_CHANGE = re.compile(r"(?m)^[^#\n]*\bpull_request(?:_target)?\b|^[\"']?on[\"']?:[^#\n]*\bpush\b")
+# checks that read no code: a sign-off, a licence agreement, a title, a label
+QUICK = re.compile(r"(?i)(?:dco|sign(?:ed)?[- ]?off.*|license/.*|cla(?:[/ :-].*)?|wip|label.*|.*\bpr title.*|"
+                   r"semantic.*title.*)\Z")
 AT_OPEN = "untracked-at-open"  # in the run folder: names separated by NUL, as lean_facts_tree reads them
 
 
@@ -165,7 +168,7 @@ def workflow_expected(ctx):
 
 def checks(ctx, number):
     """Return (state, names) of the pull request's checks: passed, failed, pending, none, skipped (every one) or partly
-    (these passed, and no workflow of the project has reported yet though one is due)."""
+    (these passed, and each is a bot's or reads no code, though a workflow of the project is due)."""
     done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket,workflow"], 60)
     found = listed(done)
     if found is None:
@@ -181,6 +184,6 @@ def checks(ctx, number):
         return "pending", names
     if "pass" not in buckets:
         return "skipped", names
-    if not any(row.get("workflow") for row in found) and workflow_expected(ctx):
-        return "partly", [name for name, row in zip(names, found) if row["bucket"] == "pass"]
-    return "passed", names
+    passed = [(name, row) for name, row in zip(names, found) if row["bucket"] == "pass"]
+    telling = [name for name, row in passed if row.get("workflow", "not said") and not QUICK.match(name)]
+    return ("passed", names) if telling or not workflow_expected(ctx) else ("partly", [name for name, _ in passed])

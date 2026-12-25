@@ -61,11 +61,17 @@ class Checks(LeanCase):
     def test_a_quick_bot_alone_is_waited_on_then_said_as_what_it_is(self):
         said, over = self.ends(("DCO", "pass", ""), waited=False)
         self.assertFalse(over)
-        self.assertIn("No workflow of the project has checked this change yet", said)
+        self.assertIn("The checks that test this change may still be due", said)
         said, over = self.ends(("DCO", "pass", ""), ("title", "skipping", ""))
         self.assertTrue(over)
         self.assertNotIn(PASS, said)
-        self.assertIn("Passed so far: DCO. No workflow of the project has reported", said)
+        self.assertIn("Passed so far: DCO. Nothing else has reported, though the project has workflows for a change", said)
+
+    def test_a_check_that_reads_no_code_is_no_pass_even_as_a_workflow(self):
+        for name in ("DCO", "license/cla", "CLA Assistant", "WIP", "Lint PR title", "Semantic pull request title", "labeler"):
+            self.assertFalse(self.ends((name, "pass", "hygiene"), waited=False)[1], name)
+        for name in ("clang-format", "claims", "test (3.12)", "CodeQL", "wiper"):
+            self.assertTrue(self.ends((name, "pass", "ci"), waited=False)[1], name)
 
     def test_the_workflow_that_comes_late_is_waited_for(self):
         self.ends(("DCO", "pass", ""), waited=False)
