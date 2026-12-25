@@ -1,3 +1,4 @@
 __NOTE__
 Still checking: __SECONDS__ s so far. __SAID__
+The work is safe in __REPO__ on branch __BRANCH__, nothing of it committed by the run so far: if this is cut off, the NEXT line goes on with it.
 DO: run the NEXT line again; the check goes on meanwhile.

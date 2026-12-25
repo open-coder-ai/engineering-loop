@@ -10,4 +10,5 @@ test_lean_facts_read
 test_lean_facts_runners
 test_lean_facts_shallow
 test_lean_gate
+test_lean_suite_slow
 test_skill_commands
