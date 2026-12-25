@@ -88,3 +88,64 @@ def without_plugin_scripts(text):
         if used.get(name) and used[name] == sum(1 for found in t.VARIABLE_USE.findall(original) if name in found):
             text = re.sub(rf"(?<![\w])({name})=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s'\"|;&<>()`$]+)", r"\1=", text, count=1)
     return text
+
+
+# what can fill a variable after the shell has left it as written: a later shell, or code that asks the environment;
+# only Python code is let off, as the other interpreters have their own ways to put values into a string
+FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
+                         r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
+                         r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
+                         r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])""", re.IGNORECASE)
+
+
+def literal_spans(text):
+    """Return the (start, end) spans of a command text the shell passes on as written: inside single quotes, and the
+    body of a heredoc whose delimiter is quoted. None when the quotes or a delimiter are not plainly read."""
+    spans, waiting, quote, at, opened = [], [], "", 0, 0
+    for line in text.split("\n"):
+        start, at = at, at + len(line) + 1
+        if waiting and not quote:
+            if line.strip() == waiting[0][0]:
+                waiting.pop(0)
+            elif waiting[0][1]:
+                spans.append((start, at))
+            continue
+        here = 0
+        while here < len(line):
+            char = line[here]
+            if quote == "'":
+                if char == "'":
+                    spans.append((opened, start + here))
+                    quote = ""
+            elif char == "\\":
+                here += 1
+            elif quote:
+                quote = "" if char == quote else quote
+            elif char in "'\"":
+                quote, opened = char, start + here
+            elif char == "#" and (not here or line[here - 1] in " \t;&|("):
+                break
+            elif line.startswith("<<<", here):
+                here += 2
+            elif line.startswith("<<", here):
+                found = HEREDOC_START.match(line, here)
+                if not found or line[found.end():found.end() + 1] not in ("", " ", "\t", ";", "&", "|", "<", ">", ")"):
+                    return None
+                waiting.append((found.group(2), bool(found.group(1)) or "\\" in found.group(0)))
+                here = found.end() - 1
+            here += 1
+    return None if quote else spans
+
+
+def shell_filled(text):
+    """Return the text with the plugin's variables filled where something fills them: everywhere, unless nothing but
+    the shell could and the shell leaves that place as written. A text that only names a variable there is data."""
+    fill = trust().filled
+    spans = None if FILLS_LATER.search(text) else literal_spans(text)
+    if spans is None:
+        return fill(text)
+    out, last = [], 0
+    for first, end in spans:
+        out += [fill(text[last:first]), text[first:end]]
+        last = end
+    return "".join([*out, fill(text[last:])])

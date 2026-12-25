@@ -10,7 +10,7 @@ import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_develop import developing, new_git
-from gate_trust_scripts import without_plugin_scripts
+from gate_trust_scripts import shell_filled, without_plugin_scripts
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
 from gate_trust_tar import HERE, UNKNOWN, other_places, rsync_words, tar_env, tar_places
@@ -114,12 +114,13 @@ def written_words(text):
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
     piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
-    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
+    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too, save
+    where the shell leaves them as written and nothing else on the line could fill them (shell_filled).
     """
     plain = without_own_folder(text)
     if not any(pattern.search(plain) for pattern in WRITES):
         return []
-    text = filled(without_plugin_scripts(text))
+    text = shell_filled(without_plugin_scripts(text))
     found, pending = [], [text]
     while pending and len(found) < MAX_WORDS * 4:
         for single, double, bare in WORD.findall(pending.pop()):
