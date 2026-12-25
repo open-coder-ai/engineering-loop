@@ -27,6 +27,8 @@ def plain_letters(line):
 MARKER = re.compile(r"^\s*(?:(?:\d{1,3}[.)]|[-*+\u2022])\s+)?(?=\**(?:non-)?blocking\**\s*:)", re.IGNORECASE)
 BOLD_COUNT = re.compile(r"^\s*(?:\*\*|__)?[Ff]indings:(?:\*\*|__)?\s*(\d+) blocking, (\d+) non-blocking\.?"
                         r"(?:\*\*|__)?\.?\s*$")
+# an evidence answer with no row label before it: `evidence 2: keep: R1 asks for it`
+ANSWER = re.compile(r"^\s*(?:[-*+]\s+|\d{1,3}[.)]\s+)?(evidence \d+: ?(?:(fix)\b|keep: ?\w).*)$", re.IGNORECASE)
 FENCE = re.compile(r"^ {0,3}(?:```|~~~)\s*(?:text|markdown|md)?\s*$")
 # an indented line that carries on the row above it: not a list item, a fence or another kind of line
 WRAPPED = re.compile(r"^[ \t]+(?!(?:[-*+\u2022>|#]|\d{1,3}[.)]|```|~~~)\s|```|~~~|(?:none|counted|planner|withdrawn|"
@@ -50,6 +52,9 @@ def canonical(line):
         return f"findings: {count.group(1)} blocking, {count.group(2)} non-blocking"
     if FINDING_ROW.match(line):
         return line  # already in the format, a '-' or '*' bullet included
+    answer = ANSWER.match(line)
+    if answer:
+        return ("blocking: [other] " if answer.group(2) else "non-blocking: ") + answer.group(1)
     marker = MARKER.match(line)
     return line[marker.end():] if marker else line
 

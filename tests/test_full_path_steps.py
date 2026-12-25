@@ -68,6 +68,20 @@ class EvidenceAnswers(Step):
         self.script("collect_run_summary.py", "end", self.spec, "--stage", "verify", "--agent", "reviewer-agent",
                     "--findings-file", EVIDENCE)
 
+    def test_answers_with_no_row_label_and_no_count_line_are_read_as_rows(self):
+        self.agent("reviewer-agent", "verify", "", EVIDENCE)
+        out = self.save("1. evidence 1: keep: R1 asks for this option\nevidence 2: fix: delete the wrapper\n")
+        self.assertIn("1 blocking, 1 non-blocking", out)
+        with open(os.path.join(self.spec, EVIDENCE), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "non-blocking: evidence 1: keep: R1 asks for this option\n"
+                             "blocking: [other] evidence 2: fix: delete the wrapper\nfindings: 1 blocking, 1 non-blocking\n")
+
+    def test_an_answer_with_no_reason_or_with_a_count_that_hides_the_fix_is_refused(self):
+        self.agent("reviewer-agent", "verify", "", EVIDENCE)
+        self.save("evidence 1: keep:\n", code=1)
+        self.save("evidence 1: maybe later\n", code=1)
+        self.save("evidence 1: fix: delete it\nfindings: 0 blocking, 0 non-blocking\n", code=1)
+
     def test_no_other_place_is_reached_by_a_name_from_the_spec_folder(self):
         for name in (".run/handoff/../../findings-evidence.md", ".run/handoff/branch/../../../../../findings-x.md",
                      ".run/findings-evidence.md", ".run/handoff/branch/plan.md"):
