@@ -11,6 +11,7 @@ import sys
 import gate_layout2
 import gate_records
 import loop_paths
+import records_place
 
 MISSING = ("{need}, and the project add-on of engineering-loop is not installed ({name}.py is missing): install the "
            "full engineering-loop plugin, or ask a person.")
@@ -170,7 +171,8 @@ def linked(root):
         saved, key = loop_paths.load(), loop_paths.project_key(root)
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         return True  # links the gate cannot read may hold one
-    entries = [entry for name, entry in saved["projects"].items() if name == key or entry.get("root") == root]
+    tops = (root, records_place.main_root(root))
+    entries = [entry for name, entry in saved["projects"].items() if name == key or entry.get("root") in tops]
     specs = [os.environ.get(loop_paths.ENV_SPECS), saved.get("default"), *(entry.get("specs") for entry in entries)]
     names = [os.path.basename(key), *(entry.get("name") for entry in entries)]
     home = loop_paths.home()

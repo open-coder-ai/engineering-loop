@@ -119,6 +119,13 @@ def unfit(folder):
             "choose another with --specs, or move it away")
 
 
+def outside_projects(specs):
+    """Return the records folder, or raise NotSet when it is the one inside a project."""
+    if os.path.basename(specs) == FOLDER and os.path.lexists(os.path.join(os.path.dirname(specs), ".git")):
+        raise files.NotSet(f"{specs} lies in a project")
+    return specs
+
+
 def exclude_file(root):
     """Return the exclude file git reads for this project and its worktrees, in no commit."""
     return os.path.join(files.git_dirs(main_root(root), contained=False)[-1], "info", "exclude")
