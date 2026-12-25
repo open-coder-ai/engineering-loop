@@ -1,4 +1,0 @@
-Waiting: the person has not read this yet, and the run does not go on before.
-DO: write these lines to the person as a message of your own, before any other call:
-__LINES__
-DO: ask nothing and wait for nothing; then run NEXT.

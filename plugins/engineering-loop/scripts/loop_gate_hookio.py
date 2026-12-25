@@ -136,8 +136,23 @@ def person_step_answer(payload, command, repo):
 
 def ask(reason):
     """Print the hook's answer that sends a call to the person's permission prompt, with the reason it shows."""
+    gate_agents.STATE["asked"] = True
     decision = {"permissionDecision": "ask", "permissionDecisionReason": reason}
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+
+
+def say_waiting(payload, reason):
+    """Hand the person the lines a step left for this session (lean_said), where the gate lets the call through and has
+    nothing to say: an answer of its own goes out alone, and the lines wait for the next call. Claude Code's hook only;
+    no failure here is an answer to the call."""
+    if reason or gate_agents.named(gate_agents.STATE["agent"]) or gate_agents.STATE["denied"] \
+            or gate_agents.STATE.get("asked"):
+        return
+    try:
+        import lean_said
+        lean_said.hand_out(payload)
+    except Exception:  # noqa: BLE001 - the last message holds what was not shown
+        pass
 
 
 def bootstrap_answer(facts):

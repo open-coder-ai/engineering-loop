@@ -5,6 +5,7 @@ import re
 import lean_end
 import lean_end_claims
 import lean_end_git
+import lean_end_who
 from lean_end_facts import fill, timed_out
 
 
@@ -63,9 +64,10 @@ def over(spec, facts, message):
 def too_much(spec, facts, message):
     """Return the hold for a message that says more than the facts, or ''."""
     import lean_record
-    written = lean_end.block(facts, lean_record.get(spec, "choice"), lean_record.get(spec, "reader"))
+    who = lean_end_who.seen(spec, lean_record.get(spec, "choice"))
+    written = lean_end.block(facts, who, lean_record.get(spec, "reader"))
     words = "\n".join(written.splitlines()[1:-1]).replace("**", "")
     # the program's own lines, a reader's words among them, are never held against the lead who repeats them
-    own = [*lean_end.own_lines(facts), *written.splitlines(), *words.splitlines()]
+    own = [*lean_end.own_lines(facts), *written.splitlines(), *words.splitlines(), *last_words(spec).splitlines()]
     why = lean_end_claims.refused(message, facts, own)
     return fill("say_more", why="\n".join(f"- {line}" for line in why), words=words) if why else ""

@@ -11,11 +11,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.4.5.
 
-- What a small run says before the work now reaches you: its branch, its tests, where its notes lie, and commits of yours
-  the new branch does not hold. A step waits, twice at most, until the lines stand in the session's text; what was still
-  not said opens the last message.
-- The last message: one commit is "the commit", what the second reader noted is shown and not only counted, who built is
-  said in words that mean something, and a choice the builder made by itself is named ("Assumed: ...").
+- What a small run says before the work now reaches you: its branch, its tests, where its notes lie, who builds, and
+  commits of yours the new branch does not hold. In a terminal the program shows the lines itself, through its hook;
+  elsewhere, where a client may hide them, the last message opens with what was not said.
+- The last message: one commit is "the commit"; each note of the second reader is whole, or the file that holds it is
+  named; who built is said as it was seen; and a choice the builder made by itself is named ("Assumed: ...").
 - A commit's subject is made of words of your request that make sense alone, else of the run's name.
 - The card before the first run no longer promises a builder where the session builds a small task itself.
 - On Windows a small name such as `tmp` in a command is no longer taken for the system's `TMP`.

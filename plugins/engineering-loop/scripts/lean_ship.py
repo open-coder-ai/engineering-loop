@@ -19,7 +19,7 @@ import lean_moved
 import lean_open
 import loop_paths
 from gate_base import CannotCheck
-from lean_end_facts import HERE, fill, no_pull_request, unrun_words
+from lean_end_facts import HERE, fill, no_pull_request, scrub, unrun_words
 from lean_facts_tree import only_built
 from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
 from loop_md import clean_text, read_text, write_atomic
@@ -69,7 +69,7 @@ def done(ctx, ci):
         put(ctx, ci=ci, over=over)
     said = lean_end.last_words(ctx, ci)
     path, notes = os.path.join(ctx.spec, "run-summary.md"), ""
-    text = f"# Run summary: {ctx.feature}\n\n{said}\n"
+    text = f"# Run summary: {ctx.feature}\n\n{scrub(said)}\n"  # may be pushed: no path of this computer
     if not os.path.isfile(path) or read_text(path) != text:
         write_atomic(path, text)
         notes = commit_specs(ctx, path)
@@ -209,7 +209,7 @@ def ship(ctx):
         reader = lean_end.held(ctx, "reader")
         if not pull and ask.barred(ctx.spec, facts, reader):
             return done(ctx, "not-run")
-        written = lean_end.block(facts, lean_end.held(ctx, "choice"), reader)
+        written = lean_end.block(facts, lean_end.seen(ctx.spec, lean_end.held(ctx, "choice")), reader)
         if not pull or written not in (pull.get("body") or "").replace("\r\n", "\n"):
             return publish(ctx, pull, written)
         if (lean_end.held(ctx, "pr") or {}).get("number") != pull["number"]:

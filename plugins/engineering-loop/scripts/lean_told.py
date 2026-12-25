@@ -1,10 +1,11 @@
-"""What a step has the person told, looked for in the session's transcript: a run does not go on over words that were
-never passed on, and what stays unsaid opens the last message."""
+"""What a run has to tell the person before its work: handed to the session's next call of the gate (lean_said), and
+held by the last message where nobody can say that it was shown or that the lead passed it on."""
 import json
 import os
 import re
 
-MOST = 2  # times a step is held for the same words
+import lean_said
+
 ENOUGH = 0.6  # of a line's words in one message: the lead may say it shorter
 ASKING = "AskUserQuestion"
 
@@ -15,31 +16,29 @@ def record(ctx, name, default=None):
     return lean_record.get(ctx.spec, name, default)
 
 
-def keep(ctx, rows):
-    """Keep the lines and how each stands."""
-    import lean_record
-    if rows != record(ctx, "told", []):
-        lean_record.put(ctx.spec, "told", rows)
-
-
 def transcript():
     """Return the session's transcript file, or '' where the client keeps none this can find."""
     import lean_builder
     return lean_builder.transcript_of(os.environ)
 
 
-def owe(ctx, lines):
-    """Note lines the step now printed has the person told; one that was noted before is not noted again."""
+def owe(ctx, lines, now=""):
+    """Note lines the person is to be told and leave them for the gate's hook; one noted before is not noted again.
+    `now`: a line that is only of use before the work, so that the last message never holds it."""
+    import lean_record
     rows, path = list(record(ctx, "told", [])), transcript()
     known = {row["line"] for row in rows}
     at = os.path.getsize(path) if path and os.path.isfile(path) else 0
-    rows += [{"line": line, "at": at, "in": path, "held": 0} for line in dict.fromkeys(lines) if line not in known]
-    keep(ctx, rows)
+    new = [line for line in dict.fromkeys(filter(None, [*lines, now])) if line not in known]
+    if new:
+        lean_record.put(ctx.spec, "told", rows + [
+            {"line": line, "at": at, "in": path, "of": lean_said.session(), "now": line == now} for line in new])
+        lean_said.leave(new)
 
 
 def messages(path, start):
     """Return the words the lead itself wrote to the person since a place in the transcript: its texts and its
-    questions, no command and no helper's words; None when the transcript cannot be read."""
+    questions, no command and no helper's words; [] when the transcript cannot be read."""
     found = []
     try:
         with open(path, "rb") as handle:
@@ -58,7 +57,7 @@ def messages(path, start):
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
     except OSError:
-        return None
+        return []
     return found
 
 
@@ -67,39 +66,31 @@ def words(text):
     return re.findall(r"[^\W_]+(?:[-./][^\W_]+)*", str(text).casefold())
 
 
+def kept(line):
+    """Return a line without how to change what it says: of use before the work, and not after."""
+    return re.split(r" To (?:change|choose) ", line)[0]
+
+
 def passed_on(line, said):
     """Say whether one of the messages holds enough of a line; how to change it may be left out."""
-    wanted = set(words(line.split(" To change ")[0]))
+    wanted = set(words(kept(line)))
     return any(len(wanted & set(words(one))) >= ENOUGH * len(wanted) for one in said)
 
 
-def looked(ctx):
-    """Return the lines still unsaid, each with `known`: whether the transcript could tell; what was said is noted."""
-    rows, path, left, out = record(ctx, "told", []), transcript(), [], []
-    for row in rows:
-        if row.get("said"):
-            left.append(row)
-            continue
-        said = messages(path, row["at"] if row.get("in") == path else 0) if path else None
-        row = {**row, "said": True} if said is not None and passed_on(row["line"], said) else row
-        left.append(row)
-        out += [] if row.get("said") else [{**row, "known": said is not None}]
-    keep(ctx, left)
-    return out
-
-
-def held_up(ctx):
-    """Return the step that has the lines said first, or None: when all were, when nobody can tell, or when it was
-    asked often enough."""
-    open_ = [row for row in looked(ctx) if row["known"] and row["held"] < MOST]
-    if not open_:
-        return None
-    import lean_show as show
-    lines = {row["line"] for row in open_}
-    keep(ctx, [{**row, "held": row["held"] + 1} if row["line"] in lines else row for row in record(ctx, "told", [])])
-    return show.step("told", show.again_line(ctx), 1, lines="\n".join(f"  - {row['line']}" for row in open_))
+def settings(ctx):
+    """Return the path of the project's own settings file as a person opens it (a run reads a kept copy)."""
+    import loop_paths
+    try:
+        return loop_paths.locate(ctx.repo)["settings"].replace("\\", "/")
+    except (loop_paths.NotSet, OSError, ValueError):
+        return "engineering-loop.md"
 
 
 def unsaid(ctx):
-    """Return the lines the last message must hold: never passed on, or nobody can tell."""
-    return [row["line"] for row in looked(ctx)]
+    """Return the lines the last message must hold: neither shown by the client nor written by the lead."""
+    path, out = transcript(), []
+    for row in [row for row in record(ctx, "told", []) if not row.get("now")]:
+        said = messages(path, row["at"] if row.get("in") == path else 0) if path else []
+        if not lean_said.shown(row.get("of"), row["line"]) and not passed_on(row["line"], said):
+            out.append(kept(row["line"]))
+    return out

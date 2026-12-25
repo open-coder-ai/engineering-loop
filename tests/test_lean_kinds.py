@@ -138,7 +138,7 @@ class Kinds(Day):
         out = self.finish(self.red_test({"slug.py": LOWER}, "Also: slug.py\n"))
         self.over(out, "done")
         words = out[out.index("whole and as it is:"):].split("\n\n")
-        self.assertTrue(words[1].startswith("Not said to you before this message:"), out)  # no transcript here
+        self.assertTrue(words[1].startswith("How this run was set up:"), out)  # no transcript here
         first = words[2].split("\n")[0]
         self.assertIn("A source file was changed though only a test was asked for: slug.py", first)
 

@@ -120,7 +120,7 @@ class LeanWalk(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
-        self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name)  # the builder's models
+        self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name, CLAUDE_CODE_ENTRYPOINT="")  # the builder's models
         stand_in(fake_gh(self, self.env), "gh", GH)
         for repo in (self.repo, self.specs):
             for name, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):

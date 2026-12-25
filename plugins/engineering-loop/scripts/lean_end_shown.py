@@ -6,6 +6,7 @@ from lean_end_facts import fill, safe, sentence
 from lean_end_title import FAULT
 
 POINT = 120  # characters of a point's words
+MOST = 3  # own choices said
 # how a sentence that only tells how things are begins; any other first word asks for something
 TELLS = frozenset("a an and at because but currently for he here how i if in it its my now on or our she so some that "
                   "the their then there these they this those today we what when where while you your".split())
@@ -64,9 +65,9 @@ def named(text):
 
 
 def assumed(facts):
-    """Return what the lead and the builder settled by themselves, a line each."""
+    """Return what the builder says at its end that it settled by itself, a line each."""
     import lean_end_claims
-    return [fill("assumed_line", text=sentence(one)) for one in facts.get("assumed") or []
+    return [fill("assumed_line", text=sentence(one, 240)) for one in (facts.get("assumed") or [])[:MOST]
             if not lean_end_claims.refused(one, facts, [])]  # one that says more than was checked is left out
 
 

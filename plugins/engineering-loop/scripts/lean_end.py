@@ -8,8 +8,8 @@ import lean_kinds as kinds
 import lean_limits
 import lean_told
 from lean_end_read import own_paths, points_file
-from lean_end_who import builder_lines, commits, joined, reader_lines
-from lean_end_facts import (changed_tests, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
+from lean_end_who import builder_lines, commits, joined, notes_file, reader_lines, seen
+from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
                             lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed, safe,
                             sentence, slow_line, timed_out, words)
 
@@ -147,11 +147,12 @@ def change_lines(facts):
     return out + kind_lines(facts, NAMES)
 
 
-def block(facts, choice, reader):
-    """Return the end block between its two marker lines; the same facts give the same text on every machine."""
+def block(facts, choice, reader, whole=""):
+    """Return the end block between its two marker lines; the same facts give the same text on every machine. `whole`:
+    a file on this computer that holds the reader's rows, for the words to the person."""
     mark = re.sub(r"[^0-9A-Za-z]", "", str(facts.get("tree") or ""))
     also = [*lean_end_shown.assumed(facts), *old_lines(facts), *change_lines(facts), *builder_lines(facts, choice),
-            *reader_lines(reader)]
+            *reader_lines(reader, whole)]
     first = [fill("open", id=mark), headline(facts), *changed_lines(facts), ""]
     return "\n".join([*first, fill("heading"), *point_lines(facts), "", fill("also"), *also, fill("close", id=mark)])
 
@@ -196,13 +197,7 @@ def body(ctx):
     facts = held(ctx, "facts")
     if not facts:
         return fill("no_facts") + "\n"
-    assumed = points_file(ctx)[1]
-    out = [block(facts, held(ctx, "choice"), held(ctx, "reader")), ""]
-    if assumed and assumed.lower().rstrip(".") != "none":
-        kept = [safe(own_paths(ctx, line), 300) for line in assumed.splitlines() if line.strip()]
-        kept = [] if facts.get("assumed") else [line for line in kept if not refused(line, facts)]  # said once
-        out += [fill("assumed"), *kept, ""] if kept else []
-    out.append(fill("person_merges"))
+    out = [block(facts, seen(ctx.spec, held(ctx, "choice")), held(ctx, "reader")), "", fill("person_merges")]
     if issue := ctx.flags.get("issue"):
         out.append(fill("closes", n=int(issue)))
     return "\n".join(out) + "\n"
@@ -237,7 +232,9 @@ def last_words(ctx, ci):
     facts = held(ctx, "facts")
     if not facts:
         return fill("no_facts")
-    told = block(facts, held(ctx, "choice"), held(ctx, "reader")).splitlines()[1:-1]
+    reader = held(ctx, "reader")
+    told = block(facts, seen(ctx.spec, held(ctx, "choice")), reader, notes_file(ctx, reader)).splitlines()[1:-1]
+    told = [line.replace("**", "").replace("engineering-loop.md", lean_told.settings(ctx)) for line in told]
     open_ = lean_told.unsaid(ctx)
-    first = [fill("untold"), *(f"- {safe(line, 400)}" for line in open_), ""] if open_ else []
-    return "\n".join([*first, *(line.replace("**", "") for line in told), "", *where(ctx, facts, ci)])
+    first = [fill("untold"), *(f"- {cut(line, 600)}" for line in open_), ""] if open_ else []
+    return "\n".join([*first, *told, "", *where(ctx, facts, ci)])

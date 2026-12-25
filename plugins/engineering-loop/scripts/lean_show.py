@@ -8,6 +8,7 @@ import interpreter
 import lean_kept
 import lean_open
 import lean_points
+import lean_said
 import lean_setup
 import lean_told
 import loop_paths
@@ -93,9 +94,13 @@ def build(ctx, held, choice):
     import lean_builder
     import onboard_card
     lines = onboard_card.again(ctx.repo, ctx.feature, loop_paths.locate(ctx.repo), ctx.default)
-    lean_told.owe(ctx, [*lines, choice["why"]])
-    return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
-                card="\n".join(f"  - {one}" for one in lines),
+    # the setup card said it all, and the person answered it
+    lines = [] if lean_said.after_card(ctx.repo, ctx.feature) else lines
+    lean_told.owe(ctx, lines, now=choice["why"])  # who built is said at the end as it was seen
+    lines = [*lines, choice["why"]]
+    card = "" if lean_said.in_terminal() else "DO: tell the person these lines; ask nothing:\n" + "".join(
+        f"  - {one}\n" for one in lines)  # in a terminal the gate's hook shows them
+    return step("build", again_line(ctx), count=len(held["points"]), card=card,
                 order=ordered(lean_builder.order(ctx, choice)))
 
 

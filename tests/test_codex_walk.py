@@ -53,7 +53,7 @@ class Walks(CodexWalk):
     def test_a_small_task_goes_to_its_end_and_the_session_builds_it(self):
         out = self.small_task()
         self.assertIn("The run is over.", out)
-        self.assertIn("this session's own model builds", "".join(self.printed))
+        self.assertIn("this session builds it itself", "".join(self.printed))
         self.assertNotRegex("".join(self.printed), r"engineering-loop:\w+-agent|haiku|sonnet")
 
     def to_reader(self):

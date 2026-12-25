@@ -149,6 +149,7 @@ class Later(Card):
 
     def test_the_build_step_says_branch_tests_and_notes_and_asks_nothing(self):
         self.assertEqual(self.onboard("run", "--short", "--no-models", "--git-hooks", "yes")[0], 0)
+        self.env = {**self.env, "CLAUDE_CODE_SESSION_ID": "a-later-session", "CLAUDE_CODE_ENTRYPOINT": ""}
         code, out = self.first()
         path = named(out, "points.md")
         write(os.path.dirname(path), "points.md", "Request:\nMake a slug.\nP1: Make a slug.\nFiles: slug.py\n"

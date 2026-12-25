@@ -114,16 +114,16 @@ class Walks(Walking):
         self.assertNotIn("reader", self.record())
 
     def test_the_build_step_says_who_builds_in_one_line(self):
-        self.assertEqual(self.to_build().count("\n  - Small: the small model builds."), 1)
+        self.assertEqual(self.to_build().count("\n  - A small task: a helper on the model haiku builds it."), 1)
 
     def test_a_large_task_has_one_reader_and_the_end(self):
         out = self.step(self.first())
         self.put(named(out, "points.md"), LARGE)
         out = self.step(next_line(out))
-        self.assertIn("The middle model builds", out)
+        self.assertIn("Not a small task (it changes what others build on): a helper on the model ", out)
         self.build(out, shown="P1: tests/test_slug.py::test_words\nP2: no test: by reading\n")
         out = self.step(next_line(out))
-        self.assertIn("Reader: the change touches public", out)
+        self.assertIn("Reader: it changes what others build on.", out)
         self.reply(out, CLEAN)
         out = self.finish(self.step(next_line(out)))
         self.assertEqual(self.record()["reader"]["state"], "read")
@@ -189,7 +189,7 @@ class Walks(Walking):
         self.reply(out, "GONE | 1\nEND\n")
         out = self.finish(self.step(next_line(out)))
         self.assertIn(PULL, out)
-        self.assertIn("The reader found 1 thing to fix: slug.py:2", out)
+        self.assertIn("The reader found 1 thing to fix; it was repaired and the tests ran again:\n  - slug.py:2", out)
         self.assertNotIn("found nothing to fix", out)
         self.assertEqual(self.says(out), "")
 
@@ -507,7 +507,7 @@ class Budget(unittest.TestCase):
         run = "/home/pat/specs/tool/single/export-csv/.run"
         after = ("NEXT: python3 /home/pat/.claude/plugins/cache/open-coder-ai/engineering-loop/0.4.0/scripts/"
                  "lean_step.py next export-csv")
-        for name, tokens in (("build", {"count": 5, "line": "The middle model builds (touches public)"}),
+        for name, tokens in (("build", {"count": 5, "card": "  - Not a small task (it touches security): a helper builds it.\n"}),
                              ("fix", {"what": "2 to fix (tries used: 1 of 3)"}),
                              ("reader", {"why": "signal: public", "run": run})):
             said = lean_show.text(name, order="", **tokens) + "\n" + after

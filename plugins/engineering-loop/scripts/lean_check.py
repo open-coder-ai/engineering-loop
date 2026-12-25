@@ -200,8 +200,8 @@ def take(ctx, wanted):
     held = lean_record.get(ctx.spec, "points") or {}
     shown = os.path.join(ctx.run, "shown.md")
     built = lean_points_text.assumed_by_builder(read_text(shown)) if os.path.isfile(shown) else []
-    if assumed := list(dict.fromkeys([*(held.get("assumed") or []), *built])):
-        facts["assumed"] = [own_paths(ctx, one) for one in assumed]
+    if built:  # what it says now, at its end: a choice noted before the work may have been changed since
+        facts["assumed"] = [own_paths(ctx, one) for one in dict.fromkeys(built)]
     for name in ("background", "unheld", "lifted"):  # said at the end, so that nothing hides there
         if held.get(name):
             facts[name] = held[name]
