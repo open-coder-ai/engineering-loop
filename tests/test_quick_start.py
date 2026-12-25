@@ -146,7 +146,7 @@ class TheOneCommandRuns(unittest.TestCase):
         self.assertEqual(self.git(self.project, "remote", "get-url", "origin").strip(), project)
         self.assertIn("settings and project claim", self.git(specs, "log", "--format=%s", "-1", "HEAD"))
         self.assertTrue(os.path.isfile(os.path.join(self.project, ".git", "hooks", "pre-push")))
-        with open(os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
+        with open(os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
             self.assertIn("explore [mid-y] · write [mid-y] · review [mid-y] · lead [mid-y]", handle.read())
 
     def test_the_readme_doctor_command_prints_one_line_per_check_and_makes_nothing(self):

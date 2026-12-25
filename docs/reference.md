@@ -151,7 +151,7 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | Command | Does |
 | --- | --- |
 | `show` | Print the specs repo, project folder, settings file and next spec number |
-| `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses |
+| `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses: `.engineering-loop` at its top, or a folder outside it |
 | `set --folder <folder> [--state <folder>] --specs-folder <folder>` | Folder mode, no git: use a plain folder; best-effort, and it prints a notice. `--specs-folder` is required (a later `set --folder` keeps the recorded one) and names the folder whose state files the hook refuses to write |
 | `folder-check [--folder <folder>] [--anchor <hash>]` | Folder mode: check the snapshot store against the head hash you kept |
 | `identity` | Check git has an author and committer in both clones |

@@ -9,6 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.4.
+
+- The loop's notes now lie in your project, in `.engineering-loop/`: a git repository of its own that your project's git
+  leaves out, so it is in no commit and no pull request. Name another folder with `--specs` or when setup asks. A project
+  set up before keeps its folder; a larger project (`idea-to-pr`) keeps its records outside, in a repository with a
+  remote.
+- Before the first run in a project a card says how the work goes, what goes where and which tests run, and asks once.
+  Every later run says its branch, tests and notes in three lines.
+- The guard keeps the notes out of your commits, and refuses an agent's `git clean -ffdx`, a forced add or a wide `find`
+  that would reach them. A `find` that names files the notes do not have passes.
+- A saved notes folder that was deleted is said once, and a new one is offered.
+- `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.
+
 Version 0.4.3.
 
 - On the light path the second reader is now shown your request and asked five concrete questions about the change.

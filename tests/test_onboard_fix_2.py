@@ -98,7 +98,7 @@ class FailedCommitUnstages(Base):
         """Make a finished local setup, then remove its settings file as a person starting again does."""
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        specs = os.path.join(self.top, "proj-specs")
+        specs = os.path.join(self.project, ".engineering-loop")
         os.remove(os.path.join(specs, "proj", "engineering-loop.md"))
         self.git(specs, "commit", "-q", "-am", "remove the settings file")
         return specs

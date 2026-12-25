@@ -12,12 +12,13 @@ Usage: onboard.py status [--repo REPO]
 (the lines say what a run would make, and what the person must answer). Exit 2: stopped (this system cannot run the
 loop yet; one line says what to do). `run` makes, in order: git init of the project folder (only with --git-init), the
 build-output lines, the specs repo (`.engineering-loop/` in the project, kept out of its commits, unless --specs names
-a folder) with its first commit, the saved link, the identity check, the complete settings file and the git hooks (only with --git-hooks yes). Every
-step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
+a folder) with its first commit, the saved link, the identity check, the complete settings file and the git hooks (only
+with --git-hooks yes). Every step records how to undo itself: when one fails, everything this run made is removed and
+the message says what to do.
 Another place only when the person names it: `--specs FOLDER`, or `--remote github` (a private
-`<owner>/<project>-specs` made with gh and cloned beside the project). A project of several features needs one of the two: a remote. `card` prints
-what a run does and where things go, for the person to read before setup. The four models are
-mandatory and never assumed; --short (one message, one command) needs write, review and lead.
+`<owner>/<project>-specs` made with gh and cloned beside the project). A project of several features needs one
+of the two: a remote. `card` prints what a run does and where things go, for the person to read before setup. The four
+models are mandatory and never assumed; --short (one message, one command) needs write, review and lead.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.

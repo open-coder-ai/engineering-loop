@@ -117,6 +117,7 @@ LIBRARIES = (
     "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
     # H5b gate_records split
     "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
+    "gate_records_carried.py", "gate_records_inside.py", "onboard_card.py", "records_place.py",
     # H5b gate_base split
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split

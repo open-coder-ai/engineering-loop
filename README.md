@@ -64,7 +64,7 @@ It does not know what you meant, a passing test shows that case only, and it is 
 ## What it leaves behind
 
 - A branch and a pull request in your project.
-- Its records in a separate specs repository next to your project, not inside it, and git hooks in your clone only if you said yes.
+- Its notes in `.engineering-loop/` in your project, which git leaves out of every commit, and git hooks in your clone only if you said yes.
 
 ## Bigger work
 

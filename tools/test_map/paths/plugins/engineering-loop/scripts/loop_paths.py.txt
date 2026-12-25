@@ -122,6 +122,8 @@ test_project_unpark_layout2
 test_project_verify_folder
 test_project_verify_layout2
 test_record_lock
+test_records_place
+test_records_walk
 test_repin_gate_layout2
 test_run_in_worktree
 test_run_render

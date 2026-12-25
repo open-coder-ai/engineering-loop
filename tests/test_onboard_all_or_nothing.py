@@ -101,7 +101,7 @@ class ExistingProjectFolder(Base):
     def test_a_settings_file_identical_to_the_committed_one_needs_no_commit(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        specs = os.path.join(self.top, "proj-specs")
+        specs = os.path.join(self.project, ".engineering-loop")
         settings = os.path.join(specs, "proj", "engineering-loop.md")
         before = self.git(specs, "rev-parse", "HEAD")
         os.remove(settings)  # removed and not committed: the rerun writes the same file

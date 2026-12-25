@@ -33,7 +33,8 @@ You are the **orchestrator agent**. Read `[plugin scripts path]/../skills/rules/
    folder and prints the folder and the branch. Never choose the name silently and never create the folder by hand. Create that branch,
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and write progress.md for stage spec (the rules' `.run/` entry).
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
-   supported.
+   supported. In a standalone run whose setup was done before, run `python "[plugin scripts path]/onboard.py" card --again
+   --name [feature]` now and tell the person its three lines; ask nothing.
 2. **Spec**: read and follow `[plugin scripts path]/../skills/spec/SKILL.md`.
 3. **Plan**: read and follow `[plugin scripts path]/../skills/plan/SKILL.md`.
 4. **Build**: read and follow `[plugin scripts path]/../skills/build/SKILL.md`.

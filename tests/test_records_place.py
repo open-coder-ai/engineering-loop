@@ -11,6 +11,7 @@ from helpers import SCRIPTS, RepoCase, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
+import lean_facts_origin  # noqa: E402
 import loop_paths  # noqa: E402
 import onboard  # noqa: E402
 import records_place as place  # noqa: E402
@@ -145,6 +146,16 @@ class Setup(Placed):
             code, out, err = run_script("loop_features.py", *words, env=self.env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+
+class Copies(Placed):
+    """What a clean copy lacks is counted without the records."""
+
+    def test_the_records_are_not_among_the_ignored_files_a_copy_lacks(self):
+        write(self.repo, ".gitignore", "__pycache__/\nlocal.json\n")
+        write(self.repo, "local.json", "{}\n")
+        self.assertEqual(self.link(self.own)[0], 0)
+        self.assertEqual(lean_facts_origin.ignored(self.repo), ["local.json"])
 
 
 class Taken(Placed):

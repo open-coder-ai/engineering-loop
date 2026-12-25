@@ -1,14 +1,17 @@
+test_command_census
 test_docs2
 test_dry_run_fix2
 test_dry_run_standalone
 test_figure
 test_first_use
 test_git_routing
+test_headless_rules
 test_lean_check
 test_lean_next_kept
 test_lean_walk
 test_onboard
 test_onboard_all_or_nothing
+test_onboard_card
 test_onboard_es3
 test_onboard_first_run
 test_onboard_fix
@@ -16,6 +19,7 @@ test_onboard_fix_2
 test_onboard_suites
 test_project_addon
 test_quick_start
+test_records_place
 test_safe_git
 test_skill_commands
 test_skills_es8
