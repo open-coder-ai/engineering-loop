@@ -186,7 +186,7 @@ def ship(ctx):
         if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
             return done(ctx, "not-run")
         moved = ask.behind(ctx)
-        if not names and lean_moved.in_default(ctx):
+        if not names and lean_moved.in_default(ctx, facts):
             put(ctx, over=facts.get("tree"))
             return fill("step_in_default", default=f"origin/{ctx.default}"), ""
         if said := lean_moved.apart(ctx):
