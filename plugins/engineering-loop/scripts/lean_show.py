@@ -1,4 +1,5 @@
 """The printed steps of a lean run: a text of lean_steps/ with its tokens filled, the DO lines and one NEXT line."""
+import contextlib
 import hashlib
 import json
 import os
@@ -136,7 +137,8 @@ def unsaid_limits(ctx, held):
 def told(ctx, said):
     """Return the last words, the run over: its check stops and its own file in the loop's home goes."""
     import lean_check_stop
-    lean_check_stop.stop(ctx)
+    with contextlib.suppress(Exception):  # the person's last words never depend on stopping the check
+        lean_check_stop.stop(ctx)
     lean_kept.forget(ctx.spec)
     return said.rstrip()
 

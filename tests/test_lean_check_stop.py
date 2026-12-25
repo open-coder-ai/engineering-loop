@@ -93,6 +93,27 @@ class Stop(unittest.TestCase):
             self.assertEqual(lean_show.told(self.ctx, "over \n"), "over")
         self.assertTrue(self.stopped())
 
+    def test_no_ps_on_the_path_stops_it_all_the_same(self):
+        with mock.patch.dict(os.environ, {"PATH": self.ctx.run}):
+            self.assertTrue(lean_check_stop.stop(self.ctx))
+        self.assertTrue(self.stopped())
+
+    def test_a_ps_that_does_not_answer_still_ends_the_check(self):
+        late = subprocess.TimeoutExpired("ps", 1)
+        for missing in (late, FileNotFoundError("ps")):
+            with self.subTest(missing=type(missing).__name__), \
+                    mock.patch.object(lean_check_stop, "PROC", os.path.join(self.ctx.run, "none")), \
+                    mock.patch.object(lean_check_stop.subprocess, "run", side_effect=missing):
+                self.assertEqual(lean_check_stop.command_of(self.check.pid), "")
+                lean_check_stop.end(self.check.pid)
+                self.check.wait(timeout=10)
+
+    def test_the_last_words_come_whatever_the_stop_does(self):
+        for wrong in (OSError("gone"), subprocess.TimeoutExpired("ps", 1), ValueError("odd")):
+            with self.subTest(wrong=type(wrong).__name__), mock.patch.object(lean_kept, "forget"), \
+                    mock.patch.object(lean_check_stop, "stop", side_effect=wrong):
+                self.assertEqual(lean_show.told(self.ctx, "over \n"), "over")
+
     def test_a_reused_process_id_is_not_touched(self):
         for changed in ({"start": "1"}, {"start": None}, {"pid": os.getpid(), "start": start_time(os.getpid())}):
             with self.subTest(changed=changed):
