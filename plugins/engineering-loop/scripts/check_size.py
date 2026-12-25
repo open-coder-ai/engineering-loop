@@ -64,8 +64,15 @@ def parse_size(line):
     return named, fewest, most
 
 
-def findings(spec_text, plan_text=None):
-    """Return (findings, class, requirements, tasks): the Size line against the spec's counts and the plan's tasks."""
+def most_tasks(spec_text):
+    """Return the most tasks the spec's Size line says, or None when it cannot be read."""
+    parsed = parse_size(size_line(spec_text) or "")
+    return None if isinstance(parsed, str) else parsed[2]
+
+
+def findings(spec_text, plan_text=None, fixes=()):
+    """Return (findings, class, requirements, tasks): the Size line against the spec's counts and the plan's tasks, bar
+    its `fixes`, the tasks a failed verify added (check_fix_tasks)."""
     line = size_line(spec_text)
     if line is None:
         return ["spec.md has no Size line (write '[class] · [n] tasks · [why]' under '## Size')"], None, 0, 0
@@ -77,17 +84,28 @@ def findings(spec_text, plan_text=None):
     tasks = most
     found = []
     if plan_text is not None:
-        tasks = len({task for task in map(task_id, section(plan_text, "Tasks")) if task})
+        tasks = len({task for task in map(task_id, section(plan_text, "Tasks")) if task} - set(fixes))
         if not fewest <= tasks <= most:
             said = str(fewest) if fewest == most else f"{fewest}-{most}"
-            found.append(f"plan.md has {tasks} task(s) but the spec's Size line says {said}: change the Size line "
-                         "(spec.md then changes, as the rules say) or the plan, so they agree")
+            beside = f" beside {len(fixes)} fix task(s)" if fixes else ""
+            found.append(f"plan.md has {tasks} task(s){beside} but the spec's Size line says {said}: change the Size "
+                         "line (spec.md then changes, as the rules say) or the plan, so they agree; a fix task after a "
+                         "failed verify is not counted when it names only requirements verify.md fails")
     derived = class_of(requirements, tasks)
     if derived != named:
         found.append(f"the spec's Size line says {named}, but {requirements} requirement(s) and {tasks} task(s) "
                      f"make it {derived} (small: up to {LIMITS['small'][0]} requirements and {LIMITS['small'][1]} "
                      f"task; normal: up to {LIMITS['normal'][0]} and {LIMITS['normal'][1]}; more is large)")
     return found, derived, requirements, tasks
+
+
+def fix_tasks(spec_dir, spec_text, plan_text):
+    """Return {task: what failed} for the plan's tasks beyond the Size line that a failed verify ordered."""
+    most = most_tasks(spec_text) if plan_text else None
+    if most is None:
+        return {}
+    import check_fix_tasks  # at the call: only a plan's check reads the run log and verify.md
+    return check_fix_tasks.ordered(spec_dir, plan_text, most)
 
 
 def lone_task_is_small(plan_text):
@@ -125,9 +143,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     spec_text = read_text(os.path.join(args.spec_dir, "spec.md"))
     plan_text = read_text(os.path.join(args.spec_dir, "plan.md")) if args.stage == "plan" else None
+    fixes = fix_tasks(args.spec_dir, spec_text, plan_text)
     if not requirement_rows(spec_text, "Requirements"):
         stop("spec.md has no requirement rows (R1, R2, ...) under '## Requirements'")
-    found, name, requirements, tasks = findings(spec_text, plan_text)
+    found, name, requirements, tasks = findings(spec_text, plan_text, fixes)
     if found:
         print(f"size: fail ({len(found)} finding(s))")
         for finding in found:

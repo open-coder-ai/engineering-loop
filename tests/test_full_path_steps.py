@@ -3,7 +3,8 @@ import json
 import os
 import tempfile
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, review_plan, run_script, write
+from test_el_size import plan, spec
 
 SETTINGS = "- Budget per run: [none] agent runs · [none] tokens\n- Unit tests: `{tests}`\n"
 EVIDENCE = ".run/handoff/branch/findings-evidence.md"  # as verify's step 5a writes it on the RUN-LOG line
@@ -88,3 +89,115 @@ class EvidenceAnswers(Step):
     def test_a_name_begin_never_gave_is_still_refused(self):
         self.agent("reviewer-agent", "verify", KEEP, EVIDENCE)
         self.save(KEEP, EVIDENCE.replace(".md", "-round2.md"), code=1)
+
+
+VERIFY = """# Verify 001: Export
+
+- Commit verified: {commit} · Spec: sha256 {zeros} · Tests lock: sha256 none · Hashed: text, LF line endings
+
+## Every requirement
+| ID | Spec wording: write - | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | - | tests/test_1.py | 1 passed | src/a1.py | pass | |
+| R2 | - | tests/test_1.py | 1 passed | src/a1.py | {second} |
+
+## Scope
+- Built but not in the plan: {built} · In "Not doing" but built: none · Constraints broken: none
+"""
+FAILS = "fail | no test gives the failure case"
+
+
+class FixTask(Step):
+    """After a failed verify the planner adds one fix task per failed requirement; the Size line stays."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.spec, "spec.md", spec(2, "small · 1 task · one filter"))
+        self.planned(1)
+
+    def planned(self, tasks, fixes=()):
+        """Write a plan with this many tasks, those after the first naming `fixes`, reviewed and sealed."""
+        text = plan(tasks)
+        for number, named in enumerate(fixes, 2):
+            text = text.replace(f"### T{number:02d}: part {number}\n- Requirements: R1-R2",
+                                f"### T{number:02d}: part {number}\n- Requirements: {named}")
+        write(self.spec, "plan.md", text)
+        review_plan(self.spec)
+
+    def verified(self, second=FAILS, built="none", commit="a" * 40, sealed=True, ran=True):
+        """Have a verifier return a table whose R2 says `second`, and seal it as the lead does."""
+        if ran:
+            self.agent("verifier-agent", "verify", "verify.md written")
+        write(self.spec, "verify.md", VERIFY.format(commit=commit, zeros="0" * 64, second=second, built=built))
+        if sealed:
+            self.script("verify_record.py", "seal", self.spec)
+
+    def check(self, code=0):
+        """Run the plan stage's check."""
+        return self.script("check_coverage.py", self.spec, "--stage", "plan", code=code)
+
+    def refused(self, tasks, *fixes):
+        """Assert the plan's own size check refuses this many tasks."""
+        self.planned(tasks, fixes)
+        self.assertIn(f"plan.md has {tasks} task(s) but the spec's Size line says 1", self.check(code=1))
+
+    def test_the_fix_task_of_a_failed_requirement_passes_and_the_class_stays(self):
+        self.verified()
+        self.planned(2, ["R2"])
+        out = self.check()
+        self.assertIn("fix task T02: verify failed R2; not counted in the Size line", out)
+        self.assertIn("size: pass (small)", out)
+        self.assertIn("plan challenger: up to 1 fix round(s)", out)  # the new task is challenged
+
+    def test_it_stays_counted_once_the_next_verify_passes(self):
+        self.verified()
+        self.planned(2, ["R2"])
+        self.check()
+        self.verified("pass | ", commit="b" * 40)
+        self.assertIn("fix task T02: verify failed R2", self.check())
+
+    def test_a_scope_finding_orders_one_too(self):
+        self.verified("pass | ", built="a --json flag")
+        self.planned(2, ["R1"])
+        self.assertIn("fix task T02: a scope finding of verify", self.check())
+
+    def test_an_evidence_answer_that_says_fix_orders_one_too(self):
+        self.verified("pass | ")
+        rows = "blocking: [other] src/a1.py:4 evidence 1: fix: delete it\nfindings: 1 blocking, 0 non-blocking\n"
+        self.agent("reviewer-agent", "verify", rows, EVIDENCE)
+        reply = write(self.spec, ".run/reply-findings-evidence.md", rows)
+        self.script("collect_run_summary.py", "save-findings", self.spec, EVIDENCE, "--file", reply)
+        self.planned(2, ["R1"])
+        self.assertIn("fix task T02: a scope finding of verify", self.check())
+
+    def test_a_plan_that_grew_with_no_verify_is_refused(self):
+        self.refused(2, "R2")
+
+    def test_a_plan_that_grew_after_a_verify_that_passed_is_refused(self):
+        self.verified("pass | ")
+        self.refused(2, "R2")
+
+    def test_a_task_for_a_requirement_that_did_not_fail_is_refused(self):
+        self.verified()
+        self.refused(2, "R1")
+        self.refused(2, "R1, R2")
+
+    def test_a_second_task_for_the_same_failure_is_refused_before_and_after_the_first_passed(self):
+        self.verified()
+        for _ in range(2):
+            self.planned(3, ["R2", "R2"])
+            self.assertIn("plan.md has 2 task(s) beside 1 fix task(s) but the spec's Size line says 1",
+                          self.check(code=1))
+            self.planned(2, ["R2"])
+            self.check()
+
+    def test_a_fail_typed_into_the_table_after_its_seal_or_with_no_verifier_is_refused(self):
+        self.verified(ran=False)
+        self.refused(2, "R2")
+        self.verified("pass | ")
+        held = os.path.join(self.spec, "verify.md")
+        with open(held, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("| pass |  |\n", text)
+        write(self.spec, "verify.md", text.replace("| pass |  |\n", f"| {FAILS} |\n"))
+        self.refused(2, "R2")

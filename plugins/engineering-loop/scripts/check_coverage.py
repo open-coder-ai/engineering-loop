@@ -8,6 +8,7 @@ import sys
 
 import loop_folder
 import verify_record
+import check_fix_tasks
 import check_size
 from check_sizing import task_id
 from loop_md import (clean_text, console_replace, copies_wording, malformed_ids, read_text, requirement_rows, section,
@@ -183,10 +184,10 @@ def review_findings(spec_dir, plan_text):
 
 
 def size_check(spec_dir, plan_text):
-    """Return (findings, class) of the Size line against the plan's task count; None when the spec has no Size."""
+    """Return (findings, class, fix tasks) of the Size line against the plan's tasks; None when the spec has no Size."""
     spec_text = read_text(os.path.join(spec_dir, "spec.md"))
-    found, name = check_size.findings(spec_text, plan_text)[:2]
-    return (found, name) if section(spec_text, "Size") else None
+    fixes = check_size.fix_tasks(spec_dir, spec_text, plan_text)
+    return (*check_size.findings(spec_text, plan_text, fixes)[:2], fixes) if section(spec_text, "Size") else None
 
 
 def main(argv=None):
@@ -237,7 +238,9 @@ def main(argv=None):
         print("plan tasks: pass (requirement IDs and test-file owners)")
         print("size: not checked (spec.md has no Size section)" if sized is None else f"size: pass ({sized[1]})")
         if sized:
-            print(*check_size.report(sized[1], plan_text), sep="\n")
+            print(*[f"fix task {task}: {why}; not counted in the Size line" for task, why in sized[2].items()],
+                  *check_size.report(sized[1], plan_text), sep="\n")
+            check_fix_tasks.keep(args.spec_dir, sized[2])
     return 0
 
 
