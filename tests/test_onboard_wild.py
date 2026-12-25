@@ -125,6 +125,20 @@ class Brackets(unittest.TestCase):
         self.assertIn("tests 1", out)
 
 
+class Reason(unittest.TestCase):
+    """The lines setup shows of a run that failed."""
+
+    def test_gradles_reason_is_shown_not_its_footer(self):
+        root = project(self, {"out.txt": "> Task :test\n\n* What went wrong:\nCould not resolve junit.\n\n"
+                                         "* Try:\n> Run with --scan.\n\n\n\n\nBUILD FAILED in 2s\n"})
+        tail = []
+        onboard_detect.run_once("cat out.txt; exit 1", root, 30, tail)
+        self.assertIn("Could not resolve junit.", tail)
+        plain = []
+        onboard_detect.run_once("printf '1\\n2\\n3\\n4\\n5\\n6\\n'", root, 30, plain)
+        self.assertEqual(plain, ["2", "3", "4", "5", "6"])
+
+
 # a runner that names no single test, as Maven does: with no test file it says so and ends well
 RUNNER = """import glob, sys
 found = glob.glob("tests/*_case.py")
