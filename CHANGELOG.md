@@ -9,6 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.3.
+
+- On the light path the second reader is now shown your request and asked five concrete questions about the change.
+- It now reads every change that is more than documents and new tests, whatever the change touches, so more runs take
+  a second reader's time and cost.
+- The builder is told to try other spellings and nearby correct inputs of a rule before writing it.
+
 Version 0.4.2.
 
 - On the full and project path, a reviewer's or the verifier's yes now counts only as the plugin's own agent returned

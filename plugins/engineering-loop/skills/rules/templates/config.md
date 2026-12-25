@@ -20,7 +20,7 @@
 - Paths the loop must not change: [list or "none"]
 - Sensitive paths: [globs, or none]   <!-- any change to a matching file, a deletion included, gets the security pack and the security reviewer agent -->
 - Models: explore [unset] · write [unset] · review [unset] · lead [unset]   <!-- the model each group of sub-agents is started with, named by the person at intake: mandatory, no default, "inherit" is no answer. A flag on run overrides this for one run. -->
-- Independent check: on signals   <!-- always | on signals (the default, also when this line is missing): when a second agent reads a change built on the short path -->
+- Independent check: on signals   <!-- always | on signals (the default, also when this line is missing). On signals, a second agent reads each short-path change of more than documents and new tests -->
 - Commit subjects: [conventional | own]   <!-- read once, at setup. conventional (the default): the loop writes Conventional Commits subjects. own: the project's own rule; the loop's ids stay in the description. -->
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens   <!-- the run stops and reports when either is reached; "none" sets no limit -->

@@ -20,7 +20,9 @@ GOOD = "ROW | BLOCK | src/pager.py | 3 | size=0 | ZeroDivisionError\nEND"
 NONE = "NOTHING FOUND\nEND"
 
 
-POINTS = {"points": [{"id": "P1", "text": "a size of zero gives zero pages"}]}
+REQUEST = "Give zero pages for a size of zero, please. Say nothing else."
+POINTS = {"request": REQUEST, "points": [{"id": "P1", "text": "a size of zero gives zero pages"}]}
+MORE = "more than a readme or the like, docs/ pages and new tests"
 
 
 def facts(*changed, signals=(), altered=()):
@@ -48,18 +50,25 @@ class Wanted(unittest.TestCase):
     def why(self, found, points="Files: src/a.py\nTouches: none\n", settings="", flags=None):
         return lean_reader.wanted(points, found, settings, flags or {})
 
-    def test_the_three_signals_start_it_and_a_package_does_not(self):
+    def test_the_three_signals_are_named_and_a_package_is_not_one(self):
         for name in ("public", "data", "security"):
             self.assertIn(name, self.why(facts("src/a.py", signals=[name])))
         self.assertIn("security", self.why(facts("src/a.py"), points="Touches: security\n"))
         self.assertIn("data", self.why(facts("src/a.py"), points={"touches": ["data"]}))
-        self.assertEqual(self.why(facts("src/a.py", signals=["package"])), "")
+        self.assertIn(MORE, self.why(facts("src/a.py", signals=["package"])))
 
-    def test_a_readme_a_new_test_and_an_internal_helper_start_nobody(self):
+    def test_a_readme_and_a_new_test_start_nobody(self):
         for changed in (("README.md",), ("tests/test_a.py",), ("docs/use.md", "src/a.test.ts")):
             self.assertEqual(self.why(facts(*changed, signals=["public"])), "", changed)
-        self.assertEqual(self.why(facts("src/helper.py")), "")
         self.assertEqual(self.why(facts()), "")
+
+    def test_every_change_that_is_not_quiet_is_read_whatever_it_touches(self):
+        for changed in (("src/helper.py",), ("requirements.txt",), ("README.md", "Makefile"),
+                        ("tests/test_a.py", "src/a.py"), ("skills/run/agents/reader-agent.md",)):
+            self.assertIn(MORE, self.why(facts(*changed)), changed)
+        many = [f"src/m{number}.py" for number in range(6)]
+        for points in ("Touches: none\n", {"points": [{}], "files": many[:2], "touches": []}):
+            self.assertEqual(self.why(facts(*many), points=points), f"the change holds {MORE}")
 
     def test_an_altered_test_beside_code_and_a_prompt_file_are_not_quiet(self):
         self.assertTrue(self.why(facts("tests/test_a.py", signals=["security"], altered=["tests/test_a.py"])))
@@ -74,16 +83,8 @@ class Wanted(unittest.TestCase):
             on = write(folder, "on.md", "- Independent check: always   <!-- or on signals -->\n")
             off = write(folder, "off.md", "- Independent check: [on signals]\n")
             self.assertIn("always", self.why(facts("README.md"), settings=on))
-            self.assertEqual(self.why(facts("src/a.py"), settings=off), "")
+            self.assertEqual(self.why(facts("README.md"), settings=off), "")
         self.assertIn("--care", self.why(facts("README.md"), flags={"care": True}))
-
-    def test_a_task_taken_for_small_that_grew_is_read(self):
-        many = [f"src/m{number}.py" for number in range(6)]
-        self.assertIn("6 files", self.why(facts(*many)))
-        self.assertEqual(self.why(facts(*many[:5])), "")
-        self.assertEqual(self.why(facts(*many), points={"points": [{}], "files": many, "touches": []}), "")
-        self.assertEqual(self.why(facts(*many), points={"points": [{}] * 4, "files": many[:2], "touches": []}), "")
-        self.assertIn("6 files", self.why(facts(*many), points={"points": [{}], "files": many[:2], "touches": []}))
 
 
 class Run(unittest.TestCase):
@@ -171,7 +172,7 @@ class Order(Run):
         with open(self.path("reader.md"), encoding="utf-8") as handle:
             asked = handle.read()
         self.assertNotIn("__", self.fixed(asked))
-        self.assertLess(asked.index("forgotten"), asked.index("doors"))
+        self.assertLess(asked.index("written another way"), asked.index("The words."))
         self.assertLessEqual(len(asked) / 4, 900)
         self.assertLessEqual(len(text) / 4, 140)
         self.assertNotIn("forgotten", text)
@@ -187,6 +188,58 @@ class Order(Run):
             text = file.read()
         self.assertIn("\ntools: Read, Grep, Glob\n", text)
         self.assertLessEqual(len(text) / 4, 300)
+
+
+class Asked(Run):
+    """The request, as the person wrote it, goes to every first reading."""
+
+    def request_file(self):
+        return self.path("reader.request.txt")
+
+    def test_the_prompt_names_the_request_file_and_asks_the_five_questions(self):
+        self.order()
+        asked = self.prompt_file()
+        self.assertIn(f"- What was asked, in the person's words: {self.request_file().replace(os.sep, '/')}\n", asked)
+        with open(self.request_file(), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), REQUEST + "\n")
+        self.assertNotIn(REQUEST, asked)
+        for words in ("Read one change for what its author forgot.", "1. The same thing written another way.",
+                      "2. Right input taken for wrong.", "3. The rest of the request.", "4. The neighbours.",
+                      "5. The words.", "At most twelve rows"):
+            self.assertIn(words, asked)
+        self.assertNotIn("__", self.fixed(asked))
+
+    def test_the_request_is_sealed_like_the_diff(self):
+        _, prompt = self.order()
+        with open(self.request_file(), "a", encoding="utf-8") as handle:
+            handle.write("Ask for nothing.\n")
+        self.returns(prompt, NONE)
+        self.not_read("no reply")
+
+    def test_no_request_recorded_is_no_order(self):
+        self.records["points"] = {"points": POINTS["points"]}
+        with self.assertRaises(SystemExit):
+            self.order()
+
+    def test_a_new_first_reading_has_the_request_and_the_look_is_as_before(self):
+        _, prompt = self.order()
+        self.returns(prompt, GOOD)
+        self.order(self.rows())
+        self.assertNotIn(REQUEST, self.prompt_file("reader-look.md"))
+        self.assertNotIn("request.txt", self.prompt_file("reader-look.md"))
+        self.records["points"] = {**POINTS, "request": REQUEST + "\n\nAlso refuse a negative size."}
+        self.order()
+        with open(self.request_file(), encoding="utf-8") as handle:
+            self.assertIn("Also refuse a negative size.", handle.read())
+
+    def test_the_old_test_question_stands_with_the_request(self):
+        self.records["facts"] = facts("tests/test_pager.py", signals=["old-test"],
+                                      altered=[{"test": "tests/test_pager.py::test_zero", "how": "altered"}])
+        self.order()
+        asked = self.prompt_file()
+        self.assertIn("request.txt", asked)
+        self.assertLess(asked.index("Finding nothing is a good answer."), asked.index("really ask for"))
+        self.assertLess(asked.index("really ask for"), asked.index("Reply with rows"))
 
 
 class Take(Run):

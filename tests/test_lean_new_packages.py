@@ -107,7 +107,7 @@ class Wanted(unittest.TestCase):
     def test_a_new_package_alone_orders_the_reader(self):
         points = "Files: pom.xml\nTouches: none\n"
         self.assertIn("new package", lean_reader.wanted(points, self.facts(["org.a:right (pom.xml)"]), "", {}))
-        self.assertEqual(lean_reader.wanted(points, self.facts([]), "", {}), "")
+        self.assertNotIn("new package", lean_reader.wanted(points, self.facts([]), "", {}))
 
 
 # name -> (head, the piece repeated): texts that cost a backtracking pattern minutes
