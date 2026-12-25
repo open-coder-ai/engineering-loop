@@ -66,6 +66,7 @@ test_specs_hooks
 test_specs_round7
 test_state_integrity
 test_suite_clone
+test_suite_start
 test_verify_checkout
 test_windows_portability
 test_windows_small_path
