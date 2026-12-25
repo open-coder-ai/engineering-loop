@@ -10,8 +10,13 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
   can't compare it with what you typed. Look at the points in the pull request for something that is missing.
 - **A test result from code made to deceive.** The tests run together with the changed code, so such code can fake a
   result. For a stranger's code, read the change yourself.
-- **More than the tests show.** A test that passes shows that case, not every case.
+- **More than the tests show.** A test that passes shows that case, not every case. “Sort every list” can be marked as
+  shown by a test that sorts one.
 - **Anything without tests.** With no test or no test command, every point says *not shown*.
+- **Old tests that broke in a very slow suite.** A test command that takes longer than its limit is stopped (15 minutes,
+  or your `- Command time limit: SECONDS` line in `engineering-loop.md`). The loop can then name only the old tests it
+  saw fail before the stop, not every one your change broke. One it saw stops the pull request. If it saw none, the pull
+  request can still be opened, and the first line of its checked result says that the tests did not end.
 - **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored
   data, security or packages, when an old test was changed to fit, when a task taken for small grew, when you ask
   (`--care`) or when the settings say `Independent check: always`. Otherwise nobody but the author reads it.
