@@ -348,6 +348,21 @@ class OneFile(Case):
                "t.toUpperCase();\n", "test/new.test.mjs": two}
         self.judged(MODULE_BASE, own, "node --test", names)
 
+    def test_windows_spellings_of_a_path_are_read(self):
+        """Node names a missing file by its whole path, Go points with a backslash: both must be read on any system."""
+        import lean_facts_cut
+        import lean_facts_red
+        gone = "Cannot find module 'C:\\Temp\\RUNNER~1\\tree\\title.mjs' imported from C:\\Temp\\new.test.mjs"
+        missing, why, wanted = lean_facts_red.judge(gone, set(), ["title.mjs"])
+        self.assertEqual((missing, why, wanted), (True, "", ["title"]))
+        self.assertEqual(lean_facts_red.judge(gone, set(), ["other.mjs"])[0], False)
+        source = "package x\n\nfunc TestTitle(t *T) {\n\tTitle()\n}\n\nfunc TestWord(t *T) {\n}\n"
+        files, own = lean_facts_cut.by_place({"new_test.go": source}, ".\\new_test.go:4:2: undefined: Title\n", ".go",
+                                             "TestWord")
+        self.assertNotIn("Title", files["new_test.go"])
+        self.assertIn("TestWord", files["new_test.go"])
+        self.assertFalse(own)
+
     def test_what_a_script_cannot_import_is_undefined_and_the_rest_stays(self):
         gone = "Cannot find module '../title' from 'test/new.test.js'"
         lost = "SyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'"
