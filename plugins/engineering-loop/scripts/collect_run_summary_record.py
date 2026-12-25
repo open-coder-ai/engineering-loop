@@ -151,6 +151,9 @@ def record(args):
         events = load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
         refusal = args.kind == "agent" and (return_refusal(events, args, "record") or
                                             named_file_refusal(events, args, "record"))
+        if not refusal and args.kind == "agent":
+            import agent_seal_review  # here: only a reviewer's typed count is held to a seal
+            refusal = agent_seal_review.typed_refusal(args.spec_dir, args.agent, args.blocking)
         if refusal:
             stop(refusal)
     add_event(args.spec_dir, args.kind, given(args))

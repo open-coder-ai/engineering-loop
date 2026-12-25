@@ -29,10 +29,17 @@ def findings(spec_dir, repo, merge=False, pull_request=False, rev="HEAD"):
     found = problems(spec_dir, repo, rev)
     if found:
         return found
-    found = stale(spec_dir, repo, rev) + repeat_findings(spec_dir, repo, rev)
+    found = stale(spec_dir, repo, rev) + repeat_findings(spec_dir, repo, rev) + unsealed(spec_dir)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
     return found
+
+
+def unsealed(spec_dir):
+    """Return why the table is not the verifier agent's own, as a list of findings."""
+    import agent_seal_review  # here: it reads the loop's home, which no other check of the record needs
+    why = agent_seal_review.verify_refusal(spec_dir)
+    return [why] if why else []
 
 
 def stamp_line(spec_dir, repo):
@@ -89,6 +96,10 @@ def main(argv=None):
         return verify_folder.run(args)
     try:
         if args.command == "seal":
+            refused = unsealed(args.spec_dir)
+            if refused:
+                print(f"REFUSED: {refused[0]}")
+                return 1
             print(seal(args.spec_dir))
             return 0
         if args.command == "stamp":

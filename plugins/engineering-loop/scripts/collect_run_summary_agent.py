@@ -163,6 +163,17 @@ def end(args):
                 again = f"end takes {follows[1]}, the round saved whole after it"
             print(f"end: REFUSED, nothing recorded for {where(args)}; {again}, then end again")
             return 1
+        import agent_seal_review  # here: only a findings file is held to a seal
+        unsealed = agent_seal_review.saved_refusal(args.spec_dir, args.agent, args.findings_file, file_text)
+        if unsealed:
+            print(f"end: REFUSED, nothing recorded for {where(args)}: {unsealed}")
+            return 1
+    else:
+        import agent_seal_review
+        unsealed = agent_seal_review.typed_refusal(args.spec_dir, args.agent, args.blocking)
+        if unsealed:
+            print(f"end: REFUSED, nothing recorded for {where(args)}: {unsealed}")
+            return 1
     print(f"end: {finish(args, counts, args.findings_file, given_file)}")
     return 0
 
@@ -187,6 +198,11 @@ def save_findings(args):
             for note in notes:
                 print(note)
         print("save-findings: REFUSED, nothing written; correct the line it names or the count line, then run it again")
+        return 1
+    import agent_seal_review  # here: only a findings file is held to a seal
+    unsealed = agent_seal_review.unsaved_refusal(args.spec_dir, None, args.file, text)
+    if unsealed:
+        print(f"save-findings: REFUSED, nothing written: {unsealed}")
         return 1
     for note in notes:
         print(note)

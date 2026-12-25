@@ -215,7 +215,9 @@ def main(argv=None, stdin=None):
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
             import agent_seal
+            import agent_seal_review
             said = agent_seal.on_call(event[0], call, args.spec_dir)
+            said = agent_seal_review.on_call(event[0], call, {**fields, "task": args.task}) or said
             text += f"; {said}" if said else ""
         if event == ["pre"] and code == 0:
             try:

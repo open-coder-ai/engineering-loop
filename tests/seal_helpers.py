@@ -40,3 +40,24 @@ def approve_change(case, spec, repo, files, agent="reviewer-agent", env=None, re
     code, out, err = run_script("run_log_hook.py", "post", env=env, cwd=repo, stdin=json.dumps(call))
     case.assertEqual(code, 0, out + err)
     case.assertIn("sealed", out)
+
+
+def agent_call(case, spec, repo, agent, reply="", stage="verify", work=None, words="", kind=True, env=None):
+    """Stand in for one Agent call with a RUN-LOG line: the hook before it, the agent's work, the hook after it.
+    kind=True runs the plugin's own agent of the role; a text is the subagent_type the call names, None names none."""
+    spec_word = f'"{spec}"' if " " in spec else spec
+    prompt = f"RUN-LOG: spec={spec_word} stage={stage} agent={agent} {words}\nDo what your instructions say."
+    tool = {"prompt": prompt, "model": "sonnet"}
+    if kind:
+        tool["subagent_type"] = f"engineering-loop:{agent}" if kind is True else kind
+    call = {"tool_name": "Agent", "tool_input": tool, "cwd": repo}
+    said = ""
+    for event in ("pre", "post"):
+        if event == "post":
+            if work:
+                work()
+            call["tool_response"] = {"content": [{"type": "text", "text": reply}], "totalDurationMs": 1000}
+        code, out, err = run_script("run_log_hook.py", event, env=env, cwd=repo, stdin=json.dumps(call))
+        case.assertEqual(code, 0, out + err)
+        said += out
+    return said
