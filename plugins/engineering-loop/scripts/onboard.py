@@ -47,6 +47,7 @@ import onboard_project as project_repo
 import onboard_short
 import onboard_remote as remote
 import onboard_resume
+import records_place
 import onboard_status
 from loop_md import console_replace
 from onboard_undo import Undo
@@ -63,7 +64,7 @@ def platform_stop():
     return None
 
 
-def project(repo, specs=None, git_init=False):
+def project(repo, specs=None, git_init=False, remote=None):
     """Return what setup would use, from the folder alone: nothing is made. Raises StepFailed on a refusal."""
     root = os.path.realpath(repo)
     inside = loop_paths.production_root(root)
@@ -74,15 +75,11 @@ def project(repo, specs=None, git_init=False):
                               "recommended answer; folder mode is the setup skill's, for a person who refuses git)")
     key = loop_paths.project_key(root) if inside else root
     name = os.path.basename(key.rstrip("/\\")) or "project"
-    folder = specs or os.path.join(os.path.dirname(root), os.path.basename(root) + "-specs")
-    folder = os.path.realpath(os.path.expanduser(folder))
-    if folder == root or folder.startswith(root + os.sep):
-        raise make.StepFailed(f"the specs repo {folder} is inside the project folder: specs live outside it")
-    if os.path.exists(folder) and not os.path.isdir(os.path.join(folder, ".git")) and os.listdir(folder):
-        raise make.StepFailed(f"{folder} exists, is not empty and is not a git repository: choose another with "
-                              "--specs, or move it away")
+    folder, why = records_place.chosen(root, specs, loop_paths, remote == "github")
+    if problem := records_place.refused(folder, root) or records_place.unfit(folder):
+        raise make.StepFailed(problem)
     chock = loop_paths.git(root, "ls-files", ".chock") if inside else ""
-    return {"root": root, "key": key, "name": name, "specs": folder, "is_repo": inside is not None,
+    return {"root": root, "key": key, "name": name, "specs": folder, "why": why, "is_repo": inside is not None,
             "origin": inside is not None and project_repo.has_origin(root),
             "guardrails": "repo: .chock present (run `chock status`)" if chock else "none (instructions only)"}
 
@@ -134,7 +131,7 @@ def checked(args):
                               "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
                               "gh), --specs "
                               "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
-    plan = project(args.repo, args.specs, args.git_init)
+    plan = project(args.repo, args.specs, args.git_init, args.remote)
     if (problem := remote.names_problem(plan["name"], args.remote, args.project_remote)):
         raise make.StepFailed(problem)
     plan["remote"], plan["github_owner"], plan["project_remote"] = args.remote, None, args.project_remote

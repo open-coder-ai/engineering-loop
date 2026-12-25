@@ -1,4 +1,4 @@
-"""Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
+"""Say where a production repo's specs live: the specs repo the person chose, its own folder inside the project or one outside."""
 import argparse
 import atexit
 import contextlib
@@ -25,6 +25,7 @@ import loop_md
 import loop_run_ended
 import loop_unasked
 import interpreter
+import records_place
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
@@ -1500,14 +1501,13 @@ def configured(repo):
         saved = load()
     except Unreadable:
         return True
-    key = project_key(root)
-    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
+    entry = records_place.entry_of(saved, project_key(root), root)
     path = next((value for value in (os.environ.get(ENV_SPECS), entry.get("specs"), saved.get("default"))
                  if value), None)
     if not path:
         return False
     path = os.path.realpath(os.path.expanduser(str(path)))
-    return not (path == root or path.startswith(root + os.sep))
+    return not records_place.inside(path, records_place.main_root(root))
 
 
 def claim_folder(paths):
@@ -1536,7 +1536,7 @@ def locate(repo, specs=None, owners=True):
     if root is None:  # a recorded folder-mode folder stands where the git repo does
         return folder_context.locate(sys.modules[__name__], repo, specs, owners)
     key, saved = project_key(root), load()
-    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
+    entry = records_place.entry_of(saved, key, root)
     choices = (
         (specs, "--specs"),
         (entry.get("specs") if entry.get("dry_run") else None, "this dry run's sandbox"),
@@ -1549,8 +1549,8 @@ def locate(repo, specs=None, owners=True):
         raise NoSpecs(Later(lambda: f"no specs repo is set for {key}; run: "
                                     f"{own_command('set --specs <folder of the specs repo>')}"))
     path = os.path.realpath(os.path.expanduser(path))
-    if path == root or path.startswith(root + os.sep):
-        raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
+    if why := records_place.refused(path, root):
+        raise NotSet(why)
     if is_home_or_records(path):
         raise NotSet(f"the specs repo {path} is the loop's own folder or its driver records ({home()}); "
                      "choose another folder")
@@ -1721,8 +1721,8 @@ def save(args):
     if root is None:
         return folder_context.set_specs(sys.modules[__name__], args)
     path = os.path.realpath(os.path.expanduser(args.specs))
-    if path == root or path.startswith(root + os.sep):
-        print("error: the specs repo must be outside the production repo", file=sys.stderr)
+    if why := records_place.refused(path, root):
+        print(f"error: {why}", file=sys.stderr)
         return 2
     if is_home_or_records(path):
         print(f"error: the specs repo cannot be the loop's own folder {home()} or its project-run records folder",
@@ -1747,10 +1747,10 @@ def save(args):
         print(f"the saved links could not be read; moved them to {kept} and starting afresh", file=sys.stderr)
         saved = {"projects": {}}
     key = project_key(root)
-    earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
+    earlier = records_place.entry_of(saved, key, root)
     name = args.name or earlier.get("name") or os.path.basename(key)
-    saved["projects"] = {k: v for k, v in saved["projects"].items() if k == key or v.get("root") != root}
-    saved["projects"][key] = {"specs": path, "name": name, "root": root}
+    saved["projects"] = records_place.with_link(saved["projects"], key, root, path, name)
+    records_place.git_leaves_out(path, root)
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)

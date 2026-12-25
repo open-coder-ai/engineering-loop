@@ -173,7 +173,7 @@ def saved_link(folder):
     if not named or not main:
         return False
     path = os.path.realpath(os.path.expanduser(str(named)))
-    return path != main and not path.startswith(main + os.sep)
+    return not loop_paths.records_place.inside(path, main)
 
 
 def worktree_configured(folder):

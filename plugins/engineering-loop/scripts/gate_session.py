@@ -3,6 +3,7 @@ specs repo"): read only from the session's launch environment and the person's s
 import os
 
 import loop_paths
+import records_place
 
 
 def own_specs(start):
@@ -15,8 +16,7 @@ def own_specs(start):
     try:
         root = loop_paths.production_root(start) if start else None
         saved = loop_paths.load() if root else {}
-        entry = (saved["projects"].get(loop_paths.project_key(root)) or loop_paths.saved_by_folder(saved, root)) \
-            if root else {}
+        entry = records_place.entry_of(saved, loop_paths.project_key(root), root) if root else {}
         linked = (entry or {}).get("specs") or (saved.get("default") if root else None)
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         linked = None

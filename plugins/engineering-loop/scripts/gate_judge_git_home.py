@@ -6,6 +6,7 @@ import gate_has_project
 import gate_records
 import gate_trust
 import loop_paths
+import records_place
 import os
 import re
 from gate_base import EXPANSION, HOOKS_REFUSAL, STATE_REFUSAL, WRITE_VALUES
@@ -60,7 +61,7 @@ class JudgeGitHome:
             now = loop_paths.locate(os.path.join(folder, os.path.expanduser(given.get("--repo", "."))), owners=False)
             specs = os.path.realpath(os.path.join(folder, os.path.expanduser(given["--specs"])))
             saved = loop_paths.load()
-            entry = saved["projects"].get(now["key"]) or loop_paths.saved_by_folder(saved, now["production"])
+            entry = records_place.entry_of(saved, now["key"], now["production"])
             named = [os.environ.get(loop_paths.ENV_SPECS), entry.get("specs"), saved.get("default")]
             named = [os.path.realpath(os.path.expanduser(str(value))) for value in named if value]
         except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):

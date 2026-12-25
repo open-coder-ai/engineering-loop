@@ -140,9 +140,9 @@ def specs_repo(plan, undo):
         if code != 0:
             raise StepFailed(f"git init in the specs folder {path} failed: {error}")
     undo.restore_file("the specs repo's .gitignore", os.path.join(path, loop_paths.IGNORE))
+    undo.restore_exclude(path, plan["root"])
     undo.restore_file("the saved links", os.path.join(loop_paths.home(), "repos.json"))
-    home_made = first_missing_parent(loop_paths.home())
-    if home_made:
+    if home_made := first_missing_parent(loop_paths.home()):
         undo.remove_tree("the loop's own folder", home_made)
     code, said = quiet(loop_paths.main, "set", "--repo", plan["root"], "--specs", path, "--init", "--name",
                        plan["name"])
