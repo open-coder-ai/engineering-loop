@@ -136,7 +136,8 @@ def said(copies, rows, broken, *trees):
     """Return the facts' {"lacks": ...}, or {}: the tests that could not run on the change or before it, what the
     copy lacked and what became of the build. The points' reasons are put right. A broken old test stays broken."""
     suites = [suite for tree in trees for key, suite in copies.ran.items() if key[0] == tree]
-    needs = {name: need for suite in reversed(suites) for name, need in needs_of(suite).items() if name not in broken}
+    broke = {*broken, *(name.partition("::")[0] for name in broken)}
+    needs = {name: need for suite in reversed(suites) for name, need in needs_of(suite).items() if name not in broke}
     if not needs:
         return {}
     points_said(rows, needs)

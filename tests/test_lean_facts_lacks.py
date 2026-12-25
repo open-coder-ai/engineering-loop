@@ -86,6 +86,7 @@ class Lacks(unittest.TestCase):
                         change={"app.py": "from made import *\n", "made.py": MORE, "tests/test_shout.py": NEW_TEST}).take()
         self.assertTrue(facts["old_tests"]["broken"], facts)
         self.assertTrue(lean_end.no_pull_request(facts))
+        self.assertEqual(facts["lacks"]["tests"], ["tests/test_shout.py"])  # a broken one is said once, as broken
 
     def test_what_is_nowhere_and_what_is_wrong_stay_red(self):
         fails = NEW_TEST.replace("'HELLO A'", "'NO'")
