@@ -52,7 +52,7 @@ HELPERS = {
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
-    "onboard_rules.py", "agent_seal.py", "agent_identity.py",
+    "onboard_rules.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "agent_seal_findings.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported

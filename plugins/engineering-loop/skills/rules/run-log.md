@@ -37,6 +37,10 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   - **It fails open on its own faults.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
     exists already prints one line (`... start not recorded (...)`, `... run-log hook failed (...)`) and lets the call
     through; the Python missing from PATH does the same. Read that line: what it did not record you record by hand.
+- **Sealed answers.** Start a reviewer or the verifier as `engineering-loop:[name]`, with its RUN-LOG line. The hook seals
+  what it returned, and only that counts as its yes: `ok` first from the plan reviewer (for this plan.md and spec.md), a
+  findings reply with no blocking row (a saved file keeps each blocking row as returned), the verifier's own verify.md
+  table, the close reviewer's answer for that head. A refusal here names what to do. An app with no Agent hook seals nothing.
 - **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make (a `begin` for an agent that already has a start
   with no return is refused, and so is an `end` or `record agent` for an agent whose every start already has its return:
   `REFUSED ... is already recorded`, one line naming it):

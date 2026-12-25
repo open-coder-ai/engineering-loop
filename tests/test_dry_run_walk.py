@@ -85,14 +85,16 @@ class Session(unittest.TestCase):
         self.note(step, code == 0, f"exit {code}: {out}{err}")
         return out
 
-    def agent(self, step, spec, agent, stage, task=None, findings=None, head=None):
+    def agent(self, step, spec, agent, stage, task=None, findings=None, head=None, work=None, reply=""):
         """An Agent call: the run-log hook before it and after it, as hooks/claude-hooks.json wires them."""
         words = [f"spec={spec}", f"stage={stage}", f"agent={agent}"] + [
             f"{key}={value}" for key, value in (("task", task), ("findings", findings), ("head", head)) if value]
         call = {"tool_name": "Agent", "cwd": self.production,
                 "tool_input": {"prompt": "RUN-LOG: " + shlex.join(words), "model": "opus",
                                "subagent_type": f"engineering-loop:{agent}"}}
-        for when, extra in (("pre", {}), ("post", {"tool_response": {"status": "completed"}})):
+        for when, extra in (("pre", {}), ("post", {"tool_response": {"status": "completed", "content": reply}})):
+            if when == "post" and work:
+                work()
             code, out, err = run_script("run_log_hook.py", when, env=self.env, cwd=self.production,
                                         stdin=json.dumps({**call, **extra}))
             self.note(f"{step} [run-log {when}]", code == 0 and "not recorded" not in out, out + err)
@@ -127,7 +129,6 @@ class Session(unittest.TestCase):
         checkout, head = found.get("checkout", ""), found.get("commit", "")
         self.assertTrue(checkout, self.failed)  # every path below is in the checkout
         stamp = self.script("stamp", "verify_record.py", "stamp", folder).strip()
-        self.agent("verifier", folder, "verifier-agent", "verify")
         handoff = os.path.join(folder, ".run", "handoff", "verify")
         at = shlex.quote(checkout)
         self.shell("verifier: make its folders", f"mkdir -p {shlex.quote(handoff)} {at}/build/scratch")
@@ -142,7 +143,8 @@ class Session(unittest.TestCase):
         item = {"ENGINEERING_LOOP_ALLOWED": json.dumps([f"{PY} -m unittest"])}  # what an item session's driver sets
         self.script("run_in_checkout.py, run directly", "run_in_checkout.py", checkout, PY, "-m", "unittest",
                     "discover", "-s", "tests", through=False, env=item)
-        self.file("write verify.md", os.path.join(folder, "verify.md"), VERIFY.replace("__STAMP__", stamp))
+        self.agent("verifier", folder, "verifier-agent", "verify", work=lambda: self.file(
+            "write verify.md", os.path.join(folder, "verify.md"), VERIFY.replace("__STAMP__", stamp)))
         self.script("checkout status", "verify_checkout.py", "status", checkout)
         self.script("seal verify.md", "verify_record.py", "seal", folder)
         self.script("check verify.md", "verify_record.py", "check", folder)
@@ -166,7 +168,7 @@ class Session(unittest.TestCase):
     def close(self, folder, head):
         """The close security review, begun and returned through the run-log hook, and its reply saved."""
         findings = os.path.join(folder, ".run", "handoff", "close", "findings-close-security.md")
-        self.agent("close reviewer", folder, "close-security-reviewer-agent", "ship", findings=findings, head=head)
+        self.agent("close reviewer", folder, "close-security-reviewer-agent", "ship", findings=findings, head=head, reply=CLEAN)
         reply = os.path.join(folder, ".run", "reply-findings-close-security.md")
         self.file("write the close reply", reply, CLEAN)
         self.script("save the close review", "collect_run_summary.py", "save-findings", folder, findings,

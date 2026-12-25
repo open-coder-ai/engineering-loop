@@ -5,7 +5,6 @@ import re
 
 from collect_run_summary_budget import HOOK_LOCK_WAIT, LOCK_BUSY, budget_lock, budget_state  # noqa: F401
 from collect_run_summary_findings import (
-    check_findings,
     file_lines,
     findings_rel,
     findings_target,
@@ -25,7 +24,8 @@ from collect_run_summary_log import (
 )
 from collect_run_summary_close import close_saved, usage_tokens
 from collect_run_summary_plan import plan_template_version
-from collect_run_summary_record import named_file_refusal, open_runs, refuse_second_start, return_refusal
+from collect_run_summary_record import (check_sealed, named_file_refusal, open_runs, refuse_second_start,
+                                        return_refusal)
 from collect_run_summary_reply import reply_text
 from loop_md import read_text, shown, stop, write_atomic
 
@@ -152,7 +152,7 @@ def end(args):
         if args.tokens is None:
             args.tokens = usage_tokens(load_or_empty(args.spec_dir), args.stage, args.agent, given_file)
         file_text = read_text(args.findings_file)
-        counts, message = check_findings(file_text, args.findings_file)
+        counts, message = check_sealed(args.spec_dir, args.findings_file, file_text, args.agent)
         if counts is None:
             print(message)
             again = "save the reply again, in full"
@@ -179,7 +179,7 @@ def save_findings(args):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")
         return 1
-    counts, message = check_findings(text, args.file)
+    counts, message = check_sealed(args.spec_dir, args.file, text)
     if counts is None:
         print(message)
         if notes:

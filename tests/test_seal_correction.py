@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, seal, write
+from seal_helpers import agent_call
 
 sys.path.insert(0, SCRIPTS)
 import agent_identity  # noqa: E402
@@ -252,7 +253,8 @@ class Correction(RepoCase):
         self.git("push", "-q", "-u", "origin", "HEAD")
         code, stamp = self.script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, stamp)
-        write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()))
+        agent_call(self, self.spec, self.repo, "verifier-agent",
+                   work=lambda: write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip())))
         seal(self.spec)
         self.git("add", "-A", repo=specs)
         self.git("commit", "-q", "-m", "001 verify", repo=specs)

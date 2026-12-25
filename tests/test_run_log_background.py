@@ -87,9 +87,16 @@ class Background(Case):
         """Start one background agent as Claude Code does: the pre hook, the launch reply and its post hook."""
         call.setdefault("model", MODEL)
         event = self.call(**call)
+        kind = {"subagent_type": f"engineering-loop:{call.get('agent', 'planner-agent')}"}
+        event["tool_input"].update(kind)
+        if call.get("agent") == "reviewer-agent":  # its answer, where Claude Code keeps a sub-agent's transcript
+            folder = os.path.join(os.path.splitext(self.transcript)[0], "subagents")
+            said = {"type": "assistant", "message": {"content": [{"type": "text", "text": REPLY}]}}
+            write(folder, "agent-ab12cd.jsonl", json.dumps(said) + "\n")
         prompt = event["tool_input"]["prompt"]
         self.run_hook("pre", event)
         post = self.call(reply=LAUNCHED, **call)
+        post["tool_input"].update(kind)
         post.update(tool_use_id="toolu_1", transcript_path=self.transcript)
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"))
         return self.run_hook("post", post), prompt

@@ -106,4 +106,4 @@ valid JSON, and nothing else:
 - `verdict` is `ok` when there are no findings and `gaps` otherwise. A finding is one concrete problem: the task (or
   `plan` or a requirement ID) in `where`, and in `text` the rule and the words that break it. With none, say nothing
   more in `findings`.
-- Your reply to the orchestrator agent is one line: the verdict and the finding count. If the Write failed, reply that it failed, never a verdict.
+- Your reply to the orchestrator agent is one line: the verdict first, `ok` or `gaps`, then the finding count. If the Write failed, reply that it failed, never a verdict.

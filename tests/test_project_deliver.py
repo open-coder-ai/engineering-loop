@@ -12,7 +12,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
 from helpers import person_only  # noqa: E402
-from seal_helpers import approve_for  # noqa: E402
+from seal_helpers import agent_call, approve_for  # noqa: E402
 
 
 def shell_of(approver):
@@ -72,7 +72,8 @@ class DeliverCase(ItemRepo):
         """Stamp and write verify.md for the current head, push the branch, commit the record, as a run does."""
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
-        write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES)
+        agent_call(self, self.spec, self.repo, "verifier-agent", env=self.env,
+                   work=lambda: write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES))
         seal(self.spec)
         self.git("push", "-q", "origin", "HEAD")
         self.commit_specs()

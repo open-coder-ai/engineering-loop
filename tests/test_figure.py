@@ -247,6 +247,7 @@ LIBRARIES = (
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
     "agent_seal.py", "agent_identity.py",  # read by the Agent hook: no CLI
+    "agent_seal_review.py", "agent_seal_findings.py",  # the reviewers' seals: read by the hook and checks, no CLI
     "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI
