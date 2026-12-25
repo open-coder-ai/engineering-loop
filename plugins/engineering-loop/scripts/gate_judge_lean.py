@@ -9,7 +9,7 @@ import person_step
 from gate_base import BRANCH, SHELLS, head_branch, spec_folder, specs_paths
 from gate_ghwords import api_path
 from gate_trust_develop import developing
-from gate_trust_scripts import held_names, plugin_script
+from gate_trust_scripts import held_names, plugin_script, script_names
 from gate_gitrepo import known
 from gate_lean_text import holds
 from gate_rules import check
@@ -26,14 +26,15 @@ BODY_FLAGS = ("--body", "-b", "--body-file", "-F")
 USE_LINE = "lean: open the pull request with the printed `gh pr create --body-file` line, run on its own"
 API_WRITE = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:pulls(?:/\d+)?|issues/\d+)/?(?:\?\S*)?$")
 API_QUERY = re.compile(r"\b(?:create|update)PullRequest\b")
-ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE)=")
+ENV_CODE = re.compile(r"(?<!\w)PYTHON(?:PATH|HOME|STARTUP|USERBASE|INSPECT|WARNINGS)=")
 # our own names, with any _word tail: what writes the run's record and the seals in the loop's home
 MODULES = re.compile(r"\b(?:lean_(?:record|step|next|open|points|ship|facts|builder|reader|end|commands|kept|drop|runs)"
                      r"|agent_seal|close_witness|run_log_hook)(?:_\w+)?\b")
 # names a project may use too (a Lean project's, or its own): ours only beside our path
 OURS = re.compile(r"\b(?:lean_(?:check|tests|setup|asked|place)|close_review|person_step|loop_paths(?:_\w+)?)\b")
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
-IN_FOLDER = re.compile(r"""(?:^|[;&|(\n])[ \t]*([A-Za-z_]\w*)=["']?\$\{?(\w+)\}?["']?(/[\w./-]+)["']?(?=[\s;&|)]|$)""")
+HANDS_ON = ("verify_box.py", "run_in_checkout.py", "run_in_worktree.py")  # ours that run what they are given
+CODE_WORD = re.compile(r"(?:^|[\s=(])[\"']?-\w*c")  # `-c`, alone or with its code attached
 PLAIN_FLAG = re.compile(r"-[BEIOSsuqv]+$")  # an option of Python's that takes no value and runs nothing itself
 RECORDS = ("lean: the run's record is written by the loop's own steps only; run the line `next` printed",
            "loop state: only the loop's own scripts write its records; run the printed line, with no code of your own")
@@ -78,37 +79,34 @@ def interpreted(source):
                 break
 
 
-def names_held(source):
-    """Return {name: value} for the names the line assigns once, `NAME="$FOLDER/script.py"` filled from the others."""
-    held, once = held_names(source), held_names(source.replace("$", ""))  # `once`: set no other way
-    return {**{name: held[folder] + rest for name, folder, rest in IN_FOLDER.findall(source)
-               if folder in held and once.get(name)}, **held}
-
-
 def code_of(source):
     """Return the text an interpreter of the line runs as its own code: its words, or the whole line where it comes from
     a heredoc or a pipe; not a script it runs, nor what a script of this plugin or another program is given."""
-    said, held = [], names_held(source)
+    said, held = [], script_names(source)
     for args, text in interpreted(source):
         script = next((arg for arg in args if not PLAIN_FLAG.match(arg)), "")  # else code, or an option with a value
-        if script and plugin_script(script, source, held):
+        own = plugin_script(script, source, held) if script else None
+        if own and os.path.basename(own) in HANDS_ON:
+            said.append(gate_trust.without_plugin_scripts(source))
+        elif own:
             given = args[args.index(script) + 1:]  # data, unless it starts an interpreter in its turn
             said += [" ".join(given)] if any(True for arg in given for _ in interpreted(arg)) else []
         elif any(arg in ("-m", "-c", "-e") for arg in args):
             said.append(text)
         else:  # a script's own name is not code that is typed here
-            said.append(text.replace(script, "") if SCRIPT_NAME.search(script)
+            said.append(text.replace(script, "")
+                        if SCRIPT_NAME.search(script) and not ("$" in script and CODE_WORD.search(source))
                         else gate_trust.without_plugin_scripts(source))
     return "\n".join(said)
 
 
 def plugin_scripts(source, folder):
     """Say whether the line runs a script of this plugin, or one named as a lean step."""
-    scripts = os.path.join(gate_trust.PLUGIN_ROOT, "scripts") + os.sep
+    scripts, held = os.path.join(gate_trust.PLUGIN_ROOT, "scripts") + os.sep, held_names(source)
     for args, _ in interpreted(source):
         for arg in args:
             name = os.path.basename(arg)
-            if name.endswith(".py") and (name in LEAN_SCRIPTS or plugin_script(arg, source)
+            if name.endswith(".py") and (name in LEAN_SCRIPTS or plugin_script(arg, source, held)
                                          or os.path.realpath(os.path.join(folder, arg)).startswith(scripts)):
                 return True
     return False

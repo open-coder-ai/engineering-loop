@@ -92,6 +92,30 @@ HOSTILE = (
     'python3 "SCRIPTS/dry_run.py" exec python3 -m lean_record',
     'PYTHONPATH=/tmp/x python3 "SCRIPTS/check_task.py" --help; echo agent_seal',
     "bash -c 'python3 -c \"import agent_seal\"'; python3 SCRIPTS/check_task.py --help",
+    # a name that is not set, is set too late, or holds something else where the line uses it
+    "false && S=SCRIPTS/lean_step.py; python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/lean_step.py true; python3 $S -c 'import lean_record'",
+    "(S=SCRIPTS/lean_step.py); python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/lean_step.py | true; python3 $S -c 'import lean_record'",
+    "python3 $S -c 'import lean_record'; S=SCRIPTS/lean_step.py;",
+    "if false; then S=SCRIPTS/lean_step.py; fi; python3 $S -c 'import lean_record'",
+    "echo '\nS=SCRIPTS/lean_step.py\n'; python3 $S -c 'import lean_record'",
+    "true # ;S=SCRIPTS/lean_step.py;\npython3 $S -c 'import lean_record'",
+    "S=SCRIPTS/lean_step.py; S[0]=-c; python3 $S 'import lean_record'",
+    "S=SCRIPTS/lean_step.py; getopts c: S; python3 $S 'import lean_record'",
+    "S=SCRIPTS/lean_step.py; IFS=/; python3 $S 'import lean_record'",
+    "IFS=/; S=SCRIPTS/lean_step.py; python3 $S 'import lean_record'",
+    "_=SCRIPTS/lean_step.py; echo -c; python3 $_ 'import lean_record'",
+    "S=SCRIPTS/lean_step.py; . ./names; python3 $S 'import lean_record'",
+    "S='-cimport lean_record#'; python3 \"$S/x.py\"",
+    # a script that runs what it is given, and Python told to read on
+    "P=python3; python3 SCRIPTS/verify_box.py --checkout . -- $P -c 'import lean_record'",
+    "python3 SCRIPTS/verify_box.py --checkout . -- pyth?n3 -c 'import lean_record'",
+    "P=python3; python3 SCRIPTS/run_in_checkout.py REPO $P -c 'import lean_record'",
+    "P=python3; python3 SCRIPTS/run_in_worktree.py $P -c 'import lean_record'",
+    "PYTHONINSPECT=1 python3 SCRIPTS/check_task.py <<'E'\nimport lean_record\nE",
+    'S=SCRIPTS; PYTHONINSPECT=1 python3 "$S/check_task.py" <<< "import lean_record"',
+    "PYTHONWARNINGS=error::x.y python3 SCRIPTS/check_task.py --help",
 )
 
 

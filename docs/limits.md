@@ -45,7 +45,8 @@ push, a push to your main branch, skipping your git checks. It is built for an a
   runs, or started by another program is not seen. It is not a sandbox.
 - **Tools it is not told about.** A tool that writes files and is not on the guard's list is not checked.
 - **Your tests and your code.** They run on your machine, as you. They can read your files and use your network and
-  your sign-ins.
+  your sign-ins. On the full path the checking agent also runs those tests on a copy in which it broke a file itself;
+  where no verify box is available (it needs a recent Linux), that code runs with nothing around it too.
 - **Every secret.** A secret split into parts or encoded can pass.
 - **Every package.** A package whose name is an ordinary word of your request can be installed without a refusal.
 - **Text that tries to steer the agent.** An issue, a comment or a file can carry instructions. The loop treats them as

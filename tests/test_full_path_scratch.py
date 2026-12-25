@@ -119,6 +119,12 @@ class Refused(Scratch):
             self.nothing(command, "is not a command of the project's settings file")
             self.assertFalse(os.path.exists(os.path.join(self.copy, "ran")))
 
+    def test_a_word_a_program_reads_as_more_than_a_path(self):
+        for name in ("@args.txt", "SHELL=x"):
+            write(self.copy, name, "x\n")
+            for command in (f"{OWN} build/scratch/{name}", f"{PRINTED} {name}"):
+                self.nothing(command, "is not a command of the project's settings file")
+
     def test_a_path_out_of_the_copy(self):
         self.nothing("python3 -m unittest discover -s build/scratch/../../tests -t build/scratch", "leaves the scratch")
         self.nothing(f"python3 -m unittest discover -s {bashed(self.repo)}/tests -t build/scratch",

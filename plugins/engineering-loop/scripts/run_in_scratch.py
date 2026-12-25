@@ -113,10 +113,10 @@ def bare(words):
 
 def is_projects(words, commands, checkout=None):
     """Say whether the words are one of the project's commands. In the copy (its checkout given) a folder the command
-    names may be a path below it, and the command may be given more paths of the copy. `python` and `python3` are the
-    same."""
+    names may be a path below it, and the command may be given more paths of the copy, but no `@file` and no
+    `NAME=value`. `python` and `python3` are the same."""
     def there(word):
-        return not word.startswith(("-", "/")) and any(
+        return not word.startswith(("-", "/", "@")) and "=" not in word and any(
             os.path.lexists(os.path.join(checkout, *place, word)) for place in ((), COPY.split("/")))
 
     words, *commands = [["python3", *one[1:]] if one[:1] == ["python"] else one for one in [words, *commands]]
