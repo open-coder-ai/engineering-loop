@@ -1,5 +1,8 @@
-"""A full-path run's own commands pass the gate however the line names the script; a light run's record stays closed."""
+"""What the gate's hook says to a full-path run: its own commands pass however the line names the script, a finding's
+test reaches its locked file, and neither the light run's record nor a locked test is open for more."""
+import json
 import os
+import re
 import unittest
 
 from helpers import SCRIPTS, bashed, write
@@ -16,6 +19,8 @@ class FullRun(LeanWalk):
 
     def setUp(self):
         super().setUp()
+        for words in ("split add --single", "add --name top --split single"):
+            self.shell(f'python3 "{S}/loop_features.py" {words}')
         self.top = os.path.join(self.project, "single", "top")
         write(self.top, "spec.md", "# Spec\n")
         write(self.top, "plan.md", "# Plan\n")
@@ -86,7 +91,6 @@ class Hostile(FullRun):
 
     def test_no_form_reaches_it_from_a_light_runs_branch_either(self):
         self.git("checkout", "-q", "main")
-        write(self.top, "../split.md", "kind: single\n")
         self.step(self.first())  # a light run in the same project
         self.assertEqual([line for line in self.lines(HOSTILE) if '"deny"' not in self.gate(line)], [])
 
@@ -97,6 +101,127 @@ class Honest(FullRun):
     def test_each_form_passes(self):
         said = {line: self.gate(line) for line in self.lines(HONEST)}
         self.assertEqual("\n\n".join(f"{line}\n{why}" for line, why in said.items() if '"deny"' in why), "")
+
+
+BEFORE = ("import unittest\n\nfrom slug import slugify\n\n\nclass Top(unittest.TestCase):\n"
+          "    def test_two_words(self):\n        self.assertEqual(slugify('A b'), 'a-b')\n")
+MORE = BEFORE + "\n    def test_an_empty_text(self):\n        self.assertEqual(slugify(''), 'empty')\n"
+WEAKER = BEFORE.replace("self.assertEqual(slugify('A b'), 'a-b')", "self.assertTrue(slugify)")
+RED = "FAIL: {name} (tests.test_top.Top.{name})"
+SUBJECT = 'git commit -s -m "test: [top] T01 tests: an empty text"'
+
+
+class Correction(FullRun):
+    """A finding's test goes into a file the task locked: recorded, approved, locked, then committed."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.repo, "tests/test_top.py", BEFORE)
+        self.red("test_two_words")
+        self.git("add", "-A")
+        self.shell('git commit -s -m "test: [top] T01 tests: two words"')
+        self.tool("check_tests_locked.py", "lock SPEC --task T01 --commit " + self.git("rev-parse", "HEAD"))
+        write(self.repo, "slug.py", "def slugify(text):\n    return '-'.join(text.lower().split())\n")  # not committed
+        write(self.repo, "notes.md", "notes\n")
+
+    def tool(self, name, words, code=0):
+        """Type a plugin script's printed line, past the hook."""
+        return self.shell(self.lines([f'python3 "SCRIPTS/{name}" {words}'])[0], code)
+
+    def red(self, name):
+        """Record a test's red run."""
+        self.tool("collect_run_summary.py", f"record SPEC red --task T01 --test tests/test_top.py::{name} "
+                                            f'--output "{RED.format(name=name)}"')
+
+    def added(self, text=MORE):
+        """Put the finding's new test in the locked file, with its red run."""
+        write(self.repo, "tests/test_top.py", text)
+        self.red("test_an_empty_text")
+
+    def record(self):
+        return self.tool("check_tests_locked.py", "record --manifest SPEC/.run/handoff/T01/correction.json")
+
+    def approve(self, reply="APPROVE\nOne new case.\n"):
+        """Type the line that prints the reviewer's call, and answer that call with this reply."""
+        out = self.tool("agent_seal_ask.py", "ask SPEC --task T01 --repo REPO tests/test_top.py")
+        call = {"tool_name": "Agent", "tool_use_id": "u1", "tool_input": {
+            "subagent_type": "engineering-loop:reviewer-agent", "model": "opus", "prompt": out[out.index("RUN-LOG"):]}}
+        self.hook("run_log_hook.py", call, "pre")
+        self.hook("run_log_hook.py", {**call, "tool_response": {"content": [{"type": "text", "text": reply}]}}, "post")
+
+    def lock(self, code=0):
+        return self.tool("check_tests_locked.py", "lock SPEC --task T01 --manifest "
+                         'SPEC/.run/handoff/T01/correction.json --reason "a finding" --approved-by reviewer-agent', code)
+
+    def closed(self, words="tests locked: tests/test_top.py differs"):
+        """Assert the changed test can't be committed."""
+        self.git("add", "tests/test_top.py")
+        self.refused(SUBJECT, words)
+
+    def test_the_printed_commands_bring_the_findings_test_into_the_locked_file(self):
+        self.added()
+        out = self.record()
+        self.assertIn("recorded 1 file(s)", out)
+        self.assertIn("left out unless you name it: notes.md, slug.py", out)
+        self.approve()
+        self.assertIn("1 changed with approval", self.lock())
+        self.git("add", "tests/test_top.py")
+        self.shell(SUBJECT)
+        self.tool("check_tests_locked.py", "verify-lock SPEC")
+
+    def test_a_new_file_with_a_red_run_is_part_of_it_and_a_new_file_without_one_is_not(self):
+        write(self.repo, "tests/test_top_empty.py", MORE)
+        write(self.repo, "tests/test_top_other.py", MORE)
+        self.tool("collect_run_summary.py", "record SPEC red --task T01 --test tests/test_top_empty.py::test_an_empty_text"
+                  ' --output "FAIL: test_an_empty_text (tests.test_top_empty.Top.test_an_empty_text)"')
+        self.record()
+        with open(os.path.join(self.top, ".run", "handoff", "T01", "correction.json"), encoding="utf-8") as handle:
+            self.assertEqual(list(json.load(handle)["files"]), ["tests/test_top_empty.py"])
+
+    def test_with_no_locked_test_changed_nothing_is_recorded(self):
+        self.assertIn("no locked test changed (only notes.md, slug.py)", self.tool(
+            "check_tests_locked.py", "record --manifest SPEC/.run/handoff/T01/correction.json", 2))
+
+    def test_the_first_hand_over_of_a_task_still_takes_every_changed_file(self):
+        write(self.repo, "tests/test_next.py", MORE)
+        self.assertIn("recorded 3 file(s)", self.tool("check_tests_locked.py",
+                                                      "record --manifest SPEC/.run/handoff/T02/handover.json"))
+
+    def test_a_locked_test_changed_with_no_correction_is_refused(self):
+        self.added(WEAKER)
+        self.closed()
+
+    def test_a_correction_nobody_approved_is_refused(self):
+        self.added(WEAKER)
+        self.record()
+        self.assertIn("no reviewer-agent returned APPROVE", self.lock(1))
+        self.closed()
+
+    def test_a_refused_correction_stays_refused(self):
+        self.added(WEAKER)
+        self.record()
+        self.approve("REFUSE\nThe check is gone.\n")
+        self.lock(1)
+        self.closed()
+
+    def test_a_test_changed_again_after_the_approval_is_refused(self):
+        self.added()
+        self.record()
+        self.approve()
+        write(self.repo, "tests/test_top.py", WEAKER)
+        self.record()
+        self.lock(1)
+        self.closed()
+
+    def test_a_second_locked_file_is_never_taken_along_unapproved(self):
+        write(self.repo, "tests/test_old.py", "import unittest\n")
+        self.git("add", "tests/test_old.py")
+        self.tool("check_tests_locked.py", "lock SPEC --task T01 --also tests/test_old.py")
+        write(self.repo, "tests/test_old.py", "import unittest  # emptied\n")
+        self.added()
+        self.record()
+        self.approve()
+        self.assertIn("tests/test_old.py", re.sub(r"(?s).*for this change of:", "", self.lock(1)))
 
 
 if __name__ == "__main__":

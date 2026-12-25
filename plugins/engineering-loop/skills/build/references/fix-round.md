@@ -10,12 +10,11 @@
    `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
-   the builder agent, tests only) writes one new test from the input the finding names, you commit it
-   (`render_task_extract.py ... --message [nnn] --tests`, the rules' Commit subjects) and lock it as step 3 does, run it on the unfixed code and record its red run
-   (`record ... red`); only then does the implementer or builder agent fix. Before you record
+   the builder agent, tests only) writes one new test from the input the finding names; you run it on the unfixed code and record its red run
+   (`record ... red`), then lock and commit it: in a new file as step 3 does, in a locked file as a correction (`references/tests-first.md`, the last point). Only then does the implementer or builder agent fix. Before you record
    the task, check that each `[behaviour]` finding has a red record after its return (`run-log-build.md`, Behaviour
    findings); nothing prints them for you. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
-   whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
+   whole-suite run before the commit, which happens only on green (the lines of `baseline.md` aside); each reviewer re-reviews only
    what changed, from its own earlier findings. A re-review of a bypass finding runs variants of the original
    reproduction at the fix commit, not only the one, and gives "forms tried / forms held" or "unmeasured" in a `counted:` line (`findings-format.md`); it applies
    to bypass findings only. A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never
