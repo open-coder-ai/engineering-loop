@@ -118,5 +118,6 @@ def read_results(run, text, tree, report_file, json_file):
     if not named and (died := not_loaded(run["out"], tree, claimed - began)):
         loads, named, run["died"] = died, True, True
     cut = cut or bool(STOPS.search(text)) and any(one["status"] == "fail" for one in tests)
-    run.update(tests=tests, loads=loads, read=named, whole=whole, expected=bool(claimed or WANTED.search(text)),
-               cut=cut, tally=None if named else printed.tally(run["out"]))
+    tally = None if named else printed.tally(run["out"])
+    run.update(tests=tests, loads=loads, read=named, whole=whole, cut=cut, tally=tally,
+               expected=not tally and bool(claimed or WANTED.search(text)))

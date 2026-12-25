@@ -150,8 +150,7 @@ def setup(repo, name, words):
     notes = lean_setup.no_remote(repo).strip()
     notes = f"{notes}\n" if notes else ""
     notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
-    named = " and ".join(f"`{one}`" for one in tests)
-    said = f"{named}, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
+    said = f"`{tests}`, run once and saved" if tests else "which command runs them? (their answer goes for [command])"
     return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
 

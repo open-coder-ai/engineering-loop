@@ -20,7 +20,8 @@ def setup_needed(repo):
 
 
 def setup_offer(repo):
-    """Return (specs folder, its test commands, the one setup command, who is missing) for a project with no setup."""
+    """Return (specs folder, its test commands as "one` and `other" or '', the one setup command, who git misses) for a
+    project with no setup."""
     import onboard
     stopped = onboard.platform_stop()
     if stopped:
@@ -36,4 +37,4 @@ def setup_offer(repo):
     command = onboard_short.setup_command(plan["root"])
     tests = [found[0]["command"]] if found else []
     tests += [one["command"] for one in onboard_suites.left_out(plan["root"], tests)] if tests else []
-    return plan["specs"], tests, command, unnamed
+    return plan["specs"], "` and `".join(tests), command, unnamed

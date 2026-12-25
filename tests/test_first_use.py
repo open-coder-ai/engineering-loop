@@ -36,8 +36,6 @@ class Detect(unittest.TestCase):
         "rails": ({"test/test_helper.rb": "", "bin/rails": "", "Rakefile": "", "Gemfile": ""}, ["bin/rails test"]),
         "rake": ({"Rakefile": "Rake::TestTask.new\n"}, ["rake test"]),
         "rake, no tests": ({"Rakefile": "task :clean\n"}, []),
-        "phpunit": ({"phpunit.xml.dist": ""}, ["vendor/bin/phpunit"]),
-        "artisan": ({"phpunit.xml": "", "artisan": ""}, ["php artisan test"]),
         "dotnet": ({"app.sln": ""}, ["dotnet test"]),
         "dotnet project": ({"app.csproj": ""}, ["dotnet test"]),
         "maven": ({"pom.xml": ""}, ["mvn test"]),

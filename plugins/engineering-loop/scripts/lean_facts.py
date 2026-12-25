@@ -9,12 +9,12 @@ import time
 from types import SimpleNamespace
 
 import lean_asked
-import lean_facts_collected as collected
 import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
 import lean_facts_points as points
+import lean_facts_collected as collected
 import lean_facts_printed as printed
 import lean_facts_scan as scan
 import lean_facts_shims
@@ -59,7 +59,6 @@ def old_tests(copies, base, changed, now_tree, endless):
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
              "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
-             "unsure": state == "not-run" and why.endswith((printed.BLIND, old.CUT)),
              "reasons": kinds.red_reasons(before, old.label), "package": None}
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
@@ -169,6 +168,7 @@ def tested(copies, ctx, changed, listed):
                          "settings": [], "files": [], "missing": 0}, []
     if copies.commands:
         base_tree = copies.tree("base", ctx.base)
+        found["unsure"] = found["state"] == "not-run" and found["why"].endswith((printed.BLIND, old.CUT))
         seen = {one["file"] for run in new.runs_on(copies, base_tree)[0] for one in run["tests"]}
         found["unrun"] = [one["command"] for one in onboard_suites.left_out(base_tree, copies.commands, seen)]
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)

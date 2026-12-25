@@ -1,13 +1,11 @@
 """The test suites a project's own files offer, and which of them a set of commands does not run."""
-import glob
 import json
 import os
 import re
-import shutil
 
 import onboard_detect
+import onboard_short
 from check_sizing import is_test
-from onboard_rules import facts
 
 # the words that say a line runs tests of this kind, whatever stands before them
 KINDS = {"node": r"npm|yarn|pnpm|npx|node|jest|vitest|mocha|bunx?|ava|turbo|lerna|nx",
@@ -15,7 +13,7 @@ KINDS = {"node": r"npm|yarn|pnpm|npx|node|jest|vitest|mocha|bunx?|ava|turbo|lern
          "ruby": r"rspec|rake|rails|ruby|bundle", "php": r"phpunit|pest|paratest|composer|artisan|php",
          "cargo": r"cargo", "dotnet": r"dotnet", "maven": r"mvnw?", "gradle": r"gradlew?"}
 WORDS = {kind: re.compile(rf"(?<![\w.-])(?:{words})(?![\w-])") for kind, words in KINDS.items()}
-AGGREGATES = {"make": "Makefile", "just": "justfile", "tox": "python", "nox": "python"}
+SEVERAL = re.compile(r"^(?:make|just|tox|nox)\b")  # what may run any kind of test
 # one that goes through every package below it, so a folder's own suite is run from the top
 WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|\s-ws\b|\bpnpm .*\s(?:-r|--recursive)\b"),
          "python": re.compile(r"\b(?:pytest|tox|nox)\b"), "cargo": re.compile(r"\[workspace\]")}
@@ -28,38 +26,10 @@ ELSEWHERE = re.compile(r"(?:\bcd|--prefix|--cwd|--dir|--directory|(?<!\S)-C)[ =]
 NOT_OURS = re.compile(r"^(?:\..*|_.*|node_modules|vendor|third[_-]party|examples?|samples?|demos?|docs?|fixtures|"
                       r"test[_-]?data|templates?|dist|build|out|target|coverage|venv|env)$", re.I)
 READ = ("node", "python", "ruby", "php", "go", "cargo")  # kinds whose test files are known by their ending
+MANIFESTS = ("package.json", "pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "go.mod", "Cargo.toml", "Gemfile",
+             "Rakefile", "spec/spec_helper.rb", "test/test_helper.rb", "phpunit.xml", "phpunit.xml.dist")
 MOST = 3  # how many further suites a setup runs and an end names
 DEEP = 4  # how often one recipe leads to another
-
-
-def python_word():
-    """Return the word that starts Python in a project's own command."""
-    return "python3" if shutil.which("python3") else "python"
-
-
-def matches(root, rule):
-    """Return the file that makes a test rule hold in a project, else None."""
-    if "with" in rule and not os.path.exists(os.path.join(root, rule["with"])):
-        return None
-    if "recipe" in rule:
-        text = onboard_detect.text_of(root, "justfile") or onboard_detect.text_of(root, "Justfile")
-        return "justfile" if re.search(rf"^@?{re.escape(rule['recipe'])}\b[^:=\n]*:(?!=)", text, re.M) else None
-    if "glob" in rule:
-        found = sorted(glob.glob(os.path.join(glob.escape(root), rule["glob"])))
-        return os.path.relpath(found[0], root).replace("\\", "/") if found else None
-    return onboard_detect.holds(root, rule)
-
-
-def candidates(root):
-    """Return [{command, source, group}] of every test command the project's own files offer, one a group of rules."""
-    found, seen = [], set()
-    for rule in facts()["tests"]:
-        source = None if rule["group"] in seen else matches(root, rule)
-        if source:
-            seen.add(rule["group"])
-            found.append({"command": rule["command"].replace("{py}", python_word()), "source": source,
-                          "group": rule["group"]})
-    return found
 
 
 def script(root, folder, name):
@@ -135,13 +105,14 @@ def folders(root):
 
 def offered(root):
     """Return the suites of single kinds: the top's own, then those a folder's package or module file offers."""
-    found = [{**one, "folder": ""} for one in candidates(root) if one["group"] in KINDS]
-    for folder in folders(root):
-        for one in candidates(os.path.join(root, folder)):
-            if one["group"] in READ and os.path.basename(one["source"]) in (
-                    "package.json", "pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "go.mod", "Cargo.toml"):
-                found.append({"command": f"cd {folder} && {one['command']}", "source": f"{folder}/{one['source']}",
-                              "group": one["group"], "folder": folder})
+    found = []
+    for folder in ["", *folders(root)]:
+        for one in onboard_short.candidates(os.path.join(root, folder)):
+            kind = next((kind for kind, held in WORDS.items() if held.search(one["command"])), "")
+            if not kind or SEVERAL.search(one["command"]) or folder and one["source"] not in MANIFESTS:
+                continue
+            found.append({"command": f"cd {folder} && {one['command']}" if folder else one["command"], "group": kind,
+                          "source": f"{folder}/{one['source']}".lstrip("/"), "folder": folder})
     return [one for one in found if re.fullmatch(r"[\w./ &:=-]+", one["command"])]
 
 

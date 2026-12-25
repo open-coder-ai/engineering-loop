@@ -26,7 +26,8 @@ JUDGING = threading.Lock()  # the gate's judgement keeps state of its own: one c
 OUTSIDE = "the tests used the project's installed code, not this copy"
 MAX_OUTPUT = 40 * 1024 * 1024
 NONE_RAN = re.compile(r"(?i)\bno tests? (?:ran|found|were found|to run|files? found)\b|\bran 0 tests\b|"
-                      r"\bcollected 0 items\b|\b0 passing\b|\[no test files\]")
+                      r"\bcollected 0 items\b|\b0 passing\b(?!(?s:.{0,60}?)\d failing)|\[no test files\]|"
+                      r"(?<!\d)0 (?:examples|runs|tests), 0 (?:failures(?!, \d+ error)|assertions)")
 LINKS = re.compile(r"&&|\|\||[;|]")  # what stands between the commands of a line
 FAILED = re.compile(r"(?m)\b[1-9]\d* (?:failed|failing|failures?)\b|^(?:FAIL|FAILED|not ok)\b")
 
@@ -145,7 +146,7 @@ def extended(command, text, json_file):
 
 def judge(run, code):
     """Set the run's end and why, from the report first and the exit code second."""
-    tests, counted = run["tests"], run.get("tally")
+    tests = run["tests"]
     failed = [one for one in tests if one["status"] == "fail"]
     ran = [one for one in tests if one["status"] != "skip"]
     if code is None and len(run["out"]) >= MAX_OUTPUT // 2:
@@ -160,10 +161,9 @@ def judge(run, code):
         run.update(end="fail", ran=False, why="the run ended before its runner finished")
     elif run["read"] and not ran:
         run.update(end="fail", ran=False, why="no tests ran")
-    elif not run["read"] and (not (counted["passed"] or counted["failed"]) if counted else
-                              NONE_RAN.search(run["out"])):
+    elif not run["read"] and NONE_RAN.search(run["out"]):
         run.update(end="fail", ran=False, why="no tests ran")
-    elif run["expected"] and not run["read"] and not counted:
+    elif run["expected"] and not run["read"]:
         run.update(end="fail", ran=False, why=f"the runner reported no result (exit {code})")
     elif code:
         run.update(end="fail", why=f"exit {code} though no test is reported failed")

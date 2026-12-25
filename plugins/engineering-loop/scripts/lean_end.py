@@ -30,10 +30,11 @@ def headline(facts):
         worst.append(fill("broke_one") if count == 1 else fill("broke_many", n=count))
     elif old_state(facts) == "fail":
         worst.append(fill("fail_first"))
+    elif old.get("unsure"):
+        worst.append(fill("unsure_first"))
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
-        worst.append(fill("slow_first", s=seconds) if seconds is not None else
-                     fill("unsure_first" if old.get("unsure") else "norun_first"))
+        worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
     if lint_red(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
@@ -99,13 +100,15 @@ def old_lines(facts):
         out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
     elif state == "pass":
         out = [passed(changed_tests(facts), old.get("unrun"))]
+    elif old.get("unsure"):
+        out = [fill("old_unsure", why=why)]
     else:
-        out = [fill("old_fail" if state == "fail" else "old_unsure" if old.get("unsure") else "old_norun", why=why)]
-    if old.get("unrun"):
-        out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
+        out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
+    if old.get("unrun"):
+        out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out

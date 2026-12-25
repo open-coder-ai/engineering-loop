@@ -14,10 +14,11 @@ from lean_samples import ADDED, BASE, CHANGE, PYTEST, Project, lean_facts, write
 import lean_end
 import lean_show
 import onboard_detect
+import onboard_short
 import onboard_suites
 
 PYTHON = {"pyproject.toml": "[tool.pytest.ini_options]\n", "tests/test_a.py": ""}
-PY = onboard_suites.python_word()
+PY = onboard_short.python_word()
 WEB_TEST = ("const test = require('node:test');\nconst assert = require('node:assert');\n"
             "test('one word stays', () => assert.equal(require('./slug.js').slug('a'), 'a'));\n")
 

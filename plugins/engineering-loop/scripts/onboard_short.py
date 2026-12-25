@@ -1,13 +1,14 @@
 """The short setup (`onboard.py run --short`): the one command a lean run offers, the test command it finds and runs."""
+import glob
 import os
+import re
+import shutil
 
 import loop_paths
 import onboard_detect
 import onboard_doctor
 import onboard_make
-import onboard_suites
-from onboard_rules import script_line
-from onboard_suites import candidates, python_word  # noqa: F401  (asked for here)
+from onboard_rules import facts, script_line
 
 CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
@@ -50,6 +51,35 @@ def say_end(plan, later, no_models, settings):
         print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
 
 
+def python_word():
+    """Return the word that starts Python in a project's own command."""
+    return "python3" if shutil.which("python3") else "python"
+
+
+def matches(root, rule):
+    """Return the file that makes a test rule hold in a project, else None."""
+    if "with" in rule and not os.path.exists(os.path.join(root, rule["with"])):
+        return None
+    if "recipe" in rule:
+        text = onboard_detect.text_of(root, "justfile") or onboard_detect.text_of(root, "Justfile")
+        return "justfile" if re.search(rf"^@?{re.escape(rule['recipe'])}\b[^:=\n]*:(?!=)", text, re.M) else None
+    if "glob" in rule:
+        found = sorted(glob.glob(os.path.join(glob.escape(root), rule["glob"])))
+        return os.path.relpath(found[0], root).replace("\\", "/") if found else None
+    return onboard_detect.holds(root, rule)
+
+
+def candidates(root):
+    """Return [{command, source}] of every test command the project's own files offer, one per group of rules."""
+    found, seen = [], set()
+    for rule in facts()["tests"]:
+        source = None if rule["group"] in seen else matches(root, rule)
+        if source:
+            seen.add(rule["group"])
+            found.append({"command": rule["command"].replace("{py}", python_word()), "source": source})
+    return found
+
+
 def detected(plan, args):
     """Run the found test command (the first, or the one --test-command picks) and the lint command once, say how each
     ended, and return what the settings file is written from. Raises ValueError when there is no test command to save.
@@ -87,6 +117,7 @@ def detected(plan, args):
                              "setup), or, when the project's tests fail today and they want this one saved, with "
                              "--save-failing")
         commands["unit"]["state"] = "saved"
+    import onboard_suites  # here: it reads this module's rules
     commands["unit"]["more"] = onboard_suites.tried(root, chosen, onboard_detect.run_once, seconds, CLEAN_RUN)
     branch, origin = onboard_detect.git_facts(root, plan["branch"])
     result = {"commands": commands, "branch": branch, "origin": origin, "ci": onboard_detect.ci_names(root)}

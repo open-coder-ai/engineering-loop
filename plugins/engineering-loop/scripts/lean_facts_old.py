@@ -3,9 +3,9 @@ import os
 import re
 
 import lean_facts_points as points
-import lean_facts_printed as printed
 import lean_facts_red as red
 import lean_kinds as kinds
+import lean_facts_printed as printed
 from check_sizing import is_test
 from lean_facts_tree import COLLECTED, is_side
 
