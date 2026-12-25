@@ -21,7 +21,7 @@ def unnamed(message, facts, rows):
         points, broken = [], []
     else:
         points = [point for point in facts.get("points") or [] if point["state"] != "shown"]
-        broken = old.get("broken") or []
+        broken = [*(old.get("broken") or []), *(row["test"] for row in facts.get("unasked") or [])]
         if facts.get("secrets") and not said(message, "secret"):
             missing.append("the secret")
         if timed_out(facts) is not None and not re.search(r"(?i)did(?: not|n't) (?:end|finish)|timed out", message):

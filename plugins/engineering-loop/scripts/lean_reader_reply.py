@@ -172,7 +172,8 @@ def answers(lines, tests, repo):
         if not word:
             raise NotRead(f"it did not say whether the request asks for the change of {one['test']}")
         if word == "UNASKED":
-            says = f"{one['point']} does not ask for this changed expectation" + (f": {why}" if why else "")
+            says = f"{one['point'] or 'the request'} does not ask for this changed expectation"
+            says += f": {why}" if why else ""
             file, line = clean(one["test"].split("::")[0]), line_of(repo, one["test"])
             said_of = {"says": clean(says), "input": clean(one["test"])}
             found.append({"level": "BLOCK", "file": file, "line": line, **said_of})

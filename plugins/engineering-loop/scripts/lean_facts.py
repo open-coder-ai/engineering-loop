@@ -21,6 +21,7 @@ import lean_facts_scan as scan
 import lean_facts_shims
 import lean_modules
 import lean_facts_tree as trees
+import lean_facts_weak as weak
 import lean_kinds as kinds
 import lean_new_packages
 import lean_tests
@@ -73,9 +74,14 @@ def take(ctx, said=None):
         facts["commands"] = copies.log
         if copies.late:
             facts["slow_suite"] = near.seen(copies, ctx.base)
+        rows = weak.unasked(ctx.repo, ctx.base, commit, changed, facts["old_tests"],
+                            lean_asked.request_words(ctx.run, request))
+        rows = [{**row, "test": clean_text(row["test"])[:300]} for row in rows]
+        facts["unasked"] = [row for row in rows if row["how"] != "changed"]  # these wait for the person
+        facts["otherwise"] = [row for row in rows if row["how"] == "changed"]  # these are a second reader's
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")
-        if facts["old_tests"]["changed"]:
+        if facts["old_tests"]["changed"] or facts["otherwise"]:
             facts["signals"].append("old-test")
     finally:
         origin.unlink_dependencies(folder)
@@ -179,6 +185,8 @@ def tested(copies, ctx, changed, listed):
 def blocking(facts, tries_left=True):
     """Return what stops the run, as lines; with no tries left, only what no pull request may carry."""
     found = [f"an old test is broken: {name}" for name in facts["old_tests"]["broken"]]
+    found += [f"an old test was {row['how']} and nobody asked for that: put it back as it was: {row['test']}"
+              for row in facts.get("unasked") or []]
     found += [f"a secret: {line}" for line in facts["secrets"]]
     found += [f"the guard: {line.removeprefix('error: ')}" for line in facts["guard"] if line.startswith("error: ")]
     brought = facts.get("new_tests") or {"red": [], "errors": []}

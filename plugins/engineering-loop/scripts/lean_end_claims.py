@@ -141,6 +141,7 @@ def refused(text, facts, own=()):
                 why.append(line)
 
     worst = ("a secret is in the change" if secrets else "old tests are broken" if broken else
+             "an old test was changed and nobody asked for that" if facts.get("unasked") else
              "a test is red on the change" if red else open_points(facts) if still else "")
     if worst:
         say(claim(sentences, ALL), worst)

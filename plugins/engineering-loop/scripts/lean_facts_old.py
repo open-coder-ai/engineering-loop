@@ -3,6 +3,7 @@ import os
 import re
 
 import lean_facts_points as points
+import lean_facts_reach as reach
 import lean_facts_red as red
 import lean_kinds as kinds
 import lean_facts_printed as printed
@@ -153,15 +154,19 @@ def needs_own_run(changed, settings):
 
 
 def named_change(name, how, path, chain, texts, evidence):
-    """Say whether the change did to exactly this old test what shown.md says it did."""
+    """Return how the change did to exactly this old test what shown.md says it did: "" when it did not."""
     now, old = texts[0](path), texts[1](path)
     was = red.text_of(path, old, chain) if old else None
     body = red.text_of(path, now, chain) if now else None
     if was is None:
-        return False
+        return ""
     if how == "removed":
-        return body is None
-    return body is not None and body != was and evidence is not None and not evidence.one(name)
+        return "changed" if body is None else ""
+    if evidence is None:
+        return ""
+    if body is not None and body != was and not evidence.one(name):
+        return "changed"
+    return reach.excuses(name, path, chain, texts, evidence)
 
 
 def excused(broken, touched, texts, evidence):
@@ -173,9 +178,9 @@ def excused(broken, touched, texts, evidence):
     for label, files in broken:
         file, chain = points.parts(label)
         rows = [(path, {"file": path, "path": chain[:-1], "name": chain[-1]}) for path in files or [file] if chain]
-        hit = next(({"test": label, "how": how, "point": number} for number, how, name in touched
-                    for path, row in rows if points.matches(name, row)
-                    and named_change(name, how, path, chain, texts, evidence)), None)
+        hit = next(({"test": label, "how": how, "point": number, **({"same": True} if done == "same" else {})}
+                    for number, how, name in touched for path, row in rows if points.matches(name, row)
+                    for done in [named_change(name, how, path, chain, texts, evidence)] if done), None)
         if hit:
             said.append(hit)
         else:

@@ -1,0 +1,5 @@
+Old tests ask less than they did, and nobody asked for that.
+__TESTS__
+Nothing is committed or published.
+DO: tell the person these lines, and ask: put them back, or keep the change? Change no file until they say.
+DO: after their answer, run NEXT and add their words; to keep a change their words name the test ("remove test_x").

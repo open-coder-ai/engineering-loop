@@ -78,3 +78,14 @@ def on_points(ctx):
     write_atomic(show.at(ctx, "points.kept.md"), body)
     lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
     return choose(ctx, held)
+
+
+def once_more(ctx, facts):
+    """Return the rows for old tests that expect something else, the first time these are seen; then a reader's."""
+    names = "\n".join(row["test"] for row in facts.get("otherwise") or [])
+    said = show.at(ctx, "otherwise.said")
+    if not names or show.read(said) is not None:
+        return []
+    write_atomic(said, names)
+    return [f"an old test expects something else now; if the request does not ask for that, put it back: {name}"
+            for name in names.split("\n")]

@@ -31,6 +31,8 @@ def headline(facts):
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
+    if unasked := facts.get("unasked"):
+        worst.append(fill("unasked_first", n=len(unasked)))
     if lint_red(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
@@ -67,8 +69,8 @@ def changed_lines(facts):
     """Return the lines right after the first: points a new wish changed, old tests changed to fit, and new files
     left out of the change."""
     rows = changed_tests(facts)
-    said = [fill("removed_row" if row.get("how") == "removed" else "changed_row", test=safe(row.get("test"), 100),
-                 point=row.get("point")) for row in rows]
+    said = [fill("removed_row" if row.get("how") == "removed" else "same_row" if row.get("same") else "changed_row",
+                 test=safe(row.get("test"), 100), point=row.get("point")) for row in rows]
     name = "changed_one" if len(rows) == 1 else "changed_many"
     out = [fill("point_" + row["how"] + "_during", id=row["id"], before=safe(row["before"], POINT))
            for row in facts.get("rewished") or []]
@@ -95,6 +97,10 @@ def old_lines(facts):
         out = [fill("old_unsure", why=why)]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
+    if unasked := facts.get("unasked"):
+        out.append(fill("old_unasked", names=listed([f"{row['test']} ({row['how']})" for row in unasked])))
+    if otherwise := facts.get("otherwise"):
+        out.append(fill("old_otherwise", names=listed([row["test"] for row in otherwise])))
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))

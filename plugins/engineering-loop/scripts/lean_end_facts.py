@@ -118,7 +118,7 @@ def new_red(facts):
 def no_pull_request(facts):
     """Say whether the facts forbid publishing: a secret, a broken old test, a red new one or a rule's refusal."""
     return bool(facts.get("secrets") or (facts.get("old_tests") or {}).get("broken") or new_red(facts)
-                or guard_errors(facts))
+                or facts.get("unasked") or guard_errors(facts))
 
 
 def changed_tests(facts):

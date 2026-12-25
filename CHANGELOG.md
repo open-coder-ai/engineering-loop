@@ -28,6 +28,9 @@ Version 0.4.1.
 - A run that is dropped or over stops its own check and nothing else.
 - Old tests are read one by one in jest, vitest, mocha, minitest, rspec and phpunit however they are started, and a
   second test suite is found at setup or named at the end as not run.
+- An old test that is removed, emptied or skipped though nobody asked waits for the person; one that expects something
+  else now goes to a second reader. An old test whose import, fixture, case table or golden file had to change no longer
+  blocks the pull request.
 - The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
   box of their own, so copying a box never installs the plugin and removes it again.
 - A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run

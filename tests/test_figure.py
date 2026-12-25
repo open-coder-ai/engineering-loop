@@ -41,6 +41,7 @@ LIBRARIES = (
     "lean_limits.py", "lean_modules.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py",
     "lean_open.py",
     "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
+    "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py",
     "lean_place.py", "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py",
     "lean_record.py", "lean_runs.py", "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py",

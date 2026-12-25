@@ -13,6 +13,8 @@ test_lean_facts_runners
 test_lean_facts_shallow
 test_lean_facts_started
 test_lean_gate
+test_lean_reach
 test_lean_suite_slow
+test_lean_weak
 test_onboard_suites
 test_skill_commands
