@@ -93,7 +93,8 @@ def wrong(one, old, versions, names, known):
         return f"{where} has no checksum, or a weaker one than before"
     if one.runs and not any(each.runs for each in was):
         return f"{where} runs a script when it is installed, which it did not before"
-    if not was and len(one.name) >= SHORT and one.name not in known and (
+    scoped = one.name[0] == "@" and any(name.startswith(one.name.split("/")[0] + "/") for name in names)
+    if not was and len(one.name) >= SHORT and one.name not in known and not scoped and (  # a scope has one owner
             slip := next((name for name in sorted(names) if near(one.name, name)), "")):
         return f"the new package {where} is one letter off {slip}"
     return ""
@@ -134,6 +135,7 @@ def doubt(file, beside=()):
     if lost := sorted(gone & needed):
         return f"{lost[0]} is still needed and gone from it", fresh
     was, now = highest(old.packages), highest(new.packages)
-    if older := sorted(name for name in was if name in now and now[name] < was[name]):
+    back = {one.name for one in new.packages if (one.name, one.version) not in versions}  # not one that only stays
+    if older := sorted(name for name in back & set(was) & set(now) if now[name] < was[name]):
         return f"{older[0]} goes back to an older version", fresh
     return "", fresh

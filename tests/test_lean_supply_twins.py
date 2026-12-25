@@ -219,6 +219,17 @@ class LockFileAlone(Twins):
         self.honest(npm(a=packed("a", "1.1.0", dependencies={"safer-buffer": "^2.0.0", "safe-buffer": "^5.0.0"}),
                         **{"safer-buffer": packed("safer-buffer", "2.1.2"), "safe-buffer": packed("safe-buffer", "5.2.1")}))
 
+    def test_honest_the_newer_of_two_copies_goes_and_a_sibling_of_the_same_scope_comes(self):
+        two = npm(**{"a/node_modules/b": packed("b", "2.0.0")})
+        self.honest(npm(a=packed("a", "1.1.0", dependencies={"b": "^1.0.0"})), two)
+        self.hostile(npm(a=packed("a", "1.1.0", dependencies={"b": "^1.0.0"}), b=packed("b", "1.9.0")), two)
+        old = npm(**{"@me/core": packed("@me/core", "1.0.0"), "a": packed("a", "1.0.0", dependencies={"@me/core": "1"})})
+        wants = {"@me/core": "1", "@me/cores": "1"}
+        self.honest(npm(**{"@me/core": packed("@me/core", "1.0.0"), "@me/cores": packed("@me/cores", "1.0.0"),
+                           "a": packed("a", "1.0.1", dependencies=wants)}), old)
+        self.hostile(npm(**{"@me/core": packed("@me/core", "1.0.0"), "@mee/core": packed("@mee/core", "1.0.0"),
+                            "a": packed("a", "1.0.1", dependencies={"@me/core": "1", "@mee/core": "1"})}), old)
+
     def test_honest_a_private_registry_and_an_install_script_that_was_there(self):
         own = lock({"node_modules/@me/a": packed("@me/a", "1.0.0", ELSEWHERE, hasInstallScript=True),
                     "node_modules/lodash": packed("lodash", "4.17.20")})
