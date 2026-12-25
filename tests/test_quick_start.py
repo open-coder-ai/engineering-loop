@@ -73,6 +73,14 @@ class EveryCommandIsChecked(unittest.TestCase):
             elif line.startswith("/plugin install "):
                 self.assertEqual(line.split()[-1], f"{plugin['name']}@{market['name']}", where)
                 self.assertIn(plugin["name"], [entry["name"] for entry in market["plugins"]], where)
+            elif line.startswith("claude plugin "):
+                # the terminal forms: add the marketplace, install, update, uninstall the plugin
+                words = line.split()
+                if words[2] == "marketplace":
+                    self.assertEqual(words[3:], ["add", slug], where)
+                else:
+                    self.assertIn(words[2], ("install", "update", "uninstall"), where)
+                    self.assertEqual(words[3:], [f"{plugin['name']}@{market['name']}"], where)
             elif line.startswith("/engineering-loop:"):
                 skill = line.split()[0].split(":")[1]
                 self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", skill, "SKILL.md")), where)
@@ -226,7 +234,8 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertNotIn("A plugin for Claude Code", self.TEXT)
         start = section(self.TEXT, "Quick start")
         self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "
-                      "them yet. In Claude Code, type these in your project's folder:", start)
+                      "them yet. Install it in your computer's terminal, in any folder:", start)
+        self.assertIn("Or install it in Claude Code's message box, not in the terminal, in your project's folder:", start)
         self.assertIn("You need Claude Code on Linux", start)
         self.assertEqual(self.TEXT.count("ten other agents"), 1)
 
