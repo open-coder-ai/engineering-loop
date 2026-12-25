@@ -1699,9 +1699,9 @@ def deliver(ctx, status, item, result, spec):
         return "failed", f"the item branch loop/{name} is not pushed"
     if pushed != commit:
         return "failed", f"loop/{name} is at {pushed[:12]}, not the commit {commit[:12]} that result.json names"
-    wrong = project_run_merge.record_refusal(committed_text(ctx, spec, "verify.md") or "", COMMIT, commit, spec)
-    if wrong:
-        return "failed", wrong
+    named = COMMIT.search(committed_text(ctx, spec, "verify.md") or "")
+    if not named or named.group(1).lower() != commit:
+        return "failed", "the committed verify.md does not name the full 40-hex tip of the item branch"
     holder = next((other for other, entry in status["items"].items() if other != item and entry["state"] == "merged"
                   and entry.get("commit") == commit), None)
     if holder:

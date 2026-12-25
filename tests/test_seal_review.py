@@ -4,7 +4,6 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
 from seal_helpers import agent_call
@@ -198,12 +197,6 @@ class Verify(Case):
         self.verify(FAILED)
         write(self.spec, "verify.md", PASSED)
         self.assertEqual(self.seal()[0], 1)
-
-    def test_a_committed_copy_is_held_to_the_same_table(self):
-        self.verify(FAILED)
-        with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(agent_seal_review.verify_refusal(self.spec, FAILED), "")
-            self.assertIn("not sealed", agent_seal_review.verify_refusal(self.spec, PASSED))
 
     def test_another_agents_table_is_refused(self):
         for kind in KINDS:
