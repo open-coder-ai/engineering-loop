@@ -30,6 +30,12 @@ COMMAND = (
 )
 
 
+# Python reads a script in the encoding a comment near its top names; only utf-8 is the text seen here
+CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", re.MULTILINE)
+# what binds a name by a text the walk below does not count as a binding, or defines something of its own
+BINDS_UNSEEN = tuple(getattr(ast, name) for name in ("Match", "TypeAlias") if hasattr(ast, name))
+
+
 class Unread(Exception):
     """The script does something this reading does not hold."""
 
@@ -41,6 +47,9 @@ def written_paths(command):
         return None
     delimiter = found.groupdict().get("end")
     if delimiter and delimiter in found.group("code").split("\n"):  # the shell ends the script there, not here
+        return None
+    top = "\n".join(found.group("code").split("\n")[:2])
+    if any(name.lower().replace("_", "-") != "utf-8" for name in CODING.findall(top)):
         return None
     try:
         return Script(ast.parse(found.group("code"))).paths()
@@ -66,6 +75,8 @@ class Script:
         """Note each name the script binds, and the parent of each node."""
         self.tree, self.stored, self.values, self.modules, self.parents = tree, {}, {}, set(), {}
         for node in ast.walk(tree):
+            if isinstance(node, BINDS_UNSEEN) or isinstance(node, ast.ExceptHandler) and node.name:
+                raise Unread
             for child in ast.iter_child_nodes(node):
                 self.parents[child] = node
             if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):

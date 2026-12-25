@@ -42,6 +42,10 @@ def hostile():
         f'f = open\nf("{file}", "w")',
         f'p = "notes.txt"\np = "{file}"\nopen(p, "w")',
         f'import os.path\nos.path.os.remove("{file}")',
+        f'p = "notes.txt"\nmatch "{file}":\n    case p:\n        pass\nopen(p, "w")',
+        f'p = "notes.txt"\nmatch ["{file}"]:\n    case [*p]:\n        pass\nopen(p[0], "w")',
+        f'p = "notes.txt"\ntry:\n    open("{file}")\nexcept OSError as p:\n    pass\nopen(p, "w")',
+        f'# coding: utf-7\nopen("notes.txt", "w") #+AAo-open("{file}", "w")',
     ]
 
 
