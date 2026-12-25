@@ -14,6 +14,9 @@ from gate_base import git
 from loop_md import read_text
 
 
+NEAR = 60  # seconds a near file gets ahead of the whole run; a slower one is left to that run
+
+
 def texts_of(base_tree, base):
     """Return {path: text at the base} of the files that belong to the tests."""
     return {path: (trees.bytes_at(base_tree, base, path) or b"").decode("utf-8", "replace")
@@ -89,17 +92,24 @@ def merged(copies, whole, probe, lone):
 
 def broken_near(copies, base, changed, texts, base_tree, probe):
     """Return the old tests near the change that run alone show broken: [(label, files)]."""
-    found = []
-    for path in near.near(changed, texts):
-        lines = copies.narrowed(probe, [path])
-        if not lines:
-            continue
-        now = copies.suite(probe, f"{path} on the change", lines).runs
-        if not near.ended(now):
-            break
-        if any(run["end"] == "fail" for run in now):
-            was = copies.suite(base_tree, f"{path} without the change", lines).runs
-            found += old.compare(old.Suite(was), old.Suite(now), texts)[2]
+    found, slow = [], 0
+    each, copies.budget.each = copies.budget.each, min(copies.budget.each, NEAR)
+    try:
+        for path in near.near(changed, texts):
+            lines = copies.narrowed(probe, [path])
+            if not lines or slow >= near.ENDLESS:
+                continue
+            logged = len(copies.log)
+            now = copies.suite(probe, f"{path} on the change", lines).runs
+            if not near.ended(now):
+                slow += 1
+                copies.ran.pop((probe, tuple(lines)))  # cut short here: it says nothing of the file
+                del copies.log[logged:]  # and is no command that "did not end"
+            elif any(run["end"] == "fail" for run in now):
+                was = copies.suite(base_tree, f"{path} without the change", lines).runs
+                found += old.compare(old.Suite(was), old.Suite(now), texts)[2]
+    finally:
+        copies.budget.each = each
     return found
 
 

@@ -6,6 +6,8 @@ from unittest import mock
 from helpers import SCRIPTS  # noqa: F401 - hermetic environment first
 from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, OLD_TEST, SHOUT, UNITTEST, Project, lean_facts, write
 
+import lean_facts_once  # noqa: E402 - lean_samples puts the scripts on the path
+
 GREET = "tests/test_greet.py::Greet::test_greet"
 MORE = ("\n    def test_shout_too(self):\n        self.assertEqual(app.shout('b'), 'HELLO B')\n")
 APPENDED = {"app.py": ADDED, "tests/test_greet.py": OLD_TEST + MORE}
@@ -120,6 +122,15 @@ class Near(unittest.TestCase):
         red = {**CHANGE, "tests/test_shout.py": NEW_TEST.replace("HELLO", "NO")}
         facts = self.early(change=red)
         self.assertEqual(([row["test"] for row in facts["new_tests"]["red"]], whole(facts)), ([SHOUT], []), facts)
+
+    def test_a_slow_near_file_is_cut_short_and_left_to_the_whole_run(self):
+        slow = ("import time\nimport unittest\n\nimport app\n\n\nclass Far(unittest.TestCase):\n"
+                "    def test_far(self):\n        time.sleep(3)\n")
+        with mock.patch.object(lean_facts_once, "NEAR", 1):
+            facts = self.early(base={**BASE, "tests/test_far.py": slow})
+        self.assertEqual([row for row in facts["commands"] if row["end"] == "time"], [], facts["commands"])
+        self.assertEqual((whole(facts), facts["old_tests"]["state"]), (["pass", "pass"], "pass"), facts["commands"])
+        self.assertEqual(lean_facts.blocking(facts), [])
 
     def test_a_green_change_runs_the_whole_suite_all_the_same(self):
         facts = self.early()
