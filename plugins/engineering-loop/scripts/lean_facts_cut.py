@@ -5,14 +5,16 @@ import re
 import lean_facts_red as red
 
 SCRIPT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
-# where a compiler says its errors are, and what opens a declaration at a line's start
-PLACES = {".go": re.compile(r"(?m)^(?:vet: )?(?:\./)?([\w./-]+\.go):(\d+):\d+: (.*)$"),
-          ".rs": re.compile(r"(?m)^\s*--> ([\w./\\-]+\.rs):(\d+):\d+()$")}
+# where a compiler says an error is (a warning says the same of a place), and what opens a declaration
+PLACES = {".go": re.compile(r"(?m)^(?:vet: )?(?:\./)?(?P<file>[\w./-]+\.go):(?P<line>\d+):\d+: (?P<said>.*)$"),
+          ".rs": re.compile(r"(?m)^error(?:\[\w+\])?: (?P<said>.*)\n"
+                            r"\s*--> (?P<file>[\w./\\-]+\.rs):(?P<line>\d+):\d+$")}
 OPENS = {".go": re.compile(r"(?:func|type|var|const|import)\b"),
          ".rs": re.compile(r"(?:pub\b|async\b|unsafe\b|fn|use|mod|struct|enum|impl|trait|const|static|type)\b")}
 CLOSES = re.compile(r"[\])};,]+\s*$")
 UNUSED = "imported and not used"
-NO_EXPORT = re.compile(r"(?:does not provide an export named|has no exported member(?: named)?) '(\w+)'")
+NO_EXPORT = re.compile(r"""[mM]odule '"?([^'"]+)"?' (?:does not provide an export named|has no exported member"""
+                       r"""(?: named)?) '(\w+)'""")
 NO_MODULE = re.compile(r"""(?:Cannot find module|Failed to resolve import) ['"]([^'"]+)['"]""")
 NO_FILE = re.compile(r"(?:cannot load such file -- |Failed opening required ')([^\s']+)")
 LOADS = re.compile(r"\s*(?:require|require_relative|require_once|include|include_once|load)\b")
@@ -39,8 +41,8 @@ def by_place(files, err, kind, test):
 
     `files`: {path: text}; `test`: the function the point names, which is never taken out."""
     texts, own, cut = {path: text.splitlines() for path, text in files.items()}, False, False
-    for where, line, said in PLACES[kind].findall(err):
-        where, at = where.replace("\\", "/"), int(line) - 1
+    for found in PLACES[kind].finditer(err):
+        where, at, said = found["file"].replace("\\", "/"), int(found["line"]) - 1, found["said"]
         path = next((one for one in texts if f"/{one}".endswith(f"/{where}") or where.endswith("/" + one)), "")
         lines = texts.get(path, [])
         if at >= len(lines) or not lines[at].strip():
@@ -91,7 +93,7 @@ def bound(said):
 def script(file, source, err):
     """Return a script test file in which the names and modules it could not import are undefined, or None when the
     error says none."""
-    lost, gone = set(NO_EXPORT.findall(err)), NO_MODULE.findall(err)
+    lost, gone = NO_EXPORT.findall(err), NO_MODULE.findall(err)
     typed = ": any" if file.endswith((".ts", ".tsx", ".mts", ".cts")) else ""
 
     def statement(found):
@@ -99,7 +101,7 @@ def script(file, source, err):
             return "" if any(is_module(found.group(5), one, os.path.isabs(one)) for one in gone) else found.group(0)
         names, whole = bound(found.group(1)), any(
             is_module(found.group(3), one, os.path.isabs(one)) for one in gone)
-        kept = {} if whole else {name: here for name, here in names.items() if name not in lost}
+        kept = {} if whole else {name: here for name, here in names.items() if (found.group(3), name) not in lost}
         if len(kept) == len(names):
             return found.group(0)
         away = "".join(f"const {here}{typed} = undefined; " for name, here in names.items() if name not in kept)

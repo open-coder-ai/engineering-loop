@@ -67,11 +67,14 @@ sys.exit(run["exit"])
 '''
 
 
+NO_TITLE = "SyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'"
+
+
 def states(sample):
     """Return {state: files}: the base, the base with the change's tests, and the change."""
     new = {path: text for path, text in sample["change"].items() if path.startswith("test/")}
     base = sample["base"]
-    cut = {path: cutting.script(path, text, "does not provide an export named 'title'") for path, text in new.items()}
+    cut = {path: cutting.script(path, text, NO_TITLE) for path, text in new.items()}
     held = {"base": base, "base+new": {**base, **new}, "change+new": {**base, **sample["change"]}}
     return {**held, "base+cut": {**base, **cut}} if any(cut.values()) else held
 

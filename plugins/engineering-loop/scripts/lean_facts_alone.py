@@ -64,6 +64,13 @@ def maven(file, chain):
             "-Dsurefire.failIfNoSpecifiedTests=false"]
 
 
+def gradle(file, chain):
+    """Return gradle's words: the class and the method; it ends red where no test has the name."""
+    title = titles.last(file, chain)
+    known = file.endswith((".java", ".kt", ".groovy")) and title.isidentifier()
+    return ["--tests", f"*{os.path.basename(file).split('.')[0]}.{title}"] if known else []
+
+
 # the runner in the last part of a command, the words that name one test, and its count of the tests that ran
 WAYS = ((r"(?:^|[\s/])(?:_|ts-)?mocha(?=\s|$)", mocha, r"(?m)^\s*(\d+) (?:passing|failing)\b"),
         (r"(?:^|[\s/])rails\s+test\b", rails, r"(?m)^(\d+) (?:runs|tests), \d+ assertions\b"),
@@ -71,6 +78,7 @@ WAYS = ((r"(?:^|[\s/])(?:_|ts-)?mocha(?=\s|$)", mocha, r"(?m)^\s*(\d+) (?:passin
         (r"(?:^|[\s/])rspec(?=\s|$)", rspec, r"(?m)^(\d+) examples?, \d+ failures?\b"),
         (r"(?:^|[\s/])phpunit(?=\s|$)", phpunit, r"(?m)^(?:OK \((\d+) tests?\b|Tests: (\d+),)"),
         (r"(?:^|[\s/])mvnw?(?=\s|$)", maven, r"(?m)^(?:\[\w+\] )?Tests run: (\d+), .*Skipped: \d+\s*$"),
+        (r"(?:^|[\s/])gradlew?(?=\s|$)", gradle, r"(?m)^(?:(\d+) tests? completed\b|BUILD SUCCESSFUL\b)"),
         (r"^\s*ruby\s.*\.rb(?=\s|$)", ruby, r"(?m)^(\d+) (?:runs|tests), \d+ assertions\b"))
 
 
@@ -82,9 +90,11 @@ def last_part(command, tree):
         name = next((word for word in words[1:] if word not in ("run", "--silent", "-s")), "test")
         try:
             with open(os.path.join(tree, at.group(1) if at else "", "package.json"), encoding="utf-8") as handle:
-                script = str(json.load(handle)["scripts"][name])
-        except (OSError, ValueError, KeyError, TypeError):
+                script = json.load(handle)["scripts"].get(name)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return "", []
+        if not isinstance(script, str):
+            return said, []  # `yarn mocha`: no script, the runner itself
         return SPLITS.split(script)[-1].strip(), ["--"] if words[0] == "npm" and "--" not in words else []
     return said, []
 
@@ -111,13 +121,12 @@ def command(line, tree, name):
         if re.search(runner, said):
             more = words(file, chain)
             loud = re.sub(r"\s(?:-q|--quiet)(?=\s|$)", "", line) if words is maven else line  # quiet, it counts nothing
-            exact = words in (phpunit, maven)
+            exact = words in (phpunit, maven, gradle)
             return Made(" ".join([loud, *joint, *map(shlex.quote, more)]), count, exact) if more else None
     return None
 
 
 def counted(out, count):
     """Return how many tests a runner's output says it ran, or None when it does not say."""
-    found = [int(number) for row in re.findall(count, out) for number in (row if isinstance(row, tuple) else (row,))
-             if number]
+    found = [int(next(filter(None, one.groups()), 1)) for one in re.finditer(count, out)]  # no number: one, at least
     return sum(found) if found else None

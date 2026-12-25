@@ -45,7 +45,7 @@ class Unread:
         if not source:
             return f"{name}: {ABSENT}"
         lacking = UNCHANGED if old == source else titles.absent(file, source, old, chain)
-        why = self.alone(name, file, chain, lacking) if old != source else None
+        why = self.alone(name, file, chain, lacking) if old != source or self.held.beside(file) else None
         if why is None:
             why = lacking or self.whole(file, chain)
             if not why:

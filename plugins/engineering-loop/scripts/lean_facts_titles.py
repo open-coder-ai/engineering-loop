@@ -3,6 +3,7 @@ import os
 import re
 
 ABSENT, UNCHANGED = "there is no such test in the tree", "the test is not new or changed"
+WRAPPED = re.compile(r"""^(['"`])([^'"`]+)\1$""")  # a title may be written in quotes
 COMMA = re.compile(r",(?![^\[]*\])")  # a comma inside [parameters] is part of the name
 STARTS = re.compile(r"[\s`]*(?:[^,:]*\.\w+|[^\s,:]+/[^\s,:]+)::")  # `file.ext::` or `folder/file::`
 PLAIN = (".py", ".rs")  # their tests are named by a word: a comma after one starts the next name
@@ -14,7 +15,7 @@ FILLED = re.compile(r"%[sdifjo]|\$\{[^{}]*\}|\$[A-Za-z_][\w.]*|#\{[^{}]*\}")  # 
 def parts(name):
     """Return (file, chain) of a test named as file::name."""
     file, _, rest = name.partition("::")
-    return file.removeprefix("./"), rest.split("::") if rest else []
+    return file.removeprefix("./"), [WRAPPED.sub(r"\2", part) for part in rest.split("::")] if rest else []
 
 
 def split(value):
@@ -26,7 +27,8 @@ def split(value):
             found[-1] += "," + piece
         else:
             found.append(piece)
-    return [name for name in (one.strip(" `").rstrip(" ,") for one in found) if name]
+    names = (one.strip().rstrip(" ,") for one in found)
+    return [name for name in (one.strip("` ") if one.startswith("`") else one for one in names) if name]
 
 
 def plain(words):
@@ -79,19 +81,28 @@ KNOWN = (*BESIDE, ".java", ".kt", ".cs", ".go", ".swift", ".ex", ".exs", ".sh", 
 # in a shell `test` compares two texts
 SHELL = re.compile(r"""@test\s+(['"])((?:\\.|(?!\1).)*)\1|^\s*(?:function\s+(\w+)|(\w+)\s*\(\))""")
 NOTHING = re.compile(r"\s*(?:(?:#(?!\[)|//|/\*|\*|--|<!--).*)?$")  # an empty line, or one that is a comment
+BLOCK = re.compile(r"(?ms)^\s*/\*.*?\*/")
+SKIPPED = re.compile(r"(?<![\w.])(?:x(?:it|test|describe|context|specify|example)|"
+                     r"(?:it|test|describe|context|suite|specify)\.(?:skip|todo))\b\s*[(\s]")
 TAIL = re.compile(r"\s*(?:@.*|#\[.*|\[\w.*\]|[\]})>;,]*|end\b.*)$")  # what stands between two tests and is neither's
 MARKED = re.compile(r"@(?:\w+\.)*(?:Test|ParameterizedTest)\b|\[(?:Fact|Theory|Test|TestMethod|TestCase)\b")
 BROUGHT = re.compile(r"\s*(?:import|from|use|using|require|require_relative|require_once|include|package|namespace)\b"
                      r"|.*\brequire\(")
 
 
+def lines_of(source):
+    """Return the lines of a file that are no comment."""
+    return [line for line in BLOCK.sub("", source).splitlines() if not NOTHING.match(line)]
+
+
 def blocks(file, source):
-    """Return [(title, a function or not, its text)] of a file; what stands before the first has the title ""."""
+    """Return [(title, a function or not, its text)] of a file; what stands before the first has the title "", and so
+    has a test that is set to be skipped."""
     found, opening = [("", True, [])], SHELL if file.endswith((".sh", ".bash", ".bats")) else OPENING
-    for line in source.splitlines():
-        if NOTHING.match(line):
-            continue
-        if opened := opening.search(line):
+    for line in lines_of(source):
+        if SKIPPED.search(line):
+            found.append(("", False, []))
+        elif opened := opening.search(line):
             quoted = opened.group(2)
             title = re.sub(r"\\(.)", r"\1", quoted) if quoted is not None else opened.group(3) or opened.group(4)
             found.append((title, quoted is None, []))
@@ -122,7 +133,7 @@ def standing(file, source, wanted, titled):
     """Return the lines, no comments, a title stands in: quoted, or as a word where no test has a known opening."""
     said = re.escape(wanted)
     there = re.compile(rf"""(['"`]){said}\1""" + ("" if titled and file.endswith(KNOWN) else rf"|(?<!\w){said}(?!\w)"))
-    return [line.strip() for line in source.splitlines() if not NOTHING.match(line) and there.search(line)]
+    return [line.strip() for line in lines_of(source) if not SKIPPED.search(line) and there.search(line)]
 
 
 def absent(file, source, old, chain):

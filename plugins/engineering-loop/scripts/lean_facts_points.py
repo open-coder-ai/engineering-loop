@@ -33,6 +33,10 @@ class Evidence:
         ran = suite.tests.values()
         return [result for result in ran if matches(name, result)] or [result for result in ran if fits(name, result)]
 
+    def beside(self, file):
+        """Say whether the change touches another file of the tests: data or a helper this file may read."""
+        return any(path != file and self.side(path) for path in self.changed)
+
     def of_unread(self, name):
         """Say whether only a runner that names no test can have run this one: none that does ran its kind of file."""
         kind = os.path.splitext(parts(name)[0])[1]
@@ -81,7 +85,7 @@ class Evidence:
         results = self.found(self.now, name)
         if not source or body is None and not results:
             return f"{name}: {ABSENT}"
-        if old == source:
+        if old == source and not self.beside(file):
             return f"{name}: {UNCHANGED}"
         if not results:
             return f"{name}: no such test ran" + (f" ({self.now.silent()})" if self.now.silent() else "")

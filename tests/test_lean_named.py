@@ -122,6 +122,8 @@ class Unread(Case):
                     ("bin/rails test", "test/a_test.rb::test_b", "bin/rails test test/a_test.rb --name=test_b"),
                     ("vendor/bin/phpunit", "tests/ATest.php::testB",
                      "vendor/bin/phpunit --filter '/::testB( .*|#.*)?$/'"),
+                    ("yarn mocha", js, f"yarn mocha {named}"),
+                    ("./gradlew test", "src/test/java/ATest.java::b", "./gradlew test --tests '*ATest.b'"),
                     ("mvn -q test", "src/test/java/ATest.java::ATest#b",
                      "mvn test '-Dtest=ATest#b' -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false")):
                 with self.subTest(command):
@@ -134,6 +136,8 @@ class Unread(Case):
                                ("rake", "1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n", 1),
                                ("rspec", "2 examples, 1 failure\n", 2), ("phpunit", "OK (1 test, 1 assertion)\n", 1),
                                ("phpunit", "Tests: 2, Assertions: 2, Failures: 1.\n", 2), ("mocha", "done\n", None),
+                               ("gradle", "BUILD SUCCESSFUL in 4s\n", 1), ("gradle", "BUILD FAILED in 3s\n", None),
+                               ("gradle", "3 tests completed, 1 failed\nBUILD FAILED in 3s\n", 3),
                                ("mvn", "[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.03 s "
                                 "-- in ATest\n[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0\n", 1)):
             with self.subTest(word, out=out):
@@ -176,11 +180,22 @@ class Titles(Case):
         self.assertIn("passes without the change", found[3][2])
         self.assertIn("no such test", found[4][2])
 
+    def test_a_changed_page_or_helper_makes_an_old_test_a_changed_one(self):
+        old = ("from page import page\n\n\ndef test_page():\n    with open('tests/fixtures/page.html') as handle:\n"
+               "        assert page() == handle.read()\n\n\ndef test_type():\n    assert isinstance(page(), str)\n")
+        base = {"page.py": "def page():\n    return 'OK'\n", "tests/test_page.py": old,
+                "tests/fixtures/page.html": "OK"}
+        change = {"page.py": "def page():\n    return 'Save'\n", "tests/fixtures/page.html": "Save"}
+        found = self.points(base, change, PYTEST, "tests/test_page.py::test_page", "tests/test_page.py::test_type")
+        self.assertEqual([state for state, *_ in found], ["shown", "not-shown"], found)
+        self.assertIn("not new or changed", found[1][2])
+
     def test_names_are_split_at_the_commas_between_them(self):
         for value, names in (
                 ("a.test.js::joins words, in lower case", ["a.test.js::joins words, in lower case"]),
                 ("t/a.test.js::one, two, t/b.test.js::three", ["t/a.test.js::one, two", "t/b.test.js::three"]),
                 ("`t/a.py::x`, `t/a.py::y[1,2]`", ["t/a.py::x", "t/a.py::y[1,2]"]),
+                ("t/a.test.js::gives `null`, t/a.test.js::b", ["t/a.test.js::gives `null`", "t/a.test.js::b"]),
                 ("t/a.py::x, y", ["t/a.py::x", "y"]), ("a.js::one,", ["a.js::one"]), ("", [])):
             with self.subTest(value):
                 self.assertEqual(titles.split(value), names)
@@ -192,6 +207,7 @@ class Titles(Case):
         for name, ran, same in (
                 ("a.test.js::joins", result("joins"), True), ("a.test.js::joins", result("never joins"), False),
                 ("a.test.js::slug joins", result("slug", "joins"), True),
+                ("a.test.js::'joins'", result("joins"), True), ("a.test.js::gives `1`", result("gives `1`"), True),
                 ("a.test.js::slug > joins", result("slug", "joins"), True),
                 ("a.test.js::other::joins", result("slug", "joins"), False),
                 ("t/a_test.rb::ATest#test_b", result("ATest", "test_b", file="t/a_test.rb"), True),
@@ -227,6 +243,8 @@ class Titles(Case):
                 ("a_test.cpp", "void help() {}\nTEST(Slug, Hyphen) {\n}\n", "", ["Slug", "Cuts"], "no such test"),
                 ("SlugSpec.groovy", "class SlugSpec {\n  def \"joins words\"() {\n", "", ["joins words"], ""),
                 ("SlugTest.java", "class SlugTest {\n  @Test\n  void hyphen() {}\n", "", ["cuts"], "no such test"),
+                ("a.test.js", "it.skip('cuts', f);\nxit('cuts', f);\nit('joins', f);\n", "", ["cuts"], "no such test"),
+                ("a.test.js", "/*\nit('cuts', f);\n*/\nit('joins', f);\n", "", ["cuts"], "no such test"),
                 ("t/run.sh", "test \"$(slug 'a b')\" = a-b\n", "", ["run"], ""),
                 ("t/run.sh", "test \"$(slug 'a b')\" = a-b\n", "", ["cuts"], "no such test")):
             with self.subTest(file, chain=chain):
@@ -336,6 +354,7 @@ class OneFile(Case):
         for file, source, err, left in (
                 ("a.test.mjs", "import {\n  slug,\n  title as t,\n} from '../slug.mjs';\nt();\n", lost,
                  "import {slug} from '../slug.mjs'; const t = undefined; \nt();\n"),
+                ("a.test.mjs", "import {title} from './mine.mjs';\n", lost, None),
                 ("a.test.ts", "import {title} from '../slug';\n", "error TS2305: Module '\"../slug\"' has no exported "
                  "member 'title'.", "const title: any = undefined; \n"),
                 ("a.test.js", "import d, * as all from '../title';\nimport '../title';\nimport b from './b';\n", gone,
@@ -345,6 +364,17 @@ class OneFile(Case):
                 ("a.test.js", "import {title} from '../title';\n", "TypeError: x is not a function", None)):
             with self.subTest(source):
                 self.assertEqual(cutting.script(file, source, err), left)
+
+    def test_only_an_errors_place_is_cut_never_a_warnings(self):
+        source = ("use x::{slug, title};\n\n#[test]\nfn one() {\n    let unused = 1;\n}\n\n#[test]\nfn two() {\n"
+                  "    title(1);\n}\n")
+        err = ("error[E0432]: unresolved import `x::title`\n --> tests/new.rs:1:15\n  |\n\nwarning: unused variable: "
+               "`unused`\n --> tests/new.rs:5:9\n\nerror[E0425]: cannot find function `title` in this scope\n"
+               "  --> tests/new.rs:10:5\n")
+        files, own = cutting.without("tests/new.rs", {"tests/new.rs": source}, err, ["title"], ["one"])
+        self.assertFalse(own)
+        self.assertEqual("".join(files["tests/new.rs"].split()), "usex::{slug,};#[test]fnone(){letunused=1;}")
+        self.assertEqual(cutting.without("tests/new.rs", {"tests/new.rs": source}, err, ["title"], ["two"])[1], True)
 
     def test_a_file_that_is_not_there_is_not_loaded(self):
         ruby = "require 'minitest/autorun'\nrequire_relative '../slug'\nrequire_relative '../title'\ntitle('a')\n"
