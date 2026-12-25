@@ -10,6 +10,7 @@ from gate_base import (
     EXPANSION, GITWORD, PR_LINK, SCRIPT_DEPTH, UNREADABLE,
 )
 from gate_shell import split_heredocs
+from gate_once import once
 from gate_gitrepo import (
     judges, read_script,
 )
@@ -40,6 +41,14 @@ class JudgeSpecsShell:
             return reference
         return None
 
+    def fed(self, folder, source, depth, hops):
+        """Return the findings for the texts the line gives a shell; git and gh in one have their own refusal."""
+        found = []
+        for said in gate_fed.texts(source):
+            judged = self.run(said, folder, depth + 1, hops)
+            found += gate_trust_positional.plugin_only(judged) if GITWORD.search(said) else judged
+        return found
+
     def stdin_shell(self, folder, text, source, depth=0, hops=0):
         """Return the findings for a shell fed from stdin: a file named as its input is read, else git or gh refuses.
 
@@ -51,10 +60,8 @@ class JudgeSpecsShell:
             r"\bcat\s+([^\s;|&<>()]+)\s*\|\s*(?:\S*/)?(?:ba|da|z|k)?sh\b", line)
         single = len(named) == 1 and not EXPANSION.search(named[0])
         # what the shell is given is a command text like any other, and is judged as one
-        fed = []
-        for said in [] if single or depth >= SCRIPT_DEPTH else gate_fed.texts(source):
-            found = self.run(said, folder, depth + 1, hops)  # git and gh in it have their own refusal below
-            fed += gate_trust_positional.plugin_only(found) if GITWORD.search(said) else found
+        key = ("fed", source, folder, depth)  # judged once, however many shells the line holds
+        fed = [] if single or depth >= SCRIPT_DEPTH else list(once(key, lambda: self.fed(folder, source, depth, hops)))
         if judges(folder) and not re.search(r"(?<!<)<<-?(?!<)", line) and (
                 not single or self.written(os.path.basename(named[0]), source, always=True)):
             return fed + [f"{UNREADABLE} (a shell reads its commands from a pipe, a here-string or a file it writes)."]

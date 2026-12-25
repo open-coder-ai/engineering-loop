@@ -98,14 +98,15 @@ FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
                          r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
                          r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])"""
                          r"""|\bmake\b|\b(?:npm|yarn|pnpm|parallel)\b|subst_vars"""
-                         r"""|(?:\bthen|\bdo|\{|\btimeout\b[^;&|\n]*?)[ \t]*\.(?:[ \t]|\.?/)""", re.IGNORECASE)
+                         r"""|(?:\bthen|\bdo|\{|\btimeout(?:[ \t]+[\w=.-]+){0,6}?[ \t])"""
+                         r"""[ \t]*\.(?:[ \t]|\.?/)""", re.IGNORECASE)
 # a ${...} that is more than a name, or $[...]: the shell may fill a variable inside it, whatever its quotes look like
 SHELL_FILLS = re.compile(r"\$\{(?!\w+\})|\$\[")
 
 
 # programs that run nothing a line has written; one of them may be python, once
 HARMLESS = re.compile(r"python[\d.]*|py|mkdir|cd|cat|echo|printf|ls|head|tail|wc|grep|true|test")
-REDIRECT = re.compile(r"\d*(?:<<-?|>>|>&|>\||[<>])[ \t]*&?[ \t]*[^\s;&|()<>]*")
+REDIRECT = re.compile(r"(?<!\d)\d*(?:<<-?|>>|>&|>\||[<>])[ \t]*&?[ \t]*[^\s;&|()<>]*")
 
 
 def runs_nothing_written(bare):
@@ -113,14 +114,10 @@ def runs_nothing_written(bare):
     at most: what it writes it then cannot also run."""
     pythons = 0
     for command in re.split(r"[;&|\n(){}]", REDIRECT.sub(" ", bare)):
-        words = command.split()
-        while words and re.match(r"[A-Za-z_]\w*=", words[0]):
-            words = words[1:]
-        if not words:
-            continue
-        if not HARMLESS.fullmatch(words[0]):
+        program = next((word for word in command.split() if not re.match(r"[A-Za-z_]\w*=", word)), "")
+        if program and not HARMLESS.fullmatch(program):
             return False
-        pythons += words[0].startswith("py")
+        pythons += program.startswith("py")
     return pythons <= 1
 
 

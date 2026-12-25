@@ -1,10 +1,15 @@
 """A command line reads the same when a shell is handed it on its input, or when the line writes and runs it."""
 import os
+import sys
 import unittest
 from unittest import mock
 
 import test_gate_plugin_script_run as base
-from helpers import bashed
+from helpers import SCRIPTS, assert_linear, bashed
+
+sys.path.insert(0, str(SCRIPTS))
+import gate_fed  # noqa: E402
+import gate_trust_scripts  # noqa: E402
 
 NAMED = "${{CLAUDE_PLUGIN_ROOT}}/scripts/gate_trust.py"
 OPENED = f"python3 -c \"open('{NAMED}','w')\""
@@ -77,6 +82,20 @@ class WrittenAndRunByOneLine(base.PluginBase):
             self.assertFalse(self.refused(command), command)
 
 
+class ReadOnce(unittest.TestCase):
+    """Each reader of a line takes about 4 times as long for 4 times the text, whatever the line repeats."""
+
+    UNITS = ("echo ", "printf ", "echo a|sh\n", "<<<\"", "bash -c \"", "bash -a ", "timeout ", "1", "a=1 ", "<<a\na\n",
+             "a/", "'\"", "\\", "${x}", "| ", "( ", "then . ", "echo 1>&2 ")
+
+    def test_growth_stays_linear(self):
+        readers = (gate_fed.fed_texts, gate_trust_scripts.shell_filled)
+        for unit in self.UNITS:
+            for reader in readers:
+                with self.subTest(unit=unit, reader=reader.__name__):
+                    assert_linear(self, lambda n: reader((unit * n)[:n]), 15000, f"{reader.__name__} on {unit!r}")
+
+
 def load_tests(loader, tests, pattern):
     """Run this module's cases alone."""
-    return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine))
+    return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine, ReadOnce))
