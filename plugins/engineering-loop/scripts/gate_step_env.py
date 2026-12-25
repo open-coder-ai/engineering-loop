@@ -137,9 +137,9 @@ def chain(*parts, gap=_SEPARATORS):
 
 
 CLEARING = (
-    chain(r"\benv\b", r"\s(?:-(?=[0A-Za-z]*i)[0A-Za-z]+(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment")
+    chain(r"\benv\b(?!:)", r"\s(?:-(?=[0A-Za-z]*i)[0A-Za-z]+(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment")
           + r")"),  # env -i
-    chain(r"\benv\b", r"\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _END),  # env -u NAME
+    chain(r"\benv\b(?!:)", r"\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _END),  # env -u NAME
     chain(r"\bunset\b", r"\b" + _END),  # unset NAME
     chain(r"\bexport\b", r"\s-(?=[A-Za-z]*n)[A-Za-z]+\s", r"\b" + _END),  # export -n NAME
     chain(r"\b(?:declare|typeset)\b", r"\s(?:\+(?=[A-Za-z]*x)|-(?=[A-Za-z]*n))[A-Za-z]+\s", r"\b" + _END),  # +x, -n

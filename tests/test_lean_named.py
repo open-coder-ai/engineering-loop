@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
+from helpers import SCRIPTS, assert_linear  # noqa: F401  (hermetic environment first)
 from lean_samples import PYTEST, Project
 import lean_recorded as recorded
 
@@ -362,6 +362,18 @@ class OneFile(Case):
         self.assertNotIn("Title", files["new_test.go"])
         self.assertIn("TestWord", files["new_test.go"])
         self.assertFalse(own)
+
+    def test_a_strangers_test_file_is_read_in_time(self):
+        """An unclosed title full of backslashes, blank lines, comment openings with no end: none may hold the check."""
+        import lean_facts_titles as titles
+        for label, make in (("backslashes", lambda n: "it('" + "\\" * n + "\n"),
+                            ("a shell's", lambda n: "@test '" + "\\" * n + "\n"),
+                            ("blank lines", lambda n: "\n" * n),
+                            ("comment openings", lambda n: "/* x\n" * n)):
+            assert_linear(self, lambda n, make=make: (titles.OPENING.search(make(n)), titles.SHELL.search(make(n)),
+                                                      titles.lines_of(make(n))), 4000, label)
+        source = "a\n\n  /* b\nc */\nd /* kept */\n/*)\n"
+        self.assertEqual(titles.lines_of(source), ["a", "d /* kept */"])
 
     def test_windows_spellings_are_read_for_ruby_and_php(self):
         """A whole path with a drive letter, short or long, either case and either slash: the file's name decides."""

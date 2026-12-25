@@ -43,7 +43,7 @@ class Sandbox:
             with open(path, "w", encoding="utf-8") as out:  # one printf, so words of two stand-ins never mix
                 out.write(f'#!{BASH}\nIFS=$\'\\x1f\'\nwords="$*"\n'
                           f'printf \'%s\\x1f%s\\x1e\' {name} "$words" >>"$LOG"\n')
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
 
     def run(self, line):
         """Return (the [name, word...] of each stand-in bash ran, whether bash read the whole line)."""
