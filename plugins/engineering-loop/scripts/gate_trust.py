@@ -10,7 +10,7 @@ import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_develop import developing, new_git
-from gate_trust_scripts import shell_filled, without_plugin_scripts
+from gate_trust_scripts import opens_to_write, shell_filled, without_plugin_scripts
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
 from gate_trust_tar import HERE, UNKNOWN, other_places, rsync_words, tar_env, tar_places
@@ -48,8 +48,8 @@ PLUGIN_REFUSAL = ("{name} is in the engineering-loop plugin this gate runs from,
                   "hooks and skills judge every later command, so no agent session changes them; a person updates "
                   "the plugin.")
 WRITES = (
-    re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
-               r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
+    re.compile(r"""\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|\bjson\.dump\s*\(|"""
+               r"""\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
                r"""symlink|link|chmod|extractall|extract|makedirs|mkdir|rmdir|removedirs|touch)\s*\("""),
     re.compile(r"\b(?:write(?:Text)?File|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
                r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]|"
@@ -118,7 +118,7 @@ def written_words(text):
     where the shell leaves them as written and nothing else on the line could fill them (shell_filled).
     """
     plain = without_own_folder(text)
-    if not any(pattern.search(plain) for pattern in WRITES):
+    if not (opens_to_write(plain) or any(pattern.search(plain) for pattern in WRITES)):
         return []
     text = shell_filled(without_plugin_scripts(text))
     found, pending = [], [text]

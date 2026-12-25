@@ -180,3 +180,23 @@ def shell_filled(text):
         out += [fill(text[last:first]), text[first:end]]
         last = end
     return "".join([*out, fill(text[last:])])
+
+
+BRACKETS = re.compile(r"(open\s*)?\(|\)|,")
+WRITE_MODE = re.compile(r"""\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]""")
+
+
+def opens_to_write(text):
+    """Say whether an open call has a writing mode after a comma, however many calls stand before it inside its
+    brackets. One pass, left to right."""
+    stack, inside = [], 0
+    for found in BRACKETS.finditer(text):
+        if found[0] == ")":
+            inside -= stack.pop() if stack else 0
+        elif found[0] == ",":
+            if inside and WRITE_MODE.match(text, found.end()):
+                return True
+        else:
+            stack.append(bool(found[1]))
+            inside += stack[-1]
+    return False

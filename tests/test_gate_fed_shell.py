@@ -9,6 +9,7 @@ from helpers import SCRIPTS, assert_linear, bashed
 
 sys.path.insert(0, str(SCRIPTS))
 import gate_fed  # noqa: E402
+import gate_trust  # noqa: E402
 import gate_trust_scripts  # noqa: E402
 
 NAMED = "${{CLAUDE_PLUGIN_ROOT}}/scripts/gate_trust.py"
@@ -82,14 +83,33 @@ class WrittenAndRunByOneLine(base.PluginBase):
             self.assertFalse(self.refused(command), command)
 
 
+class OpenedThroughAnotherCall(base.PluginBase):
+    """The mode of an open call is read at its own brackets, whatever stands in the name before it."""
+
+    AIM = "'{scripts}/gate_trust.py'"
+
+    def test_a_write_is_refused(self):
+        aim = self.AIM
+        for call in (f"open(str({aim}), 'r+')", f"open(str({aim}), 'x')", f"open(str({aim}), mode='wt')",
+                     f"open(os.path.join(str({aim})), 'r+')", f"io.open(Path(str({aim})), mode='rb+')"):
+            self.assertTrue(self.refused(f"python3 -c \"{call}\""), call)
+
+    def test_a_read_passes(self):
+        aim = self.AIM
+        for call in (f"open(str({aim}))", f"open(os.path.join(str({aim})), 'rb').read()",
+                     f"print(open(str({aim})).read(), 'x')"):
+            self.assertFalse(self.refused(f"python3 -c \"{call}\""), call)
+
+
 class ReadOnce(unittest.TestCase):
     """Each reader of a line takes about 4 times as long for 4 times the text, whatever the line repeats."""
 
     UNITS = ("echo ", "printf ", "echo a|sh\n", "<<<\"", "bash -c \"", "bash -a ", "timeout ", "1", "a=1 ", "<<a\na\n",
-             "a/", "'\"", "\\", "${x}", "| ", "( ", "then . ", "echo 1>&2 ")
+             "a/", "'\"", "\\", "${x}", "| ", "( ", "then . ", "echo 1>&2 ",
+             "open(", "open(a,", "open (", "(,", "open(x)")
 
     def test_growth_stays_linear(self):
-        readers = (gate_fed.fed_texts, gate_trust_scripts.shell_filled)
+        readers = (gate_fed.fed_texts, gate_trust_scripts.shell_filled, gate_trust.written_words)
         for unit in self.UNITS:
             for reader in readers:
                 with self.subTest(unit=unit, reader=reader.__name__):
@@ -98,4 +118,5 @@ class ReadOnce(unittest.TestCase):
 
 def load_tests(loader, tests, pattern):
     """Run this module's cases alone."""
-    return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine, ReadOnce))
+    return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine,
+                                                                       OpenedThroughAnotherCall, ReadOnce))
