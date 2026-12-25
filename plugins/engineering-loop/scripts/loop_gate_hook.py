@@ -44,7 +44,8 @@ def unreadable_at_once(command):
         return "Engineering loop: refused. The command holds a NUL character, which a shell may drop." + PLAIN_WAY
     size = len(command.encode("utf-8", "surrogatepass"))
     if size > MOST_BYTES:
-        return f"Engineering loop: refused. The command is longer than {MOST_BYTES // 1024} KB." + PLAIN_WAY
+        return ("Engineering loop: refused. The gate could not finish checking this command: it is longer than "
+                f"{MOST_BYTES // 1024} KB." + PLAIN_WAY)
     if not gate_last_net.CUTS and size > MOST_UNCUT and len(without_heredocs(command).encode(
             "utf-8", "surrogatepass")) > MOST_UNCUT:
         return (f"Engineering loop: refused. The command holds more than {MOST_UNCUT // 1024} KB outside heredoc "
