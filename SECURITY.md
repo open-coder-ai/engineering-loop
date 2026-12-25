@@ -345,7 +345,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   the plugin's verifier agent wrote, and a reviewer's yes must be the one it returned; in an app with no Agent hook someone
   who types a table and runs `verify_record.py seal` themselves passes. The seal is a procedural check: the prompt of a
   review is the session's own words, a session can message an agent it started, and the agent's transcript is a file of
-  the session's user. A change of the code after a task's review is not checked by a program. The
+  the session's user. A change of the code after a task's or a security review voids nothing until the close review.
+  A split's `project-verify.md` is judged by a sub-agent the text does not name, and no seal covers it. A call that names
+  no `subagent_type`, or a background agent whose transcript cannot be read, gives no yes: it is refused and asked again. The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
   (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
   project's record unless an adopter adds the example workflow; an adopter must add it and protect
