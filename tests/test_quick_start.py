@@ -51,6 +51,22 @@ def commands(text):
     return found
 
 
+def boxes(text):
+    """Return each box of a page as its command lines: what one copy button, or one selection, takes."""
+    found, fenced, held = [], False, []
+    for raw in text.splitlines() + [""]:
+        indented = raw.startswith("    ") and not raw.startswith("    -")
+        if raw.startswith("```"):
+            fenced = not fenced
+        elif fenced or indented:
+            held += [raw.strip()] if raw.strip() and not raw.strip().startswith("#") else []
+            continue
+        if held:
+            found.append(held)
+        held = []
+    return found
+
+
 def shown():
     """Return (file, command) for every command in every quick-start section."""
     return [(name, line) for name, headings in SECTIONS for heading in headings
@@ -230,6 +246,21 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
                           "docs/videos/how-it-works.svg"])
         self.assertIn("/engineering-loop:run make slugify join words with hyphens",
                       commands(section(self.TEXT, "Quick start")))
+
+    def test_no_box_mixes_install_with_uninstall_and_the_first_holds_the_two_install_lines(self):
+        install = ["claude plugin marketplace add open-coder-ai/engineering-loop",
+                   "claude plugin install engineering-loop@engineering-loop"]
+        for name in ("README.md", "docs/quick-start.md", "docs/getting-started.md",
+                     "plugins/engineering-loop/README.md"):
+            held = boxes(read(name))
+            terminal = [box for box in held if any(line.startswith("claude plugin ") for line in box)]
+            self.assertEqual(terminal[0], install, name)
+            for box in held:
+                verbs = {word for line in box for word in ("install", "uninstall", "update")
+                         if re.match(rf"(claude |/)plugin (marketplace )?{word}\b", line)}
+                self.assertLessEqual(len(verbs), 1, f"{name}: {box}")
+            removes = [box for box in held if any(" uninstall " in line for line in box)]
+            self.assertTrue(removes and all(len(box) == 1 for box in removes), f"{name}: {removes}")
 
     def test_the_readme_speaks_of_coding_agents_and_says_once_which_were_tried(self):
         self.assertEqual(self.TEXT.count("A plugin for coding agents. A model builds"), 1)

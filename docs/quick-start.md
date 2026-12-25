@@ -9,11 +9,6 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
     claude plugin marketplace add open-coder-ai/engineering-loop
     claude plugin install engineering-loop@engineering-loop
-    # to update, in a terminal, then restart Claude Code
-    claude plugin marketplace update engineering-loop
-    claude plugin update engineering-loop@engineering-loop
-    # to remove, in a terminal
-    claude plugin uninstall engineering-loop@engineering-loop
 
 **Or, in Claude Code's message box, not in the terminal (two lines):**
 
@@ -23,6 +18,15 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 **Your first task, in your project's folder** (it needs tests and an `origin` on GitHub):
 
     /engineering-loop:run make slugify join words with hyphens
+
+To update, in a terminal, then restart Claude Code:
+
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+
+To remove, in a terminal:
+
+    claude plugin uninstall engineering-loop@engineering-loop
 
 The first time, it asks you once to set up: your test command, the git hooks, and where its records go (a new local
 git repository beside your project; nothing of it is published). Then:

@@ -16,11 +16,6 @@ The whole story is in the [quick start](quick-start.md): what you are asked and 
 ```
 claude plugin marketplace add open-coder-ai/engineering-loop
 claude plugin install engineering-loop@engineering-loop
-# to update, in a terminal, then restart Claude Code
-claude plugin marketplace update engineering-loop
-claude plugin update engineering-loop@engineering-loop
-# to remove, in a terminal
-claude plugin uninstall engineering-loop@engineering-loop
 ```
 
 In Claude Code's message box, not in the terminal:
@@ -28,7 +23,25 @@ In Claude Code's message box, not in the terminal:
 ```
 /plugin marketplace add open-coder-ai/engineering-loop
 /plugin install engineering-loop@engineering-loop
+```
+
+Then, in Claude Code, in your project's folder:
+
+```
 /engineering-loop:run make slugify join words with hyphens
+```
+
+To update, in a terminal, then restart Claude Code:
+
+```
+claude plugin marketplace update engineering-loop
+claude plugin update engineering-loop@engineering-loop
+```
+
+To remove, in a terminal:
+
+```
+claude plugin uninstall engineering-loop@engineering-loop
 ```
 
 For bigger work, a whole project:

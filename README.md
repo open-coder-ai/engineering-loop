@@ -12,11 +12,6 @@ Today it runs in Claude Code. Packages for ten other agents are included, but no
 
     claude plugin marketplace add open-coder-ai/engineering-loop
     claude plugin install engineering-loop@engineering-loop
-    # to update, in a terminal, then restart Claude Code
-    claude plugin marketplace update engineering-loop
-    claude plugin update engineering-loop@engineering-loop
-    # to remove, in a terminal
-    claude plugin uninstall engineering-loop@engineering-loop
 
 In Claude Code's message box, not in the terminal:
 
@@ -26,6 +21,15 @@ In Claude Code's message box, not in the terminal:
 Then, in Claude Code, in your project's folder:
 
     /engineering-loop:run make slugify join words with hyphens
+
+To update, in a terminal, then restart Claude Code:
+
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+
+To remove, in a terminal:
+
+    claude plugin uninstall engineering-loop@engineering-loop
 
 You need Claude Code on Linux or Windows via WSL, `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, it asks you once to set up.
 
@@ -44,8 +48,7 @@ You need Claude Code on Linux or Windows via WSL, `git` with your name and email
 
 ## While it runs
 
-- Say "not this, but that" to change your wish, or "forget it" to drop the run; dropping saves its uncommitted files as a patch.
-- Say "no commit", "no push" or "no pull request" in plain English and it keeps to that.
+- Say "not this, but that" to change your wish, or "forget it" to drop the run; dropping saves its uncommitted files as a patch. Say "no commit", "no push" or "no pull request" in plain English and it keeps to that.
 - Files you had begun stay out of the commit unless your request names them.
 - It runs your test and lint commands without asking. You see them the first time, and a change to them waits for your Allow.
 - A project with no tests gets no proof: every point says *not shown*.
@@ -61,8 +64,7 @@ It does not know what you meant, a passing test shows that case only, and it is 
 ## What it leaves behind
 
 - A branch and a pull request in your project.
-- Its records in a separate specs repository next to your project, not inside it.
-- Git hooks in your clone, only if you said yes.
+- Its records in a separate specs repository next to your project, not inside it, and git hooks in your clone only if you said yes.
 
 ## Bigger work
 
@@ -75,9 +77,7 @@ For an idea that needs several items, `idea-to-pr` asks its questions at the sta
 <!-- video: how-it-works -->
 <picture><source media="(max-width: 600px)" srcset="docs/videos/how-it-works-narrow.svg"><img src="docs/videos/how-it-works.svg" width="100%" alt="How it works. One idea. One plan. One pull request. You merge it. 1, You type one idea. 2, You answer its questions. 3, You approve the plan once. 4, Agents write tests first, then code. The gate stops a wrong action. 5, The work is verified. 6, One pull request comes back. You merge it."></picture>
 
-More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge)
-
-[Every skill and agent, in one picture](docs/overview.md#skills-and-agents).
+More videos: [Install](docs/videos.md#install) · [Start a project](docs/videos.md#start-a-project) · [A run](docs/videos.md#a-run) · [Check and merge](docs/videos.md#check-and-merge) · [Every skill and agent, in one picture](docs/overview.md#skills-and-agents).
 
 ### What you get
 
