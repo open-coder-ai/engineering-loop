@@ -17,7 +17,7 @@ Not for: writing or fixing code (the plan and build stages do that).
 - Everything after step 2's checkout runs in that folder, never in the original checkout. No such checkout: every requirement is "cannot tell", never a pass.
 - A fresh `engineering-loop:verifier-agent`, **in the foreground**, is given nothing else from the build (no loop notes, no agent findings), and verifies **every** requirement.
 - Never write or edit the stamp line by hand, and never seal a table you did not get from the verifier.
-- A red suite never passes.
+- A red suite never passes, a test step 5 calls pre-existing aside; that one is reported red.
 - Nothing is committed to the production branch after step 1 without verifying again.
 - A non-zero checkout status discards the result: nothing is stamped, the checkout is kept as evidence, verify again.
 - A refused record check goes back to the same verifier agent as a fix round.

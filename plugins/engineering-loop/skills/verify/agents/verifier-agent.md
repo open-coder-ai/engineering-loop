@@ -65,8 +65,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 5a. Compare your suite result with `baseline.md`. A red test is "pre-existing" (Notes of the command's row) only
    when its failing line in your run equals its failing line in `baseline.md`; a different failure, a test green
    there and red in your run, or any red test when `baseline.md` is absent is a regression. A pre-existing test is
-   never counted as passing. A red suite never passes: the requirements it covers are marked as your evidence shows,
-   and a red suite is never reported green.
+   never counted as passing, and its suite is reported red with that note: for a requirement's row, run and quote its
+   own test file alone.
 5b. Given `Repeat new tests: k`, run only the tests the task added k times. Each time rewrite `.run/repeat-N.txt` (N is
    1 to k): first line `commit [sha]`, then one `pass`, `fail` or `skip` line per test with its id; when the task added
    none, the `commit` line is the whole file (an empty file is refused). A test that both passes and fails is flaky: `verify_record.py check` refuses it.
