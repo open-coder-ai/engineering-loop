@@ -56,7 +56,7 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 
 ## Evidence answers (the reviewer's reply to the diff-evidence listing)
 The reply is saved as `findings-evidence.md` (a later round, `findings-evidence-round2.md`, ...) and answers each numbered
-item of `yagni-evidence.md` in one row: `evidence N: fix` or `evidence N: keep: [reason in words]`. An earlier round's
+item of `yagni-evidence.md` in one finding row, as `reviewer-agent.md` words it (Check: evidence review). An earlier round's
 answer stands unless a later round answers that item again; a round may answer only the items still open. Before you
 accept a reply, check all rounds together: every item is answered, none twice in one file, none for a number the
 list lacks, no `keep:` without a reason (letters or digits, not punctuation). A reply that fails goes back to the

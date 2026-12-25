@@ -59,6 +59,8 @@ LIBRARIES = (
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
+    # the fix tasks beside that line, imported by it; the scratch copy of run_in_checkout.py, imported by that
+    "check_fix_tasks.py", "run_in_scratch.py",
     "check_new_dependencies.py",  # run by gate_installs.py and check_task.py; the figure draws neither call
     "onboard_rules.py",  # read by the short setup; no CLI
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)

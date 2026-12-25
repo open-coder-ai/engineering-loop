@@ -4,7 +4,7 @@
 
 ## The baseline
 Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
-`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); where the suite runs through `run_in_worktree.py` (above), give it `--log` with that path instead: it keeps the whole output there and prints only its last 40 lines, so nothing is typed out again; write the names of any failing tests to
+`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); where the suite runs through `run_in_worktree.py` (above), give it `--log` with that path instead: it keeps the whole output there and prints only its last 40 lines, so nothing is typed out again; write the runner's failing line of each red test to
 `[spec-folder]/.run/handoff/baseline.md` (none: say so). A test red there is pre-existing: name it as such and never
 send it to an agent as a regression of a task; a test red later that is not in `baseline.md` is the task's. Say in
-progress.md that the baseline was red; verify still needs the suite green.
+progress.md that the baseline was red; verify compares with these lines and lets no other test stay red.

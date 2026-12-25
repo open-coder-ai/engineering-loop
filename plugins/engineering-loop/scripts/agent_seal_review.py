@@ -46,9 +46,8 @@ def file_sha(path):
 
 def place(spec_dir, file):
     """Return a findings file as a path relative to the spec folder, however the call spelled it."""
-    path = str(file)
-    if not os.path.isabs(path):
-        path = os.path.join(spec_dir, path) if path.replace("\\", "/").startswith(".run/") else os.path.abspath(path)
+    from collect_run_summary_findings import from_spec  # here: the hook imports this module without the run log's
+    path = os.path.abspath(from_spec(spec_dir, str(file)))
     return os.path.relpath(os.path.realpath(path), os.path.realpath(spec_dir)).replace(os.sep, "/")
 
 

@@ -55,6 +55,8 @@ HELPERS = {
     "onboard_rules.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "agent_seal_findings.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
+    # the scratch copy of run_in_checkout.py and the fix tasks of check_size.py; imported, never run
+    "run_in_scratch.py", "check_fix_tasks.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py

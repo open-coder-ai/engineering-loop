@@ -1,4 +1,5 @@
 """Gate: which words of a command are a plugin script being run, not written (split from gate_trust.py)."""
+import collections
 import os
 import re
 
@@ -20,19 +21,50 @@ VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|loca
 ASSIGNMENT = re.compile(r"""(?:^|[;&|(\n]|\b(?:then|do|else))[ \t]*([A-Za-z_]\w*)="""
                         r"""("[^"\n$`]*"|'[^'\n]*'|[^\s'"|;&<>()`$]+)""")
 VARIABLE_BUILT = r"\b(?:eval|unset|export|declare|typeset|local|readonly|read|mapfile|readarray)\b[^\n]*\b{name}\b"
+# each place that sets a name, in any form
+SET = re.compile(r"(?<![\w-])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?\+?=|\bfor\s+([A-Za-z_]\w*)")
 
 
 def held_names(text):
     """Return {name: value} for a name the command line assigns once, in the plain form `NAME=value` at the start of a
-    command, and never sets any other way (export, unset, read, eval, printf -v, a second assignment): the values a
-    script word may be built from."""
+    command, and never sets any other way (export, unset, read, eval, for, printf -v, a second assignment of any form):
+    the values a script word may be built from."""
     found = {}
     for name, value in ASSIGNMENT.findall(text):
         found[name] = None if name in found else value.strip("\"'")
-    if re.search(r"\beval\b|printf\s+-v|\b(?:let|declare|typeset)\b", text):
+    if re.search(r"\beval\b|printf\s+-v|\b(?:let|declare|typeset|getopts)\b|\bIFS=", text):
         return {}
+    times = collections.Counter(plain or loop for plain, loop in SET.findall(text))
     return {name: value for name, value in found.items()
-            if value and not re.search(VARIABLE_BUILT.format(name=re.escape(name)), text)}
+            if value and times[name] == 1 and not re.search(VARIABLE_BUILT.format(name=re.escape(name)), text)}
+
+
+LEADING = re.compile(r"""\s*([A-Za-z_]\w*)=("[^"\n`\\]*"|'[^'\n]*'|[^\s'"|;&<>()`\\]+)[ \t]*(?:;(?!;)|\n)""")
+OWN_MEANING = re.compile(r"_|IFS|PATH|(?:OLD)?PWD|S?RANDOM|SECONDS|LINENO|REPLY|EPOCH\w*|OPT\w+|BASH\w*|FUNCNAME")
+# a first word after which a name may hold something else, or its command may not run in this shell
+SETTERS = frozenset(("export", "unset", "read", "readonly", "declare", "typeset", "local", "mapfile", "readarray",
+                     "let", "eval", "getopts", "printf", "source", ".", "trap", "alias", "enable", "shopt", "set",
+                     "exec", "command", "builtin", "coproc", "wait", "for", "select", "case", "function"))
+
+
+def script_names(text):
+    """Return {name: value} for the names a script word may be read from: only those the line starts with, each a whole
+    command `NAME=value` that ends in `;` or a line end, and only where no later command could change one."""
+    from gate_shell_split import simple_commands  # at the call: they import the gate's other parts
+    from gate_shell_words import words
+    held, at, use = {}, 0, trust().VARIABLE_USE
+    while found := LEADING.match(text, at):
+        name, value = found.groups()
+        if name in held or OWN_MEANING.fullmatch(name):
+            return {}
+        if value[0] != "'":
+            value = use.sub(lambda one: held.get(one.group(1) or one.group(2), "$"), value)
+        held[name], at = value.strip("\"'"), found.end()
+    rest = text[at:]
+    if not held or "()" in re.sub(r"\s", "", rest) or re.search(r"\{\w+\}[<>]", rest):
+        return {}
+    first = [found[0] for _, piece, _ in simple_commands(rest) if piece.strip() and (found := words(piece))]
+    return {} if any(word in SETTERS or re.search(r"[$`=\[]", word) for word in first) else held
 
 
 def plugin_script(word, text, held=None):

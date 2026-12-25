@@ -2,19 +2,38 @@
 import gate_has_project
 import json
 import os
+import re
 import loop_paths
 import person_step
 from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_atomic
 from check_tests_locked_approved import drop_entries, unsealed_change
 from check_tests_locked_files import HistoryUnreadable, handed_over, present, refuse_build_output
 from check_tests_locked_git import REGULAR_MODES, digest_at, digests, git_run, mode_and_blob_at, stored_bytes
-from check_tests_locked_red import refuse_missing_red
+from check_tests_locked_red import names_file, red_tests, refuse_missing_red
 from check_tests_locked_parse import (InvalidLock, approver, item_of, load_manifest, lock_path, locked_files, load_lock,
                                       names_a_person, parse_lock, plain_path, project_dir_of)
 
 
 on_snapshot = gate_has_project.Part("check_tests_locked_snapshot")
 __getattr__ = gate_has_project.reexports(__name__)
+
+def known_files(spec_dir, data):
+    """Return {file: hash} a spec folder's lock data holds, over what the project's lock holds for an item."""
+    shared = locked_files(load_lock(project_dir_of(spec_dir))) if item_of(spec_dir) else {}
+    return {**shared, **locked_files(data)}
+
+
+def corrected(manifest, changed):
+    """Return (the changed files a manifest is about, the others): for a task that is locked already, the locked files
+    and those a red record of it names, so code not committed yet is no part of a correction; else every one."""
+    found = re.search(r"^(.+)/\.run/handoff/([^/]+)/[^/]+$", os.path.abspath(manifest).replace(os.sep, "/"))
+    data = load_lock(found.group(1)) if found else {"tasks": {}}
+    if not data["tasks"].get(found.group(2) if found else ""):
+        return changed, []
+    known, reds = known_files(found.group(1), data), red_tests(*found.groups())
+    mine = [name for name in changed if name in known or any(names_file(test, name, changed) for test in reds)]
+    return mine, sorted(set(changed) - set(mine))
+
 
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
@@ -26,19 +45,22 @@ def record(args):
     refused = refuse_build_output(args.files, "the command", None if raw else args.repo)
     if refused:
         return refused
-    skipped = 0
+    skipped, others = 0, []
     files = args.files
     if not files:
         files, skipped = handed_over(args.repo)
+        files, others = corrected(args.manifest, files)
     hashes = digests(args.repo, files, raw)
     absent = [name for name, value in hashes.items() if value is None]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
     if not hashes:
-        stop("no test files to record: the working tree has no changes since HEAD")
+        stop("no test files to record: " + (f"no locked test changed (only {', '.join(others)})" if others else
+                                            "the working tree has no changes since HEAD"))
     os.makedirs(os.path.dirname(os.path.abspath(args.manifest)), exist_ok=True)
     write_atomic(args.manifest, json.dumps({"files": hashes}, indent=2, sort_keys=True) + "\n")
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
+    left_out += f"; not a locked test, so left out unless you name it: {', '.join(others)}" if others else ""
     print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}{left_out}")
     return 0
 
@@ -132,9 +154,7 @@ def lock(args):
         refused = drop_entries(data, args)
         if refused:
             return refused
-    known = locked_files(data)
-    if item_of(args.spec_dir):
-        known = {**locked_files(load_lock(project_dir_of(args.spec_dir))), **known}
+    known = known_files(args.spec_dir, data)
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
     refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known, locked_reader(args), args.repo)
     if refused:

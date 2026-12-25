@@ -151,7 +151,7 @@ def end(args):
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         if args.tokens is None:
             args.tokens = usage_tokens(load_or_empty(args.spec_dir), args.stage, args.agent, given_file)
-        file_text = read_text(args.findings_file)
+        file_text = read_text(findings_target(args.spec_dir, args.findings_file))
         counts, message = check_sealed(args.spec_dir, args.findings_file, file_text, args.agent)
         if counts is None:
             print(message)
@@ -233,8 +233,9 @@ def save_evidence(args):
             notes.append(esc(line))
         elif not noted and EVIDENCE_ITEM.fullmatch(line):
             items.append(esc(EVIDENCE_ITEM.fullmatch(line).group(1)))
-    out = ["# Diff evidence", "", "Tier B evidence: a reviewer answers each item with `fix` or `keep: <reason>`. "
-           "This list decides nothing.", ""]
+    out = ["# Diff evidence", "", "Tier B evidence: this list decides nothing. A reviewer answers item n in one row, "
+           "`blocking: [other] file:line evidence n: fix: <what to change>` or `non-blocking: file:line evidence n: "
+           "keep: <reason>`, and ends with the count line.", ""]
     out += [f"{number}. {item}" for number, item in enumerate(items, 1)] or ["0 items listed by the shapes below."]
     text = "\n".join([*out, "", "## Not checked", "", *notes]) + "\n"
     target = os.path.join(args.spec_dir, ".run", "handoff", "branch", "yagni-evidence.md")

@@ -70,6 +70,10 @@ class Findings(Case):
         self.assertEqual(code, 1, out)
         self.assertIn("REFUSED", out)
 
+    def test_a_dotted_run_path_names_the_file_the_start_named(self):
+        spelled = (".run/handoff/T01/a.md", "./.run/handoff/T01/a.md", self.path("T01", "a.md"))
+        self.assertEqual({agent_seal_review.place(self.spec, one) for one in spelled}, {".run/handoff/T01/a.md"})
+
     def test_every_form_of_an_answer_the_save_takes_still_counts(self):
         forms = [CLEAN, REMARKS, NO, "none: nothing to report\n", "```\n" + REMARKS + "```\n",
                  CLEAN + "## Verdicts\nleave: non-blocking: src/a.py:3 a name\n"]

@@ -28,17 +28,18 @@
      the task's `Test files:` and a `pin:` coverage row of its requirements), and refuses any other new test with no
      `red` record of the task.
    - Commit the specs repo: the lock file is part of the record.
-   - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
-     changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate refuses a
+   - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong, or a finding's
+     new test goes into its file) is never changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate refuses a
      locked path whose hash differs from the last committed lock unless the lock's change list records a reason and an
-     approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
-     corrected files (`python "[plugin scripts path]/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
-     Where an agent approves it, ask before you lock: `python "[plugin scripts path]/agent_seal_ask.py" ask
+     approver for that path, and refuses a removed file, task or path. The test author agent (small path: the builder
+     agent) corrects it; record it before you commit it (`python "[plugin scripts path]/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`:
+     it takes the changed files that are locked). Where an agent approves it, ask before you lock: `python "[plugin scripts path]/agent_seal_ask.py" ask
      [spec-folder] --task T[nn] --repo [repo] [files]` prints one Agent call; start it in the foreground with exactly
      that prompt. Its APPROVE is sealed at its return, for those files as they are.
      A REFUSE of a change stays, as do two answers that are neither word: change the test, or a person approves.
      Then `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
-     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`.
+     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`, and commit the test and
+     the lock as above.
      Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
      removed only with `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
      --approved-by [approver]`, and recorded. A

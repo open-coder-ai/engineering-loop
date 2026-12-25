@@ -48,9 +48,16 @@ def inside_handoff(spec_dir, path):
     return bool(base) and os.path.normcase(os.path.realpath(path)).startswith(os.path.normcase(base + os.sep))
 
 
+def from_spec(spec_dir, file):
+    """Return a findings file's path as given, or under the spec folder when it starts with `.run/`: the working files
+    lie there, wherever the command or the hook runs."""
+    return os.path.join(spec_dir, file) if re.match(r"(?:\./)?\.run[/\\]", file) else file
+
+
 def findings_target(spec_dir, file):
     """Return a findings file's real path, or stop when it is not findings-*.md under the spec folder's .run/handoff
     (a link in place of that folder moves the base with it, so it is refused, not followed)."""
+    file = from_spec(spec_dir, file)
     base = os.path.join(os.path.realpath(spec_dir), ".run", "handoff")
     if not handoff_base(spec_dir):
         stop(f"save-findings writes only under {base}, which is a symbolic link or has one on its path; "
