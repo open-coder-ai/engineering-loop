@@ -65,6 +65,15 @@ class Gone(Person):
         self.assertIn("DO:", self.step(next_line(out)))
         self.assertEqual(self.git("rev-parse", "HEAD"), commit)
 
+    def test_making_the_branch_again_from_here_goes_on(self):
+        self.built()
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "wip")
+        self.delete_local()
+        said = self.step(self.first(), code=1)
+        self.git("branch", "loop/slug")
+        self.assertNotIn(GONE, self.step(next_line(said)))
+
     def test_renamed_is_said_and_renaming_back_goes_on(self):
         self.to_push()
         self.git("branch", "-m", "slug-hyphen")
