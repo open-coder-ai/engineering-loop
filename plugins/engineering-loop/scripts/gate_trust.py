@@ -10,7 +10,7 @@ import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_develop import developing, new_git
-from gate_trust_scripts import without_plugin_scripts
+from gate_trust_scripts import without_own_folder, without_plugin_scripts
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
 from gate_trust_tar import HERE, UNKNOWN, other_places, rsync_words, tar_env, tar_places
@@ -95,17 +95,6 @@ def filled(text):
         name = found.group(1) or found.group(2)
         return (os.environ.get(name) or found.group(0)) if name in SCRIPT_VARIABLES else found.group(0)
     return VARIABLE_USE.sub(fill, text)
-
-
-def without_own_folder(text):
-    """Return the text with this plugin's own folder blanked, so that a word of that path (copy, move, link) is not
-    read as a call that writes. Only the pattern search reads this; the words are taken from the text as it stands."""
-    named = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
-    roots = {PLUGIN_ROOT, named if named and os.path.realpath(named) == PLUGIN_ROOT else PLUGIN_ROOT}
-    forms = {form for root in roots for form in (root, root.replace("\\", "/"))}
-    for root in sorted(forms, key=len, reverse=True):
-        text = re.sub(re.escape(root) + r"(?![\w.-])", "PLUGIN", text)
-    return text
 
 
 def written_words(text):

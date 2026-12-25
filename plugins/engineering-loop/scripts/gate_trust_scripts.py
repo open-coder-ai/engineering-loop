@@ -88,3 +88,15 @@ def without_plugin_scripts(text):
         if used.get(name) and used[name] == sum(1 for found in t.VARIABLE_USE.findall(original) if name in found):
             text = re.sub(rf"(?<![\w])({name})=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s'\"|;&<>()`$]+)", r"\1=", text, count=1)
     return text
+
+
+def without_own_folder(text):
+    """Return the text with this plugin's own folder blanked, so that a word of that path (copy, move, link) is not
+    read as a call that writes. Only the pattern search reads this; the words are taken from the text as it stands."""
+    own = trust().PLUGIN_ROOT
+    named = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
+    roots = {own, named if named and os.path.realpath(named) == own else own}
+    forms = {form for root in roots for form in (root, root.replace("\\", "/"))}
+    for root in sorted(forms, key=len, reverse=True):
+        text = re.sub(re.escape(root) + r"(?![\w.-])", "PLUGIN", text)
+    return text
