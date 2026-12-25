@@ -26,9 +26,15 @@ def commented(prefix):
     return False
 
 
+@functools.lru_cache(maxsize=None)
+def action_paths():
+    """Return the globs of the files where a uses: key can stand."""
+    return tuple(data("actions.json")["paths"])
+
+
 def holds_actions(path):
     """Say whether a path is a workflow's or an action's, where a uses: key can stand."""
-    return any(fnmatch.fnmatchcase(path, glob) for glob in data("actions.json")["paths"])
+    return any(fnmatch.fnmatchcase(path, glob) for glob in action_paths())
 
 
 @functools.lru_cache(maxsize=None)

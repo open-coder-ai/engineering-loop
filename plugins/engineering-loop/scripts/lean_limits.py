@@ -33,12 +33,12 @@ PATTERNS = {name: compiled(forms) for name, forms in FORMS.items()}
 SURE = {name: compiled([form for form in forms if form.startswith(START)]) for name, forms in FORMS.items()}
 LOOSE = {name: compiled([form for form in forms if not form.startswith(START)]) for name, forms in FORMS.items()}
 # what opens a sentence, or stands before its colon, when it says how the program shall work: a flag, a mode, a case
-RUN = (r"you|we|i|done|finished|ready|all|everything|anything|something|unsure|in doubt|not sure|it(?:'s| is)|tests?\b|"
-       r"(?:the |any |a )?(?:tests?|work|changes?|build|run|checks?|code|suite|lint)\b")
+RUN = (r"(?:you|we|i|done|finished|ready|possible|needed|all|everything|anything|something|unsure|in doubt|not sure|it|"
+       r"(?:the |any |a )?(?:tests?|work|changes?|build|run|checks?|code|suite|lint))\b")
 PRODUCT = re.compile(r"(?i)^\W*(?:with|under|in)\b[^,]*(?:--\w|\b(?:mode|flag|option|switch)\b)[^,]*,|"
                      r"^\W*(?:with|under|in)\s*,|"
                      rf"^\W*(?:if|when|whenever|unless|while)\s+(?!{RUN})[^,]*,|"
-                     r"^[^:]*(?:--\w|\b(?:mode|flag|option|switch|command)\b)[^:]*:")
+                     r"^[^:]*(?:--\w|\b(?:mode|flag|option|switch)\b)[^:]*:")
 ALLOWS = re.compile(r"(?i)^\W*(?:(?:ok(?:ay)?|actually|and|so|but)[,:]?\s+)*"
                     r"(?:(?:you (?:may|can)|go ahead and|please|now)\s+)+(?:now\s+)?"
                     r"(commit|push|open (?:a |the )?(?:pull[ -]request|pr))"

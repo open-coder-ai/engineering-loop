@@ -41,7 +41,7 @@ class Forbidden(unittest.TestCase):
     def test_words_on_what_the_program_must_not_do(self):
         for text in ("Add a --dry-run flag to release.py: print the tag, do not push.", "With --dry-run, don't commit anything.",
                      "If the tag exists already, do not push it.", "When the range is empty, open no pull request.",
-                     "In dry-run mode, do not push.", "With `--dry-run`, do not commit."):
+                     "If items are left in the queue, do not push them.", "In dry-run mode, do not push.", "With `--dry-run`, do not commit."):
             with self.subTest(text):
                 limits, unsure, _ = lean_limits.standing(text, text, [])
                 self.assertEqual(limits, [])
@@ -52,7 +52,9 @@ class Forbidden(unittest.TestCase):
         for text, limit in (("Add a --json flag to the export, but do not push.", "no push"),
                             ("Add a dry-run mode. Do not push.", "no push"), ("For now, don't commit.", "no commit"),
                             ("When you are done, do not open a pull request.", "no pull request"),
-                            ("If the tests fail, do not push.", "no push"), ("Do not push: I want to look first.", "no push"),
+                            ("If the tests fail, do not push.", "no push"), ("If possible, don't push yet.", "no push"),
+                            ("If it works, do not push.", "no push"), ("While I review, don't commit.", "no commit"),
+                            ("Repair the export command: do not push.", "no push"), ("Do not push: I want to look first.", "no push"),
                             ("When everything works, don't push.", "no push"),
                             ("Fix the parser, do not commit anything.", "no commit"),
                             ("Do not push, and with --dry-run, do not push either.", "no push")):
