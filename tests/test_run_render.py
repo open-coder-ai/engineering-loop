@@ -43,8 +43,11 @@ class Rendered(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "x")
         self.commit = git(self.repo, "rev-parse", "--short=7", "HEAD")
         os.makedirs(os.path.join(self.spec, ".run", "handoff"))
-        for name in ("plan.md", "verify.md"):
-            shutil.copy(os.path.join(FIXTURES, name), self.spec)
+        shutil.copy(os.path.join(FIXTURES, "plan.md"), self.spec)
+        with open(os.path.join(FIXTURES, "verify.md"), encoding="utf-8") as handle:
+            record = handle.read().replace("a" * 40, git(self.repo, "rev-parse", "HEAD"))  # verified where it stands
+        with open(os.path.join(self.spec, "verify.md"), "w", encoding="utf-8") as handle:
+            handle.write(record)
         with open(os.path.join(self.spec, "spec.md"), "w", encoding="utf-8") as handle:
             handle.write("# Spec 001: Export\n")
         for name in ("findings-a.md", "findings-b.md"):
@@ -69,7 +72,8 @@ class Rendered(unittest.TestCase):
         self.assertIn("  - src/export.py:12: reviewer-agent + security-reviewer-agent", text)
         self.assertNotIn("src/other.py:3", text)
         self.assertIn("- Tests: 1 locked test(s) with a recorded red run", text)
-        self.assertIn("- Verify: pass · 1 pass, 0 fail, 0 cannot tell · commit aaaaaaa", text)
+        counts = f"1 pass, 0 fail, 0 cannot tell · commit {self.commit}"
+        self.assertIn(f"- Verify: not passed (2 open blocking finding(s)) · {counts}", text)
 
     def test_writing_twice_gives_the_same_text(self):
         self.assertEqual(self.summary(), self.summary())
