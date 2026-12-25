@@ -160,10 +160,12 @@ class Reason(unittest.TestCase):
         root = project(self, {"out.txt": "> Task :test\n\n* What went wrong:\nCould not resolve junit.\n\n"
                                          "* Try:\n> Run with --scan.\n\n\n\n\nBUILD FAILED in 2s\n"})
         tail = []
-        onboard_detect.run_once("cat out.txt; exit 1", root, 30, tail)
+        # Python, not the shell's own words: setup runs a command in cmd on Windows
+        say = f'"{PY}" -c "import sys; print(open(\'out.txt\').read()); sys.exit(1)"'
+        onboard_detect.run_once(say, root, 30, tail)
         self.assertIn("Could not resolve junit.", tail)
         plain = []
-        onboard_detect.run_once("printf '1\\n2\\n3\\n4\\n5\\n6\\n'", root, 30, plain)
+        onboard_detect.run_once(f'"{PY}" -c "print(chr(10).join(\'123456\'))"', root, 30, plain)
         self.assertEqual(plain, ["2", "3", "4", "5", "6"])
 
 
