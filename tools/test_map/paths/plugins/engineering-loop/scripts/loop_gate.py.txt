@@ -52,6 +52,7 @@ test_gate_folder_mode
 test_gate_gh_writes
 test_gate_git_calls
 test_gate_git_options
+test_gate_honest_forms_refused
 test_gate_hooks_failopen
 test_gate_judge_specs_code
 test_gate_judging_time
@@ -77,6 +78,7 @@ test_gate_records_env
 test_gate_registry
 test_gate_review_round2
 test_gate_round7
+test_gate_script_forms
 test_gate_sed
 test_gate_seen_labels
 test_gate_snapshot

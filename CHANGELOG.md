@@ -20,6 +20,8 @@ Version 0.4.3.
   was not seen in a real Codex run; Codex asks you to trust the changed hook again.
 - The guard reads scripts more strictly. It also refuses fewer everyday lines: a small python script that walks or
   lists folders and writes only files it names. Where it still refuses, it names the form that works.
+- Light path: when the specs folder saved for a project was deleted, the setup question says so, and no longer says
+  that git does not know your name when it does.
 
 Version 0.4.2.
 
