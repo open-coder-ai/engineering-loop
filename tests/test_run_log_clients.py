@@ -4,12 +4,13 @@ The inputs are written from the vendors' own text (openai/codex codex-rs/hooks/s
 github/docs content/copilot/reference/hooks-reference.md). None was seen in a running client."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, TEST_HOME, write
+from helpers import SCRIPTS, SH, TEST_HOME, write
 from test_lean_reader import GOOD, NONE, Run
 
 sys.path.insert(0, SCRIPTS)
@@ -147,6 +148,66 @@ class Codex(Clients):
         self.helper(said(self.prompt), reply="Looks good to me.")
         self.helper(said(self.prompt), reply=NONE)
         self.assertIn("no END line", lean_reader.take(self.ctx)["why"])
+
+
+HOOK_FILE = os.path.join(os.path.dirname(SCRIPTS), "hooks", "codex-hooks.json")
+
+
+@unittest.skipIf(os.name == "nt" or not shutil.which("python3"), "the hook command is for a POSIX shell with python3")
+class CodexHookEntry(Codex):
+    """The command codex-hooks.json registers for SubagentStop, run as Codex would run it.
+
+    The reader's cases of Codex above run again here, through that command instead of the script called by hand."""
+
+    def run_hook(self, call, *words, code=0):
+        if words != ("stop", "--agent", "codex"):
+            return super().run_hook(call, *words, code=code)
+        return self.run_entry(json.dumps(call))[1]
+
+    def run_entry(self, text, root=None):
+        """Run the registered command on this input; return (its stdout as JSON or {}, stdout and stderr)."""
+        with open(HOOK_FILE, encoding="utf-8") as handle:
+            (entry,) = json.load(handle)["hooks"]["SubagentStop"]
+        (hook,) = entry["hooks"]
+        done = subprocess.run([SH, "-c", hook["command"]], input=text.encode(), capture_output=True, check=False,
+                              env={**self.env, "PLUGIN_ROOT": root or os.path.dirname(SCRIPTS)})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        answer = json.loads(done.stdout or "{}")
+        self.assertLessEqual(set(answer), {"systemMessage"})  # nothing that keeps the helper running
+        return answer, (done.stdout + done.stderr).decode()
+
+    def log(self):
+        """Return the run log's events, [] when there is no run log."""
+        path = os.path.join(self.ctx.spec, ".run", "run-log.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def test_the_end_of_a_started_helper_is_a_line_in_the_run_log(self):
+        write(os.path.dirname(self.ctx.spec), "engineering-loop.md", "- Budget per run: 9 agent runs \u00b7 none tokens\n")
+        self.run_hook({"tool_name": "Agent", "cwd": self.repo, "tool_input": {
+            "subagent_type": "engineering-loop:reader-agent", "model": "m", "prompt": self.prompt}}, "pre")
+        self.assertEqual([event["kind"] for event in self.log()], ["start"])
+        self.helper(said(self.prompt))
+        self.assertEqual([(event["kind"], event["agent"]) for event in self.log()],
+                         [("start", "reader-agent"), ("agent", "reader-agent")])
+
+    def test_with_no_start_recorded_the_answer_is_kept_and_the_run_log_gets_no_line(self):
+        self.helper(said(self.prompt))  # Codex has no hook here that records a start
+        self.assertTrue(self.counted())
+        self.assertEqual(self.log(), [])
+
+    def test_a_broken_input_leaves_exit_0_and_no_line(self):
+        for text in ("", "not json", "[]", "{}", '{"hook_event_name": "SubagentStop"',
+                     json.dumps({"hook_event_name": "SubagentStop", "agent_transcript_path": 3})):
+            with self.subTest(text=text):
+                self.assertEqual(self.run_entry(text)[0], {})
+                self.assertEqual(self.log(), [])
+                self.assertFalse(self.counted())
+
+    def test_a_script_that_cannot_be_found_still_leaves_exit_0(self):
+        self.assertEqual(self.run_entry("{}", root=os.path.join(self.root, "none"))[0], {})
 
 
 class Copilot(Clients):

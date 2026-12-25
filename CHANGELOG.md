@@ -15,6 +15,9 @@ Version 0.4.3.
 - It now reads every change that is more than documents and new tests, whatever the change touches, so more runs take
   a second reader's time and cost.
 - The builder is told to try other spellings and nearby correct inputs of a rule before writing it.
+- Codex: the plugin's hook file now registers `SubagentStop`, so a second reader's answer can be counted there. A
+  run-log line is written only where the helper's start was recorded, which no Codex hook does. It needs `python3`, and
+  was not seen in a real Codex run; Codex asks you to trust the changed hook again.
 
 Version 0.4.2.
 

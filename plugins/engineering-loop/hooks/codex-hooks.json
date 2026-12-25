@@ -12,6 +12,17 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -E -s \"${PLUGIN_ROOT}/scripts/run_log_hook.py\" stop --agent codex; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
