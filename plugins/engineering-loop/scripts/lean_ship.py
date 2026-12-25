@@ -17,6 +17,7 @@ import lean_limits
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request, unrun_words
+from lean_facts_tree import only_built
 from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
 from loop_md import clean_text, read_text, write_atomic
 
@@ -176,7 +177,8 @@ def ship(ctx):
         names = ask.uncommitted(ctx, facts)
         if not names and not (facts.get("files") or {}).get("changed") and ask.unchanged(ctx):
             put(ctx, over=facts.get("tree"))
-            return fill("step_nothing"), ""
+            built = only_built(ctx.repo, ctx.run)
+            return (fill("step_only_built", names=lean_end.listed(built)) if built else fill("step_nothing")), ""
         if names and not facts.get("secrets") and limit != "no commit":
             return unmade(ctx, facts, names, commit(ctx, names))
         if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):

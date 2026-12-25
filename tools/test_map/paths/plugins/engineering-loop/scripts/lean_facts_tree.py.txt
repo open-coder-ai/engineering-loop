@@ -1,3 +1,4 @@
 test_figure
 test_lean_facts_kept
+test_lean_true_words
 test_skill_commands

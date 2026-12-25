@@ -104,6 +104,7 @@
   "step_merged": "Pull request #__N__ was merged. The run is over: nothing more is committed or pushed.\nDO: tell the person.",
   "step_closed": "Pull request #__N__ was closed. The run stops here.\nDO: tell the person: #__N__ was closed; say if you want a new pull request.",
   "step_nothing": "Nothing was changed, so there is no pull request.\nDO: tell the person.",
+  "step_only_built": "Nothing was changed but build output, which is not taken into a change: __NAMES__. So there is no pull request.\nDO: tell the person.",
   "also_commits": "Also on this branch: __NAMES__.\nDO: ask the person whether it goes along with the pull request, and do nothing else now. Yes: run NEXT.\nDO: for a no, the person moves it to a branch of their own (git branch mine/__FEATURE__ __SHA__; git rebase --onto __SHA__~1 __SHA__ __BRANCH__), then run NEXT. Run neither yourself.",
   "closed_before": "Pull request #__N__ of this run was closed before.",
   "step_body_kept": "The pull request's text was not updated: with your words kept, the guard refuses it: __WHY__\nDO: tell the person to replace the block between the two `checked result` lines with the text in __PATH__.",

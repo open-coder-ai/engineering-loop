@@ -18,7 +18,7 @@ ONLY_TEST = re.compile(
     r"(?i)^\W*(?:(?:please|also|now)[\s,]+)*(?:(?:add|write|create|include|give)\s+(?:(?:me|us)\s+)?"
     r"(?:(?:a|an|one|two|three|some|more|the|new|few|another|missing|unit|regression|integration|failing|\d+)\s+)*"
     r"(?:tests?|specs?|(?:test\s+)?coverage)\b(?![\s-]*(?:mode|flag|button|command|option|page|endpoint|runner|harness"
-    r"|suite|framework|helper|fixture|server|data)\b)|(?:test|cover)\s)")
+    rf"|suite|framework|helper|fixture|server|data)\b)|{kinds.TEST_VERB})")
 AND_MORE = re.compile(
     r"(?i)(?:\b(?:and|then|also)|[;,])\s+(?:(?:then|also|please)\s+)*(?:fix|make|change|repair|implement|remove|delete"
     r"|rename|update|refactor|correct|add(?!\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:tests?|specs?)\b))\b")
