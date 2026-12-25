@@ -80,7 +80,7 @@ OPENING = re.compile(
 KNOWN = (*BESIDE, ".java", ".kt", ".cs", ".go", ".swift", ".ex", ".exs", ".sh", ".bash", ".bats")
 # in a shell `test` compares two texts
 SHELL = re.compile(r"""@test\s+(['"])((?:\\.|(?!\1)[^\\\n])*)\1|^\s*(?:function\s+(\w+)|(\w+)\s*\(\))""")
-NOTHING = re.compile(r"\s*(?:(?:#(?!\[)|//|/\*|\*|--|<!--).*)?$")  # an empty line, or one that is a comment
+MARKS = ("//", "/*", "*", "--", "<!--")  # what opens a comment line; "#" does too, but not as Rust's "#["
 BLOCK = re.compile(r"(?m)^[^\S\n]*/\*")  # where a block comment opens at the start of a line
 SKIPPED = re.compile(r"(?<![\w.])(?:x(?:it|test|describe|context|specify|example)|"
                      r"(?:it|test|describe|context|suite|specify)\.(?:skip|todo))\b\s*[(\s]")
@@ -88,6 +88,12 @@ TAIL = re.compile(r"\s*(?:@.*|#\[.*|\[\w.*\]|[\]})>;,]*|end\b.*)$")  # what stan
 MARKED = re.compile(r"@(?:\w+\.)*(?:Test|ParameterizedTest)\b|\[(?:Fact|Theory|Test|TestMethod|TestCase)\b")
 BROUGHT = re.compile(r"\s*(?:import|from|use|using|require|require_relative|require_once|include|package|namespace)\b"
                      r"|.*\brequire\(")
+
+
+def nothing(line):
+    """Say whether a line of a test file is empty or a comment, by how it begins."""
+    text = line.lstrip()
+    return not text or text.startswith(MARKS) or text.startswith("#") and not text.startswith("#[")
 
 
 def lines_of(source):
@@ -101,7 +107,7 @@ def lines_of(source):
             break
         kept.append(source[at:found.start()])
         at = end + 2
-    return [line for line in ("".join(kept) + source[at:]).splitlines() if not NOTHING.match(line)]
+    return [line for line in ("".join(kept) + source[at:]).splitlines() if not nothing(line)]
 
 
 def blocks(file, source):
