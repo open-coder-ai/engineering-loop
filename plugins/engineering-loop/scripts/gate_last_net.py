@@ -2,12 +2,14 @@
 answer before the client's time is up, whatever the judging does.
 
 The net is a thread's timer, so it cannot act while the interpreter is held (one long regular expression or one long
-call in C), before hook() starts (python's own start and the imports), or while the whole process gets no time.
+call in C). Where there is signal.setitimer (Linux, macOS) a signal stops the judging sooner, a long search included.
+Neither acts before hook() starts (python's own start and the imports), or while the whole process gets no time.
 """
 import contextlib
 import io
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -17,6 +19,8 @@ import loop_paths
 from gate_base import CLOCK, HOOK_SECONDS, spent_line
 
 LAST_NET_SECONDS = HOOK_SECONDS - 10  # the client's limit, less the time to start python and to read the answer
+CUT_SECONDS = HOOK_SECONDS // 2  # half the shortest time a hook file gives the gate (60 s in each of them)
+CUTS = hasattr(signal, "setitimer")
 TIMEOUT_ADVICE = ("Do not send this command again: the same command takes the same time. Write the text it carries "
                   "(a heredoc body or a long argument) to a file with the Write tool and pass the file (a path, or "
                   "stdin from it with <), or split the command into shorter ones.")
@@ -60,6 +64,30 @@ def refusal(reason):
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision})
 
 
+class Cut(BaseException):
+    """The judging is stopped: no `except Exception` in it may take this for a failure of its own."""
+
+
+@contextlib.contextmanager
+def cut_after(seconds):
+    """Raise Cut in the block after these seconds, again each second should it be lost; where no signal can, do
+    nothing."""
+    if not CUTS or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(*_):
+        raise Cut
+
+    before = signal.signal(signal.SIGALRM, stop)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds, 1)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def answered(judging):
     """Run the hook's judging and write what it answered. After LAST_NET_SECONDS write the answer it has, else a
     refusal, and end the process: whoever writes first, holding the lock, is the only one who writes."""
@@ -90,8 +118,13 @@ def answered(judging):
     timer.daemon = True
     timer.start()
     try:
-        with contextlib.redirect_stdout(held):
+        with contextlib.redirect_stdout(held), cut_after(CUT_SECONDS):
             return judging()
+    except Cut:
+        if not held.getvalue():  # a refusal already written stands
+            held.write(refusal(f"Engineering loop: refused. The gate did not finish checking this command within "
+                               f"{CUT_SECONDS} s. {TIMEOUT_ADVICE}") + "\n")
+        return 0
     finally:
         with lock:
             write(held.getvalue())

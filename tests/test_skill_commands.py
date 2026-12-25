@@ -38,7 +38,9 @@ HELPERS = {
     "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py, never run on their own
     "collect_run_summary_shapes.py",
+    "gate_fed.py",  # the texts a shell is given on stdin: imported by the gate, never run on its own
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
+    "lean_modules.py",  # the submodules of a small run: imported by the small run's steps, never run on its own
     "gate_last_net.py",  # the hook's time: imported by loop_gate_hook.py, never run on its own
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
