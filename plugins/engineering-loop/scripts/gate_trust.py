@@ -105,8 +105,7 @@ def written_words(text):
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
     ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
     """
-    plain = without_own_folder(text)
-    if not any(pattern.search(plain) for pattern in WRITES):
+    if not any(pattern.search(without_own_folder(text)) for pattern in WRITES):
         return []
     text = filled(without_plugin_scripts(text))
     found, pending = [], [text]
