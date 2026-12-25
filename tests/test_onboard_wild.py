@@ -104,6 +104,21 @@ class TimeOut(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(root, "late")))
 
 
+class Job(unittest.TestCase):
+    """The command and what it starts go together: on Windows the shell alone is not the whole run."""
+
+    def test_the_command_starts_in_a_job_that_is_closed_when_it_ends_or_runs_out_of_time(self):
+        job = onboard_detect.project_run_job
+        for seconds, over in ((60, False), (0.2, True)):
+            command = f'"{PY}" -c "import time; time.sleep({int(over) * 30})"'
+            with mock.patch.object(job, "start_in_job", wraps=job.start_in_job) as start, \
+                    mock.patch.object(job, "end_job", wraps=job.end_job) as end:
+                passed, said = onboard_detect.run_once(command, project(self, {}), seconds)
+            self.assertEqual((passed, said.startswith("did not finish")), (not over, over), said)
+            self.assertIs(start.call_args.args[1], job.join_job)
+            self.assertEqual(end.call_count, 1)
+
+
 class Brackets(unittest.TestCase):
     """A named test file in a folder such as app/(tabs) or app/[id] is the one that runs."""
 

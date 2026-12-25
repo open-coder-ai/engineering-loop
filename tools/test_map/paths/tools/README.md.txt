@@ -45,6 +45,7 @@ test_loop_gate
 test_loop_md_no_lazy_fetch
 test_loop_paths_nits_b
 test_loop_paths_syncback
+test_onboard_wild
 test_project_item
 test_project_lead
 test_project_rules_act
