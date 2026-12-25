@@ -13,6 +13,7 @@ import gate_pr_text
 import interpreter
 import lean_end
 import lean_end_git as ask
+import lean_kept
 import lean_limits
 import lean_moved
 import lean_open
@@ -81,8 +82,11 @@ def commit(ctx, names):
     there = [name for name in names if os.path.lexists(os.path.join(ctx.repo, name)) or name in held]
     add = f"{top} add -- {' '.join(map(shlex.quote, there))} && " if there else ""
     files = " ".join(map(shlex.quote, names))
-    return fill("step_commit", line=f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}",
-                unrun=unrun_words(lean_end.held(ctx, "facts") or {})), again(ctx)
+    slots = {"line": f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}",
+             "unrun": unrun_words(lean_end.held(ctx, "facts") or {})}
+    if ask.head(ctx) in ((lean_end.held(ctx, "pr") or {}).get("ours") or []) and not ask.pushed(ctx):
+        return fill("step_commit_left", names=lean_kept.some(names), **slots), again(ctx)
+    return fill("step_commit", **slots), again(ctx)
 
 
 def publish(ctx, pull, written):
