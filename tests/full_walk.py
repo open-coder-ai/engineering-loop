@@ -184,8 +184,6 @@ VERIFY = """# Verify top: only the most frequent words
 class FullWalk(LeanWalk):
     """The lead of a full run, and the made-up agents it starts."""
 
-    asks_the_gate = True  # each line past the hook first, as in a session
-
     def setUp(self):
         super().setUp()
         for name, text in (("top.py", OLD), ("tests/test_old.py", OLD_TEST)):
@@ -208,10 +206,6 @@ class FullWalk(LeanWalk):
         return re.sub(r"\b(SPECS|SPEC|REPO|SCRIPTS|CHECKOUT|HEAD_ID|BASE)\b", lambda name: bashed(self.names[name[0]]),
                       text)
 
-    def judge(self, line, folder=None):
-        if self.asks_the_gate:
-            super().judge(line, folder)
-
     def sh(self, line, code=0):
         """Type a line; return what it printed."""
         return self.shell(self.fill(line), code)
@@ -226,10 +220,9 @@ class FullWalk(LeanWalk):
     def file(self, path, text):
         """The Write tool: the hook, then the file."""
         path = os.path.join(self.repo, self.fill(path))
-        if self.asks_the_gate:
-            given = {"hook_event_name": "PreToolUse", "tool_name": "Write",
-                     "tool_input": {"file_path": path, "content": text}}
-            self.assertNotIn('"deny"', self.hook("loop_gate.py", given, "hook"), path)
+        given = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                 "tool_input": {"file_path": path, "content": text}}
+        self.assertNotIn('"deny"', self.hook("loop_gate.py", given, "hook"), path)
         write(os.path.dirname(path), os.path.basename(path), text)
 
     def agent(self, name, stage, work=lambda: "done", task=None, findings=None, head=None, prompt=None, model="opus"):

@@ -79,9 +79,9 @@ def interpreted(source):
 
 def names_held(source):
     """Return {name: value} for the names the line assigns once, `NAME="$FOLDER/script.py"` filled from the others."""
-    held = held_names(source)
+    held, once = held_names(source), held_names(source.replace("$", ""))  # `once`: set no other way
     for name, folder, rest in IN_FOLDER.findall(source):
-        if folder in held and held_names(source.replace("$", "")).get(name):  # once, and set no other way
+        if folder in held and once.get(name):
             held[name] = held[folder] + rest
     return held
 

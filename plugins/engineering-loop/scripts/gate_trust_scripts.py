@@ -1,4 +1,5 @@
 """Gate: which words of a command are a plugin script being run, not written (split from gate_trust.py)."""
+import collections
 import os
 import re
 
@@ -19,8 +20,8 @@ VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|loca
 
 ASSIGNMENT = re.compile(r"""(?:^|[;&|(\n]|\b(?:then|do|else))[ \t]*([A-Za-z_]\w*)="""
                         r"""("[^"\n$`]*"|'[^'\n]*'|[^\s'"|;&<>()`$]+)""")
-VARIABLE_BUILT = (r"\b(?:eval|unset|export|declare|typeset|local|readonly|read|mapfile|readarray)\b[^\n]*\b{name}\b"
-                  r"|\bfor\s+{name}\b|(?<![\w-]){name}\+=|(?s:(?<![\w-]){name}=.*(?<![\w-]){name}=)")
+VARIABLE_BUILT = r"\b(?:eval|unset|export|declare|typeset|local|readonly|read|mapfile|readarray)\b[^\n]*\b{name}\b"
+SET = re.compile(r"(?<![\w-])([A-Za-z_]\w*)\+?=|\bfor\s+([A-Za-z_]\w*)")  # each place that sets a name, any form
 
 
 def held_names(text):
@@ -32,8 +33,9 @@ def held_names(text):
         found[name] = None if name in found else value.strip("\"'")
     if re.search(r"\beval\b|printf\s+-v|\b(?:let|declare|typeset)\b", text):
         return {}
+    times = collections.Counter(plain or loop for plain, loop in SET.findall(text))
     return {name: value for name, value in found.items()
-            if value and not re.search(VARIABLE_BUILT.format(name=re.escape(name)), text)}
+            if value and times[name] == 1 and not re.search(VARIABLE_BUILT.format(name=re.escape(name)), text)}
 
 
 def plugin_script(word, text, held=None):
