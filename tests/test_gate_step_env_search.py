@@ -20,6 +20,14 @@ class Search(unittest.TestCase):
             with self.subTest(command):
                 self.assertEqual(gate_step_env.clearing(command), [])
 
+    def test_a_line_that_gives_a_name_another_meaning_is_read_whole(self):
+        for command in ("hash -p /usr/bin/env grep; grep CLAUDECODE= python3 push.py",
+                        "export PATH=b1:$PATH; grep CLAUDECODE= python3 push.py",
+                        "PATH=b1; grep CLAUDECODE= python3 push.py", "alias grep=env; grep CLAUDECODE= python3 push.py",
+                        "grep() { env \"$@\"; }; grep CLAUDECODE= python3 push.py"):
+            with self.subTest(command):
+                self.assertTrue(gate_step_env.clearing(command), command)
+
     def test_the_env_key_of_a_workflow_is_no_env_command(self):
         for command in (r"printf 'env:\n  A: 1\nsteps:\n  - run: make\n' > ci.yml", "echo 'env: - run: make'"):
             with self.subTest(command):

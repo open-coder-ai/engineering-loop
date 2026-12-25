@@ -5,6 +5,8 @@ import sys
 
 from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
+import gate_installs  # noqa: E402
+import gate_seen  # noqa: E402
 import gate_unread  # noqa: E402
 
 
@@ -74,9 +76,24 @@ class Openings(unittest.TestCase):
                     "c=$(cat x) > run.sh", "python3 <(cat x)", "tee >(sh) < x", "diff <(sort a) <(sort b) | sh",
                     "cat <(cat x) > run.sh"])
 
-    def test_a_refusal_names_the_plain_form(self):
-        for said in (gate_unread.refusals(["$("])[0], gate_unread.POSITIONAL_REFUSAL.format(shell="sh")):
-            self.assertIn("No person is needed", said)
+    def test_only_the_refusals_a_run_goes_on_after_start_with_the_code(self):
+        self.assertTrue(gate_unread.refusals(["$("])[0].startswith(gate_unread.GO_ON))
+        self.assertTrue(gate_installs.LEAN_REFUSAL.startswith(gate_unread.GO_ON))
+        self.assertFalse(gate_unread.POSITIONAL_REFUSAL.startswith(gate_unread.GO_ON))
+        self.assertEqual(gate_seen.rule_ids(f"- {gate_unread.refusals(['$('])[0]}\n- [go-on] install: x"),
+                         ["the gate cannot read this command", "install"])
+
+    def test_forms_a_line_may_not_hold_beside_a_substitution(self):
+        for command in ("x=$(cat f); echo page.html#top; $x", "echo $'\\''; x=$(cat f); $x #'",
+                        "cat ${y:=$(cat f)}; $y", "cat ${y:=$(cat f)}; env $y",
+                        "echo $(cat f) | sh; cat <<E\n$((1))\nE",
+                        "echo $(cat f) | sh; cat <<E\n12345678901234$((1))\nE",
+                        "x=$(cat f)\ncat <<E\n\tE\ntrue <<X\nE\n$x\nX", 'true "$(cat f)"; $_',
+                        "y=1; x=$(cat f); y=$x; echo $((y))", "cat $[$(cat f)]", "cat ${@:$(cat f)}",
+                        "x=1; x=$(cat f); echo $((x))", "x=1; echo $(ls); read x < f; echo $((x))",
+                        "echo $(ls); echo ${x[0]}", "for path in $(ls); do cat $path; done"):
+            with self.subTest(command):
+                self.assertNotEqual(refused(command), [])
 
 
 if __name__ == "__main__":

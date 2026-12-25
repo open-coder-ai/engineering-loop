@@ -316,9 +316,7 @@ def other_file(parsed, folder):
 def remote_refusal(args):
     """Return the refusal for a git remote command that adds, renames, removes or re-points a remote."""
     action = next((token for token in args if not token.startswith("-")), None)
-    plain = " No person is needed to go on: use a remote the repository already has (`git remote -v` lists them)."
-    return [CONFIG_REFUSAL.format(what=f"remote {action}") + (plain if action == "add" else "")] \
-        if action in REMOTE_ACTIONS else []
+    return [CONFIG_REFUSAL.format(what=f"remote {action}")] if action in REMOTE_ACTIONS else []
 
 
 def folded(path):
@@ -388,20 +386,12 @@ def in_plugin(path, above=False):
     return mine == root or mine.startswith(root + os.sep) or above and root.startswith(mine.rstrip(os.sep) + os.sep)
 
 
-READ_PLAINLY = " No person is needed to read them: give the pattern to the reader itself (`cat` or `head`, no loop)."
-
-
-REMOVE_PLAINLY = " No person is needed for a scratch folder of your own: remove it by its whole name, written out."
-
-
 def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    above = not in_plugin(os.path.realpath(os.path.join(folder, paths[0])))  # a folder over it, not a file of it
-    plain = READ_PLAINLY if how == "for" else REMOVE_PLAINLY if how == "rm" and above else ""
-    return [sentence.format(name=paths[0], how=how) + plain]
+    return [sentence.format(name=paths[0], how=how)]
 
 
 # Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.

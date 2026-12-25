@@ -163,7 +163,8 @@ def marked(text, subs):
                 return None
             word = re.sub(r"^<<-?[ \t]*", "", found.group(0))
             delimiter, body = word.strip("'\"\\"), []
-            while index < len(lines) and lines[index].lstrip("\t") != delimiter:
+            tabs = found.group(0).startswith("<<-")
+            while index < len(lines) and (lines[index].lstrip("\t") if tabs else lines[index]) != delimiter:
                 body.append(lines[index])
                 index += 1
             index += 1
@@ -181,7 +182,7 @@ def pipelines(line):
     """Return the line's pipelines, each a list of commands (words, redirects), else None for any other grammar."""
     try:
         lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>()")
-        lexer.whitespace_split = True
+        lexer.whitespace_split, lexer.commenters = True, ""  # a # inside a word is a letter
         tokens = list(lexer)
     except ValueError:
         return None
@@ -291,6 +292,7 @@ class Flow:
         """Say whether every command that gets the output, and every command it is piped into, only prints."""
         self.spread()
         if any(not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name.endswith("proxy") or name.startswith("npm_")
+               or name in ZSH_PATHS
                for name in self.names):  # a name the environment may already hand to every program
             return False
         for commands in self.line:
@@ -318,13 +320,31 @@ class Flow:
         return True
 
 
+# What a line with a doubted substitution may not hold: each runs or evaluates a text this grammar does not follow.
+UNFOLLOWED = re.compile(r"\$'|\$\[|\$_(?!\w)|\$\{(?![A-Za-z_]\w*\})")
+ZSH_PATHS = ("path", "cdpath", "fpath", "manpath")  # lower-case names a shell ties to where it looks for programs
+
+
+def runs_a_word(found):
+    """Say whether a command of the line takes its program from a variable."""
+    for words, _ in (command for commands in found for command in commands):
+        program = next((word for word in words if not NAME.match(word)), "")
+        if "$" in program:
+            return True
+    return False
+
+
 def stays_put(text, subs):
     """Say whether every command substitution's output in the line reaches only commands that read and print."""
-    if EVALUATES.search(text) or any(sub["kind"] == ">(" or printed(sub["raw"]) is None for sub in subs):
+    unread = any(sub["kind"] == ">(" or printed(sub["raw"]) is None for sub in subs)
+    if unread or UNFOLLOWED.search(text) or EVALUATES.search(text):
         return False
     line = marked(text, subs)
     found = None if line is None else pipelines(line)
-    if found is None or sum(len(MARKED.findall(word)) for commands in found for words, redirects in commands
-                            for word in [*words, *(target for _, target in redirects)]) < len(subs):
+    if found is None or runs_a_word(found):
+        return False
+    marks = sum(len(MARKED.findall(word)) for commands in found for words, redirects in commands
+                for word in [*words, *(target for _, target in redirects)])
+    if marks < len(subs):
         return False
     return Flow(found, text, subs).stays()

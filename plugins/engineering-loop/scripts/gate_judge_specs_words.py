@@ -17,8 +17,8 @@ from gate_once import once, reading
 from gate_judge_specs_names import PYTHON_WRITE, PYTHON_STRING, held_state_files
 
 
-PLAIN_WRITE = (" No person is needed where the script writes only the project's files: write them with the Write or "
-               "Edit tool, or give open() each path as one plain string and do nothing else in the script.")
+PLAIN_WRITE = (" Where the script writes only the project's files: write them with the Write or Edit tool, or give "
+               "open() each path as one plain string and do nothing else in the script.")
 
 
 class JudgeSpecsWords:

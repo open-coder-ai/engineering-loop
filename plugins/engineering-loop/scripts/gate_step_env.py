@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 
+import gate_reads
 import loop_paths
 import person_step
 
@@ -188,7 +189,7 @@ def without_patterns(command):
 
     Only for a line of simple commands on one line, with no substitution and no redirection, where what a search prints
     goes to the screen or into another filter; any other line is returned as it is, and read whole."""
-    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\]", command):
+    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\]", command) or gate_reads.shadows(command):
         return command
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()")

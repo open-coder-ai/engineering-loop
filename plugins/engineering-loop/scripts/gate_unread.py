@@ -12,16 +12,16 @@ from gate_shell_quotes import is_sum
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
 ITEM_SESSION = "ENGINEERING_LOOP_ITEM_SESSION"
 SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
-REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see, or puts a reader's output "
-           "where the gate's rules look (docs/gate-layers.md lists what is read). No person is needed: run it again in "
-           "a plain form and go on. `echo \"$(a)\" > f` is `a > f`; `cmd $(a)` is `a | xargs cmd`; "
-           "`git grep \"$v\"` is `git grep -e \"$v\"`; `python3 -c \"$(cat f.py)\"` is `python3 f.py`. Else write "
-           "the command out without it: run the inner command first, as its own call, and put its output into this one "
-           "as plain text; a commit message goes in a file with git commit -F, or in a heredoc with a quoted "
-           "delimiter: git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
+# The code a finding starts with when the run may go on by itself (the run skill reads it, and only at the start).
+GO_ON = "[go-on] "
+REFUSAL = (GO_ON + "the gate cannot read this command: {what} runs a command the gate does not see, or puts a "
+           "reader's output where the gate's rules look (docs/gate-layers.md lists what is read). Plain forms: "
+           "`echo \"$(a)\" > f` is `a > f`; `git grep \"$v\"` is `git grep -e \"$v\"`. Else write the command out "
+           "without it: run the inner command first, as its own call, and put its output into this one as plain text; "
+           "a commit message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
+           "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
-                      "script reads as $0, $1 or \"$@\" and the gate does not see. No person is needed: write the "
-                      "command out instead (`xargs -I F sh -c 'prog \"$1\"' _ F` is `xargs -I F prog F`) and go on.")
+                      "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
 WORD_BREAK = " \t\n;&|()<>"
 MOVES = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w.-])")
 
@@ -164,9 +164,11 @@ def judged(text, folder=None, shadowed=False):
             unread.append(name)
             continue
         if kind == "$((":
-            unread += [] if not sub["nested"] and not gate_reads_inert.clouded(inner, text) and (
-                arithmetic(inner, text[:sub["start"]])
-                or gate_reads_inert.number_names(inner, text, text[:sub["start"]])) else [name]
+            # beside a command's output every binding of a name must give digits, else one literal number may do
+            fed = any(other["kind"] != "$((" for other in layout["subs"])
+            proved = gate_reads_inert.number_names(inner, text, text[:sub["start"]]) or not fed and arithmetic(
+                inner, text[:sub["start"]])
+            unread += [] if proved and not sub["nested"] and not gate_reads_inert.clouded(inner, text) else [name]
             continue
         if kind == "<(" or sub["nested"]:
             doubted.append((name, sub))
@@ -217,16 +219,21 @@ def judged(text, folder=None, shadowed=False):
     return list(dict.fromkeys(unread)), text, list(dict.fromkeys(inners))
 
 
+def sums(subs):
+    """Return the $(( )) of the line itself; a here-document body's places are its own."""
+    return [sub for sub in subs if sub["kind"] == "$((" and not sub["body"]]
+
+
 def with_sums(text, subs):
     """Return the line with each $(( )) as a number."""
-    for sub in sorted((sub for sub in subs if sub["kind"] == "$(("), key=lambda item: -item["start"]):
+    for sub in sorted(sums(subs), key=lambda item: -item["start"]):
         text = text[:sub["start"]] + "1" + text[sub["end"]:]
     return text
 
 
 def shifted(outer, subs):
     """Return the substitutions with their places as they are once each $(( )) is a number (with_sums)."""
-    cut = [(sub["start"], sub["end"] - sub["start"] - 1) for sub in subs if sub["kind"] == "$(("]
+    cut = [(sub["start"], sub["end"] - sub["start"] - 1) for sub in sums(subs)]
     return [{**sub, "start": sub["start"] - sum(n for at, n in cut if at < sub["start"]),
              "end": sub["end"] - sum(n for at, n in cut if at < sub["start"])} for sub in outer]
 
