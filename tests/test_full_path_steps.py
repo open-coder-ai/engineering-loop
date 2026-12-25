@@ -185,6 +185,13 @@ class FixTask(Step):
         self.script("collect_run_summary.py", "save-findings", self.spec, EVIDENCE, "--file", reply)
         self.planned(2, ["R1"])
         self.assertIn("fix task T02: a scope finding of verify", self.check())
+        self.verified("pass | ", commit="b" * 40)  # the next verify has nothing to list
+        self.planned(3, ["R1", "R1"])
+        self.assertIn("plan.md has 2 task(s) beside 1 fix task(s)", self.check(code=1))
+
+    def test_a_scope_line_that_finds_nothing_orders_nothing(self):
+        self.verified("pass | ", built="none found")
+        self.refused(2, "R1")
 
     def test_a_plan_that_grew_with_no_verify_is_refused(self):
         self.refused(2, "R2")

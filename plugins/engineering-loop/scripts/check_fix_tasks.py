@@ -9,7 +9,7 @@ from verify_record_base import header, read
 from verify_record_table import results_findings, rows
 
 SCOPE = re.compile(r"(?:Built but not in the plan|In \"Not doing\" but built|Constraints broken):[ \t]*([^·\n]*)")
-NOTHING = ("", "none", "-")
+NOTHING = re.compile(r"(?:none|nothing)\b|(?:no|-)?$", re.IGNORECASE)  # how a scope line says it found nothing
 OF_SCOPE = "a scope finding of verify"
 
 
@@ -22,14 +22,14 @@ def failed_verify(spec_dir, events):
     """Return (the requirements the sealed verify.md fails, how many scope findings go with them); nothing when the run
     log holds no verifier's return or the table is not the one that was sealed."""
     text = read(os.path.join(spec_dir, "verify.md")) or ""
-    returned = any(event["kind"] == "agent" and event.get("agent") == "verifier-agent" for event in events)
-    if not returned or results_findings(text):
+    returns = [event for event in events if event["kind"] == "agent"]
+    since = max((at for at, event in enumerate(returns) if event.get("agent") == "verifier-agent"), default=None)
+    if since is None or results_findings(text):
         return set(), 0
     failed = {cells[0] for cells in rows(text) if cells[5].strip().lower() == "fail"}
-    scope = sum(value.strip().strip(".").lower() not in NOTHING
-                for value in SCOPE.findall("\n".join(section(text, "Scope"))))
-    answers = [event.get("blocking", 0) for event in events if event["kind"] == "agent"
-               and "/findings-evidence" in str(event.get("read"))]
+    scope = sum(not NOTHING.match(value.strip()) for value in SCOPE.findall("\n".join(section(text, "Scope"))))
+    answers = [event.get("blocking", 0) for event in returns[since:]
+               if "/findings-evidence" in str(event.get("read"))]
     return failed, scope + (answers[-1] if answers else 0)
 
 
