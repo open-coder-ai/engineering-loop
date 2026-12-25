@@ -22,7 +22,7 @@ def matches(name, result):
     if not chain:
         return False
     where = result["file"]
-    if where.endswith((".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts")):
+    if where.endswith((".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rb", ".php")):
         same = where == file or where.endswith("/" + file) or file.endswith("/" + where)
     else:  # go names the package folder, cargo's unit tests nothing
         same = not where or os.path.dirname(file) == where
@@ -122,7 +122,9 @@ class Evidence:
 
     def judge(self, err):
         """Tell a failure at the base that misses the change's behaviour from a broken setup."""
-        return red.judge(err, self.names, self.added, [path for path in self.changed if not self.side(path)])
+        missing, why, wanted = red.judge(err, self.names, self.added,
+                                         [path for path in self.changed if not self.side(path)])
+        return missing, why, [*wanted, *red.defined(wanted, self.added, self.texts)]
 
     def unloaded(self, before, name, file, source, body):
         """Judge a test that has no result at the base: only its file's or package's load error can say why."""

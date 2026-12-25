@@ -9,15 +9,10 @@ from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
 from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, lint_unrun, new_red,
                             no_pull_request, old_state, safe, timed_out, words)
+from lean_end_facts import listed, passed, slow_line
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 BROKEN = 10  # broken old tests named
-
-
-def listed(names, limit=NAMES):
-    """Return the first names and how many more there are."""
-    held = [safe(name, 100) for name in names[:limit]]
-    return ", ".join(held) + (f" and {len(names) - limit} more" if len(names) > limit else "")
 
 
 def headline(facts):
@@ -31,6 +26,8 @@ def headline(facts):
         worst.append(fill("broke_one") if count == 1 else fill("broke_many", n=count))
     elif old_state(facts) == "fail":
         worst.append(fill("fail_first"))
+    elif old.get("unsure"):
+        worst.append(fill("unsure_first"))
     elif old_state(facts) == "not-run":
         seconds = timed_out(facts)
         worst.append(fill("norun_first") if seconds is None else fill("slow_first", s=seconds))
@@ -82,21 +79,6 @@ def changed_lines(facts):
     return out
 
 
-def passed(rows):
-    """Return that the old tests pass, leaving out those the change removed or rewrote."""
-    removed = sum(row.get("how") == "removed" for row in rows)
-    said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
-            (len(rows) - removed, "changed")) if n]
-    return fill("old_pass_but", what=" and ".join(said)) if rows else fill("old_pass")
-
-
-def slow_line(slow):
-    """Return the one sentence for a suite that did not end within its limit: what is not known, and what did run."""
-    kinds_of = (("slow_whole", "whole"), ("slow_old", "old"), ("slow_new", "new"))
-    did = [fill(name, names=listed(slow[key])) for name, key in kinds_of if slow.get(key)]
-    return fill("slow_suite", s=slow["seconds"], did=" and ".join(did) or words()["slow_none"])
-
-
 def old_lines(facts):
     """Return what happened to the tests that were there before."""
     old, state = facts.get("old_tests") or {}, old_state(facts)
@@ -108,12 +90,16 @@ def old_lines(facts):
     elif slow:
         out = [slow_line(slow)]
     elif state == "pass":
-        out = [passed(changed_tests(facts))]
+        out = [passed(changed_tests(facts), old.get("unrun"))]
+    elif old.get("unsure"):
+        out = [fill("old_unsure", why=why)]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
+    if old.get("unrun"):
+        out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out

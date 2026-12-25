@@ -6,7 +6,7 @@ import unicodedata
 
 import lean_points
 import lean_points_text
-from lean_facts_tree import is_side
+from lean_facts_collected import is_tests
 from loop_md import read_text
 
 HAS_TYPE = re.compile(r"(?i)^(?:feat|fix|docs|test|chore|refactor|perf|build|ci|style|revert)(?:\([^)]*\))?: ")
@@ -33,7 +33,7 @@ def kind(ctx, request, title, facts):
     changed = (facts.get("files") or {}).get("changed") or []
     if changed and all(DOCS.search(name) for name in changed):
         return "docs"
-    if changed and all(is_side(name) for name in changed):
+    if changed and all(map(is_tests(facts), changed)):
         return "test"
     return "fix" if FAULT.search(request) else "feat"
 

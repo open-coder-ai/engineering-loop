@@ -102,6 +102,10 @@ def commands(root, runner=run_once, try_commands=False):
         else:
             passed, said = runner(one["command"], root, facts["run_timeout_seconds"])
             one.update(state="passed" if passed else "failed", said=said)
+    if "unit" in found:
+        import onboard_suites  # here: it reads this module's rules
+        found["unit"]["more"] = onboard_suites.tried(root, found["unit"]["command"], runner if try_commands else None,
+                                                     facts["run_timeout_seconds"])
     return found
 
 
@@ -143,6 +147,9 @@ def report(found):
         one = found["commands"].get(key)
         lines.append(f"{name}: " + (f"`{one['command']}` (from {one['source']}): {one['said']}" if one else
                                     "no command found in the repo's own files"))
+        lines += [f"{name}, a further suite: `{more['command']}` (from {more['source']}): {more['said']}"
+                  + ("; it is not saved, and each run's end says it was not run" if more["state"] == "failed" else "")
+                  for more in (one or {}).get("more", [])]
     return lines
 
 
@@ -174,8 +181,8 @@ def question(found, models_given):
     asked = [] if models_given else ["the model for each of explore, write, review and lead (never assumed; "
                                      "a small, a mid and the strongest model is the usual choice)"]
     asked += [f"a working command for {label} ({why})" for label, why in unsettled(found)]
-    waiting = [f"`{one['command']}`" for key in ("unit", "lint") if (one := found["commands"].get(key))
-               and one["state"] == "unrun"]
+    waiting = [f"`{each['command']}`" for key in ("unit", "lint") if (one := found["commands"].get(key))
+               for each in (one, *one.get("more", [])) if each["state"] == "unrun"]
     if waiting:
         asked.append(f"your yes to run {' and '.join(waiting)} once (they come from this repo's own files)")
     return ("Setup needs only: " + "; ".join(asked) + ".") if asked else ""

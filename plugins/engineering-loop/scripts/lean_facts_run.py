@@ -8,6 +8,7 @@ import lean_facts_named as named
 import lean_facts_old as old
 import lean_facts_tree as trees
 import lean_tests
+import onboard_suites
 from loop_md import read_text
 from onboard_rules import settings_commands
 
@@ -36,6 +37,7 @@ class Copies:
     def run(self, tree, command, what, tests=True, one=False):
         """Run one command in a copy, keep its line for the facts and say it was done."""
         result = lean_tests.run(command, tree, self.shims, self.budget, tests, one, self.ctx.repo)
+        result["cut"] = result.get("cut") or tests and onboard_suites.stopped(tree, result)
         with self.lock:
             self.log.append({"line": command, "seconds": result["seconds"], "end": result["end"]})
             if self.said:
@@ -98,8 +100,8 @@ class Before:
 
     def of(self, file):
         """Return the runs that say how one file's tests do without the change."""
-        if file not in self.narrowed:
-            return self.suite()
+        if file not in self.narrowed:  # one file that does not load ends some runners before any other's test
+            return self.alone(file) if any(run.get("died") for run in self.suite().runs) else self.suite()
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 

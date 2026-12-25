@@ -44,10 +44,11 @@ def setting(path, label):
     return found.group(1).split("<!--")[0].strip().strip("`[]") if found else ""
 
 
-def quiet(changed, altered):
-    """Say whether every changed file is a document or a new test: nothing there an input can reach."""
+def quiet(changed, altered, tests=()):
+    """Say whether every changed file is a document or a new test: nothing there an input can reach. `tests`: the
+    changed files the check ran as tests though their names do not say so."""
     names = [one.get("file") if isinstance(one, dict) else one for one in altered]
-    return all(DOCS.search(name) or (TESTS.search(name) and name not in names) for name in changed)
+    return all(DOCS.search(name) or ((TESTS.search(name) or name in tests) and name not in names) for name in changed)
 
 
 def wanted(points, facts, settings, flags):
@@ -63,7 +64,7 @@ def wanted(points, facts, settings, flags):
         return "an existing test was changed to fit a point of the request"
     if facts.get("new_packages"):  # named by the request or not: a stranger's code all the same
         return "the change adds a new package"
-    if quiet(changed, (facts.get("old_tests") or {}).get("changed") or []):
+    if quiet(changed, (facts.get("old_tests") or {}).get("changed") or [], facts["files"].get("tests") or ()):
         return ""
     declared = [word.lower() for word in listed(points, "touches")]
     signals = [name for name in SIGNALS if name in declared or name in (facts.get("signals") or [])]

@@ -2,6 +2,7 @@
 import lean_open
 import loop_paths
 import onboard_short
+import onboard_suites
 from gate_base import git
 from loop_md import stop
 
@@ -19,7 +20,8 @@ def setup_needed(repo):
 
 
 def setup_offer(repo):
-    """Return (specs folder, test command or '', the one setup command) for a project with no setup."""
+    """Return (specs folder, its test commands as "one` and `other" or '', the one setup command, who git misses) for a
+    project with no setup."""
     import onboard
     stopped = onboard.platform_stop()
     if stopped:
@@ -33,4 +35,6 @@ def setup_offer(repo):
     found = onboard_short.candidates(plan["root"])
     unnamed = onboard_short.NO_IDENTITY if onboard_short.no_identity(plan["root"], plan["specs"]) else ""
     command = onboard_short.setup_command(plan["root"])
-    return plan["specs"], found[0]["command"] if found else "", command, unnamed
+    tests = [found[0]["command"]] if found else []
+    tests += [one["command"] for one in onboard_suites.left_out(plan["root"], tests)] if tests else []
+    return plan["specs"], "` and `".join(tests), command, unnamed

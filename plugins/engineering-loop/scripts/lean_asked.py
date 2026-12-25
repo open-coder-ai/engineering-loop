@@ -10,7 +10,7 @@ import lean_show as show
 from gate_base import git
 from lean_end_facts import safe
 from lean_end_title import DOCS
-from lean_facts_tree import is_side
+from lean_facts_collected import is_tests
 from loop_md import clean_text, read_text
 
 # the point's own verb has a test as its object: "add tests", "cover x with"; "add a test command" does not
@@ -63,7 +63,7 @@ def source_changed(ctx, facts):
     """Return the changed files that are no test's and no document's."""
     now, was = readers(ctx, facts["base"])
     return [path for path in facts["files"]["changed"]
-            if not DOCS.search(path) and not kinds.only_tests({path}, is_side, was, now)]
+            if not DOCS.search(path) and not kinds.only_tests({path}, is_tests(facts), was, now)]
 
 
 def body_of(read, name):

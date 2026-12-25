@@ -1,0 +1,43 @@
+Loaded suite test/unit_a
+Started
+E
+===============================================================================
+Error: test_boom(SlugTest): RuntimeError: x
+test/unit_a.rb:5:in `test_boom'
+     2: class SlugTest < Test::Unit::TestCase
+     3:   def test_stays; assert_equal 1, 1; end
+     4:   def test_red; assert_equal 1, 2; end
+  => 5:   def test_boom; raise 'x'; end
+     6:   def test_later; pend 'later'; end
+     7: end
+===============================================================================
+P
+===============================================================================
+Pending: test_later(SlugTest): later
+test/unit_a.rb:6:in `test_later'
+     3:   def test_stays; assert_equal 1, 1; end
+     4:   def test_red; assert_equal 1, 2; end
+     5:   def test_boom; raise 'x'; end
+  => 6:   def test_later; pend 'later'; end
+     7: end
+===============================================================================
+F
+===============================================================================
+Failure: test_red(SlugTest)
+test/unit_a.rb:4:in `test_red'
+     1: require 'test/unit'
+     2: class SlugTest < Test::Unit::TestCase
+     3:   def test_stays; assert_equal 1, 1; end
+  => 4:   def test_red; assert_equal 1, 2; end
+     5:   def test_boom; raise 'x'; end
+     6:   def test_later; pend 'later'; end
+     7: end
+<1> expected but was
+<2>
+===============================================================================
+Finished in 0.007606799 seconds.
+-------------------------------------------------------------------------------
+4 tests, 2 assertions, 1 failures, 1 errors, 1 pendings, 0 omissions, 0 notifications
+25% passed
+-------------------------------------------------------------------------------
+525.85 tests/s, 262.92 assertions/s

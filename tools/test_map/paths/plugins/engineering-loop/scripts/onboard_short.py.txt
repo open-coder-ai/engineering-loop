@@ -1,4 +1,5 @@
 test_figure
 test_first_use
+test_onboard_suites
 test_onboard_wild
 test_skill_commands

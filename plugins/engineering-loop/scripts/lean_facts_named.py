@@ -3,6 +3,7 @@ import os
 import re
 import shlex
 
+LINKS = re.compile(r"&&|\|\||[;|]")  # what stands between the commands of a line: added words reach the last alone
 PYTHON = (".py",)
 SCRIPT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
@@ -64,7 +65,7 @@ def commands(command, text, files):
         kept = [each for each in words if each == "node" or each.startswith("-")]
         return [quoted(kept + [as_glob(path) for path in script])] if script else []
     if words[:1] and words[0] in ("npm", "yarn", "pnpm", "npx", "jest", "vitest") and script \
-            and re.search(r"(?<![\w-])(jest|vitest)(?![\w-])|node\s+--test", text):
+            and re.search(r"(?<![\w-])(jest|vitest)(?![\w-])|node\s+--test", LINKS.split(text)[-1]):
         joint = ["--"] if words[0] == "npm" and "--" not in words else []
         if re.search(r"(?<![\w-])jest(?![\w-])", text):  # jest reads a file name as a regular expression
             if any(set(path) & set("()[]{}+*?^$|") for path in script):

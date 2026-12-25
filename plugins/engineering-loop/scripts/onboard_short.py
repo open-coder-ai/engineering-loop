@@ -149,6 +149,8 @@ def detected(plan, args):
                              "setup), or, when the project's tests fail today and they want this one saved, with "
                              "--save-failing")
         commands["unit"]["state"] = "saved"
+    import onboard_suites  # here: it reads this module's rules
+    commands["unit"]["more"] = onboard_suites.tried(root, chosen, onboard_detect.run_once, seconds, CLEAN_RUN)
     branch, origin = onboard_detect.git_facts(root, plan["branch"])
     result = {"commands": commands, "branch": branch, "origin": origin, "ci": onboard_detect.ci_names(root)}
     print("\n".join("onboard: " + line for line in onboard_detect.report(result)))

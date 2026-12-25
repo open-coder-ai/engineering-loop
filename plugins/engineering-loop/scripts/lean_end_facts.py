@@ -139,3 +139,25 @@ def kind_lines(facts, most):
         how = fill("install_with", line=safe(missing["install"], 100)) if missing.get("install") else ""
         out.append(fill("not_installed", name=safe(missing["name"], 80), how=how))
     return out
+
+
+def listed(names, limit=3):
+    """Return the first names and how many more there are."""
+    held = [safe(name, 100) for name in names[:limit]]
+    return ", ".join(held) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def passed(rows, unrun=()):
+    """Return that the old tests pass, leaving out those the change removed or rewrote; `unrun`: suites not run."""
+    removed = sum(row.get("how") == "removed" for row in rows)
+    said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
+            (len(rows) - removed, "changed")) if n]
+    return fill("old_pass_but", what=" and ".join(said)) if rows else fill(
+        "old_pass_ran" if unrun else "old_pass")
+
+
+def slow_line(slow):
+    """Return the one sentence for a suite that did not end within its limit: what is not known, and what did run."""
+    kinds_of = (("slow_whole", "whole"), ("slow_old", "old"), ("slow_new", "new"))
+    did = [fill(name, names=listed(slow[key])) for name, key in kinds_of if slow.get(key)]
+    return fill("slow_suite", s=slow["seconds"], did=" and ".join(did) or words()["slow_none"])

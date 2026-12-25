@@ -1,4 +1,5 @@
 test_figure
+test_lean_facts_collected
 test_lean_gate
 test_lean_kinds
 test_skill_commands

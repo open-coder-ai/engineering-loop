@@ -1,6 +1,8 @@
 """The reporters written into a clean copy's side folder: unittest, pytest and node:test say what they ran."""
 import os
 
+import lean_facts_runners
+
 SHIM = r'''import atexit, json, os, sys, unittest
 
 PATH = [os.environ.get("LEAN_REPORT")]
@@ -197,9 +199,10 @@ export default async function* lean(source) {
 
 
 def write_shims(folder):
-    """Write the three reporters into a folder; return the folder."""
+    """Write the reporters into a folder; return the folder."""
     os.makedirs(folder, exist_ok=True)
     for name, text in (("sitecustomize.py", SHIM), ("lean_pytest_report.py", PYTEST), ("lean_node.mjs", NODE)):
         with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
             handle.write(text)
+    lean_facts_runners.write(folder)
     return folder

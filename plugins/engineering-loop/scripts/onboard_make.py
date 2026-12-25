@@ -79,7 +79,9 @@ def first_run_lines(text, plan):
             why = f": `{one['command']}` {one['said']}" if one else ""
             text = set_line(text, label, "`none`", onboard_detect.MARK_DEFAULT + why)
         elif one and one["state"] != "failed":
-            text = set_line(text, label, f"`{one['command']}`", f"detected from {one['source']}; {one['said']}")
+            each = [one, *(more for more in one.get("more", []) if more["state"] != "failed")]
+            text = set_line(text, label, ", ".join(f"`{more['command']}`" for more in each),
+                            "; ".join(f"detected from {more['source']}; {more['said']}" for more in each))
         elif one:
             text = set_line(text, label, TO_DETECT, f"`{one['command']}` from {one['source']} {one['said']}: not "
                             "recorded as working")

@@ -15,6 +15,8 @@ import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
 import lean_facts_points as points
+import lean_facts_collected as collected
+import lean_facts_printed as printed
 import lean_facts_scan as scan
 import lean_facts_shims
 import lean_modules
@@ -23,49 +25,14 @@ import lean_kinds as kinds
 import lean_new_packages
 import lean_tests
 import loop_paths
+import onboard_suites
 from gate_base import git
+from lean_facts_broken import old_tests, reader
 from lean_facts_run import RED_BEFORE, Before, Copies, lint
-from loop_md import clean_text, console_replace, read_text, stop
+from loop_md import clean_text, console_replace, stop
 from onboard_rules import settings_commands
 
 TESTS = ("Unit tests", "Integration tests", "End-to-end tests")
-
-
-def old_tests(copies, base, changed, now_tree, endless):
-    """Return (the facts' old_tests, the broken rows with their files), the two sides run at once."""
-    base_tree = copies.tree("base", base)
-    settings = []
-    probe = copies.tree("old", copies.commit, lambda tree: settings.extend(
-        trees.old_tests_copy(tree, base, changed, copies.commands)))
-    other = probe if endless or old.needs_own_run(changed, settings) else now_tree()  # no endless new test
-    texts = {path: (trees.bytes_at(base_tree, base, path) or b"").decode("utf-8", "replace")
-             for path in git(base_tree, "ls-files", "-z").split("\0") if path and trees.is_side(path)}
-    before, after = copies.side_by_side([(base_tree, "the old tests without the change"),
-                                         (other, "the old tests on the change")])
-    state, why, broken, red_before = old.compare(before, after, texts)
-    ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
-    slow_before = any(run["end"] == "time" for run in before.runs)
-    if ended and red_before:  # two runs at once can clash (a port, a database): a red side is run again alone
-        before = copies.suite(copies.tree("base-again", base), "the old tests without the change, alone")
-    if ended and (broken or state == "not-run"):
-        again = copies.tree("old-again", copies.commit, lambda tree: trees.old_tests_copy(
-            tree, base, changed, copies.commands))
-        after = copies.suite(again, "the old tests on the change, alone")
-    if ended and (red_before or broken or state == "not-run"):
-        state, why, broken, red_before = old.compare(before, after, texts)
-    alone, unended = [], False
-    if any(run["end"] == "time" for run in [*before.runs, *after.runs]):  # the files near the change, alone
-        alone, broken, red_before = near.beside(copies, changed, texts, (base_tree, probe), (before, after),
-                                                (broken, red_before))
-        state, unended = "fail" if broken else "not-run", True
-    facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
-             "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,
-             "files": old.file_notes(changed, settings, broken, state, after),
-             "missing": origin.missing(copies.ctx.repo, base_tree),
-             "reasons": kinds.red_reasons(before, old.label), "package": None}
-    if broken or state != "pass":
-        facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
-    return facts, broken
 
 
 def take(ctx, said=None):
@@ -80,6 +47,7 @@ def take(ctx, said=None):
         stop(f"the commit this run started from ({base[:12]}) is not in this clone: run "
              "`git fetch --unshallow origin`, then the same command again")
     ctx = SimpleNamespace(**{**vars(ctx), "base": base})
+    trees.COLLECTED.clear()
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
@@ -101,6 +69,7 @@ def take(ctx, said=None):
         copies.late = near.known(copies, ctx.base, getattr(ctx, "earlier", None))
         before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
+        facts["files"].update(collected.said(facts["files"]))
         facts["commands"] = copies.log
         if copies.late:
             facts["slow_suite"] = near.seen(copies, ctx.base)
@@ -141,6 +110,7 @@ def evidence_for(copies, ctx, changed, names, texts):
     if now is None:  # side by side: a suite that cannot run within its limit is waited for once
         _, now = copies.side_by_side([(copies.tree("base", ctx.base), "every test without the change"),
                                       (now_tree, "every test on the change")])
+    trees.COLLECTED |= collected.files(now.runs, now_tree, changed)
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
     green = bool(narrowed) or all(run["end"] == "pass" or run.get("empty") for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)  # no test yet: nothing was red
@@ -175,6 +145,11 @@ def tested(copies, ctx, changed, listed):
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
+    if copies.commands:
+        base_tree = copies.tree("base", ctx.base)
+        found["unsure"] = found["state"] == "not-run" and found["why"].endswith((printed.BLIND, old.CUT))
+        seen = {one["file"] for run in new.runs_on(copies, base_tree)[0] for one in run["tests"]}
+        found["unrun"] = [one["command"] for one in onboard_suites.left_out(base_tree, copies.commands, seen)]
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
     missing, unended = found.pop("package", None), found.pop("unended", False)
     brought = {"count": 0, "red": [], "errors": []}
@@ -199,14 +174,6 @@ def tested(copies, ctx, changed, listed):
     if copies.commands:
         near.slow(copies, found, now_tree())
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
-
-
-def reader(tree):
-    """Return a function giving a file's text in a copy, "" when it has none."""
-    def read(path):
-        where = os.path.join(tree, path)
-        return read_text(where) if os.path.isfile(where) else ""
-    return read
 
 
 def blocking(facts, tries_left=True):

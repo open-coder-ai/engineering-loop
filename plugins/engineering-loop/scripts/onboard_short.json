@@ -21,6 +21,10 @@
     {"group": "maven", "file": "pom.xml", "with": "mvnw", "command": "./mvnw test"},
     {"group": "maven", "file": "pom.xml", "command": "mvn test"},
     {"group": "gradle", "glob": "build.gradle*", "with": "gradlew", "command": "./gradlew test"},
-    {"group": "gradle", "glob": "build.gradle*", "command": "gradle test"}
+    {"group": "gradle", "glob": "build.gradle*", "command": "gradle test"},
+    {"group": "ruby", "glob": "spec/spec_helper.rb", "with": "Gemfile", "command": "bundle exec rspec"},
+    {"group": "ruby", "glob": "test/test_helper.rb", "with": "bin/rails", "command": "bin/rails test"},
+    {"group": "ruby", "contains": "TestTask", "in": ["Rakefile"], "with": "Gemfile", "command": "bundle exec rake test"},
+    {"group": "ruby", "contains": "TestTask", "in": ["Rakefile"], "command": "rake test"}
   ]
 }

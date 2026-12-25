@@ -5,9 +5,11 @@ import re
 import lean_facts_points as points
 import lean_facts_red as red
 import lean_kinds as kinds
+import lean_facts_printed as printed
 from check_sizing import is_test
-from lean_facts_tree import is_side
+from lean_facts_tree import COLLECTED, is_side
 
+CUT = "stops at the first failure, so not every test ran"
 ORDER = {"pass": 0, "skip": 1, "fail": 2}
 
 
@@ -56,11 +58,32 @@ def label(suite, key):
 def file_of(key, tests_at_base):
     """Return the files of the base that can hold a test: its own file, or (go, cargo) by the name it defines."""
     _, file, name = key
-    if file.endswith((".py", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rs")):
+    if file.endswith((".py", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts", ".rs", ".rb", ".php")):
         return [path for path in tests_at_base if path == file or path.endswith("/" + file)]
     function = re.escape(name.split("::")[0])
     return [path for path, text in tests_at_base.items() if (not file or os.path.dirname(path) == file)
             and re.search(rf"\b(?:func|fn)\s+{function}\b", text)]
+
+
+def reached(run, file):
+    """Say whether a run got to a test file: it reported a test or an error of it, or it ended as a whole."""
+    places = {file, file[:-3].replace("/", ".")}
+    return bool(run.get("died") or "" in run["loads"] or not run["ran"]
+                or any(one["file"] == file for one in run["tests"])
+                or any(name in places or f"/{file}".endswith(f"/{name}") for name in run["loads"]))
+
+
+def without_lost(broken, after):
+    """Leave out the tests a command did not get to, as a make that stops at its first red line does: (the keys still
+    broken, what was not reached). One that broke is left; with none, a test that is gone counts as broken."""
+    lost = [key for key in broken if key[2] not in ("", "(exit code)") and not reached(after.runs[key[0]], key[1])]
+    red = {key[0] for key in broken if key not in lost and key[2]}
+    lost = [key for key in lost if key[0] in red]
+    if not lost:
+        return broken, ""
+    lines = ", ".join(dict.fromkeys(f"`{after.runs[key[0]]['line']}`" for key in lost))
+    tests = "1 old test after it was" if len(lost) == 1 else f"{len(lost)} old tests after it were"
+    return [key for key in broken if key not in lost], f"{lines} ended at the first failure: {tests} not run"
 
 
 def compare(base, after, texts):
@@ -74,7 +97,10 @@ def compare(base, after, texts):
         return "not-run", why if elsewhere else kinds.before_words(why, texts), [], []
     before = base.statuses()
     red_before = sorted({label(base, key) for key, status in before.items()
-                         if status == "fail" and key[2] != "(exit code)"})
+                         if status == "fail" and key[2] not in ("", "(exit code)")}
+                        | {name for run in base.runs if not run["read"] and run["end"] != "pass"
+                           for name in printed.red_names(run)}
+                        | {name or f"`{run['line']}`" for run in base.runs for name in run["loads"]})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
         now = after.statuses()
@@ -82,18 +108,26 @@ def compare(base, after, texts):
                 if status == "pass" and now.get(key) == "fail" and key[2] not in ("", "(exit code)")]
         return "fail" if seen else "not-run", why, seen, red_before
     now = after.statuses()
-    broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
-              for key, status in before.items() if status == "pass" and now.get(key) != "pass"]
+    plain = {number: printed.compared(was, run) for number, (was, run) in enumerate(zip(base.runs, after.runs))
+             if not was["read"] and not run["read"]}  # the passing tests of these have no name
+    keys, unreached = without_lost([key for key, status in before.items() if status == "pass" and now.get(key) != "pass"
+                                    and not (key[0] in plain and not key[2])], after)
+    broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else []) for key in keys]
+    broken += [(name, []) for names, _, _ in plain.values() for name in names]
     quiet = [run for run, was in zip(after.runs, base.runs) if not run["ran"] and was["ran"]]
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
-    ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"]
+    ran = [status for key, status in before.items() if key[2] != "(exit code)" and status != "skip"
+           and key[0] not in plain] + ["pass" if passed else "fail" for _, _, passed in plain.values()]
+    blind = next((why for _, why, _ in plain.values() if why), "")
+    if blind and not broken:
+        return "not-run", blind, broken, red_before
     if "pass" not in ran:
         why = "no test passed before the change" if ran else kinds.before_words("no tests ran", texts)
         return "not-run", why, broken, red_before
     stopped = next((run["line"] for run in [*base.runs, *after.runs] if run.get("cut")), "")
     if stopped and not broken:
-        return "not-run", f"`{stopped}` stops at the first failure, so not every test ran", broken, red_before
-    return "fail" if broken else "pass", "", broken, red_before
+        return "not-run", f"`{stopped}` {CUT}", broken, red_before
+    return "fail" if broken else "pass", unreached, broken, red_before
 
 
 def file_notes(changed, settings, broken, state, after):
@@ -105,7 +139,8 @@ def file_notes(changed, settings, broken, state, after):
         if path in notes or kind == "A" or not is_side(path):
             continue
         hit = any(path in files for _, files in broken) or bool(loads & {path, path[:-3].replace("/", ".")})
-        data = bool(broken) and not is_test(path)  # data or a conftest: which test it feeds is not known
+        # data or a conftest: which test it feeds is not known
+        data = bool(broken) and not is_test(path) and path not in COLLECTED
         notes[path] = "its old text was not run" if state == "not-run" else (
             "its old text fails" if hit or unread or data else "its old text still passes")
     return [f"{path}: {note}" for path, note in sorted(notes.items())]
