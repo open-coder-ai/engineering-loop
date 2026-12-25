@@ -32,8 +32,7 @@ from loop_md import stdin_text
 
 
 SPLIT_SECONDS, PERSON_SECONDS, UNLINKED_SECONDS = 2, 3, 3  # each cheap check's own, after the hook's time is used
-MOST_BYTES = 128 * 1024  # of a command the gate reads
-MOST_UNCUT = 16 * 1024  # of it outside heredoc bodies, where no signal can stop a long reading (Windows)
+MOST_BYTES, MOST_UNCUT = 128 * 1024, 16 * 1024  # read at all; outside heredocs where nothing stops a reading
 PLAIN_WAY = " Write the text to a file with the file tool and pass the file."
 
 
@@ -43,7 +42,8 @@ def unreadable_at_once(command):
         return "Engineering loop: refused. The command holds a NUL character, which a shell may drop." + PLAIN_WAY
     size = len(command.encode("utf-8", "surrogatepass"))
     if size > MOST_BYTES:
-        return f"Engineering loop: refused. The command is longer than {MOST_BYTES // 1024} KB." + PLAIN_WAY
+        return ("Engineering loop: refused. The gate could not finish checking this command: it is longer than "
+                f"{MOST_BYTES // 1024} KB." + PLAIN_WAY)
     if not gate_last_net.CUTS and size > MOST_UNCUT and len(without_heredocs(command).encode(
             "utf-8", "surrogatepass")) > MOST_UNCUT:
         return (f"Engineering loop: refused. The command holds more than {MOST_UNCUT // 1024} KB outside heredoc "

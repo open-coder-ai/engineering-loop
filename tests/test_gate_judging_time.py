@@ -62,10 +62,7 @@ class SlowToRead(unittest.TestCase):
         self.assertLessEqual(looks, LOOKS)
 
     def test_a_one_mebibyte_one_word_command_is_refused(self):
-        said, looks = hook_answer("echo " + "a" * (1 << 20))  # over the length limit: refused before anything reads it
-        self.assertIn("refused. The command is longer than 128 KB.", said)
-        self.assertNotIn("\n", said)
-        self.assertLessEqual(looks, LOOKS)
+        self.refused("echo " + "a" * (1 << 20))
 
     def test_a_one_word_command_just_under_the_length_limit_is_refused_by_the_time(self):
         self.refused("echo " + "a" * (127 << 10))
