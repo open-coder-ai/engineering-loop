@@ -201,7 +201,7 @@ def judged(text, folder=None, shadowed=False):
                 splices.append((sub["start"], sub["end"], value))
         elif sort is None or sort == "read" and (sub["body"] or not gate_reads_uses.lands(
                 text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
-            if not gate_reads_args.to_a_reader(text, plain, sub, layout["breaks"]):
+            if not gate_reads_args.to_a_reader(text, plain, sub, layout):
                 doubted.append((name, sub))
             elif not sort:
                 inners.append(sub["raw"])  # judged as if typed on its own, as the other readers are

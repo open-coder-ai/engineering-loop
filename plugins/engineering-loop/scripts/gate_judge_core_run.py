@@ -4,6 +4,7 @@ import gate_folders
 import gate_layout2
 import gate_lines
 import gate_push
+import gate_reads_args
 import gate_records
 import gate_step_env
 import gate_unread
@@ -36,6 +37,8 @@ class JudgeCoreRun:
             found += gate_step_env.clearing(command)
         if first and backstop(command):
             found.append(backstop(command))
+        if first and GITWORD.search(command) and gate_reads_args.defines_by_eval(command) and judges(cwd):
+            found.append(f"{UNREADABLE} (eval defines a function, so the words after it may not be what they read as).")
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command

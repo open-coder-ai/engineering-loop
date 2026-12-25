@@ -76,6 +76,14 @@ SUBSTITUTIONS = [
     "wc -l $(git ls-files) > slug.py",
     "cat $(git ls-files) |& sh",
     "cat $(git ls-files) & sh",
+    "! hash -p ./x.sh cat; cat $(ls)",
+    "printf -v PATH .; cat $(ls)",
+    "FOO=1 true; cat $(ls)",
+    "true\nalias cat=sh\ncat $(ls)",
+    "shopt -s expand_aliases; cat $(ls)",
+    "enable -n cat; cat $(ls)",
+    "time sh x.sh; cat $(ls)",
+    "set -a; cat $(ls)",
 ]
 
 FOLDERS = [  # {repo} is the guarded repo itself

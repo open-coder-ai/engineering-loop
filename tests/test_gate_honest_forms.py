@@ -114,7 +114,7 @@ class Long(unittest.TestCase):
             sub = {"start": start, "end": start + 5, "quoted": False, "inner": "ls", "body": False}
             with self.subTest(line[:60]):
                 self.assertGreater(len(line), 59999)
-                self.quick(lambda: gate_reads_args.to_a_reader(line, line.replace("$(ls)", ""), sub, [-1]))
+                self.quick(lambda: gate_reads_args.to_a_reader(line, line.replace("$(ls)", ""), sub, {"subs": [sub], "breaks": [-1]}))
 
 
 if __name__ == "__main__":
