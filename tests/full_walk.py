@@ -348,7 +348,7 @@ class FullWalk(LeanWalk):
         self.assertEqual(re.findall(r"^(?:FAIL|ERROR): .*$", out, re.M), [self.old])
         return out
 
-    def tested(self, task, files, new, pins=()):
+    def with_tests(self, task, files, new, pins=()):
         """Build step 3 of a small task: tests written, run red, recorded, committed and locked."""
         self.names["TASK_BASE"] = self.git("rev-parse", "HEAD")
         self.py("render_task_extract.py", f"SPEC --task {task}")
@@ -395,7 +395,7 @@ class FullWalk(LeanWalk):
     def first_task(self):
         """T01: the reviewer finds a wrong behaviour, and its test goes into the locked file."""
         path, name = "tests/test_top.py", "Top"
-        locked = self.tested("T01", {path: tests("A number of words.", name, R1, R2), "tests/test_top_pin.py": PIN},
+        locked = self.with_tests("T01", {path: tests("A number of words.", name, R1, R2), "tests/test_top_pin.py": PIN},
                              [(path, "test_r1_only_the_most_frequent"), (path, "test_r2_below_one")],
                              pins=["tests/test_top_pin.py"])
         self.coded("T01", CODE)
@@ -416,7 +416,7 @@ class FullWalk(LeanWalk):
     def fix_task(self):
         """T02, ordered by the failed verify: its first test expects words the spec does not have, and is corrected."""
         path, name = "tests/test_top_number.py", "test_r2_a_word"
-        locked = self.tested("T02", {path: tests("No number.", "Number", case(name, WORD.format(words="a number")))},
+        locked = self.with_tests("T02", {path: tests("No number.", "Number", case(name, WORD.format(words="a number")))},
                              [(path, name)])
         self.agent("builder-agent", "build", lambda: self.file("top.py", NUMBER) or "TEST DISPUTE: R2 says 1 or more",
                    "T02", model="sonnet")
