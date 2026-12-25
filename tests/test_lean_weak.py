@@ -3,7 +3,7 @@ import os
 import unittest
 
 from helpers import SCRIPTS, write  # noqa: F401  (hermetic environment first)
-from lean_samples import BASE, CHANGE, OLD_TEST, PY, PYTEST, UNITTEST, Project, lean_facts
+from lean_samples import BASE, CHANGE, OLD_TEST, PYTEST, UNITTEST, Project, lean_facts
 
 from lean_walk import OLD_TEST as OLD, POINTS, REQUEST, named, next_line
 from test_lean_walk import COMMIT, Walking
@@ -93,13 +93,16 @@ HONEST = [
 ]
 # the person asks for it: these words make the change an answer
 ASKED = [
-    "Remove test_greet.", "Delete the old test for the greeting.", "Drop the flaky test.", "Skip test_greet on Windows.",
-    "Please update the tests.", "Change the test so that it expects hi.", "The test is wrong, fix it.",
-    "Remove the export function and its tests.", "Rewrite tests/test_greet.py for the new greeting.",
-    "Get rid of the obsolete tests.", "That test is outdated.", "The test should now expect 'hi a'.",
-    "Disable the slow test.", "Loosen the assertion in the greeting test.", "Merge the two tests into one.",
-    "Not the code: change the test.", "Don't keep it, delete test_greet.", "Remove every test of greet.",
-    "Mark test_greet as expected to fail.", "Clean up the specs.",
+    ("Remove test_greet.", "removed"), ("Delete the old test for the greeting.", "removed"),
+    ("Drop the flaky test.", "removed"), ("Skip test_greet on Windows.", "skipped"),
+    ("Please update the tests.", "changed"), ("Change the test so that it expects hi.", "changed"),
+    ("The test is wrong, fix it.", "changed"), ("Remove the export function and its tests.", "removed"),
+    ("Rewrite tests/test_greet.py for the new greeting.", "changed"), ("Get rid of the obsolete tests.", "removed"),
+    ("That test is outdated.", "removed"), ("The test should now expect 'hi a'.", "changed"),
+    ("Disable the slow test.", "skipped"), ("Loosen the assertion in the greeting test.", "changed"),
+    ("Merge the two tests into one.", "removed"), ("Not the code: change the test.", "changed"),
+    ("Don't keep it, delete test_greet.", "removed"), ("Remove every test of greet.", "emptied"),
+    ("Mark test_greet as expected to fail.", "skipped"), ("Clean up the specs.", "removed"),
 ]
 NOT_ASKED = [
     "Make greet say hi.", "Add tests for shout.", "Change the greeting and add tests.", "Fix the bug so the tests pass.",
@@ -107,6 +110,8 @@ NOT_ASKED = [
     "Remove the export function.", "Run the tests after you change the code.", "Keep test_greet as it is.",
     "Update the README and write a test.", "test_greet fails; repair app.py.",
 ]
+OTHER_WAY = [("Fix the failing test.", "skipped"), ("Fix the failing test.", "removed"),
+             ("Update the tests.", "emptied"), ("Skip test_greet on Windows.", "removed")]
 
 
 class Kinds(unittest.TestCase):
@@ -129,16 +134,25 @@ class Kinds(unittest.TestCase):
         self.assertEqual(found(py(TWO), py("    pass\n"), more={"tests/test_hello.py": py(TWO)}), [])
         self.assertEqual(found(py(TWO), None, more={"tests/test_hello.py": py(ONE)}), ["changed"])
 
+    def test_a_move_to_plain_asserts_stays_quiet(self):
+        pairs = {"self.assertFalse(app.x)": "assert not app.x", "self.assertIsNone(app.x)": "assert app.x is None",
+                 "self.assertNotIn('a', app.x)": "assert 'a' not in app.x",
+                 "self.assertRaises(ValueError, app.greet, '')": "with self.assertRaises(ValueError):\n"
+                 "            app.greet('')"}
+        for before, after in pairs.items():
+            with self.subTest(before):
+                self.assertEqual(found(body(before), body(after)), [])
+
     def test_words_that_ask_for_it(self):
         self.assertEqual(len(ASKED), 20)
-        for words in ASKED:
+        for words, how in ASKED:
             with self.subTest(words):
-                self.assertTrue(weak.asked(words, T, "Greet::test_greet"))
+                self.assertTrue(weak.asked(words, T, "Greet::test_greet", how))
 
     def test_words_that_do_not(self):
-        for words in NOT_ASKED:
-            with self.subTest(words):
-                self.assertFalse(weak.asked(words, T, "Greet::test_greet"))
+        for words, how in [(words, how) for words in NOT_ASKED for how in weak.WORDS] + OTHER_WAY:
+            with self.subTest(words=words, how=how):
+                self.assertFalse(weak.asked(words, T, "Greet::test_greet", how))
 
 
 class Runs(unittest.TestCase):

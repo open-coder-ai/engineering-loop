@@ -12,14 +12,16 @@ STRONGER = {"expect toEqual": ("expect toStrictEqual", "expect toBe")}
 LOOSE = ("true", "notnone", "isa", "in", "expect toBeTruthy", "expect toBeDefined", "expect toContain",
          "expect toMatch", "expect not.toBeNull", "expect not.toBeUndefined")
 
-VERB = (r"(?:remov|delet|drop|skip|disabl|mut|quarantin|chang|updat|rewrit|replac|adjust|edit|loosen|relax|weaken|"
-        r"simplif|merg|consolidat|renam|mov|fix|mark|clean\s+up|get\s+rid\s+of)(?:e|es|ed|ing|s|ped|ping|y|ies)?\b")
 TESTS = r"\b(?:tests?|specs?|assertions?|expectations?|test\s+cases?)\b"
 FILLER = r"(?:(?!(?:and|add|write|so|then|but|that|until|while)\b)[\w'`./()-]+[\s,]+)"
-GENERIC = re.compile(rf"(?i)\b{VERB}[\s:]+{FILLER}{{0,4}}?{TESTS}|\b{VERB}\b.*\b(?:and|with)\s+(?:its|their)\s+"
-                     rf"{TESTS}|{TESTS}[^.;]{{0,60}}?\b(?:is|are)\s+(?:wrong|obsolete|outdated|flaky|stale|useless)\b"
-                     rf"|{TESTS}[^.;]{{0,60}}?\bshould\s+(?:now\s+)?expect\b")
-ACTS = re.compile(rf"(?i)\b{VERB}|\bshould\s+(?:now\s+)?expect\b|\b(?:wrong|obsolete|outdated|flaky|stale)\b")
+OUT = r"remov|delet|drop|replac|rewrit|merg|consolidat|clean\s+up|get\s+rid\s+of"
+OFF = r"skip|disabl|mut|quarantin|mark"
+EDIT = r"chang|updat|adjust|edit|loosen|relax|weaken|simplif|renam|mov|fix"
+STALE = r"(?:obsolete|outdated|stale|useless|flaky)"
+# the words that ask for each way a test can ask less: "fix the test" asks for no skip and no removal
+WORDS = {"removed": (OUT, STALE), "emptied": (OUT, STALE), "skipped": (OFF, STALE),
+         "changed": (f"{OUT}|{EDIT}", rf"(?:wrong|{STALE}|should\s+(?:now\s+)?expect)")}
+ENDS = r"(?:e|es|ed|ing|s|ped|ping|y|ies)?\b"
 NOT = re.compile(r"(?i)\b(?:don'?t|do\s+not|never|without|not|no)\b(?![^,;:]*\bbut\b)[^,;:]{0,30}$")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+|;")
 
@@ -77,19 +79,21 @@ def compared(before, after):
     return found
 
 
-def asked(words, path, chain):
-    """Say whether the person's words ask for this old test to be taken out or to expect something else."""
+def asked(words, path, chain, how):
+    """Say whether the person's words ask for this old test to ask less in this way."""
+    verbs, said = WORDS[how]
+    verb = rf"\b(?:{verbs}){ENDS}"
+    generic = (rf"(?i){verb}[\s:]+{FILLER}{{0,4}}?{TESTS}|{verb}.*\b(?:and|with)\s+(?:its|their)\s+{TESTS}"
+               rf"|{TESTS}[^.;]{{0,60}}?\b(?:(?:is|are)\s+)?{said}\b")
     name = re.sub(r"\[.*\]$", "", chain.split("::")[-1])
     names = [os.path.basename(path), os.path.splitext(os.path.basename(path))[0]]
     names += [name] if len(name) >= 8 or "_" in name else []
     for sentence in SENTENCE.split(words):
-        for found in GENERIC.finditer(sentence):
-            if not NOT.search(sentence[:found.start()]):
-                return True
+        found = [one.start() for one in re.finditer(generic, sentence)]
         if any(re.search(rf"(?<![\w-]){re.escape(one)}(?![\w-])", sentence) for one in names):
-            act = ACTS.search(sentence)
-            if act and not NOT.search(sentence[:act.start()]):
-                return True
+            found += [one.start() for one in re.finditer(rf"(?i){verb}|\b{said}\b", sentence)]
+        if any(not NOT.search(sentence[:start]) for start in found):
+            return True
     return False
 
 
@@ -116,6 +120,6 @@ def unasked(repo, base, commit, changed, old_tests, words):
     for path, chain, how in compared(before, after):
         parts = chain.split("::")
         result = {"file": path, "path": parts[:-1], "name": parts[-1]}
-        if not any(points.matches(name, result) for name in spoken) and not asked(words, path, chain):
+        if not any(points.matches(name, result) for name in spoken) and not asked(words, path, chain, how):
             rows.append({"test": f"{path}::{chain}", "how": how})
     return rows
