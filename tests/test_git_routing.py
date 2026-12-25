@@ -82,7 +82,7 @@ ALLOWED = {
     ("gate_project_options.py", "main"): "git --version names no repository",
     ("preflight_launch.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",
     ("preflight_rules.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
-    ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
+    ("process_start.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("process_ancestry.py", "ps_output"): "ps -o ppid=,comm=,args= -p <pid> names a process's parent and program, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
                                          "staged files in a temporary folder; no git, no repository folder",
@@ -129,6 +129,9 @@ ALLOWED = {
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",
     ("onboard_detect.py", "ended"): "runs the repo's own test or lint command once in the project folder, as the person would; it is not git and touches no specs repo",
     ("safety_cases.py", "run"): "runs a check script or git in a temporary fixture repo the runner built under a deadline; no specs repo",
+    ("lean_check_stop.py", "command_of"): "ps reads one process's command line by its number; no repository",
+    ("lean_check_stop.py", "parents"): "ps lists every process with its parent; no repository",
+    ("lean_check_stop.py", "end"): "Windows taskkill ends the run's own check and its children by number",
     ("lean_check.py", "spawn"): "starts this plugin's own lean_check.py with this Python, argv only; it runs no git itself",
     ("lean_tests.py", "process"): "runs the settings file's test or lint command in a clean copy of the project under a "
                                   "time limit, and on Windows taskkill to end its tree; no specs repo",

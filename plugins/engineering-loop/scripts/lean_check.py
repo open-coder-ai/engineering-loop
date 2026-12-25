@@ -18,7 +18,7 @@ import lean_open
 import lean_wish
 from gate_base import git
 from loop_md import console_replace, read_text, write_atomic
-from project_trust import start_time
+from process_start import start_time
 
 WAIT = 500  # seconds one call waits at most: a client's shell call ends after ten minutes
 WAIT_ENV = "ENGINEERING_LOOP_CHECK_WAIT"  # may only shorten the wait

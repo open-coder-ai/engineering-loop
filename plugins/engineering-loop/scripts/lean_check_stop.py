@@ -6,7 +6,7 @@ import subprocess
 import time
 
 import lean_check
-from project_trust import start_time
+from process_start import start_time
 
 GONE = 10  # seconds a stopped check has to let go of its lock
 PROC = "/proc"  # where it is there, processes are read from it: a slim container has no ps
