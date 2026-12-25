@@ -1,5 +1,6 @@
 """Supply-chain checks: unpinned actions, install scripts, a lockfile without its manifest."""
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -25,34 +26,52 @@ def commented(prefix):
     return False
 
 
+def holds_actions(path):
+    """Say whether a path is a workflow's or an action's, where a uses: key can stand."""
+    return any(fnmatch.fnmatchcase(path, glob) for glob in data("actions.json")["paths"])
+
+
+@functools.lru_cache(maxsize=None)
+def pattern(name, flags=0):
+    """Return a compiled pattern of actions.json."""
+    return re.compile(data("actions.json")[name], flags)
+
+
+def sha_pinned(ref):
+    """Say whether what follows the @ is a full commit SHA."""
+    return bool(pattern("sha").match(ref))
+
+
+def refs(text):
+    """Return [(line, ref, pinned or not)] of the uses: keys of a workflow or action file, local ones left out."""
+    found, text = [], split_lines(text)
+    for match in pattern("uses_key", re.MULTILINE).finditer(text):
+        value = match.group(1)
+        start = text.rfind("\n", 0, match.start(1)) + 1
+        if commented(text[start:match.start()]) or value.startswith("./"):
+            continue
+        docker = value.casefold().startswith("docker://")
+        if ":" in value and not docker:
+            continue  # a key on the next line, not a ref
+        pinned = pattern("digest").match(value.partition("@")[2]) if docker else (
+            "@" in value and sha_pinned(value.rpartition("@")[2]))
+        found.append((text.count("\n", 0, match.start(1)) + 1, value, bool(pinned)))
+    return found
+
+
 def unpinned_action(change):
     """Report a uses: ref of a workflow or action file that is not a full commit SHA or an image digest."""
-    rules, found = data("actions.json"), []
-    uses = re.compile(rules["uses_key"], re.MULTILINE)
-    explicit = re.compile(rules["explicit_key"], re.MULTILINE)
-    sha, digest = re.compile(rules["sha"]), re.compile(rules["digest"])
+    found = []
     for file in change:
-        if file.new is None or not any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["paths"]):
+        if file.new is None or not holds_actions(file.path):
             continue
         text = split_lines(file.new)
-        for match in uses.finditer(text):
-            value = match.group(1)
-            start = text.rfind("\n", 0, match.start(1)) + 1
-            if commented(text[start:match.start()]) or value.startswith("./"):
-                continue
-            docker = value.casefold().startswith("docker://")
-            if ":" in value and not docker:
-                continue  # a key on the next line, not a ref
-            if docker:
-                pinned = digest.match(value.partition("@")[2])
-            else:
-                pinned = "@" in value and sha.match(value.rpartition("@")[2])
+        for number, _, pinned in refs(text):
             if not pinned:
-                number = text.count("\n", 0, match.start(1)) + 1
                 found.append(finding("supply-chain/unpinned-action", file, number,
                                      "a uses: ref is not a full commit SHA (an image: not a sha256 digest)",
                                      text.split("\n")[number - 1]))
-        for match in explicit.finditer(text):
+        for match in pattern("explicit_key", re.MULTILINE).finditer(text):
             number = text.count("\n", 0, match.start()) + 1
             found.append(finding("supply-chain/unpinned-action", file, number,
                                  "an explicit '? uses' key is not read; write 'uses: <ref>' with a full commit SHA",

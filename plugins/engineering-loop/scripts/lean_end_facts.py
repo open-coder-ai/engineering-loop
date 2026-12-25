@@ -4,6 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = "a rule of this plugin: "  # begins a guard row that no rule of the project's own made
 RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
@@ -82,9 +83,21 @@ def open_points(facts):
 
 
 def guard_errors(facts):
-    """Return the findings of the project's rules that block, as words."""
-    return [safe(line.removeprefix("error: ")) for line in facts.get("guard") or []
+    """Return the findings of the plugin's and the project's rules that block, as words."""
+    return [safe(line.removeprefix("error: "), 300) for line in facts.get("guard") or []
             if str(line).startswith("error: ")]
+
+
+def guard_lines(facts, most):
+    """Return the first findings that block, each with whose rule it is."""
+    return [fill("guard_plugin" if line.startswith(PLUGIN) else "guard", says=line.removeprefix(PLUGIN))
+            for line in guard_errors(facts)[:most]]
+
+
+def guard_first(facts):
+    """Return the headline's words for findings that block: whose rules refuse part of the change."""
+    whose = {line.startswith(PLUGIN) for line in guard_errors(facts)}
+    return [fill(name) for name, plugin in (("guard_first", False), ("guard_plugin_first", True)) if plugin in whose]
 
 
 def lint_red(facts):

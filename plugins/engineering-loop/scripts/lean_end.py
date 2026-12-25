@@ -7,8 +7,8 @@ import lean_kinds as kinds
 import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lacks_lines, lint_red, lint_unrun,
-                            new_red, no_pull_request, old_state, safe, timed_out, words)
+from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
+                            lint_unrun, new_red, no_pull_request, old_state, safe, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 
@@ -37,8 +37,7 @@ def headline(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
         worst.append(fill("lint_norun_first"))
-    if guard_errors(facts):
-        worst.append(fill("guard_first"))
+    worst += guard_first(facts)
     missed, unshown, total = ids(facts, "not-done"), ids(facts, "not-shown"), len(points)
     done = total - len(missed) - len(unshown)
     if not total:
@@ -123,7 +122,7 @@ def change_lines(facts):
     if red := new_red(facts):
         asked = any(kinds.ASKS_TEST.search(point["text"]) for point in facts.get("points") or [])
         out.append(fill("new_red", names=listed(red)) + (fill("found_bug") if asked else ""))
-    out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
+    out += guard_lines(facts, ROWS)
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))

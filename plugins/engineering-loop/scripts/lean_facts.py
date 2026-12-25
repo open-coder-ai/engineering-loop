@@ -74,8 +74,8 @@ def take(ctx, said=None):
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
-    secrets, guard = scan.scans(ctx.repo, ctx.base, commit)
-    packages = scan.packages(ctx.repo, ctx.base, commit, request.split("\nFiles:")[0])
+    secrets, guard, locked = scan.scans(ctx.repo, ctx.base, commit)
+    packages = scan.packages(ctx.repo, ctx.base, commit, request.split("\nFiles:")[0]) + locked
     unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
              "files": {"changed": sorted(changed), "unsaid": unsaid},

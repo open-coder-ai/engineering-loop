@@ -53,6 +53,10 @@ push, a push to your main branch, skipping your git checks. It is built for an a
   your sign-ins.
 - **Every secret.** A secret split into parts or encoded can pass.
 - **Every package.** A package whose name is an ordinary word of your request can be installed without a refusal.
+- **What is inside an updated package.** A lock file that changes alone (`npm audit fix`, `cargo update`) passes when it
+  only updates packages from the registry your project already uses. The loop reads the lock file, never the packages.
+  A lock file it can't read (it reads those of npm, yarn 1, Cargo, Poetry and uv; the last three need Python 3.11) is
+  still refused when it changes alone.
 - **Text that tries to steer the agent.** An issue, a comment or a file can carry instructions. The loop treats them as
   things to read and cleans some hidden text. That lowers the risk; it does not remove it.
 - **You, or someone at your keyboard.** The guard does not stop a person, and git hooks can be switched off.
