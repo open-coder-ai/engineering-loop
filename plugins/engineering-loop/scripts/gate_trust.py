@@ -316,7 +316,9 @@ def other_file(parsed, folder):
 def remote_refusal(args):
     """Return the refusal for a git remote command that adds, renames, removes or re-points a remote."""
     action = next((token for token in args if not token.startswith("-")), None)
-    return [CONFIG_REFUSAL.format(what=f"remote {action}")] if action in REMOTE_ACTIONS else []
+    plain = " No person is needed to go on: use a remote the repository already has (`git remote -v` lists them)."
+    return [CONFIG_REFUSAL.format(what=f"remote {action}") + (plain if action == "add" else "")] \
+        if action in REMOTE_ACTIONS else []
 
 
 def folded(path):

@@ -23,6 +23,10 @@ from gate_judge_core_texts import ENV_REFUSAL, STDIN_CONFIG_REFUSAL, STDIN_GIT_R
 from gate_shell import git_folder, inner_command, program_name, programs, subcommand, words
 
 
+# the form that runs without a person, said with the refusal
+XARGS_PLAIN = " No person is needed: give xargs the program itself (`xargs -I F prog F`) and go on."
+
+
 class JudgeCoreRun:
     """The run of one command text, and its file rules, in the loop gate's judge."""
 
@@ -70,8 +74,8 @@ class JudgeCoreRun:
             elif tokens[0] == STDIN_CONFIG:
                 found += [STDIN_CONFIG_REFUSAL]
             elif tokens[0] == XARGS_SHELL:
-                found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
-                    folder) else []
+                found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read).{XARGS_PLAIN}"] \
+                    if judges(folder) else []
             elif tokens[0] == SCRIPT:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
