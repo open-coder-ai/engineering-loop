@@ -38,6 +38,7 @@ LIBRARIES = (
     "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py",
     "lean_asked.py", "lean_kept.py", "lean_kinds.py",
     "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_place.py", "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py",
     "lean_record.py", "lean_runs.py", "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py",
@@ -83,6 +84,7 @@ LIBRARIES = (
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
       # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks

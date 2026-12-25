@@ -27,6 +27,7 @@ HELPERS = {
     "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_kept.py",
     "lean_kinds.py",
     "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_place.py", "lean_points.py", "lean_points_text.py",
     "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
@@ -46,6 +47,7 @@ HELPERS = {
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
+    "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "onboard_rules.py", "agent_seal.py", "agent_identity.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
