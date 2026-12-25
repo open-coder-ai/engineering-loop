@@ -7,6 +7,7 @@ from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, SHOUT, Project
 
 sys.path.insert(0, SCRIPTS)
 import lean_end  # noqa: E402
+import lean_facts  # noqa: E402
 
 MINUTE = 0.3  # the made-up clock: a suite of 20 minutes and the limit of 15 take 6 s and 4 s
 LIMIT = f"{int(15 * MINUTE)}"
@@ -47,6 +48,15 @@ class SlowSuite(unittest.TestCase):
             self.assertIn(words, said)
         self.assertNotIn("tests/test_a_slow.py", said)
 
+    def test_a_break_that_was_asked_for_is_no_pass_of_the_rest(self):
+        change = {**BROKEN, "tests/test_greet.py": SUITE["tests/test_greet.py"].replace("hello a", "hi a")}
+        facts = self.take(change, f"P1: {SHOUT}; changes: {GREET}")
+        self.assertEqual(facts["old_tests"]["broken"], [], facts)
+        self.assertEqual(facts["old_tests"]["state"], "not-run", facts)
+        said = "\n".join(lean_end.old_lines(facts))
+        self.assertIn("not known that every old test still passes", said)
+        self.assertNotIn("every other one", said)
+
     def test_the_limit_is_waited_for_once(self):
         unknown = "P1: tests/test_shout.py::Shout::test_nothing"  # no such test: every test runs for it
         altered = {**CHANGE, "tests/test_greet.py": SUITE["tests/test_greet.py"] + "\n# seen\n"}
@@ -60,6 +70,33 @@ class SlowSuite(unittest.TestCase):
         facts = self.take(red)
         self.assertEqual([row["test"] for row in facts["new_tests"]["red"]],
                          [SHOUT.replace("test_shout.py", "test_more.py")], facts)
+
+    def test_a_later_check_of_the_run_does_not_wait_again(self):
+        project = Project(self, base=SUITE, limit=LIMIT)
+        first = project.take()
+        project.ctx.earlier = first
+        later = lean_facts.take(project.ctx)
+        self.assertEqual((waits(later), later["old_tests"]["state"]), (0, "not-run"), later["commands"])
+        self.assertEqual(lean_end.old_lines(later), lean_end.old_lines(first))
+        self.assertEqual(lean_end.headline(later), lean_end.headline(first))
+        self.assertEqual(later["slow_suite"], first["slow_suite"])
+
+    def test_a_changed_time_limit_has_the_suite_run_anew(self):
+        project = Project(self, base=SUITE, limit=LIMIT)
+        first = project.take()
+        with open(project.ctx.settings, encoding="utf-8") as handle:
+            text = handle.read().replace(f"limit: {LIMIT}", "limit: 60")
+        with open(project.ctx.settings, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        project.ctx.earlier = first
+        later = lean_facts.take(project.ctx)
+        self.assertEqual((waits(later), later["old_tests"]["state"]), (0, "pass"), later["commands"])
+        self.assertNotIn("slow_suite", later)
+
+    def test_a_new_file_that_ends_red_with_no_test_to_name_is_not_lost(self):
+        hard = NEW_TEST + "\n\nclass Exit(unittest.TestCase):\n    def test_exit(self):\n        import os\n"
+        facts = self.take({**CHANGE, "tests/test_exit.py": hard + "        os._exit(3)\n"})
+        self.assertTrue(facts["new_tests"]["errors"] or facts["new_tests"]["red"], facts)
 
     def test_a_suite_within_its_limit_is_as_before(self):
         facts = self.take(base=BASE, limit=None)

@@ -63,12 +63,28 @@ def run(copies, changed, texts, base_tree, other):
     return ran, broken, red_before
 
 
+def seen(copies, base):
+    """Return what to keep of a suite that did not end without the change: for which base, commands and limit."""
+    return {"base": base, "commands": list(copies.commands), "limit": copies.late["limit"]}
+
+
+def known(copies, base, earlier):
+    """Return the run that did not end, as an earlier check of this run saw it for the same base, commands and time
+    limit, else None: it is not waited for again. A changed limit in the settings file has it run anew."""
+    held = (earlier or {}).get("slow_suite") or {}
+    if held.get("base") != base or held.get("commands") != list(copies.commands) or \
+            held.get("limit") != copies.budget.each:
+        return None
+    return {"line": copies.commands[0], "end": "time", "limit": held["limit"],
+            "why": f"the tests did not end in {held['limit']:g} s"}
+
+
 def slow(copies, found, tree):
     """Put into old_tests what did run, when a run of every test did not end within its limit."""
     whole = [run for key, suite in copies.ran.items() if not key[1] for run in suite.runs]
     late = copies.late or next((run for run in whole if run["end"] == "time"), None)
     alone = found.pop("alone", [])
-    if not late:
+    if not late or found["state"] == "pass":  # the old tests ran whole on the change all the same
         return
     files = {result["file"] for run in runs_on(copies, tree)[0] if ended([run]) for result in run["tests"]}
     found["slow"] = {"seconds": round(late["limit"]), "old": [clean_text(path)[:300] for path in alone],

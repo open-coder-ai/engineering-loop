@@ -63,7 +63,10 @@ def old_state(facts):
 
 
 def timed_out(facts):
-    """Return the seconds of the first command stopped at its limit, or None."""
+    """Return the suite's time limit when a run of every test did not end, else the seconds of the first command
+    stopped at its limit, else None."""
+    if held := ((facts.get("old_tests") or {}).get("slow") or {}).get("seconds"):
+        return held
     return next((row.get("seconds", 0) for row in facts.get("commands") or [] if row.get("end") == "time"), None)
 
 

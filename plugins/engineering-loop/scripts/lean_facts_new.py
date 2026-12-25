@@ -148,8 +148,9 @@ def check(copies, changed, texts, trees_of, old, stopped):
     errors = []
     if any(unexplained(run, listed, red_before) for run in runs):
         whole = copies.suite(copies.tree("now-whole", copies.commit), "every test on the change, once more")
+        judged = whole.runs if ended(whole.runs) else runs  # a suite too slow to say it: the first runs stand
         errors = [{"command": run["line"], "why": said_of(run, listed)}
-                  for run in whole.runs if unexplained(run, listed, red_before)]
+                  for run in judged if unexplained(run, listed, red_before)]
     return {"count": counted(runs, files, texts), "errors": errors,
             "red": [{"test": name, "why": why} for name, (_, why) in sorted(suspects.items())]}
 

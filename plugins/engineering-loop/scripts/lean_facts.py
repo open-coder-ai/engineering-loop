@@ -51,15 +51,16 @@ def old_tests(copies, base, changed, now_tree, endless):
         after = copies.suite(again, "the old tests on the change, alone")
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
-    alone = []
+    alone, unended = [], False
     if any(run["end"] == "time" for run in [*before.runs, *after.runs]):  # the files near the change, alone
         alone, more, red = near.run(copies, changed, texts, base_tree, probe)
         broken += [row for row in more if row[0] not in {label for label, _ in broken}]
         red_before = sorted({*red_before, *red})
-        state = "fail" if broken else "not-run"
-    facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [], "alone": alone,
-             "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
-             "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
+        state, unended = "fail" if broken else "not-run", True
+    facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
+             "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,
+             "files": old.file_notes(changed, settings, broken, state, after),
+             "missing": origin.missing(copies.ctx.repo, base_tree),
              "reasons": kinds.red_reasons(before, old.label), "package": None}
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
@@ -67,7 +68,9 @@ def old_tests(copies, base, changed, now_tree, endless):
 
 
 def take(ctx, said=None):
-    """Return the facts of the working tree, writing no record; `said(text)` hears of each run that ended."""
+    """Return the facts of the working tree, writing no record; `said(text)` hears of each run that ended.
+
+    `ctx.earlier`: the run's last facts, which may say the suite did not end."""
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
@@ -92,9 +95,12 @@ def take(ctx, said=None):
         shims = lean_facts_shims.write_shims(os.path.join(folder, "shims"))
         copies = Copies(ctx, commit, folder, lean_tests.Budget(ctx.settings), settings_commands(ctx.settings, TESTS),
                         shims, said)
+        copies.late = near.known(copies, ctx.base, getattr(ctx, "earlier", None))
         before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
         facts["commands"] = copies.log
+        if copies.late:
+            facts["slow_suite"] = near.seen(copies, ctx.base)
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")
         if facts["old_tests"]["changed"]:
@@ -167,7 +173,7 @@ def tested(copies, ctx, changed, listed):
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
-    missing = found.pop("package", None)
+    missing, unended = found.pop("package", None), found.pop("unended", False)
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
@@ -185,7 +191,7 @@ def tested(copies, ctx, changed, listed):
         row["why"] = clean_text(row["why"])[:600]
     found["files"] = [clean_text(line)[:300] for line in found["files"]]
     if found["state"] == "fail" and not found["broken"]:
-        found["state"] = "pass"
+        found["state"] = "not-run" if unended else "pass"  # every break was asked for; not every test ran
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
     if copies.commands:
         near.slow(copies, found, now_tree())
