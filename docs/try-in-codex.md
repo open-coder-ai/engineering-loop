@@ -89,8 +89,9 @@ then delete the two folders and, if you use the loop nowhere else, `~/.engineeri
   read from its source. If not, Codex asks you for each commit.
 - Whether the model puts in the folder of the skill, where Claude Code fills it in.
 - The second reader. A change to a public interface, stored data or security asks for one. Codex tells the end of a
-  helper only to a hook this package does not register yet, so there the end says "Nobody but the author read this
-  change". With models whose order to a helper Codex keeps encrypted it could not be counted with that hook either.
+  helper to a `SubagentStop` hook: it is registered; not seen in a real Codex run. Where the reader is not counted, the
+  end says "Nobody but the author read this change". With models whose order to a helper Codex keeps encrypted it cannot
+  be counted.
 - Time, cost, and Codex's desktop app and editor extension.
 
 Read in [openai/codex](https://github.com/openai/codex) at `f8cc658d`, 2026-12-25.
