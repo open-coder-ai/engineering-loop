@@ -1699,14 +1699,9 @@ def deliver(ctx, status, item, result, spec):
         return "failed", f"the item branch loop/{name} is not pushed"
     if pushed != commit:
         return "failed", f"loop/{name} is at {pushed[:12]}, not the commit {commit[:12]} that result.json names"
-    record = committed_text(ctx, spec, "verify.md") or ""
-    named = COMMIT.search(record)
-    if not named or named.group(1).lower() != commit:
-        return "failed", "the committed verify.md does not name the full 40-hex tip of the item branch"
-    import agent_seal_review  # here: the item session's hook sealed what its verifier wrote
-    unsealed = agent_seal_review.verify_refusal(spec, record)
-    if unsealed:
-        return "failed", unsealed
+    wrong = project_run_merge.record_refusal(committed_text(ctx, spec, "verify.md") or "", COMMIT, commit, spec)
+    if wrong:
+        return "failed", wrong
     holder = next((other for other, entry in status["items"].items() if other != item and entry["state"] == "merged"
                   and entry.get("commit") == commit), None)
     if holder:

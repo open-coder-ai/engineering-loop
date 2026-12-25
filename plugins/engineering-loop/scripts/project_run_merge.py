@@ -61,3 +61,13 @@ def leave_on_project_branch(ctx, status, tip):
     code, output = git(repo, "checkout", "--quiet", "-B", branch, tip)
     if code != 0:
         print(f"warning: the production clone could not be left on {branch}: {output}", file=sys.stderr)
+
+
+def record_refusal(record, named, commit, spec):
+    """Return why an item's committed verify.md is not taken: the commit it names, or a table its verifier did not
+    write (the item session's Agent hook sealed what it wrote)."""
+    found = named.search(record)
+    if not found or found.group(1).lower() != commit:
+        return "the committed verify.md does not name the full 40-hex tip of the item branch"
+    import agent_seal_review  # here: only a delivery reads the loop's home for it
+    return agent_seal_review.verify_refusal(spec, record)

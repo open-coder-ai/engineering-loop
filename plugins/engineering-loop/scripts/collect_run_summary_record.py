@@ -72,13 +72,21 @@ def return_refusal(events, args, command):
             f"{returns[-1]['time']}) and no start of it is open; record a start (begin) before a second return")
 
 
+def check_sealed(spec_dir, file, text, agent=None):
+    """Check a findings text's count, and that it is what the reviewer itself returned."""
+    import agent_seal_findings  # here: only a findings file is held to a seal
+    return agent_seal_findings.check_return(spec_dir, file, text, agent)
+
+
 def named_file_refusal(events, args, command):
     """Return why a return with no findings file is refused, or '': every open start of this stage, agent and task
     named one, so its counts are the saved file's and a typed count (or none) cannot close it."""
     named = [file for task, file in open_runs(events).get((str(args.stage), str(args.agent)), [])
              if task == args.task]
     if not named or not all(named):
-        return ""
+        import agent_seal_findings  # here: only a reviewer's typed count is held to a seal
+        why = agent_seal_findings.typed_refusal(args.spec_dir, args.agent, args.blocking)
+        return f"{command}: REFUSED, nothing recorded; {why}" if why else ""
     name = " ".join(part for part in (args.stage, args.agent, args.task) if part)
     return (f"{command}: REFUSED, nothing recorded; the start of {name} named a findings file, so its return is "
             "recorded from that file, never from typed counts: save the reply, then end --findings-file [that file]")
@@ -151,9 +159,6 @@ def record(args):
         events = load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
         refusal = args.kind == "agent" and (return_refusal(events, args, "record") or
                                             named_file_refusal(events, args, "record"))
-        if not refusal and args.kind == "agent":
-            import agent_seal_review  # here: only a reviewer's typed count is held to a seal
-            refusal = agent_seal_review.typed_refusal(args.spec_dir, args.agent, args.blocking)
         if refusal:
             stop(refusal)
     add_event(args.spec_dir, args.kind, given(args))

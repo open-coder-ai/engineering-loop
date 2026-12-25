@@ -87,9 +87,9 @@ def open_rows(spec_dir, head):
     if not found:
         return [], f"no close security review is recorded for head {head}"
     taken, rows = accepted_rows(spec_dir), {}
-    import agent_seal_review  # here: only a head with a review reads the seal
-    if agent_seal_review.required(spec_dir):
-        said, why = agent_seal_review.close_answer(spec_dir, head)
+    import agent_seal_findings  # here: only a head with a review reads the seal
+    if agent_seal_findings.required(spec_dir):
+        said, why = agent_seal_findings.close_answer(spec_dir, head)
         if why:
             return [], why
         for ident, row in row_ids(crs.blocking_lines(said)):
