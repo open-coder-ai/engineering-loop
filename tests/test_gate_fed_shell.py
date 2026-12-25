@@ -101,6 +101,32 @@ class OpenedThroughAnotherCall(base.PluginBase):
             self.assertFalse(self.refused(f"python3 -c \"{call}\""), call)
 
 
+class NodesOpenCall(base.PluginBase):
+    """Node's openSync with a writing flag, read at its own brackets."""
+
+    def test_a_write_is_refused_and_a_read_passes(self):
+        aim = "'{scripts}/gate_trust.py'"
+        for call in (f"fs.openSync({aim}, 'w')", f"fs.openSync({aim},'as')", f"openSync(String({aim}), 'w')",
+                     f"openSync(path.join(String({aim})), 'a+')"):
+            self.assertTrue(self.refused(f"node -e \"{call}\""), call)
+        for call in (f"fs.openSync({aim}, 'r')", f"openSync(String({aim}))", f"openSync(String({aim})); f('r')"):
+            self.assertFalse(self.refused(f"node -e \"{call}\""), call)
+
+
+class EachWritePattern(unittest.TestCase):
+    """Each pattern the write search uses takes time in step with the length of the line."""
+
+    UNITS = ("openSync(", "openSync (a,", "openSync", "open(", "write_text ", "write_text(", "rename ", "Deno.",
+             "File.", "FileUtils ", "'  ", "\"", "'> ", "cp ", "json.dump ", ".write ")
+
+    def test_growth_stays_linear(self):
+        readers = [pattern.search for pattern in gate_trust.WRITES] + [gate_trust_scripts.opens_to_write]
+        for unit in self.UNITS:
+            for number, reader in enumerate(readers):
+                with self.subTest(unit=unit, reader=number):
+                    assert_linear(self, lambda n: reader((unit * n)[:n]), 15000, f"reader {number} on {unit!r}")
+
+
 class ReadOnce(unittest.TestCase):
     """Each reader of a line takes about 4 times as long for 4 times the text, whatever the line repeats."""
 
@@ -119,4 +145,5 @@ class ReadOnce(unittest.TestCase):
 def load_tests(loader, tests, pattern):
     """Run this module's cases alone."""
     return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine,
-                                                                       OpenedThroughAnotherCall, ReadOnce))
+                                                                       OpenedThroughAnotherCall, NodesOpenCall,
+                                                                       EachWritePattern, ReadOnce))

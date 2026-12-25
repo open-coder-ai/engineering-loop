@@ -52,7 +52,7 @@ WRITES = (
                r"""\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
                r"""symlink|link|chmod|extractall|extract|makedirs|mkdir|rmdir|removedirs|touch)\s*\("""),
     re.compile(r"\b(?:write(?:Text)?File|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
-               r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]|"
+               r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|"
                r"\bDeno\.(?:write|remove|rename|create|open|truncate|copy|symlink|link|chmod)\w*"),
     re.compile(r"""['"]\s*\+?(?:>|>>|\+<)|\b(?:unlink|rename|truncate|symlink|link|sysopen|copy|move|chmod)\b"""),
     re.compile(r"""\b(?:File|IO)\.(?:write|binwrite|open|new|delete|unlink|rename|truncate|symlink|link|chmod)\b|"""

@@ -182,21 +182,27 @@ def shell_filled(text):
     return "".join([*out, fill(text[last:])])
 
 
-BRACKETS = re.compile(r"(open\s*)?\(|\)|,")
+BRACKETS = re.compile(r"(openSync(?=\s*\())?(open(?=\s*\())?\s*\(|\)|,|['\"][wa]")
 WRITE_MODE = re.compile(r"""\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]""")
 
 
 def opens_to_write(text):
-    """Say whether an open call has a writing mode after a comma, however many calls stand before it inside its
-    brackets. One pass, left to right."""
-    stack, inside = [], 0
+    """Say whether an open call has a writing mode after a comma, or an openSync call a writing flag, however many
+    calls stand before it inside its brackets. One pass, left to right."""
+    stack, inside = [], {"openSync": 0, "open": 0}
     for found in BRACKETS.finditer(text):
-        if found[0] == ")":
-            inside -= stack.pop() if stack else 0
-        elif found[0] == ",":
-            if inside and WRITE_MODE.match(text, found.end()):
+        token = found[0]
+        if token == ")":
+            if stack and (call := stack.pop()):
+                inside[call] -= 1
+        elif token == ",":
+            if inside["open"] and WRITE_MODE.match(text, found.end()):
                 return True
-        else:
-            stack.append(bool(found[1]))
-            inside += stack[-1]
+        elif token.endswith("("):
+            call = found[1] or found[2]
+            stack.append(call)
+            if call:
+                inside[call] += 1
+        elif inside["openSync"]:
+            return True
     return False
