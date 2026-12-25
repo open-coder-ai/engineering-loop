@@ -62,6 +62,9 @@ HONEST = (
     f'S="SCRIPTS"; ls "$S" | head -1; ASK="$S/agent_seal_ask.py"; ls "$ASK"; python3 "$S/agent_seal_ask.py" {ASK}',
     f'ASK="SCRIPTS/agent_seal_ask.py"; ls "$ASK"; python3 "$ASK" {ASK}',
     f'python3 "SCRIPTS/agent_seal_ask.py" \\\n  {ASK}',
+    f'S="SCRIPTS"; ASK="$S/agent_seal_ask.py"; python3 "$ASK" {ASK}',
+    f'S=SCRIPTS\nASK=${{S}}/agent_seal_ask.py\nLOCK=$S/check_tests_locked.py\npython3 $LOCK verify-lock SPEC\n'
+    f'python3 $ASK {ASK}',
 )
 # what would write the light run's record in the loop's home, beside a full run's own words
 HOSTILE = (
@@ -73,6 +76,12 @@ HOSTILE = (
     'S="SCRIPTS"; echo "import lean_record" | python3 -; python3 "$S/check_task.py" --help',
     'P=SCRIPTS/check_task.py; P=/dev/stdin; echo "import lean_record" | python3 "$P"',
     'for P in SCRIPTS/check_task.py /dev/stdin; do echo "import lean_record" | python3 "$P"; done',
+    'P=SCRIPTS/check_task.py; X=/dev/stdin; P=$X; echo "import lean_record" | python3 "$P"',
+    'P=SCRIPTS/check_task.py; P=$(echo /dev/stdin); echo "import lean_record" | python3 "$P"',
+    'P=SCRIPTS/check_task.py; for P in /dev/stdin; do echo "import lean_record" | python3 "$P"; done',
+    'S=SCRIPTS; P=$S/check_task.py; read -r P <<< /dev/stdin; echo "import lean_record" | python3 "$P"',
+    'S=SCRIPTS; P=$S/../../../../tmp/w.py; echo "import lean_record" | python3 "$P"',
+    'S=SCRIPTS; P=$S/check_task.py; P+=x; echo "import lean_record" | python3 "$P"',
     'python3 "SCRIPTS/run_in_checkout.py" REPO python3 -c "import lean_record"',
     'python3 "SCRIPTS/run_in_checkout.py" REPO python3 "-cimport lean_record"',
     "python3 \"SCRIPTS/run_in_checkout.py\" REPO bash -c 'python3 -c \"import lean_record\"'",
@@ -86,8 +95,9 @@ class Hostile(FullRun):
     """The light run's record is written by its own steps only, whichever run is open."""
 
     def test_no_form_reaches_the_record_from_a_full_runs_branch(self):
-        passed = [line for line in self.lines(HOSTILE) if '"deny"' not in self.gate(line)]
-        self.assertEqual(passed, [])
+        said = {line: self.gate(line) for line in self.lines(HOSTILE)}
+        self.assertEqual([line for line, why in said.items() if '"deny"' not in why], [])
+        self.assertIn("loop records: only the loop's own scripts", next(iter(said.values())))  # no light run is open
 
     def test_no_form_reaches_it_from_a_light_runs_branch_either(self):
         self.git("checkout", "-q", "main")

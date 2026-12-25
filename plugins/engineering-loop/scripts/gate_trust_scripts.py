@@ -19,13 +19,14 @@ VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|loca
 
 ASSIGNMENT = re.compile(r"""(?:^|[;&|(\n]|\b(?:then|do|else))[ \t]*([A-Za-z_]\w*)="""
                         r"""("[^"\n$`]*"|'[^'\n]*'|[^\s'"|;&<>()`$]+)""")
-VARIABLE_BUILT = r"\b(?:eval|unset|export|declare|typeset|local|readonly|read|mapfile|readarray)\b[^\n]*\b{name}\b"
+VARIABLE_BUILT = (r"\b(?:eval|unset|export|declare|typeset|local|readonly|read|mapfile|readarray)\b[^\n]*\b{name}\b"
+                  r"|\bfor\s+{name}\b|(?<![\w-]){name}\+=|(?s:(?<![\w-]){name}=.*(?<![\w-]){name}=)")
 
 
 def held_names(text):
     """Return {name: value} for a name the command line assigns once, in the plain form `NAME=value` at the start of a
-    command, and never sets any other way (export, unset, read, eval, printf -v, a second assignment): the values a
-    script word may be built from."""
+    command, and never sets any other way (export, unset, read, eval, for, printf -v, a second assignment of any form):
+    the values a script word may be built from."""
     found = {}
     for name, value in ASSIGNMENT.findall(text):
         found[name] = None if name in found else value.strip("\"'")

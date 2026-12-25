@@ -33,6 +33,9 @@ MODULES = re.compile(r"\b(?:lean_(?:record|step|next|open|points|ship|facts|buil
 # names a project may use too (a Lean project's, or its own): ours only beside our path
 OURS = re.compile(r"\b(?:lean_(?:check|tests|setup|asked|place)|close_review|person_step|loop_paths(?:_\w+)?)\b")
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
+IN_FOLDER = re.compile(r"""(?:^|[;&|(\n])[ \t]*([A-Za-z_]\w*)=["']?\$\{?(\w+)\}?["']?(/[\w./-]+)["']?(?=[\s;&|)]|$)""")
+RECORDS = ("lean: the run's record is written by the loop's own steps only; run the line `next` printed",
+           "loop records: only the loop's own scripts write them; run the printed line, with no code of your own")
 
 
 def run_of(repo, branch=None):
@@ -74,11 +77,19 @@ def interpreted(source):
                 break
 
 
+def names_held(source):
+    """Return {name: value} for the names the line assigns once, `NAME="$FOLDER/script.py"` filled from the others."""
+    held = held_names(source)
+    for name, folder, rest in IN_FOLDER.findall(source):
+        if folder in held and held_names(source.replace("$", "")).get(name):  # once, and set no other way
+            held[name] = held[folder] + rest
+    return held
+
+
 def code_of(source):
-    """Return the text an interpreter of the line runs as its own code: its words, or the whole line where the code
-    comes from a heredoc or a pipe. A script it runs, what a script of this plugin is given, and what the line's other
-    programs are given, are not it."""
-    said, held = [], held_names(source)
+    """Return the text an interpreter of the line runs as its own code: its words, or the whole line where it comes from
+    a heredoc or a pipe; not a script it runs, nor what a script of this plugin or another program is given."""
+    said, held = [], names_held(source)
     for args, text in interpreted(source):
         script = next((arg for arg in args if not arg.startswith("-")), "")
         if script and plugin_script(script, source, held):
@@ -113,8 +124,7 @@ def interpreter_findings(source, folder, guarded):
     code = code_of(source)
     named = MODULES.search(code) or gate_trust.PLUGIN_ROOT in code and OURS.search(code)
     moved = ENV_CODE.search(source) and plugin_scripts(source, folder)
-    return ["lean: the run's record is written by the loop's own steps only; run the line `next` printed"] \
-        if named or moved else []
+    return [RECORDS[0 if run_of(folder) else 1]] if named or moved else []
 
 
 def alone(source):
