@@ -1,5 +1,4 @@
 """A day's ordinary commands go through the gate's hook in a lean run: what is refused is named, one by one."""
-import os
 
 import lean_ordinary
 from helpers import write
