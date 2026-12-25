@@ -44,7 +44,7 @@ class JudgeGhRules:
                 return named
             after, self.unseen_files = self.api_words(rest[index + 1:], folder, text)
             rest = [*rest[:index + 1], *after]
-        return moved + self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
+        return moved + (self.contain_gh(rest, folder) or self.gh_rules(rest, folder, text, depth, hops))
 
     def repo_create(self, args, folder):
         """Return the refusal for gh repo create --source naming a specs repo: gh adds the new repo as a remote there
