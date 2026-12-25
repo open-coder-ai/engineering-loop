@@ -92,6 +92,7 @@
   "read_open": "- One more reader read the change; still open: __ROWS__.",
   "no_pr_reader": "No pull request was opened: a second reader's finding is still open: __ROWS__. It opens after that is fixed or a person accepts it. The work is on branch __BRANCH__.",
   "step_commit": "The change is checked and not committed yet.__UNRUN__ Run the line as it stands: add nothing to the message, no trailers.\nDO: __LINE__",
+  "step_commit_left": "The commit was made, and the change differs from it since (a formatting hook does that): __NAMES__. That part is checked and not committed yet.__UNRUN__ Run the line as it stands: add nothing to the message, no trailers.\nDO: __LINE__",
   "step_unmade": "The commit didn't happen. Read what git or the project's hook said: if it names something in the change, have it fixed and run NEXT; else tell the person the hook's words. Run the line as it stands: add nothing to the message, no trailers.\nDO: __LINE__",
   "step_unmade_stop": "The commit didn't happen, three times for the same change.\nDO: tell the person that the change is checked and not committed, with what git or the project's hook said, word for word.__UNRUN__\nDO: stop here.",
   "step_merged": "Pull request #__N__ was merged. The run is over: nothing more is committed or pushed.\nDO: tell the person.",

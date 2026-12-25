@@ -2,9 +2,9 @@
 
 The days and what was expected of each were written before the first walk (30 days); walked again at 736f5a4.
 26 of the 30 held then. Asserted here: 6, 7, 8, 10, 14, 15, 16, 17, 20, 24, 25, 29 and 30. Not asserted here,
-although they held: 1-5, 9, 11-13, 19, 21 and 26-28.
-Did not hold: 18 (after a formatter hook the step says once that a made commit is not committed yet), 22 and 23 (a
-repository with a submodule is refused at the start) and, until the gate took a `$` in single quotes, 24.
+although they held: 1-5, 9, 11-13, 19, 21 and 26-28. Day 18 is asserted since the step was made true.
+Did not hold: 22 and 23 (a repository with a submodule is refused at the start), until the step said what a commit
+left behind 18 (after a formatter hook) and, until the gate took a `$` in single quotes, 24.
 """
 import os
 import subprocess
@@ -14,6 +14,7 @@ from helpers import write
 from lean_walk import CODE, TEST, LeanWalk, commands, named, next_line
 
 OVER = "The run is over."
+MADE = "The commit was made"
 NO_NT = unittest.skipIf(os.name == "nt", "needs file modes or paths past 260 characters")
 
 
@@ -181,7 +182,24 @@ class Days(Day):
         out = self.to_commit()
         (line,) = commands(out)
         self.shell(line, code=1)
-        self.assertIn(OVER, self.finish(self.step(next_line(out))))
+        again = self.step(next_line(out))
+        self.assertNotIn(MADE, again)
+        self.assertIn(OVER, self.finish(again))
+        self.assertIn(b"# formatted", self.blob("slug.py"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_day_18_a_hook_that_formats_after_the_commit_took_the_files(self):
+        self.hook_file("grep -q formatted slug.py || echo '# formatted' >> slug.py\n")
+        out = self.to_commit()
+        self.assertNotIn(MADE, out)
+        (line,) = commands(out)
+        self.shell(line)
+        out = self.step(next_line(out))
+        self.assertIn(MADE, out)
+        self.assertIn("slug.py", out)
+        self.assertNotIn("The change is checked and not committed yet.", out)
+        self.assertEqual(self.step(next_line(out)), out)  # said the same while the line is not run
+        self.assertIn(OVER, self.finish(out))
         self.assertIn(b"# formatted", self.blob("slug.py"))
         self.assertEqual(self.git("status", "--porcelain"), "")
 
