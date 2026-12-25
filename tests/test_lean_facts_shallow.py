@@ -90,7 +90,7 @@ class ShallowWalk(LeanWalk):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn("not committed yet", out)
         out = self.follow(out)
         self.assertIn("DO: git push -u origin loop/slug", out)

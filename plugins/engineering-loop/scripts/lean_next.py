@@ -129,7 +129,7 @@ def order_reader(ctx, reader, rows):
 
 
 def read_or_end(ctx, facts):
-    """Start the reader on a signal; look once more when the code changed after its look; else end."""
+    """Start the reader when one is wanted; look once more when the code changed after its look; else end."""
     import lean_reader
     import lean_record
     reader = lean_record.get(ctx.spec, "reader")

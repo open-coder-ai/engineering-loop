@@ -40,10 +40,11 @@ Notes on what each source does not settle:
 - A finished helper, for the second reader. Codex: `spawn_agent` does not wait, so the helper's text comes only in
   `SubagentStop` (`last_assistant_message`), and what it was asked only in its session file (`agent_transcript_path`).
   `run_log_hook.py stop --agent codex` reads both and counts the helper only when the file shows one order, the program's,
-  given by the session itself to a plain helper without the session's history. **No hook file registers it yet**, so in
-  Codex no second reader is counted. An order the file holds encrypted is never counted. Copilot: `PostToolUse` of its
-  `task` tool (named `Agent` there) gives `tool_result.text_result_for_llm`; it is counted when `agent_type` is the
-  plugin's reader. That key is from the CLI's changelog; whether the reader's file registers there is not known.
+  given by the session itself to a plain helper without the session's history. `codex-hooks.json` registers it (**not seen
+  in a real Codex run**); a run-log line is added only where a start was recorded, and no Codex hook records one. An order
+  the file holds encrypted is never counted. Copilot: `PostToolUse` of its `task` tool (named `Agent` there) gives
+  `tool_result.text_result_for_llm`; it is counted when `agent_type` is the plugin's reader. That key is from the CLI's
+  changelog; whether the reader's file registers there is not known.
 - OpenCode: written for the V1 plugin API (`tool.execute.before(input, output)`); a V2 plugin needs `Plugin.define` and
   `ctx.tool.hook("execute.before")`, which this file does not provide. Not built. The 2026-12-18 record
   (docs: "V1 plugin implementations do not run in V2") means this V1 gate may not load on a current OpenCode, and a

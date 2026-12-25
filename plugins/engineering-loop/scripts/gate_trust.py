@@ -10,6 +10,7 @@ import gate_person_settings
 import gate_sed
 import loop_paths
 from gate_trust_develop import developing, new_git
+from gate_trust_home import HANDED_ON, from_home
 from gate_trust_scripts import plain_way, shell_filled, without_plugin_scripts, writes
 from gate_trust_pathspec import landings
 from gate_launchers import named_paths
@@ -100,12 +101,11 @@ def written_words(text):
     """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
-    piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
-    time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
-    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too, save
-    where the shell leaves them as written and nothing else on the line could fill them (shell_filled).
+    piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds is seen
+    only from the home folder (gate_trust_home). The script word of `python <plugin script>` is not one. The two
+    CLAUDE_*_DIR/ROOT names are read as the hook's environment fills them, unless the shell leaves them (shell_filled).
     """
-    if not writes(text, WRITES):
+    if not writes(text, WRITES + HANDED_ON):
         return []
     text = shell_filled(without_plugin_scripts(text))
     found, pending = [], [text]
@@ -117,7 +117,7 @@ def written_words(text):
             word = word.lstrip("+<>|&").strip()
             if word and len(word) < 4096 and "\0" not in word and not word.startswith("-"):
                 found.append(os.path.expanduser(word))
-    return list(dict.fromkeys(found))[:MAX_WORDS]
+    return list(dict.fromkeys(found + from_home(text, found)))[:MAX_WORDS]
 
 
 def git_places(folder):

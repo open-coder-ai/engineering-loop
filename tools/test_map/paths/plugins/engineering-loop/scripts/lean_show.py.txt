@@ -1,5 +1,6 @@
 test_figure
 test_lean_check_stop
+test_lean_setup_gone
 test_lean_walk
 test_onboard_suites
 test_skill_commands

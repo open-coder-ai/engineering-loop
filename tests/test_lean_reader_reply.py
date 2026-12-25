@@ -101,6 +101,24 @@ class Reports(Case):
         self.assertIn("11 more rows", rows[-1]["says"])
 
 
+class Preamble(Case):
+    """A sentence before the rows, and more rows than the prompt asks for."""
+
+    ROW = "ROW | BLOCK | src/pager.py | 3 | size=0 | divides"
+
+    def test_a_sentence_before_the_rows_leaves_them_read(self):
+        for said in ("I followed all five questions through the code; here are the rows.",
+                     "Blocking rows first, then notes:", "BLOCK rows first:",
+                     "I could not run it, so I read it.", "Reply:", "```"):
+            rows = replies.report(f"{said}\n\n{self.ROW}\nEND", self.repo)
+            self.assertEqual([one["level"] for one in rows], ["BLOCK"], said)
+            self.assertEqual(replies.report(f"{said}\nNOTHING FOUND\nEND", self.repo), [], said)
+
+    def test_more_than_twelve_rows_are_all_taken(self):
+        rows = replies.report("Here they are.\n" + (self.ROW + "\n") * 15 + "END", self.repo)
+        self.assertEqual(len(rows), 15)
+
+
 class NoReading(Case):
     """NOTHING FOUND under words that show nothing was read."""
 

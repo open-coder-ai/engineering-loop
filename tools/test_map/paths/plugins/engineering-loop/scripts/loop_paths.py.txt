@@ -71,6 +71,7 @@ test_lean_check_stop
 test_lean_end_say
 test_lean_facts_shallow
 test_lean_gate
+test_lean_setup_gone
 test_lean_supply_updates
 test_lock_contention
 test_loop_features

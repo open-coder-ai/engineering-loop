@@ -1,6 +1,7 @@
 """Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. Its
-`stop` branch is NOT wired: hooks/claude-hooks.json and hooks/codex-hooks.json have no SubagentStop entry (the owner's
-edit), so a background return is recorded at the next Agent call's pre or post hook, and a Codex helper's not at all."""
+`stop` branch is wired for Codex only (hooks/codex-hooks.json, SubagentStop; not seen in a real Codex run).
+hooks/claude-hooks.json has no such entry (the owner's edit): there a background return is recorded at the next Agent
+call's pre or post hook."""
 import json
 import os
 import re
