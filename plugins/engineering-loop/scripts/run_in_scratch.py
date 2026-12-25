@@ -88,11 +88,14 @@ def files_of(checkout, tracked):
 
 def project_commands(entry):
     """Return the commands, each as its words, that the settings file of the production repo a checkout's record entry
-    names holds; [] when it has none."""
+    names holds; [] when it has none. A dry run's sandbox is linked for this one read."""
+    links, loop_paths.SANDBOX_LINKS = loop_paths.SANDBOX_LINKS, True
     try:
         settings = loop_paths.resolve(entry["repo"])["settings"]
     except (loop_paths.NotSet, KeyError, TypeError):
         return []
+    finally:
+        loop_paths.SANDBOX_LINKS = links
     found = []
     for command in settings_commands(settings, LABELS):
         try:

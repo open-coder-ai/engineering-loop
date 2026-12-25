@@ -246,5 +246,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    run_in_scratch.loop_paths.SANDBOX_LINKS = True  # as verify_checkout.py does, for a dry run's settings file
     sys.exit(main())

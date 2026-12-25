@@ -326,6 +326,8 @@ class FullWalk(LeanWalk):
     def plan(self, text=PLAN, tasks=("T01",)):
         """The plan stage; a second time for the fix task, which the challenger reads."""
         self.agent("planner-agent", "plan", lambda: self.file("SPEC/plan.md", text) or "plan.md written", model="sonnet")
+        if len(tasks) > 1:
+            self.sh("mv SPEC/.run/plan-review.json SPEC/.run/plan-review.prev.json")
         review = {"stage": "plan", "tasks": [{"id": task} for task in tasks], "findings": [], "verdict": "ok"}
         self.agent("plan-reviewer-agent", "plan",
                    lambda: self.file("SPEC/.run/plan-review.json", json.dumps(review)) or "ok, 0 findings")
@@ -357,6 +359,8 @@ class FullWalk(LeanWalk):
         """Build step 3 of a small task: tests written, run red, recorded, committed and locked."""
         self.names["TASK_BASE"] = self.git("rev-parse", "HEAD")
         self.py("render_task_extract.py", f"SPEC --task {task}")
+        self.py("select_checks.py", f"plan SPEC/plan.md --task {task} --section Tests "
+                                    f"--out SPEC/.run/handoff/{task}/handed-Tests.md")
         self.agent("builder-agent", "build", lambda: [self.file(*item) for item in files.items()] and "tests written",
                    task, model="sonnet")
         out = self.sh("python3 -m unittest " + " ".join(files), 1)
@@ -509,6 +513,8 @@ class FullWalk(LeanWalk):
         self.file("SPEC/.run/handoff/pr-body.md", f"Goal: only the most frequent words\n\n- R1, R2, R3: pass\n\nRed before "
                   f"this work: {self.old}\nVerified commit {self.names['HEAD_ID']}\n")
         self.sh('gh pr create --title "feat: [top] top" --body-file SPEC/.run/handoff/pr-body.md')
+        self.py("select_checks.py", "diff --base BASE --section Code --section Review --only security,dependencies "
+                                    "--out SPEC/.run/handed-close.md")
         close = "SPEC/.run/handoff/close/findings-close-security.md"
         self.reviewed("close-security-reviewer-agent", "ship", close, CLEAN.format(what="the whole change, one check"),
                       head=self.names["HEAD_ID"], work=lambda: self.py("loop_git.py", "diff REPO BASE HEAD"))
