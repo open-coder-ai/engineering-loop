@@ -652,6 +652,17 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
     (`cd "$(echo $R)"` as `cd "$R"`). `date` with an option that is not `-u` or `-d`, a format with a literal letter
     (`date +git`), `wc` with a file, and `echo` with an option or any other construct stay plain readers.
+  - Printed only (`gate_reads_inert.py`, best effort, in a repo git can read). A substitution that none of the above
+    reads is also read when every command that gets its output, through a variable or a pipe too, only prints whatever
+    its words are (`echo`, `printf` with a plain format, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `stat`, `du`, `cut`,
+    `tr`, `paste`, `basename`, `dirname`, `diff`, `git grep -e "$v"`, `sed -n` with numbers only) and redirects only to a
+    `.txt`, `.log`, `.csv` or `.out` file the line does not name again. The inner command must be a reader or a lister
+    (the list above, `ls`, `find` without an action, git's path listings), a tool's `--version`, or a test run, and is
+    judged on its own. `<(...)` is read this way only for `diff`. A sum `$((...))` is read when every binding of its
+    names in the line gives digits.
+  - A Python script of the line (`python3 -c`, or a heredoc with a quoted delimiter) that is made of a closed list of
+    calls, with each path it writes one plain string, writes only those paths (`gate_judge_specs_code.py`); in any other
+    script every string counts as a path, as before.
   - `name=$(READER)` (a lowercase name, the substitution the whole value, the assignment's output going nowhere else)
     is read: the text is held in a variable the gate cannot read, so a later command that runs `$name`, passes it
     to a shell, `eval`, a wrapper (`env`, `xargs`, `find`, `sudo`, `command` and the like), `git` or `gh`, pipes it on, or

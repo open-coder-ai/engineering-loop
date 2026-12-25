@@ -391,12 +391,16 @@ def in_plugin(path, above=False):
 READ_PLAINLY = " No person is needed to read them: give the pattern to the reader itself (`cat` or `head`, no loop)."
 
 
+REMOVE_PLAINLY = " No person is needed for a scratch folder of your own: remove it by its whole name, written out."
+
+
 def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    plain = READ_PLAINLY if how == "for" else ""
+    above = not in_plugin(os.path.realpath(os.path.join(folder, paths[0])))  # a folder over it, not a file of it
+    plain = READ_PLAINLY if how == "for" else REMOVE_PLAINLY if how == "rm" and above else ""
     return [sentence.format(name=paths[0], how=how) + plain]
 
 
