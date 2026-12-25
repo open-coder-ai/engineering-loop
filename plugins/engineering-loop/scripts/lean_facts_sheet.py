@@ -2,6 +2,8 @@
 import os
 import re
 
+from lean_facts_titles import split
+from lean_points_text import first_point
 from loop_md import read_text
 
 POINT = re.compile(r"(?m)^(P\d+):[ \t]*(.*)$")
@@ -11,17 +13,18 @@ def read_points(run):
     """Return (the request's points [(id, text)], the Files line, the whole text) of points.md."""
     path = os.path.join(run, "points.md")
     text = read_text(path) if os.path.isfile(path) else ""
-    files = re.search(r"(?m)^Files:[ \t]*(.*)$", text)
-    return list(dict(POINT.findall(text)).items()), files.group(1) if files else "", text
+    lines, files = text.splitlines(), re.findall(r"(?m)^Files:[ \t]*(.*)$", text)
+    own = "\n".join(lines[first_point(lines) or 0:])  # the request may hold lines that start with P0: or P1: too
+    return list(dict(POINT.findall(own)).items()), files[-1] if files else "", text
 
 
 MORE = re.compile(r";\s*(changes|removes):")
 
 
 def listed(value):
-    """Return the test names of a comma-separated list; a comma inside [parameters] is part of the name."""
-    names = [one.strip(" `").replace("\\", "/") for one in re.split(r",(?![^\[]*\])", value)]
-    return [one for one in names if one]
+    """Return the test names of a comma-separated list."""
+    named = [one.partition("::") for one in split(value)]
+    return [file.replace("\\", "/") + mark + rest for file, mark, rest in named]
 
 
 def read_touched(run):

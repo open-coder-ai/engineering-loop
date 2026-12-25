@@ -3,7 +3,6 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 from types import SimpleNamespace
 
 import lean_end_git
@@ -12,6 +11,7 @@ import lean_open
 import lean_points
 import loop_paths
 from gate_base import git
+from lean_points_text import request_part
 from loop_md import clean_text, read_text, write_atomic
 
 DROPPED, FROM = "lean_dropped", "lean_from"  # keys of the record in the loop's home
@@ -142,8 +142,7 @@ def status(repo):
 def request_of(spec):
     """Return the request a run's points.md holds, else ""."""
     path = os.path.join(spec, ".run", "points.md")
-    found = re.search(r"(?ms)\A﻿?Request:\s*(.*?)(?=^P\d+:|\Z)", read_text(path)) if os.path.isfile(path) else None
-    return found[1].strip() if found else ""
+    return request_part(read_text(path)) if os.path.isfile(path) else ""
 
 
 def elsewhere(repo, branch):

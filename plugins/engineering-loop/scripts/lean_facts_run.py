@@ -93,26 +93,36 @@ class Before:
         tree = self.place("red", self.side)
         return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
 
-    def without(self, file, text):
-        """Return the runs of one file on the base with this text, its failing imports taken out."""
-        key = ("cut", file, text)
+    def without(self, file, texts):
+        """Return the runs of one file on the base with these texts, {path: text}: what cannot load is out of them."""
+        key = ("cut", file, *sorted(texts.items()))
         if key not in self.files:
             tree = self.place(f"red-cut-{len(self.files)}", self.side)
-            with open(os.path.join(tree, file), "w", encoding="utf-8", newline="") as handle:
-                handle.write(text)
-            what = f"{file} without the change and its new imports"
+            for path, text in texts.items():
+                with open(os.path.join(tree, path), "w", encoding="utf-8", newline="") as handle:
+                    handle.write(text)
+            what = f"{file} without the change and what cannot load there"
             self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
         return self.files[key]
 
+    def plain(self):
+        """Return the copy of the base with its own tests."""
+        return self.copies.tree("base", self.base)
+
+    def own(self, file):
+        """Return the runs of one test file, or of every one, as they stood before the change."""
+        what = f"{file} as it stood before the change"
+        return self.copies.suite(self.plain(), what, self.narrowed.get(file))
+
+    def beside(self, file):
+        """Return a copy of the base with one test file of the change, its conftests and its data."""
+        others = [path for path in self.side if path != file and not path.endswith("conftest.py")
+                  and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
+        return self.place(f"red {file}", [path for path in self.side if path not in others])
+
     def alone(self, file):
         """Return the runs with one test file of the change, and its conftests and data."""
-        if file not in self.files:
-            others = [path for path in self.side if path != file and not path.endswith("conftest.py")
-                      and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
-            paths = [path for path in self.side if path not in others]
-            tree = self.place(f"red-{len(self.files)}", paths)
-            self.files[file] = self.copies.suite(tree, f"{file} without the change")
-        return self.files[file]
+        return self.copies.suite(self.beside(file), f"{file} without the change")
 
     def __getattr__(self, name):
         """Answer as the suite does: tests, runs, silent."""

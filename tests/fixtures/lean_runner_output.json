@@ -1,0 +1,197 @@
+{
+ "mocha": {
+  "version": "12.0.3",
+  "runs": {
+   "base": {
+    "exit": 0,
+    "out": "\n\n  ✔ one word stays\n\n  1 passing (1ms)\n\n"
+   },
+   "base -g (^| )hyphen$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )cuts.at.80.signs$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )joins.words..in.lower.case$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )joins.g.h$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )joins.x.y$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base+new": {
+    "exit": 4,
+    "out": "\n\n  1) hyphen\n  2) joins words, in lower case\n  3) joins e f\n  4) joins g h\n  ✔ an empty text stays\n  ✔ one word stays\n\n  2 passing (1ms)\n  4 failing\n\n  1) hyphen:\n\n      AssertionError [ERR_ASSERTION]: 'a b' == 'a-b'\n      + expected - actual\n\n      -a b\n      +a-b\n      \n      at Context.<anonymous> (test/new.js:4:27)\n\n  2) joins words, in lower case:\n\n      AssertionError [ERR_ASSERTION]: 'c d' == 'c-d'\n      + expected - actual\n\n      -c d\n      +c-d\n      \n      at Context.<anonymous> (test/new.js:5:47)\n\n  3) joins e f:\n\n      AssertionError [ERR_ASSERTION]: 'e f' == 'e-f'\n      + expected - actual\n\n      -e f\n      +e-f\n      \n      at Context.<anonymous> (test/new.js:7:37)\n\n  4) joins g h:\n\n      AssertionError [ERR_ASSERTION]: 'g h' == 'g-h'\n      + expected - actual\n\n      -g h\n      +g-h\n      \n      at Context.<anonymous> (test/new.js:7:37)\n\n\n\n"
+   },
+   "base+new -g (^| )hyphen$": {
+    "exit": 1,
+    "out": "\n\n  1) hyphen\n\n  0 passing (1ms)\n  1 failing\n\n  1) hyphen:\n\n      AssertionError [ERR_ASSERTION]: 'a b' == 'a-b'\n      + expected - actual\n\n      -a b\n      +a-b\n      \n      at Context.<anonymous> (test/new.js:4:27)\n\n\n\n"
+   },
+   "base+new -g (^| )cuts.at.80.signs$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base+new -g (^| )joins.words..in.lower.case$": {
+    "exit": 1,
+    "out": "\n\n  1) joins words, in lower case\n\n  0 passing (1ms)\n  1 failing\n\n  1) joins words, in lower case:\n\n      AssertionError [ERR_ASSERTION]: 'c d' == 'c-d'\n      + expected - actual\n\n      -c d\n      +c-d\n      \n      at Context.<anonymous> (test/new.js:5:47)\n\n\n\n"
+   },
+   "base+new -g (^| )joins.g.h$": {
+    "exit": 1,
+    "out": "\n\n  1) joins g h\n\n  0 passing (1ms)\n  1 failing\n\n  1) joins g h:\n\n      AssertionError [ERR_ASSERTION]: 'g h' == 'g-h'\n      + expected - actual\n\n      -g h\n      +g-h\n      \n      at Context.<anonymous> (test/new.js:7:37)\n\n\n\n"
+   },
+   "base+new -g (^| )joins.x.y$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "base+new -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  ✔ an empty text stays\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new": {
+    "exit": 0,
+    "out": "\n\n  ✔ hyphen\n  ✔ joins words, in lower case\n  ✔ joins e f\n  ✔ joins g h\n  ✔ an empty text stays\n  ✔ one word stays\n\n  6 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )hyphen$": {
+    "exit": 0,
+    "out": "\n\n  ✔ hyphen\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )cuts.at.80.signs$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )joins.words..in.lower.case$": {
+    "exit": 0,
+    "out": "\n\n  ✔ joins words, in lower case\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )joins.g.h$": {
+    "exit": 0,
+    "out": "\n\n  ✔ joins g h\n\n  1 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )joins.x.y$": {
+    "exit": 0,
+    "out": "\n\n  0 passing (1ms)\n\n"
+   },
+   "change+new -g (^| )an.empty.text.stays$": {
+    "exit": 0,
+    "out": "\n\n  ✔ an empty text stays\n\n  1 passing (1ms)\n\n"
+   }
+  }
+ },
+ "rake": {
+  "version": "rake, version 13.1.0",
+  "runs": {
+   "base test": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 1,
+    "out": "\nFile does not exist: ./test/new_test.rb\n\nrake aborted!\nCommand failed with status (1)\n\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 1,
+    "out": "\nFile does not exist: ./test/new_test.rb\n\nrake aborted!\nCommand failed with status (1)\n\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 1,
+    "out": "\nFile does not exist: ./test/new_test.rb\n\nrake aborted!\nCommand failed with status (1)\n\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test": {
+    "exit": 1,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.F.\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nrake aborted!\nCommand failed with status (1)\n\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 1,
+    "out": "Run options: --name=test_hyphen --seed 1\n\n# Running:\n\nF\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n1 runs, 1 assertions, 1 failures, 0 errors, 0 skips\nrake aborted!\nCommand failed with status (1)\n\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 0,
+    "out": "Run options: --name=test_cut_at_80 --seed 1\n\n# Running:\n\n\n\nFinished in 0.001s.\n\n0 runs, 0 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 0,
+    "out": "Run options: --name=test_empty --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "change+new test": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n...\n\nFinished in 0.001s.\n\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 0,
+    "out": "Run options: --name=test_hyphen --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 0,
+    "out": "Run options: --name=test_cut_at_80 --seed 1\n\n# Running:\n\n\n\nFinished in 0.001s.\n\n0 runs, 0 assertions, 0 failures, 0 errors, 0 skips\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 0,
+    "out": "Run options: --name=test_empty --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"
+   }
+  }
+ },
+ "own-rake": {
+  "version": "rake, version 13.1.0",
+  "runs": {
+   "base test": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "base test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.\n\nFinished in 0.001s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "base+new test": {
+    "exit": 1,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.F.\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 1,
+    "out": "Run options: --seed 1\n\n# Running:\n\nF..\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 1,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.F.\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "base+new test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 1,
+    "out": "Run options: --seed 1\n\n# Running:\n\n.F.\n\nFinished in 0.001s.\n\n  1) Failure:\nNewTest#test_hyphen [./test/new_test.rb:5]:\nExpected: \"a-b\"\n  Actual: \"a b\"\n\n3 runs, 3 assertions, 1 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\nrake aborted!\nCommand failed with status (1): [ruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }]\n./Rakefile:2:in `block in <top (required)>'\nTasks: TOP => test\n(See full trace by running task with --trace)\n"
+   },
+   "change+new test": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n...\n\nFinished in 0.001s.\n\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_hyphen": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n...\n\nFinished in 0.001s.\n\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_cut_at_80": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n...\n\nFinished in 0.001s.\n\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   },
+   "change+new test TEST=test/new_test.rb TESTOPTS=--name=test_empty": {
+    "exit": 0,
+    "out": "Run options: --seed 1\n\n# Running:\n\n...\n\nFinished in 0.001s.\n\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\nruby -e Dir.glob(\"./test/*_test.rb\").sort.each { |f| require f }\n"
+   }
+  }
+ }
+}

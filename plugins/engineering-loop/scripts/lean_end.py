@@ -2,6 +2,7 @@
 import re
 
 import lean_end_claims
+import lean_end_shown
 import lean_end_title
 import lean_kinds as kinds
 import lean_limits
@@ -51,6 +52,7 @@ def headline(facts):
         counted = [fill("some", done=done, n=total)]
         counted += [fill("not_done", ids=", ".join(missed))] if missed else []
         counted += [fill("not_shown", ids=", ".join(unshown))] if unshown else []
+    counted[1:1] = lean_end_shown.left_open(facts)
     return " ".join(f"{part}." for part in ["; ".join(worst), "; ".join(counted)] if part) or fill("no_facts")
 
 
@@ -59,9 +61,8 @@ def point_lines(facts):
     out = []
     for point in facts.get("points") or []:
         why = safe(point.get("why") or "", 200) or fill("no_test" if point["state"] == "not-shown" else "no_reason")
-        note = f" ({safe(point['why'], 200)})" if point["state"] == "shown" and point.get("why") else ""
         out.append(fill("point_" + point["state"], id=point["id"], text=safe(point["text"], POINT), why=why,
-                        tests=listed(point.get("tests") or []), note=note))
+                        tests=listed(point.get("tests") or []), note=lean_end_shown.note(facts, point)))
     return out
 
 

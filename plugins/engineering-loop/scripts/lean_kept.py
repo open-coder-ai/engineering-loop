@@ -9,6 +9,7 @@ import re
 import close_witness
 import gate_records
 import lean_points
+import lean_points_text
 import loop_paths
 import person_step
 from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blobs, taken, unmoved
@@ -196,7 +197,7 @@ def request_of(run):
     path = os.path.join(run, "points.md")
     if os.path.isfile(os.path.join(run, "request.md")) or not os.path.isfile(path):
         return ""
-    return re.split(r"(?m)^P\d+:", read_text(path))[0]
+    return lean_points_text.request_part(read_text(path))
 
 
 def unsaid_of(run, found):

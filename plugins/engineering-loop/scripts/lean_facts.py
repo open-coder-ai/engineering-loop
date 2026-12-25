@@ -17,6 +17,7 @@ import lean_facts_points as points
 import lean_facts_scan as scan
 import lean_facts_shims
 import lean_facts_tree as trees
+import lean_facts_whole as whole
 import lean_kinds as kinds
 import lean_tests
 import loop_paths
@@ -133,7 +134,9 @@ def evidence_for(copies, ctx, changed, names, texts):
     found.stopped = stopped
     found.changed, found.side = {path for path, kind in changed.items() if kind != "D"}, trees.is_side
     found.only = kinds.only_tests(set(changed), trees.is_side, texts[1], texts[0])
-    return found, "" if narrowed else now.silent()
+    if any(not run["read"] and run["ran"] for run in now.runs):
+        found.unread = whole.Unread(found, copies, now_tree)
+    return found, "" if narrowed or any(run["ran"] and run["end"] != "time" for run in now.runs) else now.silent()
 
 
 def tested(copies, ctx, changed, listed):
