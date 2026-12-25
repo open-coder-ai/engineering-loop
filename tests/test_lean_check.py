@@ -51,7 +51,9 @@ class Check(LeanWalk):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        return next_line(out), os.path.dirname(named(out, "shown.md"))
+        run = os.path.dirname(named(out, "shown.md"))
+        self.addCleanup(self.end_check, run)  # before the folders go: Windows holds the files of a live check
+        return next_line(out), run
 
     def short(self, wait="0.3"):
         """Let a call wait only so long for the check."""
@@ -146,7 +148,6 @@ class Check(LeanWalk):
 
     def test_a_killed_check_is_started_once_more_then_could_not_check(self):
         line, run = self.built()
-        self.addCleanup(self.end_check, run)  # before the folders go: Windows holds the files of a live check
         self.short()
         self.setting("facts-sleep", 60)
         self.setting("facts-late", 2)
