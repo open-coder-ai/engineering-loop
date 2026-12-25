@@ -128,19 +128,20 @@ def checks(ctx, pull):
     number = pull["number"]
     if no_checks_expected(ctx):
         return done(ctx, "not-run")
-    state, at = ask.checks(ctx, number), ask.head(ctx)
+    (state, names), at = ask.checks(ctx, number), ask.head(ctx)
     held = lean_end.held(ctx, "pr") or {}
     if state == "passed":
         return done(ctx, "passed")
     if state == "pending":
         return watch(ctx, number, "running")
-    if state == "none":
+    if state in ("none", "skipped", "partly"):  # more may still report: a workflow takes a while to show
         seen = held.get("none") or {}
         if seen.get("head") == at and time.time() - seen.get("at", 0) >= REGISTER_SECONDS:
-            return done(ctx, "unknown")
+            put(ctx, reported=names)
+            return done(ctx, "unknown" if state == "none" else state)
         if seen.get("head") != at:
             put(ctx, none={"head": at, "at": time.time()})
-        return watch(ctx, number, "unreported")
+        return watch(ctx, number, "unreported" if state == "none" else "reported_some")
     failed = held.get("failed") or []
     if at not in failed:
         if len(failed) >= ROUNDS:

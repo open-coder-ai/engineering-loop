@@ -221,7 +221,8 @@ def where(ctx, facts, ci):
         return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
-    return out + ([fill("ci_" + ci)] if named and "ci_" + str(ci) in words() else [])
+    reported = listed(pull.get("reported") or [])
+    return out + ([fill("ci_" + ci, names=reported)] if named and "ci_" + str(ci) in words() else [])
 
 
 def last_words(ctx, ci):

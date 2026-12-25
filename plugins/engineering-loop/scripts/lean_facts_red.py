@@ -15,8 +15,8 @@ SETUP = (r"fixture '\w+' not found", r"PermissionError|EACCES", r"ConnectionRefu
          r"command not found|executable file not found", r"can't find crate|no matching package named",
          r"no required module provides package|cannot find package", r"MemoryError|OSError: \[Errno 28\]")
 # words, in small letters, of code that makes a file
-WRITERS = {"open", "write", "writefile", "writefilesync", "createwritestream", "dump", "save", "create", "touch", "copy",
-           "copyfile", "rename", "writetext", "writestring", "writealltext"}
+WRITERS = {"open", "write", "writefile", "writefilesync", "createwritestream", "dump", "save", "create", "touch",
+           "copy", "copyfile", "rename", "writetext", "writestring", "writealltext"}
 READ = 20_000  # of one failure's text: its end, so hostile output takes little time
 WORD = re.compile(r"[A-Za-z_]\w*")
 

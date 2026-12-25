@@ -1,6 +1,7 @@
 """What the end of a lean run asks git and gh, each started hardened and with a time limit."""
 import json
 import os
+import re
 import subprocess
 
 import interpreter
@@ -10,6 +11,8 @@ import loop_run_ended
 from lean_end_who import open_rows, row_words
 from loop_md import read_text
 
+# a workflow that starts for a pull request, or for every push: `on: push` with no filter
+ON_CHANGE = re.compile(r"(?m)^[^#\n]*\bpull_request(?:_target)?\b|^[\"']?on[\"']?:[^#\n]*\bpush\b")
 AT_OPEN = "untracked-at-open"  # in the run folder: names separated by NUL, as lean_facts_tree reads them
 
 
@@ -152,17 +155,32 @@ def unpushed_commits(ctx):
     return [tuple(row.split("\t", 1)) for row in out.split("\0") if row]
 
 
+def workflow_expected(ctx):
+    """Say whether a workflow of the project runs on pull requests, or on every push."""
+    folder = os.path.join(ctx.repo, ".github", "workflows")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    texts = (read_text(os.path.join(folder, name)) for name in names if name.endswith((".yml", ".yaml")))
+    return any(ON_CHANGE.search(text) for text in texts)
+
+
 def checks(ctx, number):
-    """Return passed, failed, pending or none for the pull request's checks."""
-    done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket"], 60)
+    """Return (state, names) of the pull request's checks: passed, failed, pending, none, skipped (every one) or partly
+    (these passed, and no workflow of the project has reported yet though one is due)."""
+    done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket,workflow"], 60)
     found = listed(done)
     if found is None:
         if "no checks reported" in done.stderr:
-            return "none"
+            return "none", []
         raise CannotAsk("gh could not read the checks")
-    buckets = {row.get("bucket") for row in found}
+    buckets, names = {row.get("bucket") for row in found}, [str(row.get("name") or "a check") for row in found]
     if buckets & {"fail", "cancel"}:
-        return "failed"
+        return "failed", names
     if not buckets:
-        return "none"
-    return "passed" if buckets <= {"pass", "skipping"} else "pending"
+        return "none", names
+    if not buckets <= {"pass", "skipping"}:
+        return "pending", names
+    if "pass" not in buckets:
+        return "skipped", names
+    if not any(row.get("workflow") for row in found) and workflow_expected(ctx):
+        return "partly", [name for name, row in zip(names, found) if row["bucket"] == "pass"]
+    return "passed", names
