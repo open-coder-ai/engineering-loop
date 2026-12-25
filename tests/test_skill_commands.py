@@ -27,7 +27,7 @@ HELPERS = {
     "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
     "lean_modules.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
     "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py", "lean_new_packages.py", "lean_new_readers.py",
-    "lean_facts_lacks.py",
+    "lean_facts_lacks.py", "lean_facts_base.py", "lean_facts_once.py",
     "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py", "lean_facts_report.py", "lean_facts_run.py",
     "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py", "lean_asked.py", "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py", "lean_kept.py",
     "lean_kinds.py",
