@@ -8,6 +8,8 @@ from lean_samples import PYTEST, Project
 import lean_recorded as recorded
 
 import lean_facts_alone as alone
+import lean_facts_cut as cutting
+import lean_facts_red as red
 import lean_facts_titles as titles
 
 NODE_HEAD = ("const test = require('node:test'); const {describe, it} = test; const assert = require('node:assert');\n"
@@ -67,6 +69,20 @@ class Unread(Case):
         self.assertIn("no such test", found[1][2])
         self.assertIn("names other tests of its file, not this one", found[2][2])
 
+    def test_two_test_commands_each_judge_their_own_kind_of_file(self):
+        base, change, command = recorded.project("mocha")
+        base = {**base, "slug.py": "def slug(t):\n    return t\n",
+                "tests/test_old.py": "def test_old():\n    assert True\n"}
+        change = {**change, "slug.py": "def slug(t):\n    return t.replace(' ', '-')\n",
+                  "tests/test_new.py": "import slug\n\n\ndef test_slug():\n    assert slug.slug('a b') == 'a-b'\n"}
+        found = self.points(base, change, f"{command}`, `{PYTEST}", "test/new.js::hyphen",
+                            "tests/test_new.py::test_slug", "tests/test_new.py::test_hyphen",
+                            "test/new.js::cuts at 80 signs")
+        self.assertEqual([(state, by) for state, _, _, by in found],
+                         [("shown", ""), ("shown", ""), ("not-shown", ""), ("not-shown", "")], found)
+        for row in found[2:]:
+            self.assertIn("no such test", row[2])
+
     def test_the_commands_that_run_one_test(self):
         with tempfile.TemporaryDirectory() as tree:
             recorded.write(tree, {"package.json": '{"scripts": {"test": "mocha", "ci": "mocha && eslint ."}}',
@@ -77,7 +93,7 @@ class Unread(Case):
                     ("npx mocha", js, f"npx mocha {named}"), ("npm test", js, f"npm test -- {named}"),
                     ("cd web && npm test", js, f"cd web && npm test -- {named}"), ("npm run ci", js, None),
                     ("mocha", "t/a.test.js::joins ${given}", None), ("make test", js, None),
-                    ("bundle exec rspec", rb, "bundle exec rspec -e 'joins a, b'"),
+                    ("bundle exec rspec", rb, "bundle exec rspec -fd -e 'joins a, b'"),
                     ("rake", "test/a_test.rb::test_b", "rake TEST=test/a_test.rb TESTOPTS=--name=test_b"),
                     ("bin/rails test", "test/a_test.rb::test_b", "bin/rails test test/a_test.rb --name=test_b"),
                     ("vendor/bin/phpunit", "tests/ATest.php::testB",
@@ -151,10 +167,22 @@ class Titles(Case):
                 ("a.test.js::slug joins", result("slug", "joins"), True),
                 ("a.test.js::slug > joins", result("slug", "joins"), True),
                 ("a.test.js::other::joins", result("slug", "joins"), False),
+                ("t/a_test.rb::ATest#test_b", result("ATest", "test_b", file="t/a_test.rb"), True),
+                ("t/ATest.php::testB()", result("ATest", "testB[1]", file="t/ATest.php"), True),
+                ("t/ATest.php::testB", result("ATest", "testB", file="t/BTest.php"), False),
                 ("p/a_test.go::TestA/two words", result("TestA", "two_words", file="p"), True),
                 ("p/a_test.go::TestA", result("TestA", "two_words", file="p"), False)):
             with self.subTest(name, ran=ran):
                 self.assertEqual(titles.matches(name, ran), same)
+
+    def test_a_title_the_file_does_not_hold_must_be_printed_whole(self):
+        for out, title, there in (
+                ("  ✔ joins a b\n", "joins a b", True), ("    1) joins a b\n", "joins a b", True),
+                ("  joins a b (FAILED - 1)\n", "joins a b", True), ("NewTest#test_a [./t.rb:5]:\n", "test_a", True),
+                ("  ✔ joins a b (12ms)\n", "joins a b", True), ("  ✔ joins a b\n", "a b", False),
+                ("  1 passing\n", "joins", False)):
+            with self.subTest(out):
+                self.assertEqual(titles.printed(out, title), there)
 
     def test_a_file_holds_a_title_only_where_a_test_opens(self):
         ruby = recorded.RUBY_NEW
@@ -167,6 +195,11 @@ class Titles(Case):
                 ("ATest.php", table.replace("'a'", "'a', 'b'"), table, ["testRows"], ""),
                 ("a.test.js", "// it('cuts')\nit('joins', f);\n", "", ["cuts"], "no such test"),
                 ("a.test.js", "it(`joins ${one}`, f);\n", "", ["joins a b"], ""),
+                ("a.test.js", "check('joins a b', 'a-b');\nit(name, f);\n", "", ["joins a b"], ""),
+                ("a_test.cpp", "void help() {}\nTEST(Slug, Hyphen) {\n}\n", "", ["Slug.Hyphen"], ""),
+                ("a_test.cpp", "void help() {}\nTEST(Slug, Hyphen) {\n}\n", "", ["Slug", "Cuts"], "no such test"),
+                ("SlugSpec.groovy", "class SlugSpec {\n  def \"joins words\"() {\n", "", ["joins words"], ""),
+                ("SlugTest.java", "class SlugTest {\n  @Test\n  void hyphen() {}\n", "", ["cuts"], "no such test"),
                 ("t/run.sh", "test \"$(slug 'a b')\" = a-b\n", "", ["run"], ""),
                 ("t/run.sh", "test \"$(slug 'a b')\" = a-b\n", "", ["cuts"], "no such test")):
             with self.subTest(file, chain=chain):
@@ -269,6 +302,39 @@ class OneFile(Case):
         own = {"slug.mjs": MODULE_CODE.partition("export const title")[0], "title.mjs": "export const title = (t) => "
                "t.toUpperCase();\n", "test/new.test.mjs": two}
         self.judged(MODULE_BASE, own, "node --test", names)
+
+    def test_what_a_script_cannot_import_is_undefined_and_the_rest_stays(self):
+        gone = "Cannot find module '../title' from 'test/new.test.js'"
+        lost = "SyntaxError: The requested module '../slug.mjs' does not provide an export named 'title'"
+        for file, source, err, left in (
+                ("a.test.mjs", "import {\n  slug,\n  title as t,\n} from '../slug.mjs';\nt();\n", lost,
+                 "import {slug} from '../slug.mjs'; const t = undefined; \nt();\n"),
+                ("a.test.ts", "import {title} from '../slug';\n", "error TS2305: Module '\"../slug\"' has no exported "
+                 "member 'title'.", "const title: any = undefined; \n"),
+                ("a.test.js", "import d, * as all from '../title';\nimport '../title';\nimport b from './b';\n", gone,
+                 "const d = undefined; const all = undefined; \n\nimport b from './b';\n"),
+                ("a.test.js", "const {title} = require('../title');\nconst b = require('./b');\n", gone,
+                 "const {title} = ({});\nconst b = require('./b');\n"),
+                ("a.test.js", "import {title} from '../title';\n", "TypeError: x is not a function", None)):
+            with self.subTest(source):
+                self.assertEqual(cutting.script(file, source, err), left)
+
+    def test_a_file_that_is_not_there_is_not_loaded(self):
+        ruby = "require 'minitest/autorun'\nrequire_relative '../slug'\nrequire_relative '../title'\ntitle('a')\n"
+        php = "<?php\nrequire_once __DIR__ . '/../slug.php';\nrequire_once __DIR__ . '/../title.php';\n"
+        for source, err in ((ruby, "cannot load such file -- /tmp/x/title (LoadError)"),
+                            (php, "PHP Fatal error: Failed opening required '/tmp/x/tests/../title.php'")):
+            with self.subTest(err):
+                left = cutting.loaded(source, err)
+                self.assertEqual(left, "".join(line for line in source.splitlines(True) if "../title" not in line))
+        self.assertIsNone(cutting.loaded(ruby, "NoMethodError"))
+
+    def test_a_name_beside_the_missing_one_is_not_missing(self):
+        source = "from slug import cut, slug, title\nfrom extra import shout\n"
+        self.assertEqual(red.imported_from(source, ["title"]), {"title"})
+        self.assertEqual(red.imported_from(source, ["extra"]), {"extra", "shout"})
+        source = "const {title} = require('../title.js');\nconst {slug} = require('../slug.js');\n"
+        self.assertEqual(red.imported_from(source, ["title"]), {"title", "js"})
 
     def test_two_new_names_in_a_python_import(self):
         base = {"slug.py": "def slug(t):\n    return t\n", "tests/test_old.py": "def test_old():\n    assert True\n"}

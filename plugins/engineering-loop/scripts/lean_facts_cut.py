@@ -12,8 +12,10 @@ OPENS = {".go": re.compile(r"(?:func|type|var|const|import)\b"),
          ".rs": re.compile(r"(?:pub\b|async\b|unsafe\b|fn|use|mod|struct|enum|impl|trait|const|static|type)\b")}
 CLOSES = re.compile(r"[\])};,]+\s*$")
 UNUSED = "imported and not used"
-NO_EXPORT = re.compile(r"does not provide an export named '(\w+)'")
+NO_EXPORT = re.compile(r"(?:does not provide an export named|has no exported member(?: named)?) '(\w+)'")
 NO_MODULE = re.compile(r"""(?:Cannot find module|Failed to resolve import) ['"]([^'"]+)['"]""")
+NO_FILE = re.compile(r"(?:cannot load such file -- |Failed opening required ')([^\s']+)")
+LOADS = re.compile(r"\s*(?:require|require_relative|require_once|include|include_once|load)\b")
 IMPORT = re.compile(r"""(?m)^[ \t]*import\s+(?:type\s+)?([^'";]*?)\s*\bfrom\s*(['"])([^'"\n]+)\2[ \t]*;?|"""
                     r"""^[ \t]*import\s*(['"])([^'"\n]+)\4[ \t]*;?""")
 
@@ -74,28 +76,52 @@ def is_module(spelled, module, named):
     return named and spelled.startswith(".") and red.stem(spelled) == red.stem(module)
 
 
-def script(source, err):
-    """Return a script test file without the names or modules it could not import, or None when it says none."""
+def bound(said):
+    """Return {name in the module: name in the file} of what stands between `import` and `from`."""
+    inside, found = re.search(r"\{([^}]*)\}", said), {}
+    outside = said[:inside.start()] + said[inside.end():] if inside else said
+    for one in inside.group(1).split(",") if inside else []:
+        words = red.WORD.findall(re.sub(r"^\s*type\s", "", one))
+        found.update({words[0]: words[-1]} if words else {})
+    for one in filter(None, map(str.strip, outside.split(","))):
+        found["default" if "*" not in one else "*"] = red.WORD.findall(one)[-1]
+    return found
+
+
+def script(file, source, err):
+    """Return a script test file in which the names and modules it could not import are undefined, or None when the
+    error says none."""
     lost, gone = set(NO_EXPORT.findall(err)), NO_MODULE.findall(err)
+    typed = ": any" if file.endswith((".ts", ".tsx", ".mts", ".cts")) else ""
 
     def statement(found):
-        if any(is_module(found.group(3) or found.group(5), module, os.path.isabs(module)) for module in gone):
-            return ""
-        if not lost or found.group(1) is None:
+        if found.group(1) is None:
+            return "" if any(is_module(found.group(5), one, os.path.isabs(one)) for one in gone) else found.group(0)
+        names, whole = bound(found.group(1)), any(
+            is_module(found.group(3), one, os.path.isabs(one)) for one in gone)
+        kept = {} if whole else {name: here for name, here in names.items() if name not in lost}
+        if len(kept) == len(names):
             return found.group(0)
-        said = found.group(1)
-        inside = re.search(r"\{([^}]*)\}", said)
-        if inside:
-            kept = [one for one in inside.group(1).split(",") if one.split(" as ")[0].strip() not in lost]
-            said = said[:inside.start()] + "{" + ",".join(kept) + "}" + said[inside.end():]
-        if "default" in lost:
-            said = re.sub(r"^\s*\w+\s*,?\s*", "", said)
-        return found.group(0).replace(found.group(1), said, 1) if said.strip() else ""
+        away = "".join(f"const {here}{typed} = undefined; " for name, here in names.items() if name not in kept)
+        outer = {"default": "", "*": "* as "}
+        said = [outer[name] + here for name, here in kept.items() if name in outer]
+        inner = [name if name == here else f"{name} as {here}" for name, here in kept.items() if name not in outer]
+        said += ["{" + ", ".join(inner) + "}"] if inner else []
+        mark = found.group(2)
+        return (f"import {', '.join(said)} from {mark}{found.group(3)}{mark}; " if said else "") + away
 
     text = IMPORT.sub(statement, source)
     for module in gone:
         text = re.sub(rf"""\brequire\(\s*(['"]){re.escape(module)}\1\s*\)""", "({})", text)
     return text if text != source else None
+
+
+def loaded(source, err):
+    """Return a Ruby or PHP test file without the lines that load a file which is not there, or None for no such."""
+    gone = {red.stem(found) for found in NO_FILE.findall(err)}
+    lines = source.splitlines(keepends=True)
+    kept = [line for line in lines if not (LOADS.match(line) and gone & set(re.findall(r"[\w-]+", line)))]
+    return "".join(kept) if len(kept) < len(lines) else None
 
 
 def without(file, files, err, wanted, chain):
@@ -105,6 +131,6 @@ def without(file, files, err, wanted, chain):
     kind = os.path.splitext(file)[1]
     if kind in PLACES:
         return by_place(files, err, kind, chain[0].split("/")[0] if kind == ".go" else chain[-1])
-    text = script(files[file], err) if kind in SCRIPT else red.without_imports(files[file], wanted) if (
-        kind == ".py" and wanted) else None
+    text = script(file, files[file], err) if kind in SCRIPT else loaded(files[file], err) if (
+        kind in (".rb", ".php")) else red.without_imports(files[file], wanted) if kind == ".py" and wanted else None
     return ({**files, file: text} if text else None), False

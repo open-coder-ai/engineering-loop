@@ -1,5 +1,6 @@
 test_figure
 test_lean_facts_kept
 test_lean_facts_little
+test_lean_named
 test_lean_slow
 test_skill_commands

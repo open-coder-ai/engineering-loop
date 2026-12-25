@@ -9,6 +9,7 @@ from lean_facts_sheet import listed, read_points, read_shown, read_touched  # no
 from lean_facts_titles import ABSENT, UNCHANGED, fits, matches, parts
 
 LITTLE = "shown, but it checks little: no assertion in it uses a result of the change"
+TOOLS = {".go": "go", ".rs": "cargo"}  # their results name no file of the kind
 CUTS = 6  # how often what cannot load without the change is taken out of a test file, to run the rest of it
 
 
@@ -33,8 +34,13 @@ class Evidence:
         return [result for result in ran if matches(name, result)] or [result for result in ran if fits(name, result)]
 
     def of_unread(self, name):
-        """Say whether only a runner that names no test can have run this one."""
-        return bool(self.unread) and not self.found(self.now, name)
+        """Say whether only a runner that names no test can have run this one: none that does ran its kind of file."""
+        kind = os.path.splitext(parts(name)[0])[1]
+        if not self.unread or self.found(self.now, name):
+            return False
+        return not any(run["read"] and (kind in TOOLS and TOOLS[kind] in run["line"].split()
+                                        or any(kind and one["file"].endswith(kind) for one in run["tests"]))
+                       for run in self.now.runs)
 
     def little(self, name):
         """Return what is surely little about the named test, as the point says it, or ""."""

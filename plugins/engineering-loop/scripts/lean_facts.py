@@ -110,7 +110,7 @@ def named_runs(copies, tree, names, present):
                if any(run["end"] == "time" or run.get("outside") for run in suite.runs)}
     for path, suite in suites.items():
         seen = any(run["loads"] for run in suite.runs) or all(
-            any(points.matches(name, one) for one in suite.tests.values())
+            any(points.matches(name, one) or points.fits(name, one) for one in suite.tests.values())
             for name in names if points.parts(name)[0] == path)
         if path not in stopped and (suite.silent() or not seen):
             return None, {}, {}
@@ -126,8 +126,8 @@ def evidence_for(copies, ctx, changed, names, texts):
     if now is None:
         now = copies.suite(now_tree, "every test on the change")
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
-    green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
-        copies.tree("base", ctx.base), "every test without the change").runs)
+    green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(  # asked of unread runners only
+        copies.tree("base", ctx.base), "every test without the change").runs if not run["read"])
     found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
                             scan.added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)

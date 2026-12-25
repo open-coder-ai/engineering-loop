@@ -46,7 +46,7 @@ def rails(file, chain):
 
 def rspec(file, chain):
     """Return rspec's words: the example's description."""
-    return ["-e", titles.last(file, chain)] if file.endswith(".rb") else []
+    return ["-fd", "-e", titles.last(file, chain)] if file.endswith(".rb") else []
 
 
 def phpunit(file, chain):

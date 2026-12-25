@@ -4,6 +4,7 @@ import re
 import lean_facts_alone as single
 import lean_facts_titles as titles
 import lean_kinds as kinds
+from lean_facts_old import Suite
 from lean_facts_titles import ABSENT, UNCHANGED
 
 WHOLE = "by its whole file: the runner names no single test"
@@ -42,7 +43,7 @@ class Unread:
         if not source:
             return f"{name}: {ABSENT}"
         lacking = UNCHANGED if old == source else titles.absent(file, source, old, chain)
-        why = self.alone(name, file, bool(lacking)) if old != source else None
+        why = self.alone(name, file, chain, lacking) if old != source else None
         if why is None:
             why = lacking or self.whole(file, chain)
             if not why:
@@ -50,10 +51,10 @@ class Unread:
                 self.files[name] = file
         return why and f"{name}: {why}"
 
-    def alone(self, name, file, told):
+    def alone(self, name, file, chain, lacking):
         """Judge a test run alone; None when the runner cannot do that, or does not say that it did.
 
-        `told`: the file's text does not say that the test is new, so its run without the change must."""
+        `lacking`: why the file's text does not say that the test is new; then the runner must."""
         for run in self.runs:
             made = single.command(run["line"], self.tree, name)
             every = single.counted(run["out"], made.count) if made else None
@@ -61,7 +62,7 @@ class Unread:
                 continue
             now = self.copies.run(self.tree, made.line, f"{name} alone on the change", one=True)
             ran = single.counted(now["out"], made.count)
-            if ran == 0 and not titles.written(file, self.held.texts(file), titles.parts(name)[1]):
+            if ran == 0 and not titles.written(file, self.held.texts(file), chain):
                 return ABSENT  # its title would fit a row of cases, and no row has it
             if not ran or ran > 1 and (not made.exact or ran == every) or now["end"] == "time":
                 continue  # none, too many, or a name the command did not hand on
@@ -75,7 +76,9 @@ class Unread:
                 continue  # its file did not load: that says nothing of this test
             if was["end"] == "pass":
                 return PASSES
-            if told:
+            if lacking == ABSENT and not titles.printed(was["out"], titles.last(file, chain)):
+                continue  # the runner may have taken the name for a part of another test's
+            if lacking:
                 own = self.copies.run(self.held.before.plain(), made.line, f"{name} as it stood", one=True)
                 if own["end"] != "pass" and single.counted(own["out"], made.count):
                     return UNCHANGED
@@ -90,11 +93,11 @@ class Unread:
             return "the tests are not green now"
         if not held.green:
             return "the tests were not green before the change, so a red run shows nothing"
-        before = held.before.alone(file)
+        before = Suite([run for run in held.before.alone(file).runs if not run["read"]])
         if before.silent():
             return f"not run without the change ({before.silent()})"
-        out = "\n".join(run["out"] for run in before.runs if not run["read"])
-        if all(run["end"] == "pass" for run in before.runs if not run["read"]):
+        out = "\n".join(run["out"] for run in before.runs)
+        if all(run["end"] == "pass" for run in before.runs):
             return PASSES
         missing, broken, _ = held.judge(out)
         if not missing:

@@ -6,7 +6,8 @@ ABSENT, UNCHANGED = "there is no such test in the tree", "the test is not new or
 COMMA = re.compile(r",(?![^\[]*\])")  # a comma inside [parameters] is part of the name
 STARTS = re.compile(r"[\s`]*(?:[^,:]*\.\w+|[^\s,:]+/[^\s,:]+)::")  # `file.ext::` or `folder/file::`
 PLAIN = (".py", ".rs")  # their tests are named by a word: a comma after one starts the next name
-BESIDE = (".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts")
+WORDS = (".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts")
+BESIDE = (*WORDS, ".rb", ".php")  # their results name the test's own file
 FILLED = re.compile(r"%[sdifjo]|\$\{[^{}]*\}|\$[A-Za-z_][\w.]*|#\{[^{}]*\}")  # what a title takes from a row of cases
 
 
@@ -30,7 +31,7 @@ def split(value):
 
 def plain(words):
     """Return the words of a chain of names as one line, whatever stands between two of them."""
-    return " ".join(re.sub(r"::| [>›] ", " ", " ".join(words)).split())
+    return " ".join(re.sub(r"::| [>›] |(?<=\w)#(?=\w)", " ", " ".join(words)).replace("()", "").split())
 
 
 def ran_as(result, file):
@@ -52,7 +53,7 @@ def matches(name, result):
     if not same:
         return False
     ran = ran_as(result, file)
-    if file.endswith(".py") and "[" not in chain[-1]:
+    if file.endswith((".py", ".php")) and "[" not in chain[-1]:
         ran = [*ran[:-1], re.sub(r"\[.*\]$", "", ran[-1])]
     wanted = [piece.replace(" ", "_") for part in chain for piece in part.split("/")] if file.endswith(".go") else chain
     return any(plain(ran[at:]) == plain(wanted) for at in range(len(ran)))
@@ -70,9 +71,11 @@ def fits(name, result):
 
 # the opening of a test, or of a function, in the languages whose runners are read by their exit code alone
 OPENING = re.compile(
-    r"""(?:(?<![\w.])(?:it|test|specify|scenario|example|should|describe|context|subtest)(?:\.\w+)*\s*\(?\s*"""
+    r"""(?:(?<![\w.])(?:it|test|specify|scenario|example|should|describe|context|subtest|def)(?:\.\w+)*\s*\(?\s*"""
     r"""(['"`])((?:\\.|(?!\1).)*)\1"""
     r"""|(?<![\w.])(?:def|func|fun|function|fn|void|sub|proc|Task)\s+(?:self\.)?(?:`([^`]+)`|(\w+)))""")
+# where each test has an opening of the above: elsewhere a title only has to stand in the file
+KNOWN = (*BESIDE, ".java", ".kt", ".cs", ".go", ".swift", ".ex", ".exs", ".sh", ".bash", ".bats")
 # in a shell `test` compares two texts
 SHELL = re.compile(r"""@test\s+(['"])((?:\\.|(?!\1).)*)\1|^\s*(?:function\s+(\w+)|(\w+)\s*\(\))""")
 NOTHING = re.compile(r"\s*(?:(?:#(?!\[)|//|/\*|\*|--|<!--).*)?$")  # an empty line, or one that is a comment
@@ -103,9 +106,7 @@ def blocks(file, source):
 def last(file, chain):
     """Return the test's own title: Class#method names the method, and a method's brackets are not part of it."""
     title = chain[-1].rsplit(" > ", 1)[-1]
-    if not file.endswith(BESIDE):
-        title = re.sub(r"\(\)$", "", re.sub(r"^[\w:]+#(?=\w)", "", title))
-    return title
+    return title if file.endswith(WORDS) else re.sub(r"\(\)$", "", re.sub(r"^[\w:]+(?:#(?=\w)|\.(?=\w+$))", "", title))
 
 
 def is_titled(title, wanted):
@@ -117,17 +118,23 @@ def is_titled(title, wanted):
         re.fullmatch(pattern, wanted, re.DOTALL))
 
 
+def standing(file, source, wanted, titled):
+    """Return the lines, no comments, a title stands in: quoted, or as a word where no test has a known opening."""
+    said = re.escape(wanted)
+    there = re.compile(rf"""(['"`]){said}\1""" + ("" if titled and file.endswith(KNOWN) else rf"|(?<!\w){said}(?!\w)"))
+    return [line.strip() for line in source.splitlines() if not NOTHING.match(line) and there.search(line)]
+
+
 def absent(file, source, old, chain):
     """Return why a file does not hold the named test as a new or changed one, or ""."""
     wanted, now, was = last(file, chain), blocks(file, source), blocks(file, old or "")
-    if len(now) == 1:  # a plain script: no test in it has a title
-        there = wanted == os.path.basename(file).split(".")[0] or re.search(
-            rf"(?<!\w){re.escape(wanted)}(?!\w)", source)
-        return "" if there else ABSENT
+    if len(now) == 1 and wanted == os.path.basename(file).split(".")[0]:
+        return ""  # a plain script, which is one test and named as such
     mine = [text for title, _, text in now if title and (is_titled(title, wanted) or wanted.endswith(" " + title))]
+    mine = mine or standing(file, source, wanted, len(now) > 1)
     if not mine:
         return ABSENT
-    kept = {text for _, _, text in was}
+    kept = {text for _, _, text in was} | {line.strip() for line in (old or "").splitlines()}
     if any(text not in kept for text in mine):
         return ""
     shared = {text for title, function, text in was if function and "test" not in title.lower()}
@@ -145,3 +152,13 @@ def others(file, source, title):
     marked = bool(MARKED.search(source))  # any function may be a test then, whatever its name
     return {one for one, function, _ in blocks(file, source) if one and one != title
             and (marked or not function or "test" in one.lower())}
+
+
+def printed(out, title):
+    """Say whether a runner's output has a line of its own for a test of exactly this title."""
+    for line in out.splitlines():
+        said = re.sub(r"^\s*(?:\d+\)|(?:not )?ok \d+|[^\w\s])?\s*(?:\w+#(?=\w))?", "", line)
+        said = re.sub(r"\s*(?:\((?:\d+ ?ms|FAILED - \d+)\)|\[[^\]]*\]:?|:)?\s*$", "", said)
+        if plain([said]) == plain([title]):
+            return True
+    return False
