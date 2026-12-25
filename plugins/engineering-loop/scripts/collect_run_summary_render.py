@@ -2,9 +2,10 @@
 import os
 import re
 
+from collect_run_summary_ci import verdict_line
 from collect_run_summary_findings import FINDING_ROW
 from loop_git_text import numstat_rows
-from loop_md import read, read_text, shown
+from loop_md import read_text, shown
 
 UNKNOWN = "unknown"
 TABLE_ROW = re.compile(r"^\|")
@@ -101,25 +102,6 @@ def duplicate_lines(spec_dir, events, unread=()):
     return ["- Duplicate findings (one row per file and line; the counts above stay per agent):", *dupes]
 
 
-def verdict_line(spec_dir):
-    """Return the Verify line from verify.md's result column, or unknown when there is no readable record."""
-    path = os.path.join(spec_dir, "verify.md")
-    if not os.path.isfile(path):
-        return f"- Verify: {UNKNOWN} (no verify.md)"
-    try:
-        text = read_text(path)
-    except (OSError, SystemExit):
-        return f"- Verify: {UNKNOWN} (verify.md cannot be read)"
-    results = [m.group(1).lower() for line in text.splitlines() if re.match(r"^\| R\d+ \|", line)
-               for m in [re.search(r"\|\s*(pass|fail|cannot tell)\s*\|", line, re.IGNORECASE)] if m]
-    if not results:
-        return f"- Verify: {UNKNOWN} (verify.md lists no requirement result)"
-    commit = re.search(r"Commit verified: ([0-9a-f]{40})", text)
-    word = "pass" if all(r == "pass" for r in results) else "not passed"
-    return (f"- Verify: {word} · {results.count('pass')} pass, {results.count('fail')} fail, "
-            f"{results.count('cannot tell')} cannot tell · commit {commit.group(1)[:7] if commit else UNKNOWN}")
-
-
 def tests_line(events):
     """Return the Tests line: how many locked tests have a recorded red run, or unknown."""
     reds = [e for e in events if e["kind"] == "red"]
@@ -140,48 +122,14 @@ def replace_table(lines, header, rows):
     return lines[:start] + rows + lines[end:]
 
 
-def review_lines(spec_dir, head):
-    """Return (the summary's lines on the reviewers' blocking rows, how many are open or unreadable)."""
-    import open_findings  # here: it imports collect_run_summary, which imports this module
-    try:
-        left, taken, broken = open_findings.split_rows(spec_dir, head)
-    except (OSError, ValueError, TypeError, KeyError, SystemExit):
-        return ["- Open blocking findings: unknown (the findings could not be read)"], 1
-    lines = []
-    if left or broken:
-        lines.append("- Open blocking findings (not fixed and not accepted by a person):")
-        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in left]
-        lines += [f"  - {why}" for why in broken]
-    if taken:
-        lines.append("- Blocking findings a person accepted:")
-        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in taken]
-    return lines, len(left) + len(broken)
-
-
-def head_of(repo):
-    """Return the full commit id the repository is at, or None when git cannot say."""
-    try:
-        done = read(repo, "rev-parse", "HEAD")
-    except SystemExit:
-        return None
-    found = done.stdout.decode("utf-8", "replace").strip()
-    return found if done.returncode == 0 and HASH.match(found) else None
-
-
 def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
     """Return the text with the task rows, refusal table, Duplicate findings, Tests and Verify lines rendered."""
     lines = text.splitlines()
     lines = replace_table(lines, "| Task |", task_rows(events, repo))
     lines = replace_table(lines, "| Policy |", refusal_rows(events))
+    import open_findings  # here: it imports collect_run_summary, which imports this module
     out, dupes, inside = [], False, False
-    findings_block = False
-    for line in lines:
-        if line.startswith(("- Open blocking findings", "- Blocking findings a person accepted")):
-            findings_block = True
-            continue
-        if findings_block and line.startswith("  - "):
-            continue
-        findings_block = False
+    for line in open_findings.without_summary_lines(lines):
         if line.startswith("- Duplicate findings"):
             dupes, inside = True, True
             out.extend(duplicate_lines(spec_dir, events, open_files))
@@ -194,7 +142,7 @@ def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
             out.append(line)
     verdict = (f"- Verify: {UNKNOWN} (a verifier run has no end)" if "verifier-agent" in open_agents
                else verdict_line(spec_dir))
-    said, open_count = review_lines(spec_dir, head_of(repo))
+    said, open_count = open_findings.summary_lines(spec_dir, repo)
     if open_count and verdict.startswith("- Verify: pass"):
         verdict = verdict.replace("- Verify: pass", f"- Verify: not passed ({open_count} open blocking finding(s))", 1)
     out.extend([tests_line(events), verdict, *said])

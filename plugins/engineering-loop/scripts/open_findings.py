@@ -4,13 +4,14 @@ A row is open while the latest round of its findings file holds it, until its re
 person accepts it for the current head (`close_review.py accept-finding`). The close review's rows are close_review's.
 """
 import os
+import re
 
 import close_review
 import collect_run_summary as crs
 from collect_run_summary_findings import round_family
 from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck
-from loop_md import read_text, shown
+from loop_md import read, read_text, shown
 
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
 
@@ -89,3 +90,41 @@ def pr_findings(spec_dir, head):
             "look again, saving the next round's file (-round2, -round3), or a person runs "
             f"{close_review.accept_step()} {shown(spec_dir)} --head {head} --row {ident} --reason <why>")
     return found
+
+
+def head_of(repo):
+    """Return the full commit id the repository is at, or None when git cannot say."""
+    try:
+        done = read(repo, "rev-parse", "HEAD")
+    except SystemExit:
+        return None
+    found = done.stdout.decode("utf-8", "replace").strip()
+    return found if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", found) else None
+
+
+def without_summary_lines(lines):
+    """Return a summary's lines without the ones an earlier write added here."""
+    kept, inside = [], False
+    for line in lines:
+        head = line.startswith(("- Open blocking findings", "- Blocking findings a person accepted"))
+        inside = head or inside and line.startswith("  - ")
+        if not inside:
+            kept.append(line)
+    return kept
+
+
+def summary_lines(spec_dir, repo):
+    """Return (the run summary's lines on the reviewers' blocking rows, how many are open or unreadable)."""
+    try:
+        left, taken, broken = split_rows(spec_dir, head_of(repo))
+    except (OSError, ValueError, TypeError, KeyError, SystemExit):
+        return ["- Open blocking findings: unknown (the findings could not be read)"], 1
+    lines = []
+    if left or broken:
+        lines.append("- Open blocking findings (not fixed and not accepted by a person):")
+        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in left]
+        lines += [f"  - {why}" for why in broken]
+    if taken:
+        lines.append("- Blocking findings a person accepted:")
+        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in taken]
+    return lines, len(left) + len(broken)

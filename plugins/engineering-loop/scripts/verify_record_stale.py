@@ -1,9 +1,13 @@
 """Whether verify.md is about the current candidate, may merge, and carries the k runs of the new tests."""
 import collections
 import os
+import re
 
+from loop_md import section, table_rows
 from verify_record_base import header, quoted, read, refuse_unsafe, same_text, text_form
 from verify_record_git import head
+from verify_record_ran import plain
+from verify_record_summaries import COUNT_AFTER, COUNT_BEFORE, EXIT, FAILURE_WORD, PASSED_COUNT, WRONG, ZERO_FAILURE
 from verify_record_table import results_findings, rows
 
 
@@ -28,10 +32,79 @@ def stale(spec_dir, repo, rev="HEAD"):
     return found + results_findings(verify)
 
 
+NOT_A_FAILURE = re.compile(r"\bexpected failures?\s*[:=]\s*\d+|\bran \d+ tests?\b")
+KINDS = re.compile(r"\b(?:failures|errors)\s*=\s*(\d+)")  # unittest splits its count in two
+
+
+def failures(result):
+    """Return how many failures a Commands table result states: its largest count, or 1 for a failure with none."""
+    text = NOT_A_FAILURE.sub(" ", " ".join((plain(result) or result).lower().split()))
+    counts = [found.group(1) for found in COUNT_BEFORE.finditer(text)] + COUNT_AFTER.findall(text)
+    largest = max([int(count) for count in counts if count != "no"] + [sum(map(int, KINDS.findall(text)))])
+    if largest:
+        return largest
+    if any(int(code) for code in EXIT.findall(text)):
+        return 1
+    if counts or any(pattern.search(text) for pattern in PASSED_COUNT):
+        return 0
+    return int(bool(WRONG.search(text) or FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text))))
+
+
+def command_key(cell):
+    """Return a command cell as two rows of the same command both write it: no backticks, no closing note."""
+    return " ".join(re.sub(r"\([^()]*\)\s*$", "", cell.replace("`", "")).lower().split())
+
+
+def baseline_names(spec_dir):
+    """Return, for each line of the build's baseline.md that names a test, the words that stand for that test."""
+    text = None
+    for path in (os.path.join(spec_dir, ".run", "handoff", "baseline.md"), os.path.join(spec_dir, "baseline.md")):
+        refuse_unsafe(path)
+        text = read(path) if text is None else text
+    found = []
+    for line in (text or "").splitlines():
+        entry = re.sub(r"^[\s\-*+|>\u2715\u00d7\u2717]+|^\d+[.)]\s+", "", line.replace("`", "")).strip(" |.:")
+        if not entry or line.lstrip().startswith("#") or entry.lower().startswith(("none", "no ")):
+            continue
+        words = [word.strip(".:,;()") for word in entry.split()]
+        names = [word for word in words if ("::" in word or re.match(r"test_\w|Test[A-Z_]", word)
+                                           or re.search(r"\w\.test_\w|\w#\w", word))]
+        found.append(names or [entry])
+    return found
+
+
+def red_commands(spec_dir, verify):
+    """Return why the record's own 'Commands run' table shows a red run that nothing answers.
+
+    A red row stands unless a later row of the same command is green, it ran the verifier's broken copy under
+    build/scratch, its result is marked '(as required)', or its Notes say pre-existing and name, as baseline.md does,
+    at least as many tests as failed."""
+    table = [cells + [""] * 3 for cells in table_rows(section(verify, "Commands run (real output)")) if cells[0]]
+    found = []
+    for at, (command, result, notes) in enumerate(cells[:3] for cells in table):
+        count = failures(result)
+        if not count or "build/scratch" in command or "(as required)" in result.lower():
+            continue
+        if any(command_key(later[0]) == command_key(command) and later[1].strip() and not failures(later[1])
+               for later in table[at + 1:]):
+            continue
+        if "pre-existing" in notes.lower():
+            said = notes.replace("`", "")
+            named = sum(any(re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", said) for name in names)
+                        for names in baseline_names(spec_dir))
+            if named >= count:
+                continue
+        found.append(f"verify.md: the Commands table says '{quoted(result)}' for '{quoted(command)}'. A red run is no "
+                     "pass: fix it and verify again. A test red before the build: Notes say pre-existing and name it "
+                     "as baseline.md does.")
+    return found
+
+
 def not_all_pass(spec_dir, cannot_tell=False):
     """Return why the record may not go on: a fail never may, and to merge every requirement must be a pass."""
-    found = []
-    for cells in rows(read(os.path.join(spec_dir, "verify.md")) or ""):
+    verify = read(os.path.join(spec_dir, "verify.md")) or ""
+    found = red_commands(spec_dir, verify)
+    for cells in rows(verify):
         result = cells[5].lower()
         if result == "fail":
             found.append(f"{quoted(cells[0])} is 'fail' in verify.md. Fix it through the plan stage and verify again.")
