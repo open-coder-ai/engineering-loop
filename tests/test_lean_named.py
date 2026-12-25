@@ -155,8 +155,11 @@ class Titles(Case):
         found = self.points(NODE_BASE, change, "node --test", "test/new.test.js::joins words, in lower case",
                             "test/new.test.js::joins a b c", "test/new.test.js::joins ${given}",
                             "test/slug.test.js::title::keeps an empty text", "test/new.test.js::keeps a",
-                            "test/slug.test.js::slug::keeps an empty text", "test/new.test.js::joins x")
-        self.assertEqual([state for state, *_ in found], ["shown"] * 4 + ["not-shown"] * 3, found)
+                            "test/slug.test.js::slug::keeps an empty text", "test/new.test.js::joins x",
+                            "test/slug.test.js::keeps an empty text")
+        self.assertEqual([state for state, *_ in found], ["shown"] * 4 + ["not-shown"] * 3 + ["shown"], found)
+        self.assertEqual(found[3][2], "")
+        self.assertEqual(found[7][2], "2 tests have this title, 1 of them red without the change")
         self.assertIn("passes without the change", found[4][2])
         self.assertIn("not new or changed", found[5][2])
         self.assertIn("no such test", found[6][2])

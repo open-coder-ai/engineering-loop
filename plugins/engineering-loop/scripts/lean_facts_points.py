@@ -123,6 +123,8 @@ class Evidence:
         fresh = [result for result in failed if own.get(ident(result), "pass") == "pass"]
         if fresh:
             missing, why, _ = self.judge(fresh[0]["err"])
+            if len({tuple(result["path"]) for result in results}) > 1 and len(fresh) < len(results):
+                self.notes[name] = f"{len(results)} tests have this title, {len(fresh)} of them red without the change"
             return "" if missing else f"{name}: red without the change, but {why}"
         if failed or own and all(ident(result) in own for result in results):
             return f"{name}: {UNCHANGED}"
