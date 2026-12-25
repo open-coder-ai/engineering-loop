@@ -404,7 +404,8 @@ def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    return [sentence.format(name=paths[0], how=how)]
+    plain = " To only write text that names the plugin, write the file with the file tool."
+    return [sentence.format(name=paths[0], how=how) + (plain if "interpreter" in how else "")]
 
 
 # Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.

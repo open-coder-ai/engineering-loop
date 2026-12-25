@@ -1,0 +1,67 @@
+"""A command line reads the same when a shell is handed it on its input, or when the line writes and runs it."""
+import os
+import unittest
+from unittest import mock
+
+import test_gate_plugin_script_run as base
+from helpers import bashed
+
+NAMED = "${{CLAUDE_PLUGIN_ROOT}}/scripts/gate_trust.py"
+OPENED = f"python3 -c \"open('{NAMED}','w')\""
+REAL = "python3 -c \"open('{scripts}/gate_trust.py','w')\""
+ESCAPED = f"python3 -c \\\"open('{NAMED}','w')\\\""
+
+
+class FedToAShell(base.PluginBase):
+    """A line handed to a shell on its standard input."""
+
+    def test_a_write_in_it_is_refused(self):
+        forms = ("bash <<'EOF'\n{0}\nEOF", "cat <<'EOF' | sh\n{0}\nEOF", "bash -s <<'EOF'\n{0}\nEOF",
+                 "sh <<EOF\n{0}\nEOF", "bash <<-'EOF'\n\t{0}\n\tEOF", "env bash <<'EOF'\n{0}\nEOF",
+                 "/bin/bash <<'EOF'\n{0}\nEOF", "(cat <<'EOF') | sh\n{0}\nEOF",
+                 "bash <<'A'\nbash <<'B'\n{0}\nB\nA")
+        for form in forms:
+            for inner in (OPENED, REAL, "echo x > " + NAMED, "python3 - <<'PY'\nopen('{scripts}/x','w')\nPY"):
+                self.assertTrue(self.refused(form.format(inner)), (form, inner))
+        nested = "bash -c 'bash <<EOF\necho x > {scripts}/gate_trust.py\nEOF'"
+        for command in (nested, f"bash <<< \"{ESCAPED}\"", f"echo \"{ESCAPED}\" | sh"):
+            self.assertTrue(self.refused(command), command)
+
+    def test_what_only_prints_or_writes_elsewhere_passes(self):
+        for command in ("bash <<'EOF'\necho hello\ncat notes.md\nEOF",
+                        "bash -s <<'EOF'\nfor f in a b; do echo $f; done > {spec}/out.txt\nEOF",
+                        f"cat <<'EOF' | sh\necho '{NAMED}'\nEOF",
+                        f"cat > {{spec}}/notes.md <<'EOF'\n{OPENED}\nEOF\nbash <<'B'\necho ok\nB",
+                        "bash <<< 'echo hello'", "echo 'ls -la' | sh"):
+            self.assertFalse(self.refused(command), command)
+
+
+class WrittenAndRunByOneLine(base.PluginBase):
+    """A file the line writes and then runs is judged as written with the variable filled."""
+
+    def test_it_is_refused_and_the_file_tool_is_named(self):
+        make = f"python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\trm {NAMED}\\n')\nEOF\n"
+        for command in (make + "make",
+                        f"python3 -c 'open(\"Makefile\",\"w\").write(\"x: ; rm {NAMED}\")' && make x",
+                        f"python3 -c 'open(\"justfile\",\"w\").write(\"rm {NAMED}\")'; just x",
+                        f"python3 -c 'open(\"a\",\"w\").write(\"{NAMED}\")' && python3 run.py a",
+                        make + "./run",
+                        make + "xargs -a list rm"):
+            self.assertTrue(self.refused(command), command)
+        self.assertIn("write the file with the file tool", " ".join(self.said(make + "make")))
+
+    def said(self, command):
+        """Return the gate's refusals of a command with the variable set."""
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_ROOT": bashed(self.root)}):
+            return self.refusals(command.format(), self.repo)
+
+    def test_writing_without_running_passes(self):
+        for command in (f"python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\tpython3 {NAMED}\\n')\nEOF",
+                        f"mkdir -p {{spec}} && python3 - <<'EOF'\nopen('h.json','w').write('{NAMED}')\nEOF\ncat h.json",
+                        f"python3 -c 'open(\"h\",\"w\").write(\"{NAMED}\")' > log.txt 2>&1"):
+            self.assertFalse(self.refused(command), command)
+
+
+def load_tests(loader, tests, pattern):
+    """Run this module's cases alone."""
+    return unittest.TestSuite(loader.loadTestsFromTestCase(one) for one in (FedToAShell, WrittenAndRunByOneLine))

@@ -49,6 +49,7 @@ LIBRARIES = (
     "project_rules_act_push.py", "project_rules_act_commit.py", "project_rules_act_deps.py",
     # the findings line shapes, imported by collect_run_summary_findings.py
     "collect_run_summary_shapes.py",
+    "gate_fed.py",  # the texts a shell is given on stdin: read by the gate, no CLI
     "gate_has_project.py",  # C1: asks whether a repo has a project and loads the add-on; no CLI
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check

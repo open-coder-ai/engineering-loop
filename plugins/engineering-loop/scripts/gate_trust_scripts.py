@@ -94,14 +94,37 @@ def without_plugin_scripts(text):
 # only Python code is let off, as the other interpreters have their own ways to put values into a string
 FILLS_LATER = re.compile(r"""\b(?:perl|ruby|node|deno|bun)|"""
                          r"""expandvars|environ|getenv|env\b|system|subprocess|popen|exec|eval|spawn|shell|envsubst"""
+                         r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""
                          r"""|sh\b|source\b|child_process|template|substitute|chmod|qx|%x|__|\$\(|`|\$'"""
                          r"""|['"]\s*\||\|\s*['"]|(?:^|[;&|(\n])[ \t]*(?:\.\.?/|/|\.[ \t])""", re.IGNORECASE)
 
 
+# programs that run nothing a line has written; one of them may be python, once
+HARMLESS = re.compile(r"python[\d.]*|py|mkdir|cd|cat|echo|printf|ls|head|tail|wc|grep|true|test")
+REDIRECT = re.compile(r"\d*(?:<<-?|>>|>&|>\||[<>])[ \t]*&?[ \t]*[^\s;&|()<>]*")
+
+
+def runs_nothing_written(bare):
+    """Say whether a line, its quoted words and heredoc bodies taken out, starts only harmless programs and one python
+    at most: what it writes it then cannot also run."""
+    pythons = 0
+    for command in re.split(r"[;&|\n(){}]", REDIRECT.sub(" ", bare)):
+        words = command.split()
+        while words and re.match(r"[A-Za-z_]\w*=", words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        if not HARMLESS.fullmatch(words[0]):
+            return False
+        pythons += words[0].startswith("py")
+    return pythons <= 1
+
+
 def literal_spans(text):
     """Return the (start, end) spans of a command text the shell passes on as written: inside single quotes, and the
-    body of a heredoc whose delimiter is quoted. None when the quotes or a delimiter are not plainly read."""
-    spans, waiting, quote, at, opened = [], [], "", 0, 0
+    body of a heredoc whose delimiter is quoted. None when the quotes or a delimiter are not plainly read, or when the
+    line starts a program that could run what it writes."""
+    spans, waiting, quote, at, opened, bare = [], [], "", 0, 0, []
     for line in text.split("\n"):
         start, at = at, at + len(line) + 1
         if waiting and not quote:
@@ -111,8 +134,11 @@ def literal_spans(text):
                 spans.append((start, at))
             continue
         here = 0
+        bare.append("\n")
         while here < len(line):
             char = line[here]
+            if not quote and not (char == "#" and (not here or line[here - 1] in " \t;&|(")):
+                bare.append("_" if char in "'\"\\" else "<<_" if line.startswith("<<", here) else char)
             if quote == "'":
                 if char == "'":
                     spans.append((opened, start + here))
@@ -126,7 +152,7 @@ def literal_spans(text):
             elif char == "#" and (not here or line[here - 1] in " \t;&|("):
                 break
             elif line.startswith("<<<", here):
-                here += 2
+                return None
             elif line.startswith("<<", here):
                 found = HEREDOC_START.match(line, here)
                 if not found or line[found.end():found.end() + 1] not in ("", " ", "\t", ";", "&", "|", "<", ">", ")"):
@@ -134,7 +160,7 @@ def literal_spans(text):
                 waiting.append((found.group(2), bool(found.group(1)) or "\\" in found.group(0)))
                 here = found.end() - 1
             here += 1
-    return None if quote else spans
+    return None if quote or not runs_nothing_written("".join(bare)) else spans
 
 
 def shell_filled(text):

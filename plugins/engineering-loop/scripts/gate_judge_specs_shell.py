@@ -1,5 +1,7 @@
 """The pull request lookup and shell script rules of the specs-repo rules of the loop gate's judge."""
+import gate_fed
 import gate_script_words
+import gate_trust_positional
 import loop_paths
 import os
 import re
@@ -48,16 +50,21 @@ class JudgeSpecsShell:
         named = re.findall(r"(?<![<\d(])<\s*([^\s;|&<>()]+)", line) or re.findall(
             r"\bcat\s+([^\s;|&<>()]+)\s*\|\s*(?:\S*/)?(?:ba|da|z|k)?sh\b", line)
         single = len(named) == 1 and not EXPANSION.search(named[0])
+        # what the shell is given is a command text like any other, and is judged as one
+        fed = []
+        for said in [] if single or depth >= SCRIPT_DEPTH else gate_fed.texts(source):
+            found = self.run(said, folder, depth + 1, hops)  # git and gh in it have their own refusal below
+            fed += gate_trust_positional.plugin_only(found) if GITWORD.search(said) else found
         if judges(folder) and not re.search(r"(?<!<)<<-?(?!<)", line) and (
                 not single or self.written(os.path.basename(named[0]), source, always=True)):
-            return [f"{UNREADABLE} (a shell reads its commands from a pipe, a here-string or a file it writes)."]
+            return fed + [f"{UNREADABLE} (a shell reads its commands from a pipe, a here-string or a file it writes)."]
         if single:
             path = os.path.join(folder, os.path.expanduser(named[0]))
             if os.path.isfile(path):
                 return self.script(("shell", named[0]), text, folder, depth, hops, source)
         if GITWORD.search(line) or GITWORD.search("\n".join(split_heredocs(source)[1])):
-            return self.unreadable(folder, "a shell reads its commands from a pipe or a heredoc")
-        return []
+            fed += self.unreadable(folder, "a shell reads its commands from a pipe or a heredoc")
+        return list(dict.fromkeys(fed))
 
     @staticmethod
     def literal_written(name, source):
