@@ -661,7 +661,13 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     and `printf` a file's text is a whole word. Anything else in the line keeps the refusal.
   - A Python script of the line (`python3 -c`, or a heredoc with a quoted delimiter) that is made of a closed list of
     calls, with each path it writes one plain string, writes only those paths (`gate_judge_specs_code.py`); in any other
-    script every string counts as a path, as before.
+    script every string counts as a path, as before. The list holds `os.walk`, `os.listdir`, `glob.glob`,
+    `os.environ.get`, `os.path.expanduser`, `raise SystemExit` and `Path.home()` as text given to `print` or `str`; beside
+    a heredoc script only `git diff`, `status` or `log` may stand, perhaps cut by `head` or `tail`.
+  - A listing as an argument (`gate_reads_args.py`, best effort): one `git ls-files`, `diff --name-only`,
+    `ls-tree --name-only`, `ls` or `which` is read where it is a whole argument of `cat`, `head`, `tail`, `wc`, `ls` or
+    `grep` written as the command's first word, on a line with no redirect (`2>&1` apart), no group or loop, and pipes
+    only into `wc`, `head` or `tail`.
   - `name=$(READER)` (a lowercase name, the substitution the whole value, the assignment's output going nowhere else)
     is read: the text is held in a variable the gate cannot read, so a later command that runs `$name`, passes it
     to a shell, `eval`, a wrapper (`env`, `xargs`, `find`, `sudo`, `command` and the like), `git` or `gh`, pipes it on, or

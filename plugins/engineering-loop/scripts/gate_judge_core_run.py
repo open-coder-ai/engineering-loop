@@ -70,7 +70,8 @@ class JudgeCoreRun:
             elif tokens[0] == STDIN_CONFIG:
                 found += [STDIN_CONFIG_REFUSAL]
             elif tokens[0] == XARGS_SHELL:
-                found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
+                found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."
+                          " Give xargs the program itself, with no sh -c: xargs grep, xargs wc, xargs head."] if judges(
                     folder) else []
             elif tokens[0] == SCRIPT:
                 found += self.script_text(tokens[1], folder)

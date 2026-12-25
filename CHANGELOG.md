@@ -9,6 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.3.
+
+- The guard refuses fewer everyday lines: a small python script that walks or lists folders and writes only files it
+  names, and a file listing handed to `cat`, `grep`, `wc` and the like. Where it still refuses, it names the form
+  that works.
+
 Version 0.4.2.
 
 - On the full and project path, a reviewer's or the verifier's yes now counts only as the plugin's own agent returned

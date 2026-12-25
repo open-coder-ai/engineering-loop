@@ -9,9 +9,11 @@ import ast
 import re
 
 LIMIT = 100_000
-MODULES = ("json", "re", "os", "os.path", "sys", "textwrap", "pathlib")
+MODULES = ("json", "re", "os", "os.path", "sys", "textwrap", "pathlib", "glob")
 CALLS = ("open", "Path", "print", "len", "range", "enumerate", "sorted", "reversed", "str", "int", "list", "dict",
-         "set", "tuple", "min", "max", "sum", "zip", "isinstance", "repr", "any", "all")
+         "set", "tuple", "min", "max", "sum", "zip", "isinstance", "repr", "any", "all", "SystemExit")
+# calls on a listed module that only list names; each gives text, never a Path
+LISTINGS = {"os": ("walk", "listdir", "getcwd"), "glob": ("glob", "iglob")}
 # methods of text, lists, dicts, open files, matches and the listed modules: none writes anywhere but an opened file
 METHODS = frozenset((
     "replace", "split", "rsplit", "splitlines", "join", "strip", "rstrip", "lstrip", "startswith", "endswith", "format",
@@ -19,15 +21,29 @@ METHODS = frozenset((
     "keys", "values", "get", "isdigit", "encode", "decode", "read", "write", "writelines", "readlines", "readline",
     "sub",
     "search", "match", "findall", "finditer", "group", "escape", "compile", "loads", "dumps", "load", "dump", "dedent",
-    "basename", "dirname", "exit", "sort", "add", "update", "setdefault", "pop", "close", "flush", "seek", "tell"))
+    "basename", "dirname", "expanduser", "exists", "isfile", "isdir", "exit", "sort", "add", "update",
+    "setdefault", "pop", "close", "flush", "seek", "tell"))
 PATH_METHODS = ("read_text", "write_text", "read_bytes", "write_bytes", "exists", "is_file")
 SYS_NAMES = ("stdout", "stderr", "stdin", "argv")
 COMMAND = (
-    re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+(?:-\s+)?<<\s*(['"])(?P<end>\w+)\1[ \t]*\n"""
-               r"""(?P<code>.*?)\n\2\s*$""", re.DOTALL),
+    re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+(?:-\s+)?<<\s*(['"])(?P<end>\w+)\1(?P<after>[^\n]*)\n"""
+               r"""(?P<code>.*?)\n\2(?:\n(?P<tail>.*)|\s*)$""", re.DOTALL),
     re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+-c\s+'(?P<code>[^']*)'\s*$"""),
     re.compile(r"""^\s*(?:cd\s+[\w./-]+\s*&&\s*)?python3?\s+-c\s+"(?P<code>[^"$`\\]*)"\s*$"""),
 )
+
+# what may stand beside a heredoc script: a git command that only shows, perhaps cut short; it runs no written file
+SHOWS = re.compile(r"git (?:diff|status|log)(?: (?:--stat|--short|--oneline|--name-only|-\d{1,4}))*"
+                   r"(?: 2>&1)?(?: \| (?:head|tail) -\d{1,4})?")
+
+
+def only_shows(after, tail):
+    """Say whether the rest of the script's first line and the lines after its end are only SHOWS commands."""
+    after = after.strip(" \t")
+    if after and not after.startswith("&&"):
+        return False
+    parts = re.split(r"&&|;|\n", after[2:] + "\n" + tail)
+    return all(not part.strip(" \t") or SHOWS.fullmatch(part.strip(" \t")) for part in parts)
 
 
 # Python reads a script in the encoding a comment near its top names; only utf-8 is the text seen here
@@ -46,6 +62,8 @@ def written_paths(command):
     if found is None or len(command) > LIMIT:
         return None
     delimiter = found.groupdict().get("end")
+    if delimiter and not only_shows(found.group("after"), found.group("tail") or ""):
+        return None
     if delimiter and delimiter in found.group("code").split("\n"):  # the shell ends the script there, not here
         return None
     top = "\n".join(found.group("code").split("\n")[:2])
@@ -135,7 +153,9 @@ class Script:
             raise Unread
         if not isinstance(node.ctx, ast.Load):
             return
-        if node.id in CALLS:
+        if node.id == "Path" and isinstance(parent, ast.Attribute) and parent.attr == "home":
+            self.home_as_text(parent)
+        elif node.id in CALLS:
             if not (isinstance(parent, ast.Call) and parent.func is node):
                 raise Unread
         elif self.path_name(node.id):
@@ -144,12 +164,30 @@ class Script:
         elif node.id not in self.stored and node.id not in self.modules:
             raise Unread
 
+    def home_as_text(self, node):
+        """Hold Path.home() to where it only becomes text: an argument of print or str."""
+        call = self.parents.get(node)
+        outer = self.parents.get(call)
+        if not (isinstance(call, ast.Call) and call.func is node and isinstance(outer, ast.Call) and call in outer.args
+                and isinstance(outer.func, ast.Name) and outer.func.id in ("print", "str")):
+            raise Unread
+
     def attribute(self, node):
         """Hold one attribute: a listed method that is called, or a stream or argument list of sys."""
         parent, owner = self.parents.get(node), node.value
         called = isinstance(parent, ast.Call) and parent.func is node
         if isinstance(owner, ast.Name) and owner.id == "sys" and node.attr in SYS_NAMES:
             return
+        if isinstance(owner, ast.Name) and owner.id in self.modules and node.attr in LISTINGS.get(owner.id, ()):
+            if not called:
+                raise Unread
+            return
+        if isinstance(owner, ast.Name) and owner.id == "os" and node.attr == "environ":
+            if not (isinstance(parent, ast.Attribute) and parent.attr == "get"):
+                raise Unread
+            return
+        if isinstance(owner, ast.Name) and owner.id == "Path" and node.attr == "home":
+            return  # held by name()
         if isinstance(owner, ast.Name) and owner.id == "os":
             if node.attr != "path":
                 raise Unread
