@@ -74,11 +74,11 @@ class Collected(unittest.TestCase):
         project = Project(self, base=BASE, change={"slug.py": JOINED}, commands=COMMAND, points="P1: join",
                           shown="P1: no test\n")
         facts = project.take()
-        self.assertEqual((facts["files"]["tests"], facts["files"]["unsaid"]), ([], ["slug.py"]), facts)
+        self.assertEqual(facts["files"], {"changed": ["slug.py"], "unsaid": ["slug.py"]}, facts)
         ctx = SimpleNamespace(**{**vars(project.ctx), "settings": self.conventional()})
         self.assertEqual(lean_end_title.kind(ctx, "Join words", "Join words", facts), "feat")
         self.assertEqual(lean_asked.source_changed(project.ctx, facts), ["slug.py"])
-        self.assertFalse(lean_reader.quiet(["slug.py"], [], facts["files"]["tests"]))
+        self.assertFalse(lean_reader.quiet(["slug.py"], []))
 
     def conventional(self):
         """Return a settings file that asks for conventional commit subjects."""

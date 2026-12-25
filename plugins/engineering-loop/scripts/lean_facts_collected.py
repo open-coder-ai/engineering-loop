@@ -50,9 +50,10 @@ def only_tests(path, source, tree):
 
 
 def said(files):
-    """Return the facts' files with what this take found out: "tests", which later steps go by, and no test unasked."""
-    return {"tests": sorted(trees.COLLECTED), "unsaid": [path for path in files["unsaid"]
-                                                         if path not in trees.COLLECTED]}
+    """Return what this take found out of the facts' files, when it did: "tests", which later steps go by, and
+    "unsaid" without them."""
+    found = trees.COLLECTED
+    return {"tests": sorted(found), "unsaid": [path for path in files["unsaid"] if path not in found]} if found else {}
 
 
 def is_tests(facts):
