@@ -16,6 +16,7 @@ import lean_facts_own as own
 import lean_facts_points as points
 import lean_facts_scan as scan
 import lean_facts_shims
+import lean_modules
 import lean_facts_tree as trees
 import lean_kinds as kinds
 import lean_tests
@@ -77,7 +78,7 @@ def take(ctx, said=None):
     unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
              "files": {"changed": sorted(changed), "unsaid": unsaid},
-             "secrets": secrets, "packages": packages, "guard": guard,
+             "secrets": secrets, "packages": packages, "guard": guard, "modules": lean_modules.filled(ctx.repo),
              "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
              "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
     folder = tempfile.mkdtemp(prefix="lean-facts-")

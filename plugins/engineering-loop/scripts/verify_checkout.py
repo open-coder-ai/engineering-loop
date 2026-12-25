@@ -126,9 +126,9 @@ def submodule_refusal(repo, commit="HEAD"):
             f"cannot tell: {', '.join(paths)}")
 
 
-def refuse_outside_the_commit(target, sha):
-    """Stop when the commit has a submodule, or return the paths of its symbolic links."""
-    refused = submodule_refusal(target, sha)
+def refuse_outside_the_commit(target, sha, modules=False):
+    """Stop when the commit has a submodule the caller gives no files, or return the paths of its symbolic links."""
+    refused = None if modules else submodule_refusal(target, sha)
     if refused:
         stop(refused)
     entries = run_git(target, "ls-tree", "-r", "-z", sha).split("\0")

@@ -5,6 +5,7 @@ import sys
 import lean_beside
 import lean_commands
 import lean_drop
+import lean_modules
 import lean_next
 import lean_open
 import lean_runs
@@ -109,6 +110,11 @@ def next_step(args):
         lean_beside.keep_cut(repo, name, stood)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
+    if touched := lean_modules.changed(ctx):
+        why = (f"files inside the submodule {', '.join(touched)} changed during the run, and a small run cannot commit "
+               "inside a submodule. Have them put back as they were; or end the run with "
+               f"`lean_step.py drop {name}`")
+        return refusal(why, name)
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
     if seen:  # remembered only once they are printed
         lean_commands.remember(repo, lean_commands.now(paths["settings"]))
