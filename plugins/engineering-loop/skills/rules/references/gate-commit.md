@@ -3,7 +3,7 @@
 Why: what reaches a pull request must be specified, tested, verified and free of secrets.
 
 - **"tests locked"**: restore the file. A locked test changes only through a recorded correction, locked before it is
-  committed (its commands: the build skill's `references/tests-first.md`, the last point), and then verification runs
+  committed (build step 3, "A test that must be corrected later", has the commands), and then verification runs
   again. Only a file no tests lock holds ("differs from the tests commit") changes by a new `test: [nnn] T[nn] tests: ...` commit.
 - **"secret files"**: unstage or remove them. A person may commit one outside the loop.
 - **"commit message line"**, "pull request ... line": remove the link to an agent session or the co-author trailer

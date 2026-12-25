@@ -11,7 +11,7 @@
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
    the builder agent, tests only) writes one new test from the input the finding names; you run it on the unfixed code and record its red run
-   (`record ... red`), then lock and commit it: in a new file as step 3 does, in a locked file as a correction (`references/tests-first.md`, the last point). Only then does the implementer or builder agent fix. Before you record
+   (`record ... red`), then lock and commit it: in a new file as step 3 does, in a locked file as step 3 corrects a locked test. Only then does the implementer or builder agent fix. Before you record
    the task, check that each `[behaviour]` finding has a red record after its return (`run-log-build.md`, Behaviour
    findings); nothing prints them for you. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green (the lines of `baseline.md` aside); each reviewer re-reviews only

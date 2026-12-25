@@ -34,6 +34,7 @@ MODULES = re.compile(r"\b(?:lean_(?:record|step|next|open|points|ship|facts|buil
 OURS = re.compile(r"\b(?:lean_(?:check|tests|setup|asked|place)|close_review|person_step|loop_paths(?:_\w+)?)\b")
 SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 IN_FOLDER = re.compile(r"""(?:^|[;&|(\n])[ \t]*([A-Za-z_]\w*)=["']?\$\{?(\w+)\}?["']?(/[\w./-]+)["']?(?=[\s;&|)]|$)""")
+PLAIN_FLAG = re.compile(r"-[BEIOSsuqv]+$")  # an option of Python's that takes no value and runs nothing itself
 RECORDS = ("lean: the run's record is written by the loop's own steps only; run the line `next` printed",
            "loop records: only the loop's own scripts write them; run the printed line, with no code of your own")
 
@@ -80,10 +81,8 @@ def interpreted(source):
 def names_held(source):
     """Return {name: value} for the names the line assigns once, `NAME="$FOLDER/script.py"` filled from the others."""
     held, once = held_names(source), held_names(source.replace("$", ""))  # `once`: set no other way
-    for name, folder, rest in IN_FOLDER.findall(source):
-        if folder in held and once.get(name):
-            held[name] = held[folder] + rest
-    return held
+    return {**{name: held[folder] + rest for name, folder, rest in IN_FOLDER.findall(source)
+               if folder in held and once.get(name)}, **held}
 
 
 def code_of(source):
@@ -91,7 +90,7 @@ def code_of(source):
     a heredoc or a pipe; not a script it runs, nor what a script of this plugin or another program is given."""
     said, held = [], names_held(source)
     for args, text in interpreted(source):
-        script = next((arg for arg in args if not arg.startswith("-")), "")
+        script = next((arg for arg in args if not PLAIN_FLAG.match(arg)), "")  # else code, or an option with a value
         if script and plugin_script(script, source, held):
             given = args[args.index(script) + 1:]  # data, unless it starts an interpreter in its turn
             said += [" ".join(given)] if any(True for arg in given for _ in interpreted(arg)) else []
