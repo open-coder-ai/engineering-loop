@@ -5,7 +5,9 @@ Look for a pull request that already exists for the branch (`gh pr list --head l
 --json number,state,isCrossRepository,headRepositoryOwner,headRepository` for a layout-1 run, until P8 migrates it;
 the same with `loop/[feature]` in layout 2) and reuse one whose head repository is
 the origin repo (`isCrossRepository` false); never adopt a fork's pull request that only shares the branch name.
-Only when there is none, open one with `gh pr create`: title "[type]: [nnn] [title]"; body: goal,
+Only when there is none, write the body to `[spec-folder]/.run/handoff/pr-body.md` with the Write tool and open one
+with `gh pr create`, its `--title` "[type]: [nnn] [feature]" and its `--body-file` that file (nothing else of the
+project is typed into the command). The body: goal,
 requirements with their results, decisions made (low-confidence ones first), assumed items, a section "Assumed while you were away" (one line for
 each line of `[spec-folder]/.run/assumed.md`, and each blocking finding left open after its extra round; omit it when
 there are none), "Not proven by the

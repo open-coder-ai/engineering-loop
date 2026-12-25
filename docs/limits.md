@@ -70,3 +70,12 @@ data into a request.
 
 If helpers are refused, ask whoever runs the hooks to allow `engineering-loop:coder-agent` and
 `engineering-loop:reader-agent` by name.
+
+The full path (`--full`, `--feature`, `--item`) names files the same way: a task's commit message, the check packs' text,
+the requirements, the test output and the pull request body are files that a command or a prompt names. This is no way
+round a hook: your hook still sees every file the agents write and read, and a file one of the loop's programs writes is
+seen when it is read.
+
+Some words are still typed: a feature's and a split's name (in folder, branch and pull request title), the short reason
+given to a record command, the failing command in a repair run of a project branch, and the parts of a project folder
+handed to the intake reviewers. Name features with words your filter allows.

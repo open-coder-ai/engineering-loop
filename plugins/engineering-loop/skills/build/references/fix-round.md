@@ -1,8 +1,8 @@
 # Build step 7: fix rounds, a task that keeps failing, a spec gap
 
 7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round) for the first two
-   and a fresh one for the third, from the findings files or the failing output (evidence.md: the tail and the path of
-   the full log). Before each round after a failed check, pipe that output to `python
+   and a fresh one for the third, from the findings files or the failing output (evidence.md: save it and give the path of
+   the full log, not its lines). Before each round after a failed check, pipe that output to `python
    "[plugin scripts path]/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
    "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
    task keeps failing". Also compare `git status --short` (it lists untracked files) and `git diff --stat` (tracked changes) taken before and
@@ -11,7 +11,7 @@
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
    the builder agent, tests only) writes one new test from the input the finding names, you commit it
-   "test: [nnn] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
+   (`render_task_extract.py ... --message [nnn] --tests`, the rules' Commit subjects) and lock it as step 3 does, run it on the unfixed code and record its red run
    (`record ... red`); only then does the implementer or builder agent fix. Before you record
    the task, check that each `[behaviour]` finding has a red record after its return (`run-log-build.md`, Behaviour
    findings); nothing prints them for you. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's

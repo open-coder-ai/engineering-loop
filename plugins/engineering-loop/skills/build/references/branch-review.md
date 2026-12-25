@@ -9,7 +9,7 @@
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"; its diff command: `python "[plugin scripts path]/loop_git.py" diff [repo top] [that branch point] HEAD`): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`python "[plugin scripts path]/select_checks.py" diff --base [where the branch left the default
-  branch] --section Review`; an item: `--base` is its project branch) and give it that output; when that selection says "security reviewer agent: yes", start
+  branch] --section Review --out [spec-folder]/.run/handoff/branch/handed-review.md`; an item: `--base` is its project branch) and give it that file's path; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each returns its findings as its reply, which you save to `[spec-folder]/.run/handoff/branch/findings-review.md` (the
   security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`) as in step 6, except for the branch
