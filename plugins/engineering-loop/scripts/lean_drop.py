@@ -8,7 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-import lean_check
+import lean_check_stop
 import lean_facts_tree
 import lean_kept
 import lean_open
@@ -127,8 +127,6 @@ def stands_in_the_way(repo, spec, branch, on):
     other = elsewhere(repo, branch)
     if other:
         return f"{branch} is checked out in {other}; run drop from that folder"
-    if lean_check.running(SimpleNamespace(run=os.path.join(spec, ".run"))):
-        return "its check is still at work; run drop again in a few minutes"
     gits = loop_paths.git_dirs(repo, contained=False)[0]
     if on == branch and any(os.path.exists(os.path.join(gits, name)) for name in UNFINISHED):
         return "a merge or rebase is not finished; the person finishes or aborts it first"
@@ -136,6 +134,8 @@ def stands_in_the_way(repo, spec, branch, on):
         named = ", ".join(clean_text(name) for name in split_files(repo, spec)[0][:MOST_NAMES])
         return (f"this checkout is on {on} and has changes in files the run names ({named}). Nothing was touched. "
                 f"If they are the run's: git checkout {branch}, then drop again")
+    if not lean_check_stop.stop(SimpleNamespace(repo=repo, run=os.path.join(spec, ".run"))):  # last: a drop only
+        return "its check is still at work and could not be stopped; run drop again in a few minutes"
     return ""
 
 

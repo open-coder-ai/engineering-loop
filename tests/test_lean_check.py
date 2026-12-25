@@ -150,6 +150,16 @@ class Check(LeanWalk):
         self.assertIn("not committed yet", self.until_over(line))
         self.assertEqual(self.taken(), 1)
 
+    def test_a_dropped_run_stops_its_check(self):
+        line, run = self.built()
+        self.short()
+        self.setting("facts-sleep", 60)
+        self.assertIn("Still checking", self.step(line))
+        self.assertIn("is dropped.", self.step(line.replace(" next ", " drop ")))
+        lock = lean_check.try_lock(os.path.join(run, "check.alive"))
+        self.assertTrue(lock, "the check is still at work")
+        lock.close()
+
     def test_a_killed_check_is_started_once_more_then_could_not_check(self):
         line, run = self.built()
         self.short()
