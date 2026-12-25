@@ -18,6 +18,8 @@ Version 0.4.3.
 - Codex: the plugin's hook file now registers `SubagentStop`, so a second reader's answer can be counted there. A
   run-log line is written only where the helper's start was recorded, which no Codex hook does. It needs `python3`, and
   was not seen in a real Codex run; Codex asks you to trust the changed hook again.
+- The guard reads scripts more strictly. It also refuses fewer everyday lines: a small python script that walks or
+  lists folders and writes only files it names. Where it still refuses, it names the form that works.
 
 Version 0.4.2.
 

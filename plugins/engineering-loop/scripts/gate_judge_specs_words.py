@@ -18,7 +18,8 @@ from gate_judge_specs_names import PYTHON_WRITE, PYTHON_STRING, held_state_files
 
 
 PLAIN_WRITE = (" Where the script writes only the project's files: write them with the Write or Edit tool, or give "
-               "open() each path as one plain string and do nothing else in the script.")
+               "open() each path as one plain string and do nothing else in the script."
+               " Beside it only git diff, status or log pass: run tests as their own call.")
 
 
 class JudgeSpecsWords:
