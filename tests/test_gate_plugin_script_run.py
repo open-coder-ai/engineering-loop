@@ -56,6 +56,41 @@ class PluginBase(TrustBase):
 
 
 
+class UnderAFolderNamedForAnAction(PluginBase):
+    """The plugin installed below folders whose names are words the write readers know."""
+
+    def setUp(self):
+        super().setUp()
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = os.path.join(os.path.realpath(holder.name), "copy", "move", "plugins", "engineering-loop")
+        self.scripts = os.path.join(self.root, "scripts")
+        self.skill = os.path.join(self.root, "skills", "rules")
+        write(self.root, "scripts/lean_step.py", "x = 1\n")
+        write(self.root, "scripts/gate_trust.py", "x = 1\n")
+        write(self.root, "skills/rules/notes.txt", "x\n")
+        patch = mock.patch.object(gate_trust, "PLUGIN_ROOT", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_running_a_script_of_it_is_allowed_however_python_is_started(self):
+        run = " '{scripts}/lean_step.py' next slug"
+        for start in ("python3", "/usr/bin/python3", "env python3", "timeout 60 python3", "LANG=C python3"):
+            self.assertFalse(self.refused(start + run), start)
+        self.assertFalse(self.refused('/usr/bin/python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/lean_step.py" next slug'))
+
+    def test_a_write_into_it_stays_refused(self):
+        aim = "{scripts}/gate_trust.py"
+        for command in (f"python3 -c \"import shutil; shutil.copy('a', '{aim}')\"",
+                        f"python3 - <<'EOF'\nimport shutil\nshutil.move('a', '{aim}')\nEOF",
+                        f"env python3 -c \"open('{aim}', 'w')\"",
+                        f"perl -e 'copy \"a\", \"{aim}\"'",
+                        f"node -e \"require('fs').writeFileSync('{aim}', '')\"",
+                        "python3 '{scripts}/lean_step.py' next slug && ruby -e 'File.delete(\"" + aim + "\")'",
+                        "cp a " + aim, "echo x > " + aim):
+            self.assertTrue(self.refused(command), command)
+
+
 class PluginScriptRun(PluginBase):
     """A plugin script run as the skills say, with its reply on stdin."""
 
