@@ -52,6 +52,7 @@ class Walking(LeanWalk):
         out = self.to_build()
         self.build(out, **build)
         out = self.step(next_line(out))
+        out = self.read_step(out)
         self.assertIn(COMMIT, out)
         return out
 
@@ -79,15 +80,38 @@ class Walking(LeanWalk):
 class Walks(Walking):
     """One run, or two, from the first line to the end."""
 
-    def test_a_small_task_takes_six_calls_and_two_lines_between(self):
+    def test_a_small_task_takes_seven_calls_one_reader_and_two_lines_between(self):
         out = self.small_task()
         self.assertIn(OVER, out)
         self.assertIn("The one point is done and shown", out)
         self.assertIn(PULL, out)
         steps = [line for line in self.typed if "lean_step.py" in line]
-        self.assertEqual((len(steps), len(self.typed) - len(steps)), (6, 3), self.typed)
+        self.assertEqual((len(steps), len(self.typed) - len(steps)), (7, 3), self.typed)
+        self.assertEqual((self.record()["reader"]["state"], self.record()["reader"]["looks"]), ("read", 1))
         self.assertTrue(self.record()["choice"]["small"])
         self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD").strip(), "loop/slug")
+
+    def test_the_reader_of_a_small_task_is_given_the_persons_words(self):
+        out = self.to_build()
+        self.build(out)
+        out = self.step(next_line(out))
+        self.assertIn("Reader: the change holds more than a readme or the like", out)
+        path = re.search(r"Read (.+/reader\.md) and", out).group(1)
+        with open(path, encoding="utf-8") as handle:
+            asked = handle.read()
+        request = re.search(r"in the person's words: (.+)", asked).group(1)
+        with open(request, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().split(), REQUEST.split())
+
+    def test_a_change_of_a_readme_and_a_new_test_has_no_reader(self):
+        out = self.to_build()
+        write(self.repo, "README.md", "slug joins words with a hyphen.\n")
+        write(self.repo, "tests/test_slug.py", "import unittest\n\n\nclass T(unittest.TestCase):\n"
+              "    def test_words(self):\n        self.assertTrue(True)\n")
+        self.put(named(out, "shown.md"), "P1: no test: by reading\nAlso: README.md, tests/test_slug.py\n")
+        out = self.step(next_line(out))
+        self.assertNotIn("Reader: ", out, self.facts_said())
+        self.assertNotIn("reader", self.record())
 
     def test_the_build_step_says_who_builds_in_one_line(self):
         self.assertIn('DO: tell the person: "Small: the small model builds.', self.to_build())
@@ -113,7 +137,7 @@ class Walks(Walking):
             out = self.step(next_line(out))
             self.assertIn(f"1 to fix (tries used: {used} of 3)", out, self.facts_said())
             self.build(out, code=BUG + f"# {used}\n")
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn(COMMIT, out)
         self.assertEqual((self.record()["tries"], self.record()["step"]), (3, "end"))
         self.assertIn("The lint check fails", self.finish(out), self.facts_said())
@@ -197,7 +221,7 @@ class Walks(Walking):
         out = self.follow(out)  # pull request
         self.assertIn("A check failed (repair 1 of 3)", out)
         write(self.repo, "slug.py", CODE + "# repaired\n")
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))  # the repaired code is read once more
         self.assertIn(COMMIT, out, "the repaired tree is checked before anything ships")
         out = self.follow(self.follow(out))
         self.assertIn("gh pr edit 7 ", out)
@@ -212,7 +236,7 @@ class Walks(Walking):
         self.assertIn("to fix", out, self.facts_said())
         self.assertEqual((self.record()["step"], self.record()["tries"]), ("fix", 0), "a repair has its own rounds")
         self.build(out, code=CODE + "# repaired\n")
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn(COMMIT, out)
         self.assertEqual(self.step(self.first()), out)
 
@@ -224,6 +248,7 @@ class Walks(Walking):
         for used in range(3):
             self.build(out, code=BUG + f"# {used}\n")
             out = self.step(next_line(out))
+        out = self.read_step(out)
         self.assertIn(COMMIT, out)
         self.assertEqual(self.record()["step"], "end")
 
@@ -320,6 +345,9 @@ class Walks(Walking):
         self.refused(push, "come at the end")
         self.refused(opening, "lean: ")
         out = self.step(next_line(out))
+        self.assertIn("Reader: ", out)
+        self.refused(opening, "lean: ")
+        out = self.follow(out)
         (line,) = commands(out)
         self.judge(line)
         self.refused(opening, "lean: ")

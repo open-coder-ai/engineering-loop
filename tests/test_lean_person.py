@@ -115,6 +115,8 @@ class Gone(Person):
         self.to_push()
         self.git("reset", "-q", "--hard", "HEAD~1")
         said = self.step(self.first())
+        self.assertIn("Reader: the code changed after the look", said)
+        said = self.read_step(self.read_step(said))  # shown no change, so it is asked once more
         self.stopped_for_the_person(said, "is no longer on loop/slug")
         self.shell(said[said.index("git merge --ff-only"):].split(", then")[0])
         self.assertIn("DO: git push", self.step(next_line(said)))
@@ -166,9 +168,11 @@ class Merged(Person):
 class Apart(Person):
     """origin's branch of the run holds commits this one does not."""
 
-    def rewritten(self, rewrite):
+    def rewritten(self, rewrite, read=False):
         self.opened()
         rewrite()
+        if read:  # the code itself changed: it is read once more
+            self.read_step(self.step(self.first()))
         for _ in range(2):
             said = self.step(self.first())
             self.stopped_for_the_person(said, APART)
@@ -183,7 +187,7 @@ class Apart(Person):
         def rebase():
             self.main_moves()
             self.git("rebase", "-q", "main")
-        self.rewritten(rebase)
+        self.rewritten(rebase, read=True)
 
     def test_commits_somebody_added_there_are_taken_in(self):
         self.opened()
@@ -210,7 +214,7 @@ class Apart(Person):
         self.to_push()
         self.main_moves()
         self.git("rebase", "-q", "main")
-        self.assertIn("DO: git push -u origin loop/slug", self.step(self.first()))
+        self.assertIn("DO: git push -u origin loop/slug", self.read_step(self.step(self.first())))
 
 
 if __name__ == "__main__":

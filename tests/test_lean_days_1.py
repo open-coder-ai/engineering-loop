@@ -28,7 +28,8 @@ class Day(LeanWalk):
         self.points(out)
         out = self.step(next_line(out), folder=folder)
         (build or self.default_build)(out, folder)
-        return self.step(next_line(out), folder=folder)
+        out = self.step(next_line(out), folder=folder)
+        return out if "Left out, because" in out else self.read_step(out, folder=folder)
 
     def default_build(self, out, folder):
         """Build the task as the walk's builder does."""
@@ -195,7 +196,7 @@ class Days(Day):
         self.assertNotIn(MADE, out)
         (line,) = commands(out)
         self.shell(line)
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))  # the hook changed the code after the look
         self.assertIn(MADE, out)
         self.assertIn("slug.py", out)
         self.assertNotIn("The change is checked and not committed yet.", out)

@@ -192,10 +192,18 @@ class LeanWalk(RepoCase):
         return out
 
     def follow(self, out, folder=None):
-        """Run what a step says and its NEXT line; return the next step."""
+        """Run what a step says and its NEXT line, a reader it orders included (it finds nothing); return the next
+        step."""
+        if re.search(r"reader-agent, model \S+,", out):  # Codex names no agent: its helper is ended by the test
+            self.reply(out, "NOTHING FOUND\nEND\n", folder=folder)
         for line in commands(out):
             self.shell(line, folder=folder)
         return self.step(next_line(out), folder=folder)
+
+    def read_step(self, out, folder=None):
+        """Assert a step orders the reader, do it (it finds nothing) and return the next step."""
+        self.assertIn("Reader: ", out)
+        return self.follow(out, folder=folder)
 
     def put(self, path, text):
         """Write a file a step names."""

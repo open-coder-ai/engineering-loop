@@ -54,7 +54,7 @@ class Beside(LeanWalk):
 
     def test_the_unfinished_run_itself_goes_on(self):
         go_on = self.half_built()
-        self.assertIn("not committed yet", self.step(go_on))
+        self.assertIn("not committed yet", self.read_step(self.step(go_on)))
 
     def test_a_finished_run_stops_nothing(self):
         self.small_task()

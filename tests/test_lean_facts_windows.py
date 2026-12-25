@@ -79,7 +79,7 @@ class NotRunInTheWalk(Walking):
             handle.write(text.replace(lint, f"- Lint / format / type check: `{MISSING}`\n"))
         out = self.to_build()
         self.build(out, code=BUG)
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn(f"{COMMIT}. {NOT_RUN} Run the line", out, self.record().get("facts", {}).get("lint"))
         self.assertIn("The lint check was not run", self.finish(out).split("Each point")[0])
 

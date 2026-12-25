@@ -26,7 +26,7 @@ class Refusing(LeanWalk):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        return self.step(next_line(out))
+        return self.read_step(self.step(next_line(out)))
 
     def tried(self, out):
         """Run the step's commit line, which the hook refuses; return the next step."""
@@ -75,7 +75,7 @@ class Ending(LeanWalk):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        return self.step(next_line(out))
+        return self.read_step(self.step(next_line(out)))
 
     def opened(self):
         """Walk until the pull request's line has run; return the step that printed it."""
@@ -172,7 +172,7 @@ class Ending(LeanWalk):
         write(self.repo, "rate.py", "RATE = 2\n")
         self.git("add", "rate.py")
         self.git("commit", "-q", "-m", "wip: my own rate experiment")
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn("wip: my own rate experiment", out)
         self.assertIn("ask the person whether it goes along", out)
         self.assertNotIn("Make slugify", out.split("Also on this branch")[1].split("\n")[0])

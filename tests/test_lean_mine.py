@@ -54,7 +54,9 @@ class Mine(LeanWalk):
         """Do the builder's work and have it checked; return the step that follows the check."""
         self.build(out, code=code, shown=shown)
         out = self.step(next_line(out))
-        return self.step(next_line(out)) if "Left out, because nobody named them" in out else out
+        if "Left out, because nobody named them" in out:
+            out = self.step(next_line(out))
+        return self.read_step(out)
 
 
 class TheirWork(Mine):

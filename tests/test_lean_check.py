@@ -147,7 +147,7 @@ class Check(LeanWalk):
         out = self.step(line)
         self.assertIn("Still checking", out)
         self.assertIn("the named tests ran", out)
-        self.assertIn("not committed yet", self.until_over(line))
+        self.assertIn("not committed yet", self.read_step(self.until_over(line)))
         self.assertEqual(self.taken(), 1)
 
     def test_a_dropped_run_stops_its_check(self):
@@ -177,7 +177,7 @@ class Check(LeanWalk):
         self.setting("facts-late", 0)
         write(run, "shown.md", "P1: tests/test_slug.py::test_words\n")
         self.env["ENGINEERING_LOOP_CHECK_WAIT"] = "60"
-        out = self.until_over(line, 8, run)  # one call need not see it through; 8 of 60 s end a stuck one
+        out = self.read_step(self.until_over(line, 8, run))  # one call need not see it through; 8 of 60 s end a stuck one
         self.assertIn("not committed yet", out, self.check_said(run))
 
     def test_a_check_that_dies_by_itself_is_not_waited_for_for_ever(self):
@@ -200,6 +200,7 @@ class Check(LeanWalk):
         if "Still checking" in out:  # two checks need not end within one call, and any reply may be the one that says it
             out = self.until_over(line, 8, run, heard)
         self.assertIn("The tree changed while it was checked", "".join(heard))
+        out = self.read_step(out)
         self.assertIn("not committed yet", out, self.check_said(run))
         self.assertEqual(self.taken(), 2)
 
@@ -214,7 +215,7 @@ class Check(LeanWalk):
             time.sleep(0.05)
         os.killpg(shell.pid, signal.SIGKILL)
         shell.communicate(timeout=30)
-        self.assertIn("not committed yet", self.step(line))
+        self.assertIn("not committed yet", self.read_step(self.step(line)))
         self.assertEqual(self.taken(), 1)
 
 

@@ -1,4 +1,4 @@
-"""The lean reader's input files: the diff, the facts and the prompt, all written by the program into the run."""
+"""The lean reader's input files: the request, diff, facts and prompt, all written by the program into the run."""
 import json
 import os
 import re
@@ -60,6 +60,15 @@ def points_text(ctx):
     return "\n".join(f"{one['id']}: {one['text']}" for one in points)
 
 
+def request_text(ctx):
+    """Return the request as the record keeps it, the person's later words included; stop when there is none."""
+    import lean_record
+    said = (lean_record.get(ctx.spec, "points") or {}).get("request") or ""
+    if not said.strip():
+        stop("could not check: no request is recorded for the reader")
+    return said.strip("\n") + "\n"
+
+
 def question(ctx, tests, rows):
     """Return the prompt's part on changed tests: the points and the one question, or at the look at such a row the
     points alone; '' otherwise."""
@@ -103,13 +112,15 @@ def omitted(left):
 
 
 def inputs(ctx, facts, role, rows, tests):
-    """Write the diff, the facts and the prompt file; return the prompt file's path and each input file's hash."""
+    """Write the reader's input files, a first reading's request among them; return the prompt file's path and each
+    input file's hash."""
     folder = os.path.join(ctx.run, "reader")
     if os.path.islink(folder):
         stop(f"could not check: {folder} is a link")
     os.makedirs(folder, exist_ok=True)
     paths = {name: os.path.join(folder, f"{role}{end}").replace("\\", "/")
-             for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"))}
+             for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"), ("REQUEST", ".request.txt"))
+             if name != "REQUEST" or not rows}  # the look is at rows: it gets no request
     paths["PROMPT"] = f"{lean_place.folder(ctx.spec)}/{role}.md"  # the one file the call names
     short = {"signals": facts.get("signals") or [], "files": facts.get("files") or {},
              "packages": facts.get("packages") or [], "new_packages": facts.get("new_packages") or [],
@@ -118,8 +129,10 @@ def inputs(ctx, facts, role, rows, tests):
               "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}
     diff, left = within(diff_of(ctx.repo, ctx.base, facts.get("tree")))
     values["LEFT"] = omitted(left)
+    values["REQUEST"] = paths.get("REQUEST", "")
     texts = {"DIFF": diff if diff.strip() else "Every changed file is too big to show here.\n",
              "FACTS": json.dumps(short, indent=1) + "\n",
+             "REQUEST": "" if rows else request_text(ctx),
              "PROMPT": filled("lean_reader_look.txt" if rows else "lean_reader_prompt.txt", values)}
     for name, path in paths.items():
         if os.path.islink(path):

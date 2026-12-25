@@ -274,6 +274,16 @@ class Orders(Folder):
         request = SHEET.split("P1:")[0].split("Request:\n")[1].strip()
         self.assertLessEqual(tokens(self.prompt().replace(request, "")), 700)
 
+    def test_the_brief_asks_the_two_questions_before_the_work_in_three_lines(self):
+        builder.order(self.ctx, self.helper)
+        text = self.prompt()
+        start = text.index("Before you write")
+        asked = text[start:text.index("\n\n", start)]
+        self.assertLessEqual(len(asked.splitlines()), 3)
+        for words in ("three other ways", "two ordinary, correct inputs"):
+            self.assertIn(words, asked)
+        self.assertLess(start, text.index("- Change only what the points need."))
+
     def test_the_agent_text_is_short(self):
         self.assertLessEqual(tokens(read(os.path.join(PLUGIN, "skills", "run", "agents", "coder-agent.md"))), 300)
 

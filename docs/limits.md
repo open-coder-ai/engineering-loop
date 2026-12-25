@@ -30,9 +30,10 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
   rspec, phpunit, go and cargo are read test by test, also behind a Makefile or a script. Of another runner only its
   exit code and its last lines count. If it failed before your change too and names no test, the end says that a newly
   broken one can't be told.
-- **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored
-  data, security or packages, when an old test was changed to fit, when a task taken for small grew, when you ask
-  (`--care`) or when the settings say `Independent check: always`. Otherwise nobody but the author reads it.
+- **A second opinion on every change.** A change of new tests and documents alone (a readme, changelog, licence or a page
+  under `docs/`) is read by nobody but the author, unless it adds a package, you ask (`--care`) or the settings say
+  `Independent check: always`. Every other change gets a second reader, which reads your request and the change; it runs
+  nothing.
 - **A test written inside a source file** (a Rust test module, for example) can't be run without the change, because
   it stands in the changed file. A new one that passes is said so, and counts only when it uses what the change adds or
   changes. Old tests of that kind run as the change left them.
