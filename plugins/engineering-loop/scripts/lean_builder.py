@@ -6,44 +6,20 @@ import re
 from types import SimpleNamespace
 
 import lean_place
+from lean_client import client, start, table
 from lean_rule_files import linked_out, rule_names
 import model_choice
 import onboard_detect
 from loop_md import clean_text, read_text, write_atomic
 from onboard_rules import settings_commands
 
-SCRIPTS = os.path.dirname(os.path.abspath(__file__))
-AGENT = "engineering-loop:coder-agent"
+AGENT = "coder-agent"
 CHANGE = " To change it: add --model-write [name], or write it on the settings file's Models line."
-
-
-def table(name="lean.json"):
-    """Return a JSON file beside this module."""
-    return json.loads(read_text(os.path.join(SCRIPTS, name)))
 
 
 def shown_path(*parts):
     """Return a path with forward slashes, as a printed line and a prompt write it."""
     return os.path.join(*parts).replace("\\", "/")
-
-
-def nearest():
-    """Return the agent program closest above this process, or "" when none can be told."""
-    import process_ancestry as above
-    try:
-        kind, name = above.walk(above.reader(), os.getppid())
-    except above.Unreadable:
-        return ""
-    return name if kind == "agent" else ""
-
-
-def client(env=None, closest=nearest):
-    """Return the client the run is in, by the variable it gives its commands; `other` when none is seen. An agent
-    started from another one's shell has both variables: then the nearer program counts, else the table's first."""
-    env = os.environ if env is None else env
-    seen = [name for name, key in table()["client_env"].items() if env.get(key)]
-    near = closest() if len(seen) > 1 else ""
-    return near if near in seen else (seen or ["other"])[0]
 
 
 def transcript_of(env):
@@ -188,8 +164,8 @@ def helper_call(ctx, choice, path):
     spec = lean_place.folder(ctx.spec)
     spec = f'"{spec}"' if " " in spec else spec
     model = family(choice["model"]) or choice["model"]
-    return (f"{AGENT}, model {model}, in the foreground, with exactly these two lines:\n"
-            f"RUN-LOG: spec={spec} stage=build agent={AGENT.split(':')[1]}\n"
+    return (f"{start(AGENT, model)}, with exactly these two lines:\n"
+            f"RUN-LOG: spec={spec} stage=build agent={AGENT}\n"
             f'Read "{path}" and do what is written there.')
 
 

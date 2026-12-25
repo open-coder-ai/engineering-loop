@@ -1,0 +1,4 @@
+test_client_run_text
+test_figure
+test_run_log_clients
+test_skill_commands

@@ -2,4 +2,5 @@ test_figure
 test_lean_reader
 test_lean_reader_kept
 test_lean_reader_reply
+test_run_log_clients
 test_skill_commands

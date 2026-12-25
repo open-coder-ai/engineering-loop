@@ -16,6 +16,9 @@
     "claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID", "copilot": "COPILOT_AGENT_SESSION_ID",
     "gemini": "GEMINI_CLI", "opencode": "OPENCODE_SESSION_ID"
   },
+  "helpers": {
+    "codex": "one helper with spawn_agent__MODEL__, no agent_type, fork_turns none (or fork_context false), and wait until it has ended"
+  },
   "run_seconds": 300,
   "tries": 3,
   "rows": 25,

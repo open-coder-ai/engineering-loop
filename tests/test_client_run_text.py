@@ -9,6 +9,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import lean_builder as builder  # noqa: E402
+import lean_client  # noqa: E402
 
 SKILL = os.path.join(os.path.dirname(SCRIPTS), "skills", "run")
 FOLDER = "${CLAUDE_SKILL_DIR}"
@@ -53,8 +54,8 @@ class ClientName(unittest.TestCase):
 
     def test_a_client_that_is_not_measured_builds_with_its_own_model_and_says_so(self):
         for name, key in self.VARIABLES.items():
-            with self.subTest(client=name), mock.patch.dict(os.environ, {key: "1"}, clear=True):
-                got = builder.choose(["P1"], ["a.py"], (), "", {}, None)
+            with self.subTest(client=name):
+                got = builder.choose(["P1"], ["a.py"], (), "", {}, None, builder.client({key: "1"}))
                 own = name != "claude"
                 self.assertEqual((got["who"], bool(got["model"])), ("self", False) if own else ("helper", True))
                 self.assertEqual("this session's own model builds" in got["why"], own)
@@ -80,12 +81,12 @@ class ClientName(unittest.TestCase):
         import process_ancestry
         chain = {9: (8, ["bash"]), 8: (7, ["codex"]), 7: (6, ["zsh"]), 6: (1, ["claude"])}
         with mock.patch.object(process_ancestry, "reader", return_value=chain.get), \
-                mock.patch.object(builder.os, "getppid", return_value=9):
-            self.assertEqual(builder.nearest(), "codex")
+                mock.patch.object(lean_client.os, "getppid", return_value=9):
+            self.assertEqual(lean_client.nearest(), "codex")
             chain[9] = None
-            self.assertEqual(builder.nearest(), "")
+            self.assertEqual(lean_client.nearest(), "")
         with mock.patch.object(process_ancestry, "reader", side_effect=process_ancestry.Unreadable("no")):
-            self.assertEqual(builder.nearest(), "")
+            self.assertEqual(lean_client.nearest(), "")
 
 
 if __name__ == "__main__":
