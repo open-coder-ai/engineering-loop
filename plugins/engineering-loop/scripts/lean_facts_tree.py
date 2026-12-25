@@ -8,6 +8,7 @@ import loop_paths
 import suite_clone
 import verify_checkout
 import lean_facts_origin as origin
+import lean_modules
 from check_sizing import is_test
 from gate_base import git, names, secret_paths
 from lean_named import somebody_named
@@ -136,7 +137,7 @@ def copy(repo, commit, folder, also=""):
     place = tempfile.mkdtemp(prefix="copy-", dir=folder)
     try:
         tree = suite_clone.checkout(repo, place, commit)
-        links = verify_checkout.refuse_outside_the_commit(tree, commit)
+        links = verify_checkout.refuse_outside_the_commit(tree, commit, modules=True)
         verify_checkout.refuse_escaping_links(tree, links)
         if also and suite_clone.git(tree, "cat-file", "-e", f"{also}^{{commit}}")[0] != 0:
             suite_clone.git(tree, "fetch", "--quiet", "--update-shallow", repo, also)  # a shallow source: not copied
@@ -146,6 +147,7 @@ def copy(repo, commit, folder, also=""):
     origin.link_dependencies(repo, tree)
     origin.copy_settings(repo, tree)
     origin.redirect(repo, tree)
+    lean_modules.fill_copy(repo, tree)
     return tree
 
 

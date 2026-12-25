@@ -9,10 +9,10 @@ import close_witness
 import interpreter
 import lean_facts_tree
 import lean_kept
+import lean_modules
 import loop_paths
 import loop_run_ended
 import preflight_settings
-import verify_checkout
 from gate_base import git
 from loop_md import read_text, stop, write_atomic
 
@@ -153,7 +153,7 @@ def refuse_other_run(spec, name):
 
 def setup_stop(repo):
     """Return why nothing may start in this checkout, or None."""
-    return verify_checkout.submodule_refusal(repo) or preflight_settings.settings_stop(repo)
+    return lean_modules.refusal(repo) or preflight_settings.settings_stop(repo)
 
 
 def check_settings_lines(path):

@@ -43,6 +43,7 @@
   "from_before": "- __NAME__ held changes from before the run and is in the commit, because the points name it.",
   "unnamed_one": "- 1 changed file is not in this change, because nobody named it: __NAMES__.",
   "unnamed_many": "- __N__ changed files are not in this change, because nobody named them: __NAMES__.",
+  "modules": "- Tested with the submodules as they are on this computer, and none of them is changed here: __NAMES__.",
   "unsaid": "- Changed though the request did not name them: __NAMES__.",
   "packages": "- New packages: __NAMES__.",
   "slow": "- A command was stopped at its time limit after __S__ s.",
