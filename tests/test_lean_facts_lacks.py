@@ -115,6 +115,22 @@ class Lacks(unittest.TestCase):
         facts = self.project(base=base, lint=f"{PY} lint.py", build=f"{PY} make.py").take()
         self.assertEqual(facts["lint"], {"state": "pass", "why": ""})
 
+    @unittest.skipUnless(shutil.which("go"), "go is not installed")
+    def test_go_with_an_embedded_folder(self):
+        page = "package sample\n\nimport \"embed\"\n\n//go:embed dist/*\nvar Pages embed.FS\n\nfunc Name() string { return \"a\" }\n"
+        test = "package sample\n\nimport \"testing\"\n\nfunc Test%s(t *testing.T) {\n\tif %s != \"%s\" {\n\t\tt.Fatal(1)\n\t}\n}\n"
+        base = {"go.mod": "module sample\n\ngo 1.21\n", "m.go": page, "m_test.go": test % ("Name", "Name()", "a"),
+                ".gitignore": "dist/\n", "make.sh": "mkdir -p dist\necho x > dist/a.html\n"}
+        change = {"m.go": page + "\nfunc Loud() string { return \"A\" }\n", "n_test.go": test % ("Loud", "Loud()", "A"),
+                  "dist/a.html": "x\n"}
+        wish = {"base": base, "change": change, "commands": "go test ./...", "shown": "P1: n_test.go::TestLoud"}
+        facts = self.project(**wish).take()
+        self.assertEqual((facts["lacks"]["needs"], lean_facts.blocking(facts)), (["dist/"], []), facts)
+        self.assertIn("can't run on a clean copy, which lacks dist/", facts["points"][0]["why"])
+        self.assertIn("because git ignores it: the tests that did not build.", said(facts))
+        facts = self.project(build="sh make.sh", **wish).take()
+        self.assertEqual((facts["points"][0]["state"], facts["old_tests"]["state"]), ("shown", "pass"), facts)
+
     @unittest.skipUnless(shutil.which("npm"), "npm is not installed")
     def test_node_with_a_dist_folder(self):
         test = "const test = require('node:test'); const a = require('node:assert');\n"

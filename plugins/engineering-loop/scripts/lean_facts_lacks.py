@@ -12,6 +12,7 @@ from onboard_detect import build_command
 from onboard_rules import settings_commands
 
 BUILD = ("Build",)
+UNBUILT = "the tests that did not build"  # go's root folder and cargo's build have no name of their own
 MISSING = (*red.MODULES, *red.FILES, r"pattern ([^\s:]+): no matching files found",
            r"couldn't read [`'\"]?([^`'\":\n]+)")
 MEMBER = re.compile(r"cannot import name '(\w+)' from '([\w.]+)'")
@@ -105,15 +106,19 @@ def needs_of(suite):
     return {name: need for run in suite.runs for name, need in run.get("lacks", {}).items()}
 
 
+def about(key, name):
+    """Say whether what lacked something is the test a point names, its file, or go's folder or cargo's whole build."""
+    file, _, chain = name.partition("::")
+    built = file.endswith(".go") and key == os.path.dirname(file) or file.endswith(".rs") and not key
+    return built or key in (file, name) or key.endswith("/" + file) or (
+        "::" in key and matches(key, {"file": file, "path": [], "name": chain}))
+
+
 def points_said(rows, needs):
     """Say of a point whose named test could not run what the clean copy lacks, not that there is no such test."""
     for row in rows:
         for name in row["tests"] if row["state"] == "not-shown" else ():
-            file, _, chain = name.partition("::")
-            result = {"file": file, "path": [], "name": chain}
-            need = next((need for key, need in needs.items() if key in (file, name) or key.endswith("/" + file)
-                         or "::" in key and matches(key, result)), "")
-            if need:
+            if need := next((need for key, need in needs.items() if about(key, name)), ""):
                 row["why"] = f"{name}: it can't run on a clean copy, which lacks {need}"
                 break
 
@@ -136,6 +141,6 @@ def said(copies, rows, broken, *trees):
         return {}
     points_said(rows, needs)
     offer = "" if copies.build.commands else build_command(copies.ctx.repo)
-    return {"lacks": {"tests": [clean_text(name)[:300] for name in sorted(needs)],
+    return {"lacks": {"tests": [clean_text(name or UNBUILT)[:300] for name in sorted(needs)],
                       "needs": [clean_text(name)[:300] for name in sorted(set(needs.values()))],
                       "failed": clean_text(copies.build.failed)[:300], "offer": offer}}
