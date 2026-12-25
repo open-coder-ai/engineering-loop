@@ -104,6 +104,14 @@ class Lacks(unittest.TestCase):
         self.assertEqual(lean_end.refused("P1 is done.", facts), [])
         self.assertTrue(lean_end.refused("All tests pass.", facts))
 
+    def test_a_lint_that_needs_a_built_file_is_not_called_red_before(self):
+        base = {**READS, "lint.py": "import made\n"}
+        facts = self.project(base=base, lint=f"{PY} lint.py").take()
+        self.assertEqual(facts["lint"]["state"], "not-run", facts["lint"])
+        self.assertIn("needs made.py, which git ignores and a clean copy lacks", facts["lint"]["why"])
+        facts = self.project(base=base, lint=f"{PY} lint.py", build=f"{PY} make.py").take()
+        self.assertEqual(facts["lint"], {"state": "pass", "why": ""})
+
     @unittest.skipUnless(shutil.which("npm"), "npm is not installed")
     def test_node_with_a_dist_folder(self):
         test = "const test = require('node:test'); const a = require('node:assert');\n"

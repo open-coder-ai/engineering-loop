@@ -149,14 +149,14 @@ def yarn(text):
     return Lock("npm", tuple(packages), frozenset(), "")
 
 
-def tables(text):
-    """Return (the [[package]] tables of a TOML lock file, everything else)."""
+def tables(text, keys):
+    """Return (the [[package]] tables of a TOML lock file, everything else); a key not among these is refused."""
     if tomllib is None:
         raise Unread
     held = tomllib.loads(text)
     packages = text_in(held.pop("package", None) or [], list)
     for entry in packages:
-        if not isinstance(text_in(entry, dict)["name"], str):
+        if not isinstance(text_in(entry, dict)["name"], str) or set(entry) - keys:
             raise Unread
         text_in(entry.get("version"))
     return packages, held
@@ -174,7 +174,7 @@ def lock_of(kind, packages, own, rest):
 
 def cargo(text):
     """Read Cargo.lock; a package with no source is the project's own."""
-    entries, rest = tables(text)
+    entries, rest = tables(text, {"name", "version", "source", "checksum", "dependencies"})
     packages, own = [], []
     for entry in entries:
         needs = frozenset(str(one).split(" ")[0] for one in text_in(entry.get("dependencies") or [], list))
@@ -190,7 +190,8 @@ def cargo(text):
 
 def poetry(text):
     """Read poetry.lock; a package with no source comes from PyPI."""
-    entries, rest = tables(text)
+    entries, rest = tables(text, {"name", "version", "description", "category", "optional", "python-versions", "groups",
+                                  "markers", "marker", "files", "develop", "dependencies", "extras", "source"})
     packages = []
     for entry in entries:
         source = text_in(entry.get("source"), dict)
@@ -204,7 +205,8 @@ def poetry(text):
 
 def uv(text):
     """Read uv.lock: a registry's package has that address, and the hosts of its files."""
-    entries, rest = tables(text)
+    entries, rest = tables(text, {"name", "version", "source", "sdist", "wheels", "dependencies",
+                                  "optional-dependencies", "dev-dependencies", "metadata", "resolution-markers"})
     packages, own = [], []
     for entry in entries:
         extra = [one for part in (entry.get("optional-dependencies") or {}).values() for one in part]

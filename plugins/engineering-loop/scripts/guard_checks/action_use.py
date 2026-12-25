@@ -15,8 +15,9 @@ ESCAPED = re.compile(r"\\[xuU][0-9A-Fa-f]")
 TOP = re.compile(r"""(?m)^["']?permissions["']?\s*:""")
 
 
-def rights(text):
-    """Return, counted, what a workflow asks for beyond reading: write rights, secrets, events that carry them."""
+def rights(text, workflow=True):
+    """Return, counted, what a workflow asks for beyond reading: write rights, secrets, events that carry them. An
+    action's own file has no rights line: it runs with its caller's."""
     text = split_lines(text)
 
     def said(kind):
@@ -30,7 +31,8 @@ def rights(text):
     found += [f"the secret {match[1] or '(all)'}" for match in said(SECRET)]
     found += [match[0].lower() for match in said(EVENTS)]
     found += ["a text written in escapes"] if ESCAPED.search(text) else []
-    return collections.Counter(found + ([] if TOP.search(text) else ["the default rights (no permissions line)"]))
+    default = ["the default rights (no permissions line)"] if workflow and not TOP.search(text) else []
+    return collections.Counter(found + default)
 
 
 def uses(before):
@@ -69,7 +71,7 @@ def doubt(value, file, before):
         return f"the project's workflows did not use {match['action']} by a version tag before"
     if older(number(match["tag"]), min(tags.values())):
         return f"{match['tag']} is older than what the project uses"
-    asked = rights(file.new)
+    asked = rights(file.new, "/workflows/" in f"/{file.path}")
     models = [file.old] if file.old is not None else [before[path] for path in sorted(tags)]
     more = min((asked - rights(text) for text in models), key=lambda one: sum(one.values()))
     return f"the workflow asks for more than before: {', '.join(sorted(more))}" if more else ""

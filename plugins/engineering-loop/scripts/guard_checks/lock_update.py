@@ -64,13 +64,9 @@ def changed_sums(one, before):
     return not shared or more or any(was[key] != now[key] for key in shared)
 
 
-def known(kind):
-    """Return the names many projects use, which are never taken for a slip of another."""
-    return set(data("known_packages.json")[kind])
-
-
-def wrong(one, old, versions, names):
-    """Return why one package of the new lock file is no plain update, or ""."""
+def wrong(one, old, versions, names, known):
+    """Return why one package of the new lock file is no plain update, or "". `known`: names many projects use, never
+    taken for a slip of another; `names`: those and the ones the lock file held."""
     where = one.name
     if one.sources is None:
         return f"{where} comes from a git, tarball or file address, not from a registry"
@@ -93,7 +89,7 @@ def wrong(one, old, versions, names):
         return f"{where} has no checksum, or a weaker one than before"
     if one.runs and not any(each.runs for each in was):
         return f"{where} runs a script when it is installed, which it did not before"
-    if not was and len(one.name) >= SHORT and one.name not in known(old.kind) and (
+    if not was and len(one.name) >= SHORT and one.name not in known and (
             slip := next((name for name in sorted(names) if near(one.name, name)), "")):
         return f"the new package {where} is one letter off {slip}"
     return ""
@@ -112,12 +108,13 @@ def doubt(file):
     for one in old.packages:
         versions[(one.name, one.version)].append(one)
     held, before = {one.name for one in old.packages}, set(old.packages)
-    names = held | old.roots | known(old.kind)
+    known = set(data("known_packages.json")[old.kind])
+    names = held | old.roots | known
     needed = new.roots.union(*(one.needs for one in new.packages))
     fresh = sorted({one.name for one in new.packages} - held)
     sums = collections.defaultdict(dict)
     for one in new.packages:
-        if one not in before and (why := wrong(one, old, versions, names)):
+        if one not in before and (why := wrong(one, old, versions, names, known)):
             return why, fresh
         for key, value in one.sums:
             if sums[(one.name, one.version)].setdefault(key, value) != value and one not in before:

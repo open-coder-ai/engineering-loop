@@ -35,9 +35,7 @@ class Copies:
         return self.made[name]
 
     def run(self, tree, command, what, tests=True, one=False):
-        """Run one command in a copy; a test that needs ignored build output runs again once that is built there."""
-        if not tests:
-            return self.once(tree, command, what, tests, one)
+        """Run one command in a copy; one that needs ignored build output runs again once that is built there."""
         if self.build.needed:
             self.build.make(self, tree)
         result = self.once(tree, command, what, tests, one)
@@ -154,7 +152,10 @@ def lint(copies, ctx):
             unrun = unrun or f"`{command}`: {why}"
         elif result["end"] == "fail":
             was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
-            if was["end"] == "pass":
+            if was["lacks"]:
+                needs = ", ".join(sorted(set(was["lacks"].values())))
+                unrun = unrun or f"`{command}` needs {needs}, which git ignores and a clean copy lacks"
+            elif was["end"] == "pass":
                 tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
                 return {"state": "fail", "why": f"`{command}`: {tail}"}
             red_before = True

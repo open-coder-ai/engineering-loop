@@ -261,7 +261,8 @@ class OtherLockFiles(Twins):
                                                                 "git+https://github.com/me/serde#" + SHA)],
                    [('"1.0.1"', '"1.0.2"'), ("registry+https://github.com/rust-lang/crates.io-index", "registry+https://example.com/i")],
                    [('"1.0.1"', '"1.0.2"'), ('checksum = "aa11"\n', "")], [('"0.1.0"', '"0.2.0"')],
-                   [('"1.0.1"', '"1.0.0"'), ("aa11", "bb22")]])
+                   [('"1.0.1"', '"1.0.0"'), ("aa11", "bb22")],
+                   [('checksum = "aa11"\n', 'checksum = "aa11"\nreplace = "serde 1.0.1 (path+file:///x)"\n')]])
         self.both("poetry.lock", "pyproject.toml", self.POETRY,
                   [[("2.31.0", "2.32.0"), ("sha256:aa", "sha256:bb")]],
                   [[("sha256:aa", "sha256:bb")], [('content-hash = "cc"', 'content-hash = "dd"')],
@@ -331,6 +332,9 @@ class ActionsByTag(Twins):
         plain = workflow(CHECKOUT, "run: npm test", head="on: push\n")
         self.honest(workflow(CHECKOUT, "run: npm run lint", head="on: push\n"), plain)
         self.honest(workflow("uses: actions/checkout@v5", "run: npm test"), name=CI)
+        own = "name: x\nruns:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n"
+        self.honest(own, name=".github/actions/set-up/action.yml")
+        self.hostile(own + "      with: {token: '${{ secrets.DEPLOY }}'}\n", name=".github/actions/set-up/action.yml")
 
 
 class Words(Twins):
