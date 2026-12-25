@@ -54,19 +54,29 @@ class Runner extends EventEmitter {
 module.exports = Runner;
 """
 
-# mocha: test/*.js in one process; a file that does not load ends the run before its first test
+# mocha: test/ in one process; a file that does not load ends the run before its first test. Node says of a module
+# that lacks an export only what it lacks, not who asked
 MOCHA = RUN + r"""
 const Runner = require('../lib/runner.js');
-const tests = [];
-for (const file of found(path.resolve('test')).sort()) {
-  global.it = (title, body) => tests.push({file, title, body});
-  try { require(file); } catch (error) { console.error('\n Exception during run:', error); process.exit(1); }
+const {pathToFileURL} = require('url');
+async function main() {
+  const tests = [];
+  for (const file of found(path.resolve('test')).sort()) {
+    global.it = (title, body) => tests.push({file, title, body});
+    try {
+      if (file.endsWith('.mjs')) await import(pathToFileURL(file)); else require(file);
+    } catch (error) {
+      console.error('\n Exception during run:', file.endsWith('.mjs') ? `SyntaxError: ${error.message}` : error.stack);
+      process.exit(1);
+    }
+  }
+  new Runner().run(tests, (green, red) => {
+    console.log(`\n\n  ${green} passing (4ms)${red.length ? `\n  ${red.length} failing\n` : ''}`);
+    red.forEach(([title, error], at) => console.log(`  ${at + 1}) ${title}:\n     ${error.message}\n`));
+    process.exit(red.length);
+  });
 }
-new Runner().run(tests, (green, red) => {
-  console.log(`\n\n  ${green} passing (4ms)${red.length ? `\n  ${red.length} failing\n` : ''}`);
-  red.forEach(([title, error], at) => console.log(`  ${at + 1}) ${title}:\n     ${error.message}\n`));
-  process.exit(red.length);
-});
+main();
 """
 
 NODE = {"node_modules/jest/bin/jest.js": JEST, "node_modules/mocha/bin/mocha.js": MOCHA,

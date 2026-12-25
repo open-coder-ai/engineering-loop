@@ -7,6 +7,8 @@ from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import Project, lean_facts
 from lean_stands import NODE, PHPUNIT
 
+import lean_facts_red as red
+
 NODE_THERE = unittest.skipUnless(shutil.which("node") and shutil.which("npm"), "node is not installed")
 SLUG = "exports.slug = (t) => t;\n"
 JOINED = "exports.slug = (t) => t.split(' ').join('-');\n"
@@ -55,6 +57,7 @@ class Started(unittest.TestCase):
     def test_jest_in_a_folder_of_its_own(self):
         self.seen(*jest("web"), f"cd web && {JEST}", "web/slug.test.js::one word, alone")
 
+    @unittest.skipUnless(shutil.which("make"), "make is not installed")
     def test_jest_from_a_makefile(self):
         base, *rest = jest()
         self.seen({**base, "Makefile": f"test:\n\t{JEST}\n"}, *rest, "make test", "slug.test.js::one word, alone")
@@ -106,6 +109,31 @@ class RedAlready(unittest.TestCase):
                           facts["old_tests"]["why"])
 
 
+class Missing(unittest.TestCase):
+    """What a file that does not load was missing, and whether a test's own lines use it."""
+
+    def test_a_module_is_named_without_its_ending(self):
+        for err, added, name in (("Error: Cannot find module '../one.js'", "one.js", "one"),
+                                 ("cannot load such file -- /work/app/lib/one (LoadError)", "lib/one.rb", "one"),
+                                 ("Failed opening required '/work/app/one.php' (include_path='.')", "one.php", "one"),
+                                 ("No module named 'app.one'", "app/one.py", "one")):
+            with self.subTest(err):
+                self.assertEqual(red.judge(err, set(), [added]), (True, "", [name]))
+                self.assertFalse(red.judge(err, set(), ["other.js"])[0])
+
+    def test_the_lines_of_a_test_are_read_from_its_opening_on(self):
+        source = "const {one} = require('./one.js');\n"
+        for body, used in (("it('gives', () => { ok(one()); });", True), ("it('one => one', () => { ok(1); });", False),
+                           ("it('gives', () => {\n  ok(one());\n});", True), ("def test_one = assert(true)", False),
+                           ("test('gives one', function () { ok(one()); });", True)):
+            with self.subTest(body):
+                self.assertEqual(red.uses(body, source, ["one"]), used)
+
+    def test_a_ruby_or_php_file_is_used_by_what_it_defines(self):
+        texts = {"lib/slug_joiner.rb": "class SlugJoiner\n  def self.join(t) = t\nend\n", "one.js": "function two() {}\n"}
+        self.assertEqual(red.defined(["slug_joiner", "one"], sorted(texts), texts.get), ["SlugJoiner", "join"])
+
+
 @NODE_THERE
 class NotLoaded(unittest.TestCase):
     """mocha ends at the first file that does not load: each point is still judged by its own file."""
@@ -120,6 +148,16 @@ class NotLoaded(unittest.TestCase):
                         shown="P1: test/one.js::gives one\nP2: test/two.js::gives two\n").take()
         self.assertEqual([one["state"] for one in facts["points"]], ["shown", "shown"], facts)
         self.assertEqual(facts["old_tests"]["state"], "pass", facts)
+
+    def test_a_file_that_lacks_a_new_export_of_an_old_module(self):
+        """mocha prints no file then: what it printed counts for the one that was run."""
+        base = {**MOCHA_BASE, "old.mjs": "export const old = 1;\n"}
+        change = {"old.mjs": "export const old = 1;\nexport const shout = () => 'A';\n",
+                  "test/new.mjs": "import assert from 'assert';\nimport {shout} from '../old.mjs';\n"
+                                  "it('is loud', () => { assert.equal(shout(), 'A'); });\n"}
+        facts = Project(self, base=base, change=change, commands=MOCHA, points=POINT,
+                        shown="P1: test/new.mjs::is loud\n").take()
+        self.assertEqual((facts["points"][0]["state"], facts["old_tests"]["state"]), ("shown", "pass"), facts)
 
     def test_a_change_after_which_nothing_loads_breaks_every_old_test(self):
         facts = Project(self, base=MOCHA_BASE, change={"slug.js": "exports.slug = ;\n"}, commands=MOCHA,
@@ -153,7 +191,22 @@ class RubyAndPhp(unittest.TestCase):
                   {"slug.rb": source.format(".split.join('-') + '!'"), "test/new_test.rb": RUBY_NEW},
                   "rake test", "P1: test/new_test.rb::test_hyphen", "test/old_test.rb::OldTest::test_a_word_stays")
 
-    @unittest.skipUnless(shutil.which("php") and os.name != "nt", "php is not installed")
+    @unittest.skipUnless(shutil.which("rake"), "ruby is not installed")
+    def test_two_new_ruby_files_for_two_new_classes(self):
+        change, shown = {}, ""
+        for number, name in enumerate(("first_word", "last_word"), 1):
+            kind = name.title().replace("_", "")
+            change[f"{name}.rb"] = f"class {kind}\n  def self.of(t)\n    t.split.{name[:-5]}\n  end\nend\n"
+            change[f"test/{name}_test.rb"] = (
+                f"require_relative '../{name}'\nrequire 'minitest/autorun'\nclass {kind}Test < Minitest::Test\n"
+                f"  def test_{name}\n    assert_equal 'a', {kind}.of('a')\n  end\nend\n")
+            shown += f"P{number}: test/{name}_test.rb::test_{name}\n"
+        base = {"slug.rb": "def slugify(t)\n  t\nend\n", "test/old_test.rb": RUBY_OLD, "Rakefile": RAKE}
+        facts = Project(self, base=base, change=change, commands="rake test", points="P1: first\nP2: last",
+                        shown=shown).take()
+        self.assertEqual([one["state"] for one in facts["points"]], ["shown", "shown"], facts)
+
+    @unittest.skipUnless(shutil.which("php") and shutil.which("make") and os.name != "nt", "php is not installed")
     def test_phpunit_behind_a_makefile(self):
         source = "<?php\nfunction slug($t) { return %s; }\n"
         test = ("<?php\nrequire_once 'slug.php';\nclass %s {\n    public function %s() {\n        "

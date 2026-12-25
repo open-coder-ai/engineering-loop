@@ -9,7 +9,11 @@ NAMES = (r"cannot import name '(\w+)'", r"does not provide an export named '(\w+
          r"\.(\w+) undefined \(", r"cannot find (?:function|value|type|struct|trait|macro)[^`]*`(?:\w+::)*(\w+)`",
          r"no `(\w+)` in", r"no (?:method|function or associated item|field|variant)[^`]*`(\w+)`",
          r"unresolved imports? `(?:\w+::)*(\w+)`", r"has no exported member '(\w+)'")
-MODULES = (r"No module named '([\w.]+)'", r"Cannot find (?:module|package) '([^']+)'")
+MODULES = (r"No module named '([\w.]+)'", r"Cannot find (?:module|package) '([^']+)'",
+           r"cannot load such file -- (\S+)", r"Failed opening required '([^']+)'")
+QUOTED = re.compile(r"""(['"`])(?:\\.|(?!\1)[^\\])*\1""")
+SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|rb|php)$")
+DEFINES = re.compile(r"\b(?:def|class|module|function|const)\s+(?:self\.)?(\w+)")
 FILES = (r"FileNotFoundError[^\n]*?'([^'\n]+)'", r"ENOENT[^\n]*?'([^'\n]+)'", r"open ([^\s:]+): no such file")
 SETUP = (r"fixture '\w+' not found", r"PermissionError|EACCES", r"ConnectionRefusedError|ECONNREFUSED",
          r"command not found|executable file not found", r"can't find crate|no matching package named",
@@ -62,7 +66,7 @@ def judge(err, names, added, changed=()):
         for module in re.findall(pattern, err):
             if not module_added(module, added):
                 return False, f"broken setup: the module or package {module} is not there", []
-            missing.append(re.split(r"[./]", module.rstrip("/"))[-1])
+            missing.append(re.split(r"[./]", SOURCE.sub("", module.rstrip("/")))[-1])
     for pattern in NAMES:
         for name in re.findall(pattern, err):
             if name in names:
@@ -120,6 +124,12 @@ def text_of(path, source, chain):
     return None
 
 
+def defined(missing, added, read):
+    """Return what the added ruby and php files of these names define: their users load a file and name none of it."""
+    return [name for path in added if path.endswith((".rb", ".php")) and stem(path) in missing
+            for name in DEFINES.findall(read(path))]
+
+
 def imported_from(source, missing):
     """Return the names a test file takes from a missing module, the module's own among them."""
     found = set(missing)
@@ -131,8 +141,9 @@ def imported_from(source, missing):
 
 def uses(body, source, missing):
     """Say whether a test's own text names something that was missing when its file did not load."""
-    wanted, (first, *rest) = imported_from(source, missing), body.splitlines() or [""]
-    return bool(wanted & set(WORD.findall("\n".join([first.partition("=>")[2], *rest]))))  # its title is no use
+    first, *rest = body.splitlines() or [""]
+    opened = re.split(r"=>|\{|\bdo\b", QUOTED.sub("", first[:READ]), maxsplit=1)[1:]  # its title and name are no use
+    return bool(imported_from(source, missing) & set(WORD.findall("\n".join([*opened, *rest]))))
 
 
 # unittest's own comparisons: any other call may hide a check, so a test that has one is not spoken of

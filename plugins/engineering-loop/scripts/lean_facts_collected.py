@@ -8,11 +8,11 @@ import lean_facts_tree as trees
 from gate_base import git
 from loop_md import read_text
 
-NAMED = re.compile(r"(?i)(?:^|[/_.-])(?:check|test|spec|verif(?:y|ication)|scenario|feature|case)s?(?=[/_.-])")
+NAMED = re.compile(r"(?i)(?:^|[/_.-])(?:check|test|spec|verify|scenario|feature|case)s?(?=[/_.-])")  # a name for tests
 # what a file that others use holds beside its tests, for the languages read by their lines
 OTHERS = {".rb": re.compile(r"(?m)^(?:def\s|(?:class|module)\s+(?!.*(?:Test|Spec)))"),
-          ".php": re.compile(r"(?m)^(?:function\s+(?!test)|(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait)\s"
-                             r"(?!.*TestCase))"),
+          ".php": re.compile(r"(?m)^(?:function\s+(?!test)|(?:(?:final|abstract|readonly)\s+)*"
+                             r"(?:class|interface|trait)\s(?!.*TestCase))"),
           ".js": re.compile(r"(?m)^\s*(?:export\s|(?:module\.)?exports\b)")}
 SCRIPT = (".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 

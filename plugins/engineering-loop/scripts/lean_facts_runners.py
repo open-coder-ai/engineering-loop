@@ -64,16 +64,17 @@ def junit(path, tree):
 
 
 def claims(path):
-    """Return the runners that said they were there."""
-    found = set()
+    """Return (the runners that said they were there, those of them that began to run tests)."""
+    found = {"claim": set(), "start": set()}
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             for line in handle:
-                if line.startswith('{"claim"'):
-                    found.add(json.loads(line)["claim"])
+                if line.startswith(('{"claim"', '{"start"')):
+                    [(what, runner)] = json.loads(line).items()
+                    found[what].add(runner)
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return found
+    return found["claim"], found["start"]
 
 
 def gathered(report_file, tree):
@@ -84,14 +85,15 @@ def gathered(report_file, tree):
 
 
 def not_loaded(out, tree, claimed):
-    """Return {test file: what was printed} for a runner that ended before its first test, else {}."""
+    """Return {test file, "" when it is not said: what was printed} for a runner that ended before its first test,
+    `claimed`: the runners that were there and began none; else {}."""
     if not claimed & {"mocha", "minitest", "rspec", "phpunit"} and not RUBY_DIED.search(out):
         return {}
     for found in PLACE.finditer(out):
         path = report.forward(found.group(1).removeprefix("./"), tree)
         if is_side(path) and os.path.isfile(os.path.join(tree, path)):
             return {path: out[-3000:]}
-    return {}
+    return {"": out[-3000:]}
 
 
 def read_results(run, text, tree, report_file, json_file):
@@ -111,8 +113,8 @@ def read_results(run, text, tree, report_file, json_file):
         cut = cut or CARGO_STOPS in run["out"] and "--no-fail-fast" not in run["line"] + text
     for rows, errors in found:
         tests, loads = tests + rows, {**loads, **errors}
-    claimed, named = claims(report_file), bool(tests or loads or found)
-    if not tests and not loads and (died := not_loaded(run["out"], tree, claimed)):
+    (claimed, began), named = claims(report_file), bool(tests or loads or found)
+    if not named and (died := not_loaded(run["out"], tree, claimed - began)):
         loads, named, run["died"] = died, True, True
     cut = cut or bool(STOPS.search(text)) and any(one["status"] == "fail" for one in tests)
     run.update(tests=tests, loads=loads, read=named, whole=whole, expected=bool(claimed or WANTED.search(text)),
