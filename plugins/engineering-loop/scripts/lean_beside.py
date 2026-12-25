@@ -5,6 +5,7 @@ import shlex
 
 import lean_kept
 import lean_limits
+import lean_moved
 import lean_open
 import lean_runs
 import loop_paths
@@ -43,7 +44,7 @@ def another_folder(repo, name):
 
 def stopped(repo, name):
     """Return the step that keeps run `name` from opening or being taken up here, or ''."""
-    return beside(repo, name) or filled(repo, name) or blocked(repo, name)
+    return beside(repo, name) or filled(repo, name) or lean_moved.gone(repo, name) or blocked(repo, name)
 
 
 def over(repo, name):
@@ -53,7 +54,8 @@ def over(repo, name):
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     if lean_open.branch_of(repo) == f"loop/{name}" or not spec or not lean_record.is_lean(spec):
         return ""
-    return said_over(spec, name)
+    gone = lean_moved.gone(repo, name)
+    return said_over(spec, name) or (gone if gone.endswith("the run is over.") else "")
 
 
 def said_over(spec, name):
