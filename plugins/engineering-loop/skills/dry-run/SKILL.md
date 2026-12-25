@@ -75,7 +75,8 @@ Only if one of these fits what was asked (a plain dry run goes straight to step 
      step (delete `.run/`, commit the specs repo).
 5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report` and read every line. Passed or failed, go on to step 6.
 6. **Tell the person, once:** whether the dry run passed; any check that failed, with its line; the run summary's
-   main numbers (agents run, fix rounds, wrong reports you caught, guardrail refusals, spend or "unmeasured"); and
+   main numbers (agents run, fix rounds, wrong reports you caught, spend or "unmeasured"); a number of refusals
+   only as the report's `refusals recorded` line prints it, never your own count; and
    where the sandbox is. After a pass, say that a first run on a real repo is still the next step.
 7. **Clean up.** If the report passed and `--keep` was not given, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" clean`. If the report failed, or `--keep` was given, keep the

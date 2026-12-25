@@ -1,8 +1,9 @@
 """dry_run.py report prints a witness line only when an agent stage ran; clean keeps a failed run's sandbox."""
+import json
 import os
 import unittest
 
-from helpers import run_script
+from helpers import run_script, write
 from test_dry_run import Sandbox
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
@@ -55,6 +56,27 @@ class WitnessAndFailedRun(Sandbox):
         self.assertEqual(self.report(self.sandbox)[0], 0)
         code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, err)
+
+    def log_rows(self, folder, *kinds):
+        """Write a run log holding one row of each kind."""
+        rows = [{"kind": kind, "policy": "loop-gate", "agent": "coder-agent", "where": "commit"} for kind in kinds]
+        write(folder, "run-log.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
+
+    def test_the_report_prints_the_number_of_refusal_rows_in_the_run_log(self):
+        folder = self.complete()
+        self.log_rows(folder, "start", "refusal", "refusal", "refusal", "refusal", "skip")
+        self.assertIn("refusals recorded in the run log: 4\n", self.report(self.sandbox)[1])
+
+    def test_a_log_still_in_the_working_folder_is_counted_once_and_not_its_older_kept_copy(self):
+        folder = self.complete()
+        self.log_rows(folder, "refusal")
+        self.log_rows(os.path.join(folder, ".run"), "refusal", "refusal")
+        self.assertIn("refusals recorded in the run log: 2\n", self.report(self.sandbox)[1])
+
+    def test_a_log_with_no_refusal_prints_zero_and_no_log_prints_unmeasured(self):
+        self.assertIn("refusals recorded in the run log: unmeasured", self.report()[1])
+        self.log_rows(self.complete(), "start")
+        self.assertIn("refusals recorded in the run log: 0\n", self.report(self.sandbox)[1])
 
 
 if __name__ == "__main__":

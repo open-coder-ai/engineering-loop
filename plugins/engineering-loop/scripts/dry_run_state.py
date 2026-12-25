@@ -22,6 +22,30 @@ def git(repo, *args):
     return done.stdout.strip()
 
 
+def refusals_line(specs):
+    """Return the report's line for the number of refusal rows the run logs in the specs repo hold, or unmeasured.
+
+    A spec folder's .run/ log is read while it is there (the kept copy may be older), else its kept run-log.jsonl."""
+    logs = {}
+    for folder, names, files in os.walk(specs):
+        names[:] = [name for name in names if name != ".git"]
+        if "run-log.jsonl" in files:
+            live = os.path.basename(folder) == ".run"
+            spec = os.path.dirname(folder) if live else folder
+            if live or spec not in logs:
+                logs[spec] = os.path.join(folder, "run-log.jsonl")
+    head, count = "refusals recorded in the run log:", 0
+    if not logs:
+        return f"{head} unmeasured (no run log in the specs repo)"
+    try:
+        for path in logs.values():
+            with open(path, encoding="utf-8") as handle:
+                count += sum(json.loads(line).get("kind") == "refusal" for line in handle if line.strip())
+    except (OSError, ValueError, AttributeError):
+        return f"{head} unmeasured (a run log cannot be read)"
+    return f"{head} {count}"
+
+
 def catch_up_merges(probe, origin, merged, owned, base):
     """Return {merge commit: item} for each merged item whose own commit is a catch-up merge of the project branch.
 
