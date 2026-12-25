@@ -1970,7 +1970,7 @@ def reserve(args):
         print("error: the slug takes lowercase letters, digits and hyphens, for example csv-export", file=sys.stderr)
         return 2
     try:
-        paths = resolve(args.repo, args.specs)
+        paths = records_setup.for_full(resolve(args.repo, args.specs))
         item = item_of(args, paths)
         token = uuid.uuid4().hex
         number, name = claim(paths, args.slug, token, item=item)

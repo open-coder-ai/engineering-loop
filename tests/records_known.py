@@ -23,5 +23,7 @@ def known(home, repo, name):
     """Write the id in both places, as setup does."""
     ident = "0123456789abcdef" * 2
     write(repo, f"{FOLDER}/.git/engineering-loop-id", ident + "\n")
+    found = os.stat(os.path.join(repo, FOLDER, ".git", "engineering-loop-id"))
     write(home, "repos.json", json.dumps({"projects": {repo: {
-        "specs": os.path.join(repo, FOLDER), "name": name, "root": repo, "id": ident}}}))
+        "specs": os.path.join(repo, FOLDER), "name": name, "root": repo, "id": ident,
+        "mark": [found.st_ino, found.st_mtime_ns]}}}))

@@ -6,6 +6,7 @@ import lean_beside
 import lean_commands
 import lean_drop
 import lean_lost
+import lean_lost_place
 import lean_modules
 import lean_next
 import lean_open
@@ -92,10 +93,14 @@ def next_step(args):
     stopped = lean_open.setup_stop(repo)
     if stopped:
         return refusal(stopped, name or NEW)
-    given = given_flags(args)
+    given, wishes = given_flags(args), wishes_of(args)
+    if asked := records_start.doubt(repo, lambda *more: lean_open.q("next", name, *words_of(given), *more)):
+        if not wishes:
+            return 1, asked
+        wishes = {} if set(wishes) == {"notes"} and not lean_setup.elsewhere(repo, wishes["notes"]) else wishes
     back, lost = lean_lost.back(repo, name)
     if lean_setup.setup_needed(repo):
-        return lean_show.setup(repo, name, words_of(given), wishes_of(args), lost)
+        return lean_show.setup(repo, name, words_of(given), wishes, lost)
     if back:
         print(back)
     came, unfit = records_start.begin(repo)
@@ -103,22 +108,22 @@ def next_step(args):
         return refusal(unfit, name)
     if came:
         print(came)
-    if set_up := lean_setup.changed_after(repo, wishes_of(args)):
+    if set_up := lean_setup.changed_after(repo, wishes):
         return refusal(set_up, name)
     nothing = lean_runs.before_next(repo, args)
     if nothing:
         return nothing
     paths = loop_paths.locate(repo)
+    spec = loop_paths.feature_dir(paths, name)
+    seen, changed = lean_commands.compare(repo, paths["settings"], name, spec and lean_record.get(spec, "settings"))
+    if changed:  # before anything goes by a line of the file
+        return 1, changed
     ended = "" if args.wish else lean_beside.over(repo, name)  # a wish is answered on the run's branch
     if ended:
         return 0, ended
     beside = lean_beside.stopped(repo, name)  # before anything is made or switched
     if beside:
         return 1, beside
-    seen, changed = lean_commands.compare(repo, paths["settings"], name)
-    if changed:
-        return 1, changed
-    spec = loop_paths.feature_dir(paths, name)
     if args.wish and not (spec and lean_record.is_lean(spec)):
         return refusal(f"there is no run named {name} to give a new wish to", name)
     before = None
@@ -137,8 +142,9 @@ def next_step(args):
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
-    if seen:  # remembered only once they are printed
-        lean_commands.remember(repo, lean_commands.now(paths["settings"]))
+    lean_commands.remember(repo, paths["settings"])  # only once they are printed
+    lean_lost_place.noted(repo)
+    if seen:
         said = f"{seen}\nDO: show the person these lines, once.\n{said}"
     return code, said
 

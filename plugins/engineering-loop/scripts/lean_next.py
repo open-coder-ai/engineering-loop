@@ -157,8 +157,8 @@ def on_reader(ctx):
     if not lean_reader.received(ctx):
         if not reader["unseen"]:  # said once more, then the run goes on
             lean_record.put(ctx.spec, "reader", {**reader, "unseen": True})
-            return show.reader(ctx, reader, "No reply was seen.\n")
-        taken = {"read": False, "why": "no reply of the reader was seen", "rows": []}
+            return show.reader(ctx, reader, lean_reader.unseen(ctx).capitalize() + ".\n")
+        taken = {"read": False, "why": lean_reader.unseen(ctx), "rows": []}
     else:
         taken = lean_reader.take(ctx)
         if not taken["read"] and not reader.get("again"):  # one new order

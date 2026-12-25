@@ -6,6 +6,7 @@ import re
 import gate_agents
 import gate_bootstrap
 import gate_confread
+import gate_folders
 import gate_layout2
 import gate_records_carried
 import gate_trust
@@ -57,6 +58,7 @@ def file_judged(tool, path, repo, payload=None):
         return ""
     judge_ = Judge()
     judge_.start = repo
+    gate_folders.look(repo, path)
     target, how = os.path.expanduser(path), f"the {tool} tool"
     found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
     found += gate_records_carried.line_lost(tool, (payload or {}).get("tool_input"), repo)

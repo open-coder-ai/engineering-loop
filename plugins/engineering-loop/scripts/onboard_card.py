@@ -47,7 +47,10 @@ def main_branch(repo):
 
 def place(words, specs, why, root):
     """Return where the notes lie, as the card says it."""
-    kind = "" if records_place.own_place(os.path.realpath(specs), records_place.main_root(root)) else why or "saved"
+    main = records_place.main_root(root)
+    kind = "" if records_place.own_place(os.path.realpath(specs), main) else why or "saved"
+    if not kind and os.path.isdir(specs) and not records_setup.left_out(loop_paths, main):
+        kind = "shown_now"
     return filled(words["place"][kind], path=path_shown(specs))
 
 

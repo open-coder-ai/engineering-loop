@@ -20,7 +20,7 @@ for name in os.listdir(target):
     if name != ".git" and not os.path.exists(os.path.join(source, name)):
         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
 """
-CHANGED = "The settings' command lines changed since they were last seen, so nothing was run."
+CHANGED = "The settings file changed since it was last seen, so nothing was run."
 SWEEPS = {
     "a word replaced everywhere": "grep -rl e . --exclude-dir=.git | xargs sed -i.bak s/slug/SLUG/",
     "a word replaced in the notes": f"find {FOLDER} -type f -not -path '*/.git/*' | xargs sed -i.bak s/slug/SLUG/",
@@ -166,7 +166,7 @@ class Gone(Swept):
         write(self.repo, f"{FOLDER}/{os.path.basename(self.repo)}/engineering-loop.md", "- Unit tests: `true`\n")
         code, out = self.loose(self.first())
         self.assertEqual(code, 1, out)
-        self.assertIn("now holds files the loop did not write", out)
+        self.assertIn("now holds files the loop can't vouch for", out)
         self.assertFalse(os.path.lexists(os.path.join(self.repo, FOLDER, ".git")))
         self.assertIn("'-'.join", self.git("diff", "HEAD"))
 

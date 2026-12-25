@@ -311,6 +311,7 @@ Not seen: code in a script file, a web link a person follows.
   - a `find` that names the folder and deletes, writes or runs a program there;
   - a patch, a copied folder or an archive unpacked in the project that holds a file of the folder, and `git mv`,
     `git worktree add` or a submodule into it.
+- The folder is known by its id, so a project that was moved and not started again is covered too.
 - A command that sweeps the whole tree without naming the folder (`find . -name '*.md' -exec ...`, `grep -rl | xargs`,
   `rsync --delete`) passes and may change or delete the notes: what a small run goes by lies in the loop's home, so it
   puts back what is gone, or stops and says what changed.

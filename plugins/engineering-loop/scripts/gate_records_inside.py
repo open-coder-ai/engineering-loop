@@ -18,6 +18,9 @@ STAGED = ("specs repo: {folder}/ holds the loop's own notes and never goes into 
           "out of the index: git rm --cached -r -f {folder} (the folder itself stays).")
 PUSHED = ("specs repo: the commit to push holds {folder}/, the loop's own notes. Nothing was pushed: a person "
           "decides how it is taken out of the branch.")
+TAKEN = ("specs repo: {folder}/ holds the loop's own notes, which only the loop's scripts change. Start the loop in "
+         "this project first: it says whose they are.")
+TAKERS = ("rm", "mv", "rmdir", "unlink", "shred", "truncate", "chmod", "chown", "sed", "trash")
 CLEANED = ("specs repo: git clean with two forces would delete {folder}/, the loop's notes and their history. One -f "
            "leaves it: git clean -fdx.")
 
@@ -121,6 +124,16 @@ def kept_out(repo, event, head="HEAD"):
         return [STAGED.format(folder=FOLDER)] if held else []
     held = own and (git(root, "ls-tree", "--full-tree", head, "--", FOLDER, check=False) or "").strip()
     return [PUSHED.format(folder=FOLDER)] if held else []
+
+
+def taken(program, args, folder):
+    """Return the refusal of a command that takes away or changes records known only by their id: those of a project
+    that was moved or copied and not started again. The rules on a run's files find them by the saved link."""
+    if program not in TAKERS or not (away := gate_folders.NEAR - set(gate_folders.saved_specs())):
+        return []
+    named = [os.path.realpath(path) for word in args for path in gate_folders.named(word, folder)]
+    hit = any(same(path, place) or inside(path, place) for path in named for place in away)
+    return [TAKEN.format(folder=FOLDER)] if hit else []
 
 
 def without_excludes(program, args):

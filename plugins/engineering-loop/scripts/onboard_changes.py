@@ -48,7 +48,7 @@ def folder_problem(repo, value, full=False):
             return "the full path keeps its notes outside the project"
         folder, why = records_setup.chosen(root, None, loop_paths)
         return "" if folder == path else f"{path} cannot hold them here: " + (
-            {"taken": "it is there and the loop did not make it", "copy": "it is a copy of another project's notes",
+            {"taken": "the loop can't recognise it as its own", "copy": "it holds the same notes as another project's",
              "shown": "the project's .gitignore would put them into its commits"}.get(
                 why, "this is your home folder or holds the loop's own"))
     if loop_paths.is_home_or_records(path):

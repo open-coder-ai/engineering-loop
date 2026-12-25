@@ -56,8 +56,11 @@ def read_text(path):
 
 
 def prepare_paths(args):
-    """Return the paths for the repo, refusing a project folder still in layout 1."""
+    """Return the paths for the repo, refusing a project folder still in layout 1, and one inside the project on the
+    full path."""
     paths = loop_paths.locate(args.repo, args.specs)
+    if not args.light and args.command not in ("list", "show"):
+        records_setup.for_full(paths)
     if paths["layout"] == 1:
         raise NotSet(f"{paths['folder']} is laid out as layout 1 (a project/ or NNN-* folder, no {loop_paths.LAYOUT}); "
                      "run loop_features.py migrate first, which never guesses which layout is meant")
@@ -65,13 +68,6 @@ def prepare_paths(args):
     for name in sorted({name for name in names if names.count(name) > 1}):
         loop_paths.feature_dir(paths, name)
     return paths
-
-
-def opened(args):
-    """Return the paths for a new split or feature; NotSet on the full path where the records lie in the project."""
-    if not args.light and (why := records_setup.full_stop(loop_paths, loop_paths.production_root(args.repo))):
-        raise NotSet(why)
-    return prepare_paths(args)
 
 
 def lock_folder(paths):

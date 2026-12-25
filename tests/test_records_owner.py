@@ -56,7 +56,7 @@ class Stranger(Owner):
             loop_paths.locate(self.repo)
         code, out = self.first()
         self.assertEqual(code, 1, out)
-        self.assertIn("a `.engineering-loop` that I did not make, and I read nothing in it", out)
+        self.assertIn("a `.engineering-loop` that I can't recognise as mine, and I read nothing in it", out)
         self.assertNotIn(EVIL, out)
         self.set_up()
         self.assertEqual(self.specs(), self.repo + "-specs")
@@ -67,7 +67,7 @@ class Stranger(Owner):
         folder = self.strange()
         code, out = self.link(folder)
         self.assertEqual(code, 2, out)
-        self.assertIn("did not make it", out)
+        self.assertIn("can't recognise it", out)
         with self.assertRaises(loop_paths.NotSet):
             loop_paths.locate(self.repo, folder)
 
@@ -134,7 +134,7 @@ class Moved(Owner):
         shutil.copytree(self.repo, other)
         self.assertFalse(loop_paths.configured(other))
         code, out = self.first(repo=other)
-        self.assertIn("is a copy of another project's notes, which are still there", out)
+        self.assertIn("holds the same notes as another project's", out)
         self.assertEqual(onboard.project(other, full=False)["specs"], other + "-specs")
         self.assertEqual(self.specs(), self.own)
 

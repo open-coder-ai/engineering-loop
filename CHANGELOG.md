@@ -16,6 +16,7 @@ Version 0.4.4.
   set up before keeps its folder. The full path (`--full`) keeps its notes in `<project>-specs` beside the project, as
   before; in a project that a small run set up it stops first and names the one command that gives it that folder. A
   larger project (`idea-to-pr`) keeps its records outside, in a repository with a remote.
+- A changed line of the settings file, not only a command, is shown with old and new, and the run waits for your yes.
 - Notes that are deleted while a small run is open no longer end it: the loop says so, puts back the settings and the
   points, and goes on; the work on the branch is untouched.
 - Before the first run in a project a card says how the work goes, what goes where and which tests run, and asks once.
@@ -27,7 +28,7 @@ Version 0.4.4.
 - A saved notes folder that was deleted is said once, and a new one is offered.
 - The notes are the loop's only when it made them itself: a `.engineering-loop` that came with an archive or a clone is
   never read, and yours then go beside the project. A project you move or rename keeps its notes and its open run; a
-  copy of a project gets its own. When your `.gitignore` would put the folder into your commits, a run says the line to
+  copy of a project gets its own, and where the two can't be told apart you are asked. When your `.gitignore` would put the folder into your commits, a run says the line to
   add and does not start.
 - The builder is told to run only the tests near its change; the program runs them all.
 - `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.

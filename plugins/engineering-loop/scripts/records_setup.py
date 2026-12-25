@@ -6,8 +6,9 @@ import tempfile
 
 import interpreter
 import loop_paths_files as files
+from loop_paths_say import own_command
 from records_place import (
-    COPY, FOLDER, TAKEN, inside, main_root, own_place, refused, same, standing, stranger, write_id,
+    COPY, DOUBT, FOLDER, TAKEN, inside, main_root, own_place, refused, same, standing, stranger, write_id,
 )
 
 FULL = (f"This project's notes lie in `{FOLDER}/`, set up by a small run, and the full path keeps its own in a folder "
@@ -26,23 +27,32 @@ def default(root, home, projects, tracked=False, shown=False):
     if same(main, person) or same(place, home) or inside(home, place):
         return beside, "home"
     state = standing(projects, main)[0]
-    if tracked or state in (TAKEN, COPY):
-        return beside, "copy" if state == COPY and not tracked else "taken"
+    if tracked or state in (TAKEN, COPY, DOUBT):
+        return beside, "copy" if state != TAKEN and not tracked else "taken"
     return (beside, "shown") if shown else (place, "")
 
 
-def full_stop(loop, root):
-    """Return why the full path does not start in a project whose records a small run put inside, with the command that
-    gives it a folder of its own; else ''."""
-    main = main_root(root)
-    try:
-        specs = loop.locate(root)["specs"] if root else ""
-    except loop.NotSet:
-        return ""
-    if not specs or not own_place(specs, main) or not os.path.isdir(specs):
-        return ""
+def for_full(paths):
+    """Return the paths the full path is to write to; NotSet, with the command that gives it a folder of its own, when
+    the records lie in the project, whether the folder is there now or not."""
+    main = main_root(paths.get("production"))
+    if paths.get("folder_mode") or not own_place(paths["specs"], main):
+        return paths
     beside = interpreter.path_word(main.replace("\\", "/") + "-specs")
-    return FULL.format(command=loop.own_command("set --init --specs", beside))
+    raise files.NotSet(FULL.format(command=own_command("set --init --specs", beside)))
+
+
+def full_stop(loop, root):
+    """Return why the full path does not start in this project, or ''."""
+    try:
+        paths = loop.locate(root) if root else {"specs": "", "folder_mode": True}
+    except loop.NotSet:
+        return ""  # what is wrong is said by who needs the paths
+    try:
+        for_full(paths)
+    except files.NotSet as why:
+        return str(why)
+    return ""
 
 
 def chosen(root, specs, loop, github=False, full=False):
@@ -140,6 +150,12 @@ def new_repository(loop, path, own, ident=None):
     return ""
 
 
+def left_behind(path, root):
+    """Return why another folder cannot be taken now: small runs are open whose notes would stay behind; else ''."""
+    import lean_lost_place  # here: it loads the runs' own modules
+    return lean_lost_place.left_behind(root, path)
+
+
 def made_ready(loop, path, root, init):
     """Check a records folder that is to be saved and, with `init`, make it a repository when it is none; return why
     that cannot be, or ''."""
@@ -147,7 +163,9 @@ def made_ready(loop, path, root, init):
         projects = loop.read_links(loop.home())["projects"]
     except loop.Unreadable:
         projects = {}
-    if why := refused(path, root) or stranger(path, root, projects):
+    main = main_root(root)
+    answered = own_place(path, main) and standing(projects, main)[0] == DOUBT  # the person says: it was moved here
+    if why := refused(path, root) or ("" if answered else stranger(path, root, projects)) or left_behind(path, root):
         return why
     if init and not os.path.isdir(os.path.join(path, ".git")):
         return new_repository(loop, path, own_place(path, main_root(root)))

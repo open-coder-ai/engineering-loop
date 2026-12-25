@@ -5,6 +5,7 @@ import os
 
 import close_witness
 import gate_records
+import interpreter
 import lean_kept
 import lean_runs
 import loop_paths
@@ -14,6 +15,10 @@ import records_setup
 from loop_md import clean_text
 
 CAME = "This project lay elsewhere before: its notes in `.engineering-loop/` came with it."
+ASK = ("`.engineering-loop/` here holds the notes of {old}, which is not there now, so I can't tell whether this "
+       "project was moved or copied. Nothing was started.\n"
+       "DO: ask the person which. Moved: run NEXT. A copy, and the other may come back: run this line instead, it "
+       "gives this one notes of its own: {copied}\nNEXT: {moved}")
 SHOWN = ("git does not leave `.engineering-loop/`, the loop's own notes, out of this project{where}. Add "
          "the line `/.engineering-loop/` at the end of the project's .gitignore, or name another folder for the notes, "
          "then start again; nothing was started")
@@ -51,6 +56,9 @@ def settle(root):
             for file_of in (lean_kept.store, lean_runs.from_file):
                 if os.path.isfile(file_of(folder)):
                     os.replace(file_of(folder), file_of(moved_paths(folder, old, new)))
+        commands = held.get("lean_commands", {})
+        if entry["was"][-1] in commands:  # a project with no origin is known by its path
+            commands[main] = commands.pop(entry["was"][-1])
         if held:
             person_step.write_file(close_witness.path(), moved_paths(held, old, new), gate_records.ACCEPT_RECORD)
         saved["projects"].pop(entry["was"][-1], None)
@@ -58,6 +66,33 @@ def settle(root):
         loop_paths.write_atomic(os.path.join(loop_paths.home(), "repos.json"),
                                 json.dumps(saved, indent=2, sort_keys=True) + "\n")
     return CAME
+
+
+def marked(root):
+    """Keep what tells the project's own folder from a copy, when it is another file than the one kept."""
+    main = records_place.main_root(root)
+    mark = records_place.mark_of(os.path.join(main, records_place.FOLDER))
+    if mark is None or mark == loop_paths.load()["projects"].get(main, {}).get("mark"):
+        return
+    with loop_paths.exclusive(loop_paths.home(), "the accept record"):
+        saved = loop_paths.read_links(loop_paths.home())
+        state, own = records_place.standing(saved["projects"], main)
+        if state == records_place.OURS and own.get("id") and own.get("mark") != mark:
+            own["mark"] = mark
+            loop_paths.write_atomic(os.path.join(loop_paths.home(), "repos.json"),
+                                    json.dumps(saved, indent=2, sort_keys=True) + "\n")
+
+
+def doubt(root, next_line):
+    """Return the step that asks whether this project was moved or copied, where that can't be told, or ''.
+    `next_line`: gives the run's own line, with more words."""
+    main, projects = records_place.main_root(root), loop_paths.load()["projects"]
+    if records_place.standing(projects, main)[0] != records_place.DOUBT or loop_paths.configured(root):
+        return ""
+    place, beside = (interpreter.path_word(path.replace("\\", "/")) for path in (
+        os.path.join(main, records_place.FOLDER), main + "-specs"))
+    return ASK.format(old=clean_text(records_place.twin(projects, main)), copied=next_line("--notes", beside),
+                      moved=f"{loop_paths.own_command('set --specs', place)} && {next_line()}")
 
 
 def unfit(root):
@@ -84,4 +119,6 @@ def begin(root):
     """Do both at a start: return (the words on a move or '', why nothing may start or '')."""
     if loop_paths.production_root(root) is None:
         return "", ""
-    return settle(root), unfit(root)
+    came = settle(root)
+    marked(root)
+    return came, unfit(root)

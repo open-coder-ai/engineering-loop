@@ -134,7 +134,33 @@ class Sweeping(Inside):
         self.refuses(f"find . -path './{FOLDER}/*' -delete", f"find . -name {FOLDER} -exec rm -rf {{}} +",
                      "find . -name '.e*' -exec rm -rf {} +", "find . -name '[.]engineering-loop' -exec rm -rf {} +",
                      f"find . -type f -exec cp x {FOLDER}/a \\;",
-                     f"find {FOLDER} -name '*.json' -delete", "rm -rf .e*")
+                     f"find {FOLDER} -name '*.json' -delete", "rm -rf .e*", "find . -name '*engineering-loop' -exec rm -rf {} +",
+                     "find .e* -name '*.md' -delete", "find . -path '*engineering-loop/.git*' -delete",
+                     "find . -path './.eng*/*' -type f -delete", "find ./.e*/ -type f -exec rm {} +",
+                     f"rsync -a --delete --delete-excluded --exclude={FOLDER} ../other/ .")
+
+    def test_what_only_sweeps_near_them_passes(self):
+        self.passes('shopt -s dotglob; rm -rf "$PWD"/*', "find . -mindepth 2 -name .git -exec rm -rf {} +",
+                    "find . -name '*' -type f -delete", "find . -name '.*' -delete", "find . -name '*p' -delete",
+                    "rsync -a --delete --delete-excluded --exclude=node_modules ../other/ .",
+                    "find . -path '*/.git/*' -delete")
+
+    def test_a_project_that_was_moved_and_not_started_again_is_known_by_its_id(self):
+        moved = self.repo + "-moved"
+        os.rename(self.repo, moved)
+        self.addCleanup(os.rename, moved, self.repo)
+        for told in (True, False):  # whether it can be told that this is no copy
+            if not told:
+                path = os.path.join(self.home, "repos.json")
+                with open(path, encoding="utf-8") as handle:
+                    links = json.load(handle)
+                links["projects"][self.repo].pop("mark")
+                write(self.home, "repos.json", json.dumps(links))
+            for line, cwd in ((f"rm -rf {FOLDER}", moved), (f"rm -rf {moved}/{FOLDER}", os.path.dirname(moved)),
+                              (f"find {FOLDER} -name '*.json' -delete", moved), ("git clean -ffdx", moved),
+                              (f"find . -name {FOLDER} -exec rm -rf {{}} +", moved)):
+                self.refuses(line, cwd=cwd)
+        self.passes("rm -rf build", "git clean -fdx", cwd=moved)
 
     def test_the_exclude_line_is_kept(self):
         path = os.path.join(self.repo, ".git", "info", "exclude")

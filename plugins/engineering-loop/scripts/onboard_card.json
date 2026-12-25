@@ -32,12 +32,13 @@
   },
   "place": {
     "": "`.engineering-loop/` in this project, never in your commits",
+    "shown_now": "`.engineering-loop/` in this project; git does not leave it out of your commits now, and a run stops until it does",
     "saved": "__PATH__",
     "full": "__PATH__, beside this project: the full path keeps its notes there, never in your commits",
     "named": "__PATH__, the folder you named",
     "github": "__PATH__, a copy of a private repository on GitHub",
-    "taken": "__PATH__, beside this project: it has a `.engineering-loop` that I did not make, and I read nothing in it",
-    "copy": "__PATH__, beside this project: `.engineering-loop` here is a copy of another project's notes, which are still there",
+    "taken": "__PATH__, beside this project: it has a `.engineering-loop` that I can't recognise as mine, and I read nothing in it",
+    "copy": "__PATH__, beside this project: `.engineering-loop` here holds the same notes as another project's, so this one gets its own",
     "shown": "__PATH__, beside this project: its `.gitignore` would put `.engineering-loop` into your commits",
     "home": "__PATH__, beside this project: this is your home folder or holds the loop's own"
   },

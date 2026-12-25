@@ -15,7 +15,7 @@ REFUSED = (f"inside the project folder {{root}}: it must be outside the producti
            "its top")
 ID_FILE = os.path.join(".git", "engineering-loop-id")  # in no commit, and no session writes there
 ID = re.compile(rb"[0-9a-f]{32}\n?\Z")
-FREE, OURS, MOVED, COPY, TAKEN = "free", "ours", "moved", "copy", "taken"  # what stands at the place
+FREE, OURS, MOVED, COPY, DOUBT, TAKEN = "free", "ours", "moved", "copy", "doubt", "taken"  # what stands at the place
 
 
 def same(one, other, paths=os.path):
@@ -61,7 +61,7 @@ def entry_of(saved, key, root):
     its path; never one that names the folder inside another clone. {} when there is none."""
     main, projects = main_root(root), saved["projects"]
     state, own = standing(projects, main)
-    if own.get("id") and state != COPY and state != TAKEN:
+    if own.get("id") and state not in (COPY, DOUBT, TAKEN):
         return own
     for entry in (projects.get(key), next((one for one in projects.values() if one.get("root") == root), None)):
         if entry and not entry.get("id") and not another_clones(entry, main):
@@ -81,6 +81,16 @@ def id_of(folder):
     return held.strip().decode("ascii") if ID.match(held) else ""
 
 
+def mark_of(folder):
+    """Return what tells this very folder from a copy of it: a move leaves the id's file as it is, a copy makes a new
+    one. None when there is none."""
+    try:
+        found = os.stat(os.path.join(folder, ID_FILE))
+    except OSError:
+        return None
+    return [found.st_ino, found.st_mtime_ns]
+
+
 def write_id(folder, ident=None):
     """Give a records repository that was just made its id; `ident`: the one it had, for a folder made again."""
     with open(os.path.join(folder, ID_FILE), "x", encoding="ascii", newline="\n") as handle:
@@ -89,7 +99,8 @@ def write_id(folder, ident=None):
 
 def standing(projects, main):
     """Return (what stands at a project's place inside, its link or {}): FREE, OURS, MOVED (the project lay elsewhere),
-    COPY (the project it was copied from is still there) or TAKEN. A link whose folder is gone comes with FREE."""
+    COPY (another folder holds the same notes and uses them), DOUBT (that one is not there now, and it can't be told
+    whether this is it or a copy) or TAKEN. A link whose folder is gone comes with FREE."""
     place = os.path.join(main, FOLDER)
     own = projects.get(main) or next((one for one in projects.values() if one.get("root") == main), {})
     if not os.path.lexists(place) or os.path.isdir(place) and not os.path.islink(place) and not os.listdir(place):
@@ -101,8 +112,16 @@ def standing(projects, main):
         if entry.get("id") == held:
             if id_of(os.path.join(root, FOLDER)) == held:
                 return COPY, {}
+            if entry.get("mark") != mark_of(place):
+                return DOUBT, {}
             return MOVED, {**entry, "specs": place, "root": main, "was": [*entry.get("was", []), root]}
     return TAKEN, {}
+
+
+def twin(projects, main):
+    """Return the project whose saved id the folder inside this one holds, or ''."""
+    held = id_of(os.path.join(main, FOLDER))
+    return next((root for root, entry in projects.items() if held and entry.get("id") == held and root != main), "")
 
 
 def held_here(loop, root):
@@ -123,7 +142,10 @@ def with_link(projects, key, root, path, name):
     main = main_root(root)
     own = own_place(path, main)
     under = main if own else key
-    more = {"id": id_of(path)} if own else {}
+    if own and standing(projects, main)[0] == DOUBT:  # the person says it was moved: the next start takes it over
+        old = twin(projects, main)
+        return {**projects, old: {**projects[old], "mark": mark_of(path)}}
+    more = {"id": id_of(path), "mark": mark_of(path)} if own else {}
     if not own and standing(projects, main)[0] == OURS:
         more["inside"] = id_of(os.path.join(main, FOLDER))  # another folder is taken now; the one inside stays known
     if own and (was := standing(projects, main)[1].get("was")):
@@ -147,8 +169,14 @@ def stranger(path, root, projects):
         return ""
     state = standing(projects, main)[0]
     if state == COPY:
-        return f"{path} is a copy of another project's records, which is still there; this project needs its own folder"
-    return f"{path} is there and the loop did not make it, so nothing in it is read" if state == TAKEN else ""
+        return (f"{path} holds the same notes as {twin(projects, main)}, which uses them; this project needs its own "
+                "folder")
+    if state == DOUBT:
+        return (f"{path} holds the notes of {twin(projects, main)}, which is not there now: whether this project was "
+                "moved or copied is for the person to say")
+    if state == TAKEN:
+        return f"{path} is there and the loop can't recognise it as its own, so nothing in it is read"
+    return ""
 
 
 def refused(path, root):

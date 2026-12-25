@@ -11,7 +11,6 @@ from loop_features_git import (
     has_upstream,
     in_git,
     lock_folder,
-    opened,
     prepare,
     prepare_paths,
     push,
@@ -56,7 +55,7 @@ __all__ = ["FINAL", "TEMPLATE", "publish", "pushed_branch", "read_json", "reserv
 
 def split_add(args):
     """Create a split folder with its split.md, and the marker of layout 2 when the project has none yet."""
-    paths = opened(args)
+    paths = prepare_paths(args)
     lock = lock_folder(paths)
     try:
         prepare(paths)
@@ -85,7 +84,7 @@ def split_add(args):
 
 def add(args):
     """Reserve a feature name in a split and write its feature.md; the name is refused when taken, never suffixed."""
-    paths = opened(args)
+    paths = prepare_paths(args)
     for note in recover(paths):
         print(note)
     split, folder = reserve(paths, args.name, args.split)

@@ -14,6 +14,8 @@ from records_setup import exclude_file
 READ, MEMBERS = 8 << 20, 50000  # bytes of a patch, members of an archive; what is larger is not looked through
 CARRIED = ("specs repo: {program} would write into {folder}/, the loop's own notes: {source} holds a file of that "
            "folder. Leave it out of what is {done}.")
+EXCLUDED = ("specs repo: rsync --delete-excluded deletes what it leaves out, here {folder}/, the loop's own notes. "
+            "Run it without that option.")
 COPIERS = {"cp": "copied", "rsync": "copied", "ditto": "copied"}
 UNPACKERS = {"tar": "unpacked", "bsdtar": "unpacked", "gtar": "unpacked", "unzip": "unpacked"}
 FED = re.compile(r"(?<!<)<\s*([^\s<>|;&()]+)")
@@ -65,6 +67,8 @@ def carried(tokens, folder, line=""):
                for place in known):
         return []
     kept = records.without_excludes(program, tokens[1:])
+    if "--delete-excluded" in tokens and any(FOLDER in word for word in tokens[1:] if word not in kept):
+        return [records.said(EXCLUDED)]
     if any(word.partition("=")[2].strip("/") == FOLDER or word == FOLDER for word in tokens[1:] if word not in kept):
         return []  # an rsync that leaves the folder out
     words = [word for word in kept if not word.startswith("-")]

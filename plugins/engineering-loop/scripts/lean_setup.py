@@ -53,6 +53,13 @@ def planned(repo, project, full=False):
     return {**plan, "why": "saved"} if plan["specs"] == specs else plan
 
 
+def elsewhere(repo, folder):
+    """Say whether a folder named for the notes is another one than setup would take by itself."""
+    import onboard
+    return not records_place.same(os.path.realpath(os.path.join(repo, os.path.expanduser(folder))),
+                                  os.path.realpath(planned(repo, onboard.project)["specs"]))
+
+
 def changed_after(repo, wishes):
     """Return why the card's changes do nothing once the project is set up, or ''; its own folder again is none."""
     if not wishes:

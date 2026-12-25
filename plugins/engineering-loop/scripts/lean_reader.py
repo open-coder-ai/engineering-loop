@@ -170,6 +170,12 @@ def received(ctx):
     return bool(one) and returned(ctx, role) is not None
 
 
+def unseen(ctx):
+    """Return why no reply of the reader last ordered counts: none came, or one that was not to its order."""
+    why = agent_seal.held(ctx.spec).get("uncounted", {}).get(current(ctx)[0])
+    return f"the reader's reply does not count: {why}" if why else "no reply of the reader was seen"
+
+
 def strays(ctx):
     """Return words when a reply file for the reader lies in the run folder: nothing of the program writes one."""
     try:
@@ -192,7 +198,7 @@ def take(ctx):
         if not one:
             raise NotRead("no reader was asked for")
         if kept is None:
-            raise NotRead("no reply of the reader was seen")
+            raise NotRead(unseen(ctx))
         if messaged(agent_seal.held(ctx.spec)["returned"][role]):
             raise NotRead("a message was sent after it was started")
         if role == LOOK:
