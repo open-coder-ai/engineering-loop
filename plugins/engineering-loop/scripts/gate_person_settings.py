@@ -61,10 +61,12 @@ def lands(program, args, target, source, name):
         return False
     flags = "".join(word[1:] for word in args if re.fullmatch(r"-[A-Za-z]+", word))
     alone = program != "rsync" and "T" in flags or "--no-target-directory" in args
-    if program == "ln" and os.path.islink(target.rstrip("/" + os.sep)) and (alone or "n" in flags or "--no-dereference" in args):
+    followed = "n" not in flags and "--no-dereference" not in args and not alone
+    if program == "ln" and not followed and os.path.islink(target.rstrip("/" + os.sep)):
         return True
     if alone or not os.path.isdir(target) or os.path.basename(source) in (".", "..") \
-            or program == "rsync" and source.endswith(("/", os.sep)):  # what the source holds lands in the target itself
+            or program == "rsync" and source.endswith(("/", os.sep)):
+        # what the source holds lands in the target itself
         return not os.path.lexists(source) or os.path.lexists(os.path.join(source, rest)) \
             or program == "rsync" and any(word.startswith("--del") for word in args)
     first, _, more = rest.partition(os.sep)
