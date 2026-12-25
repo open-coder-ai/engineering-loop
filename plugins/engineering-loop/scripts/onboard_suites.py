@@ -18,7 +18,7 @@ SEVERAL = re.compile(r"^(?:make|just|tox|nox)\b")  # what may run any kind of te
 WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|\s-ws\b|\bpnpm .*\s(?:-r|--recursive)\b"),
          "python": re.compile(r"\b(?:pytest|tox|nox)\b"), "cargo": re.compile(r"\[workspace\]")}
 PROGRAMS = {"tox": "tox.ini", "nox": "noxfile.py"}
-STARTED = {kind: re.compile(rf"(?<![\w./-])(?:{words})(?![\w-])") for kind, words in {
+STARTED = {kind: re.compile(rf"(?<![\w.-])(?:{words})(?![\w-])") for kind, words in {
     "node": "npm|yarn|pnpm|npx|jest|vitest|mocha", "python": "pytest|unittest|tox|nox",
     "ruby": "rspec|rake|rails", "php": "phpunit|pest|paratest|artisan",
     "go": r"go['\"]?,?\s+['\"]?test", "cargo": "cargo"}.items()}  # in the text of a program that starts tests
@@ -56,8 +56,10 @@ def recipe(root, folder, name):
                      line).strip(" \t@-") for line in lines if line.strip())]
 
 
-def runs(root, line, folder="", deep=0):
-    """Return {(kind, folder)} a command line runs, read through scripts and recipes of the project."""
+def runs(root, line, folder="", deep=0, words_of=None):
+    """Return {(kind, folder)} a command line runs, read through scripts and recipes of the project.
+
+    `words_of`: the words of each kind; STARTED holds only those that start tests."""
     found = set()
     for part in re.split(r"&&|\|\||[;|\n]", line):
         moved = ELSEWHERE.search(part)
@@ -82,7 +84,7 @@ def runs(root, line, folder="", deep=0):
             elif name := PROGRAMS.get(word) or re.search(r"\.(?:py|[cm]?[jt]s|rb)$", word) and word:
                 text = onboard_detect.text_of(os.path.join(root, at), name)  # what it names it may start
                 found |= {(kind, "*") for kind, held in STARTED.items() if held.search(text)}
-        kinds = {kind for kind, held in WORDS.items() if held.search(part)}
+        kinds = {kind for kind, held in (words_of or WORDS).items() if held.search(part)}
         for kind in kinds:
             found.add((kind, at))
             whole = part + " ".join(inner) + (onboard_detect.text_of(root, "Cargo.toml") if kind == "cargo" else "")
@@ -90,7 +92,7 @@ def runs(root, line, folder="", deep=0):
                            onboard_detect.text_of(root, "package.json")):
                 found.add((kind, "*"))
         for each in inner if deep < DEEP else []:
-            found |= runs(root, each, at, deep + 1)
+            found |= runs(root, each, at, deep + 1, words_of)
     return found
 
 
@@ -144,6 +146,17 @@ def left_out(root, commands, seen=()):
             found.append(one)
             held |= {(kind, folder)} | runs(root, one["command"])
     return found[:MOST]
+
+
+def stopped(root, run):
+    """Say whether a red run ended before a suite it runs too, as a recipe does at its first red line: tests of a kind
+    it starts are there and it reported none."""
+    red = run["loads"] or any(one["status"] == "fail" for one in run["tests"])
+    if run["end"] != "fail" or not run["ran"] or not red:
+        return False
+    seen = {kind_of(one["file"]) for one in run["tests"]} | {kind_of(name) for name in run["loads"]}
+    return any(kind in READ and kind not in seen and holds_tests(root, folder.strip("*"), kind)
+               for kind, folder in runs(root, run["line"], words_of=STARTED))
 
 
 def kind_of(name):

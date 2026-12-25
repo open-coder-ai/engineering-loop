@@ -65,6 +65,27 @@ def file_of(key, tests_at_base):
             and re.search(rf"\b(?:func|fn)\s+{function}\b", text)]
 
 
+def reached(run, file):
+    """Say whether a run got to a test file: it reported a test or an error of it, or it ended as a whole."""
+    places = {file, file[:-3].replace("/", ".")}
+    return bool(run.get("died") or "" in run["loads"] or not run["ran"]
+                or any(one["file"] == file for one in run["tests"])
+                or any(name in places or f"/{file}".endswith(f"/{name}") for name in run["loads"]))
+
+
+def without_lost(broken, after):
+    """Leave out the tests a command did not get to, as a make that stops at its first red line does: (the keys still
+    broken, what was not reached). One that broke is left; with none, a test that is gone counts as broken."""
+    lost = [key for key in broken if key[2] not in ("", "(exit code)") and not reached(after.runs[key[0]], key[1])]
+    red = {key[0] for key in broken if key not in lost and key[2]}
+    lost = [key for key in lost if key[0] in red]
+    if not lost:
+        return broken, ""
+    lines = ", ".join(dict.fromkeys(f"`{after.runs[key[0]]['line']}`" for key in lost))
+    tests = "1 old test after it was" if len(lost) == 1 else f"{len(lost)} old tests after it were"
+    return [key for key in broken if key not in lost], f"{lines} ended at the first failure: {tests} not run"
+
+
 def compare(base, after, texts):
     """Compare the old tests at the base and on the change; `texts`: {path: text at the base} of the test files.
 
@@ -89,9 +110,9 @@ def compare(base, after, texts):
     now = after.statuses()
     plain = {number: printed.compared(was, run) for number, (was, run) in enumerate(zip(base.runs, after.runs))
              if not was["read"] and not run["read"]}  # the passing tests of these have no name
-    broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else [])
-              for key, status in before.items()
-              if status == "pass" and now.get(key) != "pass" and not (key[0] in plain and not key[2])]
+    keys, unreached = without_lost([key for key, status in before.items() if status == "pass" and now.get(key) != "pass"
+                                    and not (key[0] in plain and not key[2])], after)
+    broken = [(label(base, key), file_of(key, texts) if key[2] and key[2] != "(exit code)" else []) for key in keys]
     broken += [(name, []) for names, _, _ in plain.values() for name in names]
     quiet = [run for run, was in zip(after.runs, base.runs) if not run["ran"] and was["ran"]]
     broken += [(f"`{run['line']}`: {run['why']}", []) for run in quiet]
@@ -106,7 +127,7 @@ def compare(base, after, texts):
     stopped = next((run["line"] for run in [*base.runs, *after.runs] if run.get("cut")), "")
     if stopped and not broken:
         return "not-run", f"`{stopped}` {CUT}", broken, red_before
-    return "fail" if broken else "pass", "", broken, red_before
+    return "fail" if broken else "pass", unreached, broken, red_before
 
 
 def file_notes(changed, settings, broken, state, after):

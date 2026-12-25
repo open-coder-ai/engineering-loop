@@ -4,7 +4,7 @@ import shutil
 import unittest
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
-from lean_samples import Project, lean_facts
+from lean_samples import BASE, SOURCE, UNITTEST, Project, lean_facts
 from lean_stands import NODE, PHPUNIT
 
 import lean_end
@@ -112,6 +112,35 @@ class RedAlready(unittest.TestCase):
             self.assertIn("- Old tests: run, but whether one broke is not known. `sh run.sh` was red before", words)
             self.assertIn("Whether an old test broke is not known", lean_end.headline(facts))
             self.assertNotIn("not run.", words.replace("The lint check was not run.", ""))
+
+
+@NODE_THERE
+class OneAfterTheOther(unittest.TestCase):
+    """A command of two runners ends at the first red one: what comes after was not run, and that is said."""
+
+    def facts(self, change, more=None):
+        """Take the facts of a change in a project whose script runs unittest and then mocha."""
+        base = {**MOCHA_BASE, **BASE, "run.sh": f"set -e\n{UNITTEST}\n{MOCHA}\n", **(more or {})}
+        return Project(self, base=base, change=change, commands="sh run.sh", shown="P1: no test\n").take()
+
+    def test_the_tests_it_did_not_reach_are_not_called_broken(self):
+        facts = self.facts({"app.py": SOURCE.replace("hello", "bye")})
+        self.assertEqual(facts["old_tests"]["broken"], ["tests/test_greet.py::Greet::test_greet"], facts)
+        self.assertEqual(facts["old_tests"]["why"], "`sh run.sh` ended at the first failure: 2 old tests after it were "
+                                                    "not run")
+        facts = self.facts({"slug.js": WRONG})
+        self.assertEqual((facts["old_tests"]["broken"], facts["old_tests"]["why"]), (["test/old.js::one word, alone"], ""))
+
+    def test_a_first_runner_that_was_red_already_hides_the_second(self):
+        red = {"tests/test_red.py": "import unittest\n\n\nclass Red(unittest.TestCase):\n    def test_red(self):\n"
+                                    "        self.fail('x')\n"}
+        facts = self.facts({"slug.js": WRONG}, red)
+        self.assertEqual((facts["old_tests"]["state"], facts["old_tests"]["unsure"]), ("not-run", True), facts)
+        self.assertIn("stops at the first failure, so not every test ran", facts["old_tests"]["why"])
+
+    def test_both_green_is_a_pass(self):
+        facts = self.facts({"slug.js": JOINED})
+        self.assertEqual((facts["old_tests"]["state"], facts["old_tests"]["why"]), ("pass", ""), facts)
 
 
 class Missing(unittest.TestCase):
