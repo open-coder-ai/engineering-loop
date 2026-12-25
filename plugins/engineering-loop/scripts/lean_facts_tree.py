@@ -19,6 +19,7 @@ RUNNER = re.compile(r"^(\.?pytest\.ini|jest\.config\..*|vitest\.(config|workspac
 SIDE_FOLDERS = {"__snapshots__", "testdata", "__fixtures__", "fixtures"}
 SECTIONS = {"pyproject.toml": re.compile(r"^\[\[?\s*tool\.pytest\b"), "setup.cfg": re.compile(r"^\[tool:pytest\]"),
             "tox.ini": re.compile(r"^\[pytest\]")}
+COLLECTED = set()  # of one take: test files whose names do not say so, as the test command ran them
 PACKAGE_KEYS = ("jest", "vitest", "mocha")
 SCRIPT_KEYS = ("test", "pretest", "posttest")
 
@@ -152,7 +153,7 @@ def copy(repo, commit, folder, also=""):
 def is_side(path):
     """Say whether a file belongs to the tests: a test, a conftest, a snapshot or test data."""
     parts = path.split("/")
-    return (is_test(path) or parts[-1] == "conftest.py" or parts[-1].endswith((".snap", ".ambr"))
+    return (is_test(path) or path in COLLECTED or parts[-1] == "conftest.py" or parts[-1].endswith((".snap", ".ambr"))
             or bool(SIDE_FOLDERS & set(parts[:-1])))
 
 

@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 
 import lean_asked
+import lean_facts_collected as collected
 import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
@@ -32,21 +33,24 @@ TESTS = ("Unit tests", "Integration tests", "End-to-end tests")
 def old_tests(copies, base, changed, now_tree, endless):
     """Return (the facts' old_tests, the broken rows with their files), the two sides run at once."""
     base_tree = copies.tree("base", base)
-    settings = []
-    probe = copies.tree("old", copies.commit, lambda tree: settings.extend(
+    settings, known = [], len(trees.COLLECTED)
+    probe = copies.tree(f"old-{known}", copies.commit, lambda tree: settings.extend(
         trees.old_tests_copy(tree, base, changed, copies.commands)))
     other = probe if endless or old.needs_own_run(changed, settings) else now_tree()  # no endless new test
     texts = {path: (trees.bytes_at(base_tree, base, path) or b"").decode("utf-8", "replace")
              for path in git(base_tree, "ls-files", "-z").split("\0") if path and trees.is_side(path)}
     before, after = copies.side_by_side([(base_tree, "the old tests without the change"),
                                          (other, "the old tests on the change")])
+    trees.COLLECTED |= collected.files(before.runs, base_tree, changed)
+    if len(trees.COLLECTED) > known:  # the old text of these is the one to run
+        return old_tests(copies, base, changed, now_tree, endless)
     state, why, broken, red_before = old.compare(before, after, texts)
     ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
     slow_before = any(run["end"] == "time" for run in before.runs)
     if ended and red_before:  # two runs at once can clash (a port, a database): a red side is run again alone
         before = copies.suite(copies.tree("base-again", base), "the old tests without the change, alone")
     if ended and (broken or state == "not-run"):
-        again = copies.tree("old-again", copies.commit, lambda tree: trees.old_tests_copy(
+        again = copies.tree(f"old-again-{known}", copies.commit, lambda tree: trees.old_tests_copy(
             tree, base, changed, copies.commands))
         after = copies.suite(again, "the old tests on the change, alone")
     if ended and (red_before or broken or state == "not-run"):
@@ -70,6 +74,7 @@ def take(ctx, said=None):
         stop(f"the commit this run started from ({base[:12]}) is not in this clone: run "
              "`git fetch --unshallow origin`, then the same command again")
     ctx = SimpleNamespace(**{**vars(ctx), "base": base})
+    trees.COLLECTED.clear()
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
@@ -125,6 +130,7 @@ def evidence_for(copies, ctx, changed, names, texts):
     now, narrowed, stopped = named_runs(copies, now_tree, names, present)
     if now is None:
         now = copies.suite(now_tree, "every test on the change")
+    trees.COLLECTED |= collected.files(now.runs, now_tree, changed)
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
     green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)

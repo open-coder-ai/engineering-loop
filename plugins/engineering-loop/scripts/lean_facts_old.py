@@ -7,7 +7,7 @@ import lean_facts_printed as printed
 import lean_facts_red as red
 import lean_kinds as kinds
 from check_sizing import is_test
-from lean_facts_tree import is_side
+from lean_facts_tree import COLLECTED, is_side
 
 ORDER = {"pass": 0, "skip": 1, "fail": 2}
 
@@ -117,7 +117,8 @@ def file_notes(changed, settings, broken, state, after):
         if path in notes or kind == "A" or not is_side(path):
             continue
         hit = any(path in files for _, files in broken) or bool(loads & {path, path[:-3].replace("/", ".")})
-        data = bool(broken) and not is_test(path)  # data or a conftest: which test it feeds is not known
+        # data or a conftest: which test it feeds is not known
+        data = bool(broken) and not is_test(path) and path not in COLLECTED
         notes[path] = "its old text was not run" if state == "not-run" else (
             "its old text fails" if hit or unread or data else "its old text still passes")
     return [f"{path}: {note}" for path, note in sorted(notes.items())]
