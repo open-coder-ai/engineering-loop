@@ -15,7 +15,7 @@ Q is `python "[plugin scripts path]/lean_step.py"` (or python3, py -3), run in t
 Bash tool (Windows: Git Bash, not PowerShell). Q next [name] starts or resumes a run; [name]: 2-3 hyphenated words of the request.
 A changed or added wish: run Q next [name] --wish before anything is built.
 "Forget it": Q drop [name].
-With --specs or #n: read `${CLAUDE_SKILL_DIR}/references/flags.md` first. Add only the person's flags.
+If --specs or #n, read `${CLAUDE_SKILL_DIR}/references/flags.md` first. Add only the person's flags.
 Do what each step says under DO, then run its NEXT line. Ask no approval in between.
 Exit 1: refused; the text says why. 2: could not check, never a pass.
 A hook refuses a helper or command: stop; never reword, split or reroute. If it says `Engineering loop: refused.`,
