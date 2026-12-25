@@ -6,6 +6,7 @@ import close_review
 import gate_agents
 import gate_confread
 import gate_has_project
+import gate_records_inside
 import loop_paths
 import open_findings
 from gate_base import BRANCH, CannotCheck, git, item_number, loop_branch, names, spec_folder, specs_paths
@@ -35,6 +36,7 @@ def check(repo, event, command="", **how):
     """Return the findings for an event: the branch's own, and for a push or pull request those of every lean run
     whose commits it holds (of_branch says what the other arguments mean)."""
     found = of_branch(repo, event, command, **how)
+    found += gate_records_inside.kept_out(repo, event, how.get("head", "HEAD"))
     if event in ("push", "pr"):
         found += rule_lean_carried(repo, event, how.get("head", "HEAD"), how.get("branch"), how.get("agent", False))
     return found

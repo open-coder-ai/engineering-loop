@@ -2,6 +2,7 @@
 import gate_folders
 import gate_judge_specs_code
 import gate_records
+import gate_records_inside
 import gate_trust
 import loop_paths
 import os
@@ -80,7 +81,8 @@ class JudgeSpecsWords:
                 real = os.path.normcase(os.path.realpath(path))
                 hits += [file for file in gate_folders.reaches(path, files) if not (read_only and file == real)]
             start = built[word] if word in built else gate_folders.glob_start(word, folder)
-            hits += gate_folders.starts(start or "\0", files) if not read_only else []
+            hits += gate_folders.starts(start or "\0", gate_records_inside.apart(word, folder, files)) \
+                if start and not read_only else []
         found = self.specs_files(list(dict.fromkeys(hits)), folder, program) if hits else []
         folders = [path for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)]
         names = {os.path.basename(word.rstrip("/\\")) for word in words}
