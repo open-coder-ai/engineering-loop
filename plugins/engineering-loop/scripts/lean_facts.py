@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 
 import lean_asked
+import lean_facts_near as near
 import lean_facts_new as new
 import lean_facts_old as old
 import lean_facts_origin as origin
@@ -50,7 +51,13 @@ def old_tests(copies, base, changed, now_tree, endless):
         after = copies.suite(again, "the old tests on the change, alone")
     if ended and (red_before or broken or state == "not-run"):
         state, why, broken, red_before = old.compare(before, after, texts)
-    facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
+    alone = []
+    if any(run["end"] == "time" for run in [*before.runs, *after.runs]):  # the files near the change, alone
+        alone, more, red = near.run(copies, changed, texts, base_tree, probe)
+        broken += [row for row in more if row[0] not in {label for label, _ in broken}]
+        red_before = sorted({*red_before, *red})
+        state = "fail" if broken else "not-run"
+    facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [], "alone": alone,
              "settings": sorted(settings), "files": old.file_notes(changed, settings, broken, state, after),
              "missing": origin.missing(copies.ctx.repo, base_tree), "slow_before": slow_before,
              "reasons": kinds.red_reasons(before, old.label), "package": None}
@@ -122,8 +129,9 @@ def evidence_for(copies, ctx, changed, names, texts):
     present = [path for path in sorted({points.parts(name)[0] for name in names}) if texts[0](path)]
     now_tree = copies.tree("now", copies.commit)
     now, narrowed, stopped = named_runs(copies, now_tree, names, present)
-    if now is None:
-        now = copies.suite(now_tree, "every test on the change")
+    if now is None:  # side by side: a suite that cannot run within its limit is waited for once
+        _, now = copies.side_by_side([(copies.tree("base", ctx.base), "every test without the change"),
+                                      (now_tree, "every test on the change")])
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
     green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
         copies.tree("base", ctx.base), "every test without the change").runs)
@@ -179,6 +187,8 @@ def tested(copies, ctx, changed, listed):
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "pass"
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
+    if copies.commands:
+        near.slow(copies, found, now_tree())
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
 
 

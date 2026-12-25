@@ -1,0 +1,74 @@
+"""A suite that cannot run within its limit: the broken old tests are named, and the limit is waited for once."""
+import sys
+import unittest
+
+from helpers import SCRIPTS
+from lean_samples import ADDED, BASE, CHANGE, NEW_TEST, SHOUT, Project
+
+sys.path.insert(0, SCRIPTS)
+import lean_end  # noqa: E402
+
+MINUTE = 0.3  # the made-up clock: a suite of 20 minutes and the limit of 15 take 6 s and 4 s
+LIMIT = f"{int(15 * MINUTE)}"
+SLOW = ("import time, unittest\n\n\nclass Slow(unittest.TestCase):\n    def test_slow(self):\n"
+        f"        time.sleep({20 * MINUTE})\n")
+SUITE = {**BASE, "tests/test_a_slow.py": SLOW}  # it sorts before every other file, which so never runs
+BROKEN = {**CHANGE, "app.py": ADDED.replace("'hello ' + name", "'hi ' + name"),
+          "tests/test_shout.py": NEW_TEST.replace("HELLO", "HI")}
+GREET = "tests/test_greet.py::Greet::test_greet"
+
+
+def waits(facts):
+    """Return how many runs were ended at a time limit."""
+    return sum(row["end"] == "time" for row in facts["commands"])
+
+
+class SlowSuite(unittest.TestCase):
+    """One slow file, one old test of the changed module behind it."""
+
+    def take(self, change=CHANGE, shown="", base=SUITE, limit=LIMIT):
+        """Return the facts of one sample."""
+        project = Project(self, base=base, change=change, shown=shown, limit=limit)
+        return project.take()
+
+    def test_a_broken_old_test_behind_the_slow_one_is_named(self):
+        facts = self.take(BROKEN)
+        self.assertEqual(facts["old_tests"]["broken"], [GREET], facts)
+        self.assertEqual(facts["points"][0]["state"], "shown", facts)
+        self.assertIn(GREET, "\n".join(lean_end.old_lines(facts)))
+
+    def test_what_did_run_is_said_and_no_pass_is_claimed(self):
+        facts = self.take()
+        self.assertEqual(facts["old_tests"]["state"], "not-run", facts)
+        said = "\n".join(lean_end.old_lines(facts))
+        self.assertNotIn("still passes.", said)
+        self.assertEqual(len(said.splitlines()), 1, said)
+        for words in ("The whole suite did not end in", "tests/test_greet.py", "tests/test_shout.py"):
+            self.assertIn(words, said)
+        self.assertNotIn("tests/test_a_slow.py", said)
+
+    def test_the_limit_is_waited_for_once(self):
+        unknown = "P1: tests/test_shout.py::Shout::test_nothing"  # no such test: every test runs for it
+        altered = {**CHANGE, "tests/test_greet.py": SUITE["tests/test_greet.py"] + "\n# seen\n"}
+        for change, shown in ((CHANGE, ""), (altered, ""), (CHANGE, unknown), (altered, unknown)):
+            with self.subTest(change=sorted(change), shown=shown):
+                facts = self.take(change, shown)
+                self.assertLessEqual(waits(facts), 2, facts["commands"])  # the two sides, side by side
+
+    def test_a_new_red_test_is_seen_without_the_whole_suite(self):
+        red = {**CHANGE, "tests/test_more.py": NEW_TEST.replace("HELLO", "NO")}
+        facts = self.take(red)
+        self.assertEqual([row["test"] for row in facts["new_tests"]["red"]],
+                         [SHOUT.replace("test_shout.py", "test_more.py")], facts)
+
+    def test_a_suite_within_its_limit_is_as_before(self):
+        facts = self.take(base=BASE, limit=None)
+        self.assertEqual((facts["old_tests"]["state"], waits(facts)), ("pass", 0), facts)
+        self.assertEqual(lean_end.old_lines(facts), ["- Old tests: every one that passed before still passes."])
+        broken = self.take(BROKEN, base=BASE, limit=None)
+        self.assertEqual(broken["old_tests"]["broken"], [GREET], broken)
+        self.assertNotIn("whole suite", "\n".join(lean_end.old_lines(broken)))
+
+
+if __name__ == "__main__":
+    unittest.main()
