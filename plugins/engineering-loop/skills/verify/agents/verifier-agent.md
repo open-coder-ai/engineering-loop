@@ -64,7 +64,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    A recorded red run is an observation of an earlier state, never a pass.
 5a. Compare your suite result with `baseline.md`. A red test is "pre-existing" (Notes of the command's row) only
    when its failing line in your run equals its failing line in `baseline.md`; a different failure, a test green
-   there and red in your run, or any red test when `baseline.md` is absent is a regression. A pre-existing test is
+   there and red in your run, or any red test when `baseline.md` is absent is a regression. Name each pre-existing test in that
+   row's Notes as `baseline.md` writes it: a red row in "Commands run" with fewer names than failures refuses the record. A pre-existing test is
    never counted as passing. A red suite never passes: the requirements it covers are marked as your evidence shows,
    and a red suite is never reported green.
 5b. Given `Repeat new tests: k`, run only the tests the task added k times. Each time rewrite `.run/repeat-N.txt` (N is

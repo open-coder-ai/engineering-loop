@@ -1,11 +1,36 @@
-"""The CI line of the run summary: never `passed` unless the caller says a CI run passed."""
+"""The CI and Verify lines of the run summary: never `passed` unless the caller says a CI run passed."""
+import os
 import re
+
+from loop_md import read_text
+from verify_record_stale import red_commands
 
 LINE = "- CI:"
 STATES = ("passed", "failed", "not-run", "unknown")
 CLAIMS_PASS = re.compile(r"\b(?:pass(?:ed|ing)?|green|success(?:ful)?)\b", re.IGNORECASE)
 NOT_CONFIRMED = "CI unknown, not confirmed passing"
 TAIL = re.compile(r"( · Left open \(non-blocking\):.*)$")
+
+
+def verdict_line(spec_dir):
+    """Return the Verify line from verify.md's result column, or unknown when there is no readable record."""
+    path = os.path.join(spec_dir, "verify.md")
+    if not os.path.isfile(path):
+        return f"- Verify: unknown (no verify.md)"
+    try:
+        text = read_text(path)
+    except (OSError, SystemExit):
+        return f"- Verify: unknown (verify.md cannot be read)"
+    results = [m.group(1).lower() for line in text.splitlines() if re.match(r"^\| R\d+ \|", line)
+               for m in [re.search(r"\|\s*(pass|fail|cannot tell)\s*\|", line, re.IGNORECASE)] if m]
+    if not results:
+        return f"- Verify: unknown (verify.md lists no requirement result)"
+    commit = re.search(r"Commit verified: ([0-9a-f]{40})", text)
+    word = "pass" if all(r == "pass" for r in results) else "not passed"
+    if word == "pass" and red_commands(spec_dir, text):
+        word = "not passed (its Commands table reports a failure)"
+    return (f"- Verify: {word} · {results.count('pass')} pass, {results.count('fail')} fail, "
+            f"{results.count('cannot tell')} cannot tell · commit {commit.group(1)[:7] if commit else 'unknown'}")
 
 
 def ci_text(state, detail):
