@@ -190,20 +190,35 @@ def names(spec, repo):
     return untracked_then(spec) | changed_still(spec, repo)
 
 
-def request_of(run):
-    """Return the person's own request: what stands in points.md before the first point. A run of an issue has none:
-    its text and comments are not the person's words."""
+def person_words(run):
+    """Return (the person's own request, the issue's text): the request is what stands in points.md before the first
+    point. A run of an issue has none until a later wish: the issue's text and comments are not the person's words."""
     path = os.path.join(run, "points.md")
-    if os.path.isfile(os.path.join(run, "request.md")) or not os.path.isfile(path):
-        return ""
-    return re.split(r"(?m)^P\d+:", read_text(path))[0]
+    if not os.path.isfile(path):
+        return "", ""
+    said = re.split(r"(?m)^P\d+:", read_text(path))[0]
+    if not os.path.isfile(os.path.join(run, "request.md")):
+        return said, ""
+    import lean_record  # here: the record loads the gate's own modules
+    spec = os.path.dirname(run)
+    wishes = lean_record.get(spec, "wishes") or []
+    if not wishes:
+        return "", ""
+    # what the record holds of the words since: the issue's text stands in each, so a name the issue holds is not one
+    later = [wish["request"] for wish in wishes[1:]] + [(lean_record.get(spec, "points") or {}).get("request", "")]
+    return "\n".join([said, *later]), wishes[0]["request"]
+
+
+def holds(text, name):
+    """Say whether a text holds a file's name."""
+    words = {word.strip(".") for word in re.findall(r"[\w.\-]+", text)}
+    return name in text or os.path.basename(name) in words
 
 
 def unsaid_of(run, found):
-    """Return the names, of those found, that the request itself does not hold."""
-    request = request_of(run)
-    words = {word.strip(".") for word in re.findall(r"[\w.\-]+", request)}
-    return {name for name in found if name not in request and os.path.basename(name) not in words}
+    """Return the names, of those found, that the person's own words do not hold."""
+    request, issue = person_words(run)
+    return {name for name in found if not holds(request, name) or holds(issue, name)}
 
 
 def counted(run, said, before):
