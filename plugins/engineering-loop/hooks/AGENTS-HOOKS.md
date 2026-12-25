@@ -74,13 +74,11 @@ builds) in the loop's home. The gate's hook hands them out once, at the session'
 hands out nothing. The lines count as shown only where the client is known to show them; everywhere else the run's last
 message holds what the lead did not write to the person.
 
-| Client | What the person sees of `systemMessage` | Counts as shown |
-|---|---|---|
-| Claude Code in a terminal | the message (code.claude.com/docs/en/hooks, "Warning message shown to the user", read 2026-12-25) | yes |
-| Claude Code's desktop app and remote sessions | nothing, by a report on version 2.1.209 (anthropics/claude-code issue 77518, closed as a duplicate); not tried here | no |
-| Claude Code in VS Code | not known | no |
-| `claude -p` | only a line of its JSON stream, by the same page | no |
-| Codex | a warning, by its hooks page as a web search quoted it (2026-12-25); not tried, and not used: the lines are left by Claude Code's session id | no |
-| Cursor, Copilot, the others | the sources above name no message beside an allowed call; not used | no |
+- Claude Code in a terminal: the message (code.claude.com/docs/en/hooks, "Warning message shown to the user", read 2026-12-25). Counts as shown.
+- Claude Code's desktop app and remote sessions: nothing, by a report on version 2.1.209 (anthropics/claude-code issue 77518, closed as a duplicate); not tried here. Does not count.
+- Claude Code in VS Code: not known. Does not count.
+- `claude -p`: only a line of its JSON stream, by the same page. Does not count.
+- Codex: a warning, by its hooks page as a web search quoted it (2026-12-25); not tried, and not used: the lines are left by Claude Code's session id. Does not count.
+- Cursor, Copilot, the others: the sources above name no message beside an allowed call; not used. Does not count.
 
 The client is read from `CLAUDE_CODE_ENTRYPOINT`, which is `cli` in a terminal. Any other value, or none, does not count.
