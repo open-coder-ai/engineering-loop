@@ -4,7 +4,9 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import git, write
@@ -13,7 +15,8 @@ import lean_end
 import lean_end_data as data
 import lean_facts_scan as scan
 import loop_paths
-from guard_checks import lock_read
+from guard_checks import lock_read, lock_update
+from guard_checks.base import ChangedFile
 
 NPM = "https://registry.npmjs.org/"
 ELSEWHERE = "https://packages.example.com/"
@@ -228,6 +231,34 @@ class LockFileAlone(Twins):
         self.stays(gone, old)
         self.updates(places(**{"node_modules/a__minimist": packed("minimist", "0.0.9")}), old)
 
+    def test_refused_a_registry_package_in_place_of_the_projects_own(self):
+        own = {"packages/lib": {"name": "lib", "version": "1.0.0"}, "node_modules/lib": {"resolved": "packages/lib", "link": True},
+               "packages/app": {"name": "app", "version": "1.0.0", "dependencies": {"lib": "*", "a": "1"}},
+               "node_modules/app": {"resolved": "packages/app", "link": True}}
+        old = {**OLD, "packages": {**OLD["packages"], **own}}
+        moved = packed("a", "1.0.1", dependencies={"b": "^1.0.0", "lib": "*"})
+        for place in ("packages/app/node_modules/lib", "node_modules/a/node_modules/lib"):
+            new = {**old, "packages": {**old["packages"], "node_modules/a": moved, place: packed("lib", "9.0.0")}}
+            self.stays(new, old)
+        self.updates({**old, "packages": {**old["packages"], "node_modules/a": moved}}, old)
+        # a need that led to a linked package leads there still, whatever that package is called
+        linked = copy.deepcopy(old)
+        linked["packages"]["node_modules/other"] = {"resolved": "packages/lib", "link": True}
+        linked["packages"]["packages/app"]["dependencies"]["other"] = "*"
+        new = copy.deepcopy(linked)
+        new["packages"]["node_modules/a"] = packed("a", "1.0.1", dependencies={"b": "^1.0.0", "other": "*"})
+        new["packages"]["packages/app/node_modules/other"] = packed("other", "9.0.0")
+        self.stays(new, linked)
+
+    def test_refused_one_version_with_two_checksums_at_two_places(self):
+        needs = {"b": "^1.0.0"}
+        old = npm(c=packed("c", "1.0.0", dependencies=needs), **{"c/node_modules/b": packed("b", "1.0.0")})
+        for mark, call in (("", self.updates), ("X", self.stays)):
+            call(npm(a=packed("a", "1.0.1", dependencies=needs), c=packed("c", "1.0.0", dependencies=needs),
+                     **{"a/node_modules/b": packed("b", "1.0.0", mark=mark), "c/node_modules/b": packed("b", "1.0.0")}), old)
+        self.stays(npm(b=packed("b", "1.0.1"), c=packed("c", "1.0.0", dependencies=needs),
+                       **{"c/node_modules/b": packed("b", "1.0.1", mark="X")}), old)
+
     def test_refused_a_version_that_is_not_finished(self):
         for version in ("4.17.20-alpha.1", "4.17.21-rc.0", "4.17.20+other"):
             self.stays(npm(lodash=packed("lodash", version)))
@@ -398,6 +429,59 @@ class OtherLockFiles(Twins):
     def test_a_lock_file_that_is_not_read_stays_refused(self):
         self.refused({"go.mod": "module x\n", "go.sum": "a v1.0.0 h1:aa=\n"}, {"go.sum": "a v1.0.0 h1:bb=\n"})
         self.refused({"Gemfile": "x\n", "Gemfile.lock": "a\n"}, {"Gemfile.lock": "b\n"})
+
+
+def judged(name, old, new):
+    """Return what the rule says of one lock file's change."""
+    return lock_update.doubt(ChangedFile(name, old, new))
+
+
+class Bounds(unittest.TestCase):
+    """What can't be read or compared is refused in words, and a longer file takes no more than its share of time."""
+
+    def test_a_number_too_long_to_read_is_refused_in_words(self):
+        long = "9" * 5000
+        for version in (f"{long}.0.0", f"1.0.0-{long}"):
+            said = judged("package-lock.json", text(OLD), text(npm(a=packed("a", version))))
+            self.assertEqual(said, ("its form is not one this rule can check", [], False))
+        with mock.patch.object(lock_update, "led_back", side_effect=OSError("anything")):
+            said = judged("package-lock.json", text(OLD), text(npm(a=packed("a", "1.0.1", dependencies={"b": "1"}))))
+        self.assertEqual(said[0], "its form is not one this rule can check")
+
+    def npm_file(self, count, version, more):
+        held = {f"node_modules/p{at}x": packed(f"p{at}x", version, dependencies={f"p{at + 1}x": "1"} if at + 1 < count else {})
+                for at in range(count)}
+        if more:
+            held["node_modules/p0x"]["dependencies"].update({f"n{at}y{at}": "1" for at in range(count)})
+            held.update({f"node_modules/n{at}y{at}": packed(f"n{at}y{at}", "1.0.0") for at in range(count)})
+        return text(lock(held))
+
+    def cargo_file(self, count, version, _):
+        return "version = 4\n\n" + "".join(
+            f'[[package]]\nname = "p{at}x"\nversion = "{version}"\nsource = "registry+https://example.com/index"\n'
+            f'checksum = "{at}{version}"\ndependencies = ["p{(at + 1) % count}x"]\n\n' for at in range(count))
+
+    def uv_file(self, count, version, _):
+        return "version = 1\n\n" + "".join(
+            f'[[package]]\nname = "p{at}x"\nversion = "{version}"\nsource = {{ registry = "https://pypi.org/simple" }}\n'
+            f'dependencies = [{{ name = "p{(at + 1) % count}x" }}]\nwheels = [{{ url = "https://files.pythonhosted.org/a/'
+            f'p{at}x-{version}-py3-none-any.whl", hash = "sha256:{at}{version}" }}]\n\n' for at in range(count))
+
+    def test_eight_times_the_packages_take_about_eight_times_as_long(self):
+        for name, made in (("package-lock.json", self.npm_file), ("Cargo.lock", self.cargo_file), ("uv.lock", self.uv_file)):
+            if not name.endswith(".json") and not lock_read.tomllib:
+                continue
+            took = []
+            for count in (400, 3200):
+                old, new = lock_read.read(name, made(count, "1.0.0", False)), lock_read.read(name, made(count, "1.0.1", True))
+                rounds = []
+                for _ in range(3):
+                    start = time.process_time()
+                    self.assertEqual(lock_update.compared(old, new)[0], "")
+                    rounds.append(time.process_time() - start)
+                took.append(min(rounds))
+            with self.subTest(name):
+                self.assertLess(took[1] / max(took[0], 1e-4), 24, took)  # eight when it grows with the file, 64 with its square
 
 
 class ActionsByTag(Twins):

@@ -1,4 +1,5 @@
 """Read a lock file into its packages by place: each one's version, address, checksums and needs; and all the rest."""
+import collections
 import json
 import re
 from typing import NamedTuple, Optional
@@ -51,6 +52,17 @@ class Lock(NamedTuple):
     packages: dict
     own: dict
     rest: str
+    named: dict  # name -> the places of its packages
+    ours: frozenset  # the names of the project's own and linked packages
+    links: frozenset  # npm's places that lead to a folder of the project
+
+
+def lock(kind, packages, own, rest, ours, links=()):
+    """Return a Lock with its index by name, made this once."""
+    named = {}
+    for place, one in packages.items():
+        named.setdefault(one.name, []).append(place)
+    return Lock(kind, packages, own, rest, named, frozenset(ours), frozenset(links))
 
 
 def text_in(value, kind=str):
@@ -132,7 +144,10 @@ def npm(text):
         if place not in packages and not beside.get("link"):
             raise Unread
     links = {place: entry for place, entry in tree_places(tree).items() if place not in packages}
-    return Lock("npm", packages, own, plain([held, rest, links, bool(tree)]))
+    ours = {place.rsplit(MODULES, 1)[-1] for place in rest} | {place.rsplit("/", 1)[-1] for place in rest}
+    ours |= {str(entry["name"]) for entry in rest.values() if "name" in entry}
+    return lock("npm", packages, own, plain([held, rest, links, bool(tree)]), ours,
+                [place for place, entry in rest.items() if entry.get("link")])
 
 
 def tables(text, keys):
@@ -175,7 +190,7 @@ def cargo(text):
         sources = frozenset((source,)) if source.startswith(("registry+", "sparse+")) else None
         sums = (("sha256", text_in(entry["checksum"])),) if "checksum" in entry else ()
         packages[place] = Package(name, version, sources, sums, (), needs, "", plain(entry))
-    return Lock("cargo", packages, own, plain([rest, sorted(locals_)]))
+    return lock("cargo", packages, own, plain([rest, sorted(locals_)]), [place.split(" ")[0] for place in own])
 
 
 def flat(name):
@@ -191,10 +206,9 @@ def summed(text):
 
 def by_name(entries, packages):
     """Return packages by place: the name, with the version where a name stands more than once."""
-    names = [flat(entry["name"]) for entry in entries]
-    found = {}
+    names, found = collections.Counter(flat(entry["name"]) for entry in entries), {}
     for entry, package in zip(entries, packages):
-        place = flat(entry["name"]) + (f" {entry['version']}" if names.count(flat(entry["name"])) > 1 else "")
+        place = flat(entry["name"]) + (f" {entry['version']}" if names[flat(entry["name"])] > 1 else "")
         if place in found:
             raise Unread
         found[place] = package
@@ -217,13 +231,13 @@ def poetry(text):
             tuple(mark for _, mark in files), tuple(name for name, _ in files),
             tuple(sorted((flat(name), "") for name in text_in(entry.get("dependencies", {}), dict))),
             plain(other), plain(entry)))
-    return Lock("python", by_name(entries, packages), {}, plain(rest))
+    return lock("python", by_name(entries, packages), {}, plain(rest), ())
 
 
 def uv(text):
     """Read uv.lock: a registry's package has that address, and the hosts of its files."""
     whole = tables(text, UV_KEYS | {"dev-dependencies", "metadata"})
-    entries, packages, own = [], [], {}
+    entries, packages, own, ours = [], [], {}, []
     for entry in whole[0]:
         source = text_in(entry["source"], dict)
         local = bool(set(source) & {"virtual", "editable", "directory", "path"})
@@ -232,6 +246,7 @@ def uv(text):
         needs = tuple(sorted({(flat(one["name"]), one.get("version", "")) for part in parts for one in part}))
         if local:
             own[plain(entry)] = needs
+            ours.append(flat(entry["name"]))
             continue
         files = [*([entry["sdist"]] if "sdist" in entry else []), *entry.get("wheels", [])]
         if set(entry) - UV_KEYS or any(set(one) - {"url", "hash", "size", "upload-time"} for one in files):
@@ -244,7 +259,7 @@ def uv(text):
             flat(entry["name"]), text_in(entry["version"]), address, tuple(summed(one["hash"]) for one in files),
             tuple(one["url"].rsplit("/", 1)[-1] for one in files), needs,
             plain({"resolution-markers": entry.get("resolution-markers")}), plain(entry)))
-    return Lock("python", by_name(entries, packages), own, plain([whole[1], sorted(own)]))
+    return lock("python", by_name(entries, packages), own, plain([whole[1], sorted(own)]), ours)
 
 
 READERS = {"package-lock.json": npm, "npm-shrinkwrap.json": npm, "Cargo.lock": cargo, "poetry.lock": poetry,
@@ -252,8 +267,5 @@ READERS = {"package-lock.json": npm, "npm-shrinkwrap.json": npm, "Cargo.lock": c
 
 
 def read(name, text):
-    """Return the Lock of a lock file's text, or None when it is of no form read here."""
-    try:
-        return READERS[name](text)
-    except (Unread, KeyError, ValueError, TypeError, AttributeError, RecursionError):
-        return None
+    """Return the Lock of a lock file's text; any error says that it is of no form read here."""
+    return READERS[name](text)
