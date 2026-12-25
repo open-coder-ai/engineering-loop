@@ -6,6 +6,7 @@ from gate_once import once
 from gate_shell_quotes import nested_end
 
 COMMENT = re.compile(r"(?:^|[ \t;&|()])#")
+CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")  # a backslash-newline that no backslash escapes
 
 
 def joined(command, broken=False):
@@ -17,14 +18,16 @@ def rejoined(command, broken):
     """Return the command with each backslash-newline removed, except in single quotes, $'...' and comments.
 
     With broken, a backslash-newline on a line that holds a # starting a word stays a newline: a comment may end there.
-    The body of a quoted heredoc (<<'EOF', <<"EOF", <<\\EOF) is copied as it is: bash keeps its backslash-newlines.
+    A heredoc's body is text, so a quote or # in it opens nothing. A quoted one (<<'EOF', <<"EOF", <<\\EOF) is copied
+    as it is: bash keeps its backslash-newlines. In any other they join, as bash joins them.
     """
     out, quote, index, size = [], None, 0, len(command)
-    verbatim = {start: after for start, _, after, quoted in heredocs(command) if quoted} if "<<" in command else {}
+    bodies = {start: (after, quoted) for start, _, after, quoted in heredocs(command)} if "<<" in command else {}
     while index < size:
-        if index in verbatim:
-            out.append(command[index:verbatim[index]])
-            index = verbatim[index]
+        if index in bodies:
+            after, quoted = bodies[index]
+            out.append(command[index:after] if quoted else CONTINUED.sub(r"\1", command[index:after]))
+            index = after
             continue
         char = command[index]
         pair = command[index:index + 2]
@@ -50,6 +53,11 @@ def rejoined(command, broken):
             continue
         elif quote == '"':
             quote = None if char == '"' else quote
+        elif char == "`":  # a level of its own: a comment in it ends at the closing backtick
+            end = nested_end(command, index)
+            out += [char, rejoined(command[index + 1:end], broken), command[end:end + 1]]
+            index = end + 1
+            continue
         elif pair == "$'":
             quote = "$'"
             out.append(pair)

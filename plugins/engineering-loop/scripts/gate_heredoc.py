@@ -1,7 +1,7 @@
 """Find the heredocs of a shell command as bash does: outside quotes and comments, the delimiter the whole word."""
 from gate_base import tick
 from gate_once import once
-from gate_shell_quotes import brace_end, opens
+from gate_shell_quotes import brace_end, case_opens, case_step, is_sum, opens
 from gate_shell_words import comment_at
 
 BLANKS = " \t"
@@ -34,14 +34,16 @@ def delimiter(text, index):
     return word, quoted, index
 
 
-def bodies(text, start, pending):
+def bodies(text, start, pending, substituted=False):
     """Return [(body start, delimiter line start, after the delimiter line, quoted)] for the heredocs of one line.
 
-    A body runs to the first line that is the delimiter (blanks around it ignored, which only makes the gate read more
-    as commands). In an unquoted heredoc a backslash-newline joins two lines before the comparison.
+    A body runs to the first line that is the delimiter and nothing else (with <<-, after its leading tabs). Inside a
+    $(...) (substituted) a line that starts with the delimiter and holds a ) after it ends it too, and what follows the
+    delimiter is commands again. In an unquoted heredoc a backslash-newline joins two
+    lines before the comparison.
     """
     found, size = [], len(text)
-    for word, quoted in pending:
+    for word, quoted, tabs in pending:
         tick()
         position = start
         while True:
@@ -52,9 +54,12 @@ def bodies(text, start, pending):
                 more = text.find("\n", end + 1)
                 more = size if more < 0 else more
                 line, end = line[:-1] + text[end + 1:more], more
-            if line.strip() == word or end >= size:
-                found.append((start, position, min(end + 1, size), quoted))
-                start = min(end + 1, size)
+            mark = line.lstrip("\t") if tabs else line
+            closes = substituted and mark.startswith(word) and ")" in mark[len(word):]
+            if mark == word or closes or end >= size:
+                after = position + len(line) - len(mark) + len(word) if closes else min(end + 1, size)
+                found.append((start, position, after, quoted))
+                start = after
                 break
             position = end + 1
     return found
@@ -65,13 +70,22 @@ def heredocs(text):
     return list(once(("heredocs", text), lambda: tuple(found_heredocs(text))))
 
 
-def found_heredocs(text):
+def mark_spans(text):
+    """Return (start, end) of each `<<word` bash takes for a heredoc in a text whose bodies are already out."""
+    marks = []
+    found_heredocs(text, marks)
+    return marks
+
+
+def found_heredocs(text, marks=None):
     """Return (body start, delimiter line start, after the delimiter line, quoted) of each heredoc in the text.
 
     One pass that knows quotes, $(...), backticks, arithmetic and comments, so a `<<EOF` that is text is no heredoc.
-    Where it cannot tell, it reports no heredoc: the lines after it are then read as commands.
+    Where it cannot tell, it reports no heredoc: the lines after it are then read as commands. With a list of marks,
+    each `<<word` is put in it and no body is looked for.
     """
     found, pending, stack, index, size = [], [], ["cmd"], 0, len(text)
+    cases = []  # [the depth it stands at, whether a pattern is due] of each open case command
     while index < size:
         tick()
         char, top = text[index], stack[-1]
@@ -85,8 +99,9 @@ def found_heredocs(text):
             if char == '"':
                 stack.pop()
             elif text.startswith("$(", index):
-                stack.append("((" if text.startswith("$((", index) else "(")
-                index += 3 if text.startswith("$((", index) else 2
+                summed = text.startswith("$((", index) and is_sum(text, index)
+                stack.append("((" if summed else "$(")
+                index += 3 if summed else 2
                 continue
             elif char == "`":
                 stack.append("`")
@@ -109,19 +124,28 @@ def found_heredocs(text):
                 index += 1
             index += 1
             continue
+        after = case_opens(text, index) if char == "c" else None
+        if after is not None:
+            cases.append([len(stack), True])
+            index = after
+            continue
+        after = case_step(text, index, cases, len(stack)) if cases else None
+        if after is not None:  # a pattern's ) closes no $(
+            index = after
+            continue
         if char == '"':
             stack.append("dq")
         elif char == "`":
             stack.pop() if top == "`" else stack.append("`")
-        elif text.startswith("$((", index) or text.startswith("((", index):
+        elif (text.startswith("$((", index) or text.startswith("((", index)) and is_sum(text, index):
             stack.append("((")  # arithmetic: its `<<` is a shift, so nothing in it is a heredoc
             index += 3 if char == "$" else 2
             continue
         elif text.startswith("$(", index) or char == "(":
-            stack.append("(")
+            stack.append("$(" if char == "$" else "(")
             index += 2 if char == "$" else 1
             continue
-        elif char == ")" and len(stack) > 1 and top == "(":
+        elif char == ")" and len(stack) > 1 and top in ("(", "$("):
             stack.pop()
         elif comment_at(text, index):
             end = text.find("\n", index)
@@ -132,12 +156,14 @@ def found_heredocs(text):
             continue
         elif text.startswith("<<", index):
             word, quoted, end = delimiter(text, index + 2 + (text[index + 2:index + 3] == "-"))
-            if word:
-                pending.append((word, quoted))
+            if word and marks is not None:
+                marks.append((index, end))
+            elif word:
+                pending.append((word, quoted, text[index + 2:index + 3] == "-"))
             index = end
             continue
         elif char == "\n" and pending:
-            found += bodies(text, index + 1, pending)
+            found += bodies(text, index + 1, pending, "$(" in stack)
             index, pending = found[-1][2], []
             continue
         index += 1
