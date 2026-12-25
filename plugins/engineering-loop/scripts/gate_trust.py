@@ -388,12 +388,16 @@ def in_plugin(path, above=False):
     return mine == root or mine.startswith(root + os.sep) or above and root.startswith(mine.rstrip(os.sep) + os.sep)
 
 
+READ_PLAINLY = " No person is needed to read them: give the pattern to the reader itself (`cat` or `head`, no loop)."
+
+
 def plugin_refusal(paths, folder, how, sentence=PLUGIN_REFUSAL):
     """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
     unless the command is the plugin's own development."""
     if not paths or developing(folder):
         return []
-    return [sentence.format(name=paths[0], how=how)]
+    plain = READ_PLAINLY if how == "for" else ""
+    return [sentence.format(name=paths[0], how=how) + plain]
 
 
 # Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.
