@@ -27,10 +27,23 @@ def shown_path(*parts):
     return os.path.join(*parts).replace("\\", "/")
 
 
-def client(env=None):
-    """Return the client the run is in, by the variable it gives its commands; `other` when none is seen."""
+def nearest():
+    """Return the agent program closest above this process, or "" when none can be told."""
+    import process_ancestry as above
+    try:
+        kind, name = above.walk(above.reader(), os.getppid())
+    except above.Unreadable:
+        return ""
+    return name if kind == "agent" else ""
+
+
+def client(env=None, closest=nearest):
+    """Return the client the run is in, by the variable it gives its commands; `other` when none is seen. An agent
+    started from another one's shell has both variables: then the nearer program counts, else the table's first."""
     env = os.environ if env is None else env
-    return next((name for name, key in table()["client_env"].items() if env.get(key)), "other")
+    seen = [name for name, key in table()["client_env"].items() if env.get(key)]
+    near = closest() if len(seen) > 1 else ""
+    return near if near in seen else (seen or ["other"])[0]
 
 
 def transcript_of(env):
