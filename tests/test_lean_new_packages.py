@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from helpers import SCRIPTS, rmtree, write
@@ -10,6 +11,7 @@ from helpers import SCRIPTS, rmtree, write
 sys.path.insert(0, SCRIPTS)
 import lean_new_packages  # noqa: E402
 import lean_reader  # noqa: E402
+import lean_reader_reply  # noqa: E402
 
 CSPROJ = '<Project><ItemGroup>\n%s</ItemGroup></Project>\n'
 REF = '<PackageReference Include="%s" Version="%s" />\n'
@@ -106,6 +108,46 @@ class Wanted(unittest.TestCase):
         points = "Files: pom.xml\nTouches: none\n"
         self.assertIn("new package", lean_reader.wanted(points, self.facts(["org.a:right (pom.xml)"]), "", {}))
         self.assertEqual(lean_reader.wanted(points, self.facts([]), "", {}), "")
+
+
+# name -> (head, the piece repeated): texts that cost a backtracking pattern minutes
+HOSTILE = {"exclusions": ("", "<exclusions>"), "dependency": ("", "<dependency>"),
+           "group": ("", "<dependency><groupId>"), "closers": ("<a>" * 20000, "</b>"), "open tag": ("<", "a"),
+           "comments": ("", "<!--"), "element": ("", "<PackageReference "), "include": ("<PackageReference ", "Include "),
+           "quote": ('"', "a."), "single": ("'", "a-"), "escapes": ('"', '\\"'), "use": ("", "implementation "),
+           "call": ("", "implementation("), "blocks": ("", "/*"), "triple": ("", '"""'),
+           "spaces": ("implementation", " "), "brackets": ("implementation", "("), "id": ("", "id "),
+           "gap": ("group", " "), "word": ("", "a"), "marks": ("", "."), "I": ("", "I "), "unread": ("I", " "),
+           "form": ("ROW", " "), "bar": ("BLOCK or NOTE", " ")}
+
+
+def echoes(text, _catalog):
+    """The reply's two patterns, on one line of a reply."""
+    return lean_reader_reply.no_reading([text])
+
+
+class Hostile(unittest.TestCase):
+    """A manifest is a stranger's file: no text may hold the check up."""
+
+    def test_every_reader_is_done_in_its_time(self):
+        readers = [lean_new_packages.pom, lean_new_packages.gradle, lean_new_packages.dotnet,
+                   echoes]
+        for size, most in ((200_000, 1.0), (1_000_000, 3.0)):
+            for name, (head, piece) in HOSTILE.items():
+                text = (head + piece * (size // len(piece) + 1))[:size]
+                for read in readers:
+                    with self.subTest(text=name, size=size, read=read.__name__):
+                        began = time.process_time()
+                        read(text, {})
+                        self.assertLess(time.process_time() - began, most)
+
+
+class TooLarge(Repo):
+    def test_a_manifest_over_the_limit_is_said(self):
+        base = self.commit({"pom.xml": POM % ""})
+        added, cannot = lean_new_packages.find(self.repo, base, self.commit({"pom.xml": POM % (" " * 1_000_001)}))
+        self.assertEqual((added, [path for path, _ in cannot]), ([], ["pom.xml"]))
+        self.assertIn("too large", cannot[0][1])
 
 
 if __name__ == "__main__":
