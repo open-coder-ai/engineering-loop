@@ -7,6 +7,7 @@ import sys
 import unittest
 
 from helpers import SCRIPTS, bashed, run_script, write
+from test_dry_run_walk import Session
 from test_full_path_gate import FullRun
 
 sys.path.insert(0, SCRIPTS)
@@ -138,6 +139,20 @@ class Refused(Scratch):
     def test_a_project_that_names_no_command(self):
         self.settings("none")
         self.nothing("python3 -m unittest", "is not a command of the project's settings file")
+
+
+class DryRun(Session):
+    """In a dry run the settings file is the sandbox's."""
+
+    def test_the_suite_and_the_copys_tests_run_directly_and_through_exec(self):
+        self.build()
+        out = self.script("prepare", "verify_checkout.py", "prepare")
+        checkout = re.search(r"checkout: (.*)", out).group(1)
+        for through in (False, True):
+            for step, command in (("the suite", OWN), ("the copy", PRINTED)):
+                self.script(f"{step}, through exec: {through}", "run_in_checkout.py", checkout, *command.split(),
+                            through=through)
+        self.assertEqual(self.failed, [])
 
 
 if __name__ == "__main__":

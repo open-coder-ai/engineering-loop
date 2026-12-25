@@ -102,12 +102,11 @@ def resolve(program, checkout, env):
 def may_run(words, moved, checkout):
     """Stop unless the command (typed, or `moved` to the scratch copy) is one of the preflight or the settings file."""
     if os.environ.get(ALLOWED) or gate_unread.item_session():
-        commands = allowed_commands()
-        if not allows(commands, words) and not (moved and allows(commands, moved)):
+        if not any(allows(allowed_commands(), one) for one in (words, moved) if one):
             stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
         return
-    commands = run_in_scratch.project_commands(verify_checkout.read_record().get(os.path.realpath(checkout)))
-    commands = commands or allowed_commands()  # which stops: neither names one
+    commands = run_in_scratch.project_commands(verify_checkout.read_record().get(os.path.realpath(checkout))) \
+        or allowed_commands()  # which stops: neither names one
     asked = ["python3", *(moved or words)[1:]] if VENV.match(words[0]) else moved or words
     if not run_in_scratch.is_projects(asked, commands, checkout if moved else None):
         stop(f"{' '.join(words)!r} is not a command of the project's settings file: outside an item session only those "
@@ -247,4 +246,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    run_in_scratch.loop_paths.SANDBOX_LINKS = True  # as verify_checkout.py does, for a dry run's settings file
     sys.exit(main())
