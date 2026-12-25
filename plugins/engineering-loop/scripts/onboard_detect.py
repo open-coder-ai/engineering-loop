@@ -58,6 +58,12 @@ def ended(command, root, seconds, env):
     return subprocess.CompletedProcess(command, started.returncode, out, err)
 
 
+def telling(lines):
+    """Return the five lines that say why: Gradle's last lines never do, its reason stands under a heading."""
+    at = next((number for number, line in enumerate(lines) if line.startswith("* What went wrong:")), None)
+    return lines[-5:] if at is None else lines[at:at + 5]
+
+
 def run_once(command, root, seconds, tail=None, env=None):
     """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:
@@ -67,7 +73,7 @@ def run_once(command, root, seconds, tail=None, env=None):
     except OSError as error:
         return False, f"could not start: {error}"
     if tail is not None:
-        tail += [line[:160] for line in (done.stdout + done.stderr).strip().splitlines()[-5:]]
+        tail += [line[:160] for line in telling((done.stdout + done.stderr).strip().splitlines())]
     if done.returncode == 0:
         return True, "passed"
     last = ((done.stderr or done.stdout).strip().splitlines() or [""])[-1][:120]
