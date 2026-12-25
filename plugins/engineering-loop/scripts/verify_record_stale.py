@@ -36,6 +36,15 @@ NOT_A_FAILURE = re.compile(r"\bexpected failures?\s*[:=]\s*\d+|\bran \d+ tests?\
 KINDS = re.compile(r"\b(?:failures|errors)\s*=\s*(\d+)")  # unittest splits its count in two
 
 
+INTERPRETER = re.compile(r"(?:python[\d.]*|py|node|bash|sh)(?:\.exe)?")
+PREFIXES = ("npx", "env", "time", "-3")
+SUBCOMMANDED = ("npm", "pnpm", "yarn", "cargo", "go", "make", "dotnet", "mvn", "gradle", "gradlew", "ruff", "mix")
+CHECKERS = [words.split() for words in (
+    "pytest", "unittest", "jest", "vitest", "mocha", "rspec", "phpunit", "tox", "nox", "mypy", "pyright", "tsc",
+    "eslint", "flake8", "ruff check", "npm test", "npm run", "yarn test", "pnpm test", "cargo test", "cargo clippy",
+    "go test", "go vet", "make test", "make check", "make lint", "dotnet test", "mvn test", "gradle test")]
+
+
 def failures(result):
     """Return how many failures a Commands table result states: its largest count, or 1 for a failure with none."""
     text = NOT_A_FAILURE.sub(" ", " ".join((plain(result) or result).lower().split()))
@@ -53,6 +62,46 @@ def failures(result):
 def command_key(cell):
     """Return a command cell as two rows of the same command both write it: no backticks, no closing note."""
     return " ".join(re.sub(r"\([^()]*\)\s*$", "", cell.replace("`", "")).lower().split())
+
+
+def words_of(command):
+    """Return a command text's words, each without the folder in front of it; quotes and chain signs part them."""
+    return [word.rstrip("/").rsplit("/", 1)[-1] for word in re.findall(r"[^\s'\"`;&|()]+", command)]
+
+
+def command_head(command):
+    """Return the words that name what a command runs, without its interpreter, runner prefix, options and paths."""
+    words = words_of(command)
+    while words and ("=" in words[0] or words[0] in PREFIXES or INTERPRETER.fullmatch(words[0])
+                     or words[0] == "-m" or words[:2] in (["uv", "run"], ["poetry", "run"], ["bundle", "exec"])):
+        words = words[2:] if words[0] in ("uv", "poetry", "bundle") else words[1:]
+    head = words[:1]
+    for word in words[1:] if head and head[0] in SUBCOMMANDED else []:
+        if not re.fullmatch(r"[A-Za-z][\w:-]*", word):
+            break
+        head.append(word)
+    return head
+
+
+def project_heads(spec_dir):
+    """Return what the project's settings commands run, [] when no settings file above the spec folder names one."""
+    from lean_commands import LABELS
+    from onboard_rules import settings_commands
+    folder = os.path.abspath(spec_dir)
+    for _ in range(4):
+        folder = os.path.dirname(folder)
+        path = os.path.join(folder, "engineering-loop.md")
+        if os.path.isfile(path):
+            return [head for head in map(command_head, settings_commands(path, LABELS)) if head]
+    return []
+
+
+def can_be_red(command, heads):
+    """Say whether a row's failure is a red run: it runs one of the project's commands or a known checker, anywhere
+    in the line. With no command in the settings every row is judged, as nothing tells the project's runs apart."""
+    words = words_of(command)
+    return not heads or any(words[at:at + len(head)] == head
+                            for head in heads + CHECKERS for at in range(len(words)))
 
 
 def baseline_names(spec_dir):
@@ -80,10 +129,11 @@ def red_commands(spec_dir, verify):
     build/scratch, its result is marked '(as required)', or its Notes say pre-existing and name, as baseline.md does,
     at least as many tests as failed."""
     table = [cells + [""] * 3 for cells in table_rows(section(verify, "Commands run (real output)")) if cells[0]]
-    found = []
+    found, heads = [], project_heads(spec_dir)
     for at, (command, result, notes) in enumerate(cells[:3] for cells in table):
         count = failures(result)
-        if not count or "build/scratch" in command or "(as required)" in result.lower():
+        answered = "build/scratch" in command or "(as required)" in result.lower()
+        if not count or answered or not can_be_red(command, heads):
             continue
         if any(command_key(later[0]) == command_key(command) and later[1].strip() and not failures(later[1])
                for later in table[at + 1:]):

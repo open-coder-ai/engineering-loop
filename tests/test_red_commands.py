@@ -95,6 +95,28 @@ class Record(unittest.TestCase):
         write(self.spec, os.path.join(".run", "handoff", "baseline.md"), "none: no failing tests\n")
         self.assertEqual(len(self.judged((SUITE, "12 passed, 1 failed", "pre-existing: test_missing_file"))), 1)
 
+    def test_with_settings_only_the_projects_runs_can_be_red(self):
+        spec = os.path.join(self.spec, "001-export")
+        write(self.spec, "engineering-loop.md",
+              "- Unit tests: `python3 -m unittest discover -s tests`\n- Lint / format / type check: `./check.sh`\n")
+        os.makedirs(spec)
+
+        def judged(command, result):
+            write(spec, "verify.md", record((command, result, "")))
+            return len(not_all_pass(spec, cannot_tell=True))
+
+        for command, result in (("python wordcount.py --top 0", "exit 2 each, as R2 requires"),
+                                ("./app export missing", "exit 1")):
+            with self.subTest(command):
+                self.assertEqual(judged(command, result), 0)
+        for command in ("pytest", "python -m unittest discover -s tests -v", "python3 -m unittest tests/test_a.py",
+                        "cd x && pytest -q", "bash -c 'pytest -q'", "TOP=1 ./check.sh src", "cd x; npm test"):
+            with self.subTest(command):
+                self.assertEqual(judged(command, "exit 1, expected"), 1)
+
+    def test_with_no_command_in_the_settings_every_row_is_judged(self):
+        self.assertEqual(len(self.judged(("./app export missing", "exit 2", ""))), 1)
+
     def test_seal_keeps_the_baseline_for_a_check_after_run_is_gone(self):
         write(self.spec, os.path.join(".run", "handoff", "baseline.md"), "- tests/test_a.py::test_old\n")
         keep_baseline(self.spec)
