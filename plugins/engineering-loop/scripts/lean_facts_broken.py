@@ -13,28 +13,36 @@ from loop_md import read_text
 
 
 def old_tests(copies, base, changed, now_tree, endless):
-    """Return (the facts' old_tests, the broken rows with their files), the two sides run at once.
+    """Return (the facts' old_tests, the broken rows with their files).
 
-    A base kept from an earlier check does not run, and altered test files alone run their old text."""
+    The whole runs go side by side: the base unless one is kept, the old text on the change, and the change as it
+    is where that is another tree. A kept base counts only when those runs agree with it in every test."""
     base_tree = copies.tree("base", base)
     settings, known = [], len(trees.COLLECTED)
     probe = copies.tree(f"old-{known}", copies.commit, lambda tree: settings.extend(
         trees.old_tests_copy(tree, base, changed, copies.commands)))
     texts = once.texts_of(base_tree, base)
-    lone = None if endless else once.alone(copies, probe, changed, texts, settings, now_tree())
-    other = probe if endless or old.needs_own_run(changed, settings) and not lone else now_tree()  # no endless new test
-    before, after = copies.side_by_side([(base_tree, "the old tests without the change"),
-                                         (other, "the old tests on the change" if other == probe else
-                                          "every test on the change")])
+    other = probe if endless or once.differs(changed, settings) else now_tree()
+    sides = [(other, "the old tests on the change")]
+    if other == probe and once.differs(changed, settings):  # nothing passes without a whole run of the change
+        sides.append((now_tree(), "every test on the change"))
+    kept = None if (base_tree, ()) in copies.ran else copies.kept
+    if not kept:
+        sides.insert(0, (base_tree, "the old tests without the change"))
+    results = copies.side_by_side(sides)
+    after, whole = results[0 if kept else 1], results[-1]
+    if kept and once.agrees(old.Suite(kept), results):
+        before = copies.ran[(base_tree, ())] = old.Suite(kept)
+    else:
+        before = copies.suite(base_tree, "the old tests without the change")
+        copies.kept = None
     trees.COLLECTED |= collected.files(before.runs, base_tree, changed)
     if len(trees.COLLECTED) > known:  # the old text of these is the one to run
         return old_tests(copies, base, changed, now_tree, endless)
-    if lone:
-        after = once.merged(copies, after, probe, lone) or copies.suite(probe, "the old tests on the change")
     state, why, broken, red_before = old.compare(before, after, texts)
     ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
     slow_before = any(run["end"] == "time" for run in before.runs)
-    if ended and red_before:  # two runs at once can clash (a port, a database): run alone again
+    if ended and red_before:  # runs at once can clash (a port, a database): run alone again
         before = copies.suite(copies.tree("base-again", base), "the old tests without the change, alone")
         copies.ran[(base_tree, ())] = before  # the one to keep for later checks
     if ended and (broken or state == "not-run"):
@@ -48,6 +56,8 @@ def old_tests(copies, base, changed, now_tree, endless):
         alone, broken, red_before = near.beside(copies, changed, texts, (base_tree, probe), (before, after),
                                                 (broken, red_before))
         state, unended = "fail" if broken else "not-run", True
+    if state == "pass" and (short := next((run for run in whole.runs if run["end"] == "time" or not run["ran"]), None)):
+        state, why, unended = "not-run", f"`{short['line']}` on the change: {short['why']}", True
     facts = {"state": state, "why": why, "broken": [], "red_before": red_before, "changed": [],
              "alone": alone, "unended": unended, "settings": sorted(settings), "slow_before": slow_before,
              "files": old.file_notes(changed, settings, broken, state, after),

@@ -11,14 +11,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.4.3.
 
-- The check of a light run now runs the old tests without the change once a run, not at every check, while the commit,
-  the commands and the environment stay the same and every one of them passed; altered test files run their old text
-  alone beside one run of every test, and a change to a helper, a conftest or a runner's settings still takes the
-  whole copy with the old tests.
-- While fix tries are left, a red test near the change goes back to the builder before the whole suite is run, and the
-  builder is told to run only the tests near its change.
-- A change that does not end where the code before it did goes back to the builder, and its suite is not started twice
-  in one check.
+- The check of a light run now runs its whole test runs side by side: without the change, the old tests on it and the
+  change as it is (three at once on four cores or more). The run without the change is kept for the run's later checks
+  while the commit, the commands and the environment stay the same, and runs again when the change's runs disagree
+  with it in any test.
+- While fix tries are left, an old test near the change that passes alone without it and fails alone on it goes back
+  to the builder before the whole suite is run. The builder is told to run only the tests near its change.
+- A change that does not end where the code before it did opens no pull request, also when no fix try is left, and no
+  pass of the old tests is claimed without a whole run of the change.
 
 Version 0.4.2.
 

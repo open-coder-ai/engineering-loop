@@ -157,9 +157,8 @@ def tested(copies, ctx, changed, listed):
     if names and copies.commands:
         evidence, silent = evidence_for(copies, ctx, changed, names, texts)
     rows = points.judged(listed, shown, evidence, silent)
-    early = copies.early and copies.commands and once.red_near(
-        copies, ctx.base, changed, now_tree, reader(now_tree()))
-    copies.early = bool(early)
+    early = copies.early and copies.commands and once.red_near(copies, ctx.base, changed)
+    copies.early = False  # asked once: what follows is the whole suite, or nothing more
     if early:
         found, broken = early
     elif copies.commands:
@@ -168,7 +167,7 @@ def tested(copies, ctx, changed, listed):
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
-    if copies.commands:
+    if copies.commands and not early:
         base_tree = copies.tree("base", ctx.base)
         found["unsure"] = found["state"] == "not-run" and found["why"].endswith((printed.BLIND, old.CUT))
         seen = {one["file"] for run in new.runs_on(copies, base_tree)[0] for one in run["tests"]}
@@ -176,7 +175,9 @@ def tested(copies, ctx, changed, listed):
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
     missing, unended, lacked = found.pop("package", None), found.pop("unended", False), {}
     brought = {"count": 0, "red": [], "errors": []}
-    if copies.commands:
+    if early and not kinds.worth_sending({"old_tests": found}, [f"an old test is broken: {name}" for name in kept]):
+        return tested(copies, ctx, changed, listed)  # nothing would go to the builder: the whole suite decides
+    if copies.commands and not early:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
                             {"broken": kept, "red_before": found["red_before"]}, getattr(evidence, "stopped", {}))
         new.unsaid_points(rows, brought)
@@ -185,9 +186,6 @@ def tested(copies, ctx, changed, listed):
             before, now = (old.Suite(new.runs_on(copies, tree)[0])
                            for tree in (copies.tree("base", ctx.base), now_tree()))
             missing = kinds.missing_package(before, now, reader(now_tree()), now_tree())
-    if early and (missing or not (kept or brought["red"])):  # no fix would answer it: the whole suite decides
-        copies.early = False
-        return tested(copies, ctx, changed, listed)
     for row in [*brought["red"], *brought["errors"]]:
         row.update({name: clean_text(value)[:300] for name, value in row.items()})
     found["broken"] = [clean_text(name)[:300] for name in kept]
@@ -200,6 +198,7 @@ def tested(copies, ctx, changed, listed):
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
     if copies.commands and not early:
         near.slow(copies, found, now_tree())
+        found["hangs"] = [clean_text(line)[:300] for line in once.hangs(copies, ctx.base)]
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **lacked, **more}
 
 
@@ -213,6 +212,7 @@ def blocking(facts, tries_left=True):
     brought = facts.get("new_tests") or {"red": [], "errors": []}
     found += [f"a new test is red: {row['test']}: {row['why']}" for row in brought["red"]]
     found += [f"`{row['command']}` ends with an error on the change: {row['why']}" for row in brought["errors"]]
+    found += [f"the change does not end: `{line}`" for line in facts["old_tests"].get("hangs") or []]
     if not tries_left:
         return found
     found += [f"{point['id']} is not done: {point['why']}" for point in facts["points"] if point["state"] == "not-done"]
