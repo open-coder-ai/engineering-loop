@@ -61,6 +61,8 @@ def wanted(points, facts, settings, flags):
         return "the settings file says Independent check: always"
     if OLD_TEST in (facts.get("signals") or []):
         return "an existing test was changed to fit a point of the request"
+    if facts.get("new_packages"):  # named by the request or not: a stranger's code all the same
+        return "the change adds a new package"
     if quiet(changed, (facts.get("old_tests") or {}).get("changed") or []):
         return ""
     declared = [word.lower() for word in listed(points, "touches")]

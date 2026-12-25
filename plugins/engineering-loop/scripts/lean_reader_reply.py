@@ -8,6 +8,10 @@ FORM = re.compile(r"^(?:ROW\s*\||(?:BLOCK|NOTE)\s*\|)", re.IGNORECASE)
 LOOK = re.compile(r"^(GONE|STILL)\s*\|\s*#?(\d+)\s*(?:\|\s*(.*))?$", re.IGNORECASE)
 TEST = re.compile(r"^(ASKED|UNASKED)\s*\|([^|]*)(?:\|(.*))?$", re.IGNORECASE)
 NOTHING = re.compile(r"(?i)nothing found[.!]*")
+FORM_ECHOED = re.compile(r"(?i)^(?:ROW\s*\|\s*)?BLOCK or NOTE\s*\|\s*<file>")
+UNSEEN = re.compile(r"(?i)\bI\s+(?:could not|couldn[’']t|cannot|can[’']t|was not able to|was unable to|am unable to"
+                    r"|did not|didn[’']t)\s+(?:read|open|access|load|view)\b"
+                    r"[^.]{0,40}\b(?:diff|change|files?|project)\b")
 NO_INPUT = ("", "-", "?", "n/a", "na", "none", "any", "anything", "various", "unknown", "some input", "any input")
 
 
@@ -175,12 +179,23 @@ def answers(lines, tests, repo):
     return found
 
 
+def no_reading(lines):
+    """Return why a reply with no row is no reading for all its NOTHING FOUND, or ''."""
+    if any(FORM_ECHOED.match(unmarked(line)) for line in lines):
+        return "it sent the form back instead of a reply"
+    if any(UNSEEN.search(line) for line in lines):
+        return "it says it could not read the change"
+    return ""
+
+
 def report(reply, repo, tests=None):
     """Return the rows of a first report; [] only for a reply that says nothing was found and has no row."""
     lines = lines_of(reply)
     found = answers(lines, tests or [], repo) + rows_in(lines, repo)
     if not found and not tests and not any(NOTHING.fullmatch(line) for line in lines):
         raise NotRead("its reply has no row and does not say NOTHING FOUND")
+    if not found and (why := no_reading(lines)):
+        raise NotRead(why)
     return capped(found)
 
 

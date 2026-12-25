@@ -1,8 +1,6 @@
 """What the change's own diff says: files nobody asked for, secrets, guard findings, new packages, signals."""
 import re
 
-import check_dependencies
-import check_new_dependencies
 import guard_scan
 import select_checks
 from gate_base import git
@@ -45,16 +43,16 @@ def scans(repo, base, commit):
     return secrets, found
 
 
-def packages(repo, base, commit, request):
-    """Return the packages the change adds that the request does not name."""
-    files = sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", base, commit).split("\0"))
-    files = [name for name in files if name]
-    added, cannot, _, notes = check_dependencies.check_manifests(repo, base, commit, files)
-    added, _, failed = check_new_dependencies.split_moved(repo, base, commit, files, added, notes)
-    wanted = [(path, name) for path, name in added
-              if not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", request, re.I)]
-    return [f"{name} ({path})" for path, name in wanted] + [f"not checked: {path}: {why}"
-                                                            for path, why in [*cannot, *failed]]
+def packages(found, request):
+    """Return the lines on the new packages the request does not name, and on the manifests nobody read."""
+    added, cannot = found
+
+    def named(name):
+        spellings = {name, name.rsplit(":", 1)[-1]}  # a person says guava, not com.google.guava:guava
+        return any(re.search(rf"(?<![\w-]){re.escape(one)}(?![\w-])", request, re.I) for one in spellings)
+
+    return [f"{name} ({path})" for path, name in added if not named(name)] + [f"not checked: {path}: {why}"
+                                                                             for path, why in cannot]
 
 
 def signals(repo, base, commit, settings, added):
