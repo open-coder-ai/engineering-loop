@@ -1,3 +1,4 @@
 test_figure
+test_lean_check_stop
 test_lean_walk
 test_skill_commands

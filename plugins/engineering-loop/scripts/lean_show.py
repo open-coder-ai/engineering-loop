@@ -134,7 +134,9 @@ def unsaid_limits(ctx, held):
 
 
 def told(ctx, said):
-    """Return the last words, the run over: its own file in the loop's home goes."""
+    """Return the last words, the run over: its check stops and its own file in the loop's home goes."""
+    import lean_check_stop
+    lean_check_stop.stop(ctx)
     lean_kept.forget(ctx.spec)
     return said.rstrip()
 

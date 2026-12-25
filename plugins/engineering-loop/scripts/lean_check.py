@@ -18,6 +18,7 @@ import lean_open
 import lean_wish
 from gate_base import git
 from loop_md import console_replace, read_text, write_atomic
+from project_trust import start_time
 
 WAIT = 500  # seconds one call waits at most: a client's shell call ends after ten minutes
 WAIT_ENV = "ENGINEERING_LOOP_CHECK_WAIT"  # may only shorten the wait
@@ -210,7 +211,8 @@ def main(argv=None):
     if not lock:
         return 1
     with lock:
-        write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "pid": os.getpid()}))
+        mine = {"pid": os.getpid(), "start": start_time(os.getpid())}  # who to stop, if the run is dropped
+        write_atomic(at(ctx, "json"), json.dumps({**job(ctx), **mine}))
         write_atomic(at(ctx, "ready"), args.key)
         watchdog = threading.Timer(LONGEST, os._exit, (2,))
         watchdog.daemon = True
