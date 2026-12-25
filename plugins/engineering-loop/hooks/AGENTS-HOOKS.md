@@ -18,7 +18,7 @@ and a refusal shape from the vendor's documentation.
 |---|---|---|---|---|---|---|
 | GitHub Copilot | `copilot-hooks.json` | `preToolUse` | `{"permissionDecision":"deny","permissionDecisionReason":…}` | yes: a non-zero exit denies; a timeout does not | github/docs `content/copilot/reference/hooks-reference.md` @9fb6558; sample `v-d3-copilot-vscode` | sample-shaped |
 | Cursor | `cursor-hooks.json` | `preToolUse` | `{"permission":"deny","user_message":…,"agent_message":…}` | `failClosed: true` | open-coder-ai/chock-cursor-plugins @c6d2ae5 (`cursor/block-destructive-commands`); cursor.com/docs not reachable | docs only (secondary) |
-| Codex | `codex-hooks.json` | `PreToolUse` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}` | no: fail-open per the vendor docs (unverified against docs here); `onFailure: "block"` is kept, from the schema | openai/codex `codex-rs/hooks/schema/generated/pre-tool-use.command.{input,output}.schema.json`, `codex-rs/protocol/src/hooks.rs`, `codex-rs/core/src/tools/handlers/apply_patch.rs` @ef5c017 | docs only |
+| Codex | `codex-hooks.json` | `PreToolUse` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}` | by its source, once a person trusts it: a crash, a timeout and exit 2 refuse (`onFailure: "block"`); until then the hook is skipped, which is fail-open; unverified in a live run | openai/codex `codex-rs/hooks/schema/generated/pre-tool-use.command.{input,output}.schema.json`, `codex-rs/hooks/src/events/{common,pre_tool_use}.rs`, `codex-rs/hooks/src/engine/{command_runner,discovery}.rs` @f8cc658d (read 2026-12-25) | docs only |
 | OpenCode | `opencode-gate.js` | `tool.execute.before` | throws an `Error` whose message is the reason | yes if it loads: any failure throws; a V1 file may not load on a V2 OpenCode (unverified against docs) | anomalyco/opencode `services/site/src/docs/content/build/plugins/migrate-v1.mdx` @f80ae16 | docs only |
 | Factory Droid | `droid-hooks.json` | `PreToolUse` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}` | exit 2 only | Factory-AI/factory `docs/reference/hooks-reference.mdx` @ddd7d36 | docs only |
 | Kimi Code | `kimi-hooks.toml` | `PreToolUse` | same nested form as Droid | no: a crash or timeout is allowed (documented) | MoonshotAI/kimi-cli `docs/en/customization/hooks.md` (main) | docs only |
@@ -31,12 +31,19 @@ Notes on what each source does not settle:
   hook files, not from the reference page. The `powershell` command is unmeasured on Windows (it needs PowerShell 7).
 - Cursor: the format is from a sibling repository that records a partial live run (2026-09-23); the vendor's own page was
   not reachable from the build network, so the shape is "shape_inferred" there. `CURSOR_PLUGIN_ROOT` is from the same files.
-- Codex: a hook is untrusted until the user approves it in `/hooks`; a plugin hook that cannot run at all fails open
-  (chock-codex-plugins README). The 2026-12-18 record (learn.chatgpt.com/docs/hooks) says `onFailure` is not in the
-  documented schema, a failing PreToolUse run "continues the tool call", hosted tools (WebSearch) are not hookable, and
-  the matcher `Bash|apply_patch` omits MCP and other local tools: unverified against docs from this build (host
-  unreachable), so the file keeps `onFailure` and the matcher, and fail-open is recorded here and in vendors.json. `apply_patch` sends `tool_input.command` as the patch text; the adapter judges the files
+- Codex: a hook is untrusted, and skipped, until the user approves it at the start ("Hooks need review") or in `/hooks`;
+  a changed file of the plugin asks again. Its source reads `onFailure: "block"` and refuses the call when the hook
+  crashes, times out or exits with another code. An older record of its documents (2026-12-18, learn.chatgpt.com/docs/hooks)
+  said a failing run "continues the tool call"; the page was not read again. Hosted tools (WebSearch) are not hookable, and
+  the matcher `Bash|apply_patch` omits MCP and other local tools. `apply_patch` sends `tool_input.command` as the patch text; the adapter judges the files
   its `*** Add/Update/Delete File:` and `*** Move to:` lines name.
+- A finished helper, for the second reader. Codex: `spawn_agent` does not wait, so the helper's text comes only in
+  `SubagentStop` (`last_assistant_message`), and what it was asked only in its session file (`agent_transcript_path`).
+  `run_log_hook.py stop --agent codex` reads both and counts the helper only when the file shows one order, the program's,
+  given by the session itself to a plain helper without the session's history. **No hook file registers it yet**, so in
+  Codex no second reader is counted. An order the file holds encrypted is never counted. Copilot: `PostToolUse` of its
+  `task` tool (named `Agent` there) gives `tool_result.text_result_for_llm`; it is counted when `agent_type` is the
+  plugin's reader. That key is from the CLI's changelog; whether the reader's file registers there is not known.
 - OpenCode: written for the V1 plugin API (`tool.execute.before(input, output)`); a V2 plugin needs `Plugin.define` and
   `ctx.tool.hook("execute.before")`, which this file does not provide. Not built. The 2026-12-18 record
   (docs: "V1 plugin implementations do not run in V2") means this V1 gate may not load on a current OpenCode, and a

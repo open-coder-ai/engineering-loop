@@ -34,7 +34,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/verify_record_stale.py:18",
+   "ref": "plugins/engineering-loop/scripts/verify_record_stale.py:22",
    "quote": "verified commit"
   }
  ],

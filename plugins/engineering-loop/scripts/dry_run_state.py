@@ -7,6 +7,7 @@ import re
 
 import loop_paths
 import project_run
+from dry_run_agent import MARKER
 from dry_run_home import Stop, person_home, person_record, sandbox_home, write_record
 from guard_checks.report import esc
 
@@ -20,6 +21,45 @@ def git(repo, *args):
     if done.returncode != 0:
         raise Stop(f"git {' '.join(args)} in {repo}: {done.stderr.strip()}")
     return done.stdout.strip()
+
+
+def refusals_line(specs):
+    """Return the report's line for the number of refusal rows the run logs in the specs repo hold, or unmeasured.
+
+    A spec folder's .run/ log is read while it is there (the kept copy may be older), else its kept run-log.jsonl."""
+    logs = {}
+    for folder, names, files in os.walk(specs):
+        names[:] = [name for name in names if name != ".git"]
+        if "run-log.jsonl" in files:
+            live = os.path.basename(folder) == ".run"
+            spec = os.path.dirname(folder) if live else folder
+            if live or spec not in logs:
+                logs[spec] = os.path.join(folder, "run-log.jsonl")
+    head, count = "refusals recorded in the run log:", 0
+    if not logs:
+        return f"{head} unmeasured (no run log in the specs repo)"
+    try:
+        for path in logs.values():
+            with open(path, encoding="utf-8") as handle:
+                count += sum(json.loads(line).get("kind") == "refusal" for line in handle if line.strip())
+    except (OSError, ValueError, AttributeError):
+        return f"{head} unmeasured (a run log cannot be read)"
+    return f"{head} {count}"
+
+
+def refuse_ambiguous(folder):
+    """Return the sandbox the current folder is in when more than one is kept, None when at most one is; else stop.
+
+    A report with no folder never guesses between two kept sandboxes: the last one started may be another run's."""
+    kept = [one for one in sorted(person_record()) if os.path.exists(os.path.join(one, MARKER))]
+    if len(kept) < 2:
+        return None
+    held = os.path.realpath(folder)
+    for one in kept:
+        if held == one or held.startswith(one + os.sep):
+            return one
+    names = "".join(f"\n  {esc(one)}" for one in kept)
+    raise Stop(f"more than one dry-run sandbox is kept, so name yours: dry_run.py report <folder>{names}")
 
 
 def catch_up_merges(probe, origin, merged, owned, base):

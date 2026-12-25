@@ -52,6 +52,16 @@ def results_findings(text):
     return found or [f"verify.md results do not match their seal. {RESEAL}"]
 
 
+def keep_baseline(spec_dir):
+    """Keep build's baseline.md beside verify.md: a later check of the record reads it after .run/ is gone."""
+    source = os.path.join(spec_dir, ".run", "handoff", "baseline.md")
+    refuse_unsafe(source)
+    text = read(source)
+    if text is not None:
+        refuse_unsafe(os.path.join(spec_dir, "baseline.md"))
+        loop_paths.write_atomic(os.path.join(spec_dir, "baseline.md"), text)
+
+
 def seal(spec_dir):
     """Write the results seal onto the stamp line of verify.md; CannotJudge when it has no stamp line or no rows."""
     path = os.path.join(spec_dir, "verify.md")
@@ -64,4 +74,5 @@ def seal(spec_dir):
     stamp = SEAL_FIELD.sub("", line.group(0)).rstrip()
     sealed = f"{stamp} · Results: sha256 {results_digest(digests)} rows {' '.join(digests)}"
     loop_paths.write_atomic(path, text[:line.start()] + sealed + text[line.end():])
+    keep_baseline(spec_dir)
     return sealed

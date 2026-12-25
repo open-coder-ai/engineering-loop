@@ -2,6 +2,7 @@ test_check_task
 test_figure
 test_folder_mode_e2e
 test_folder_scripts
+test_full_path_gate
 test_git_routing
 test_names_convention
 test_select_checks

@@ -87,6 +87,14 @@ def open_rows(spec_dir, head):
     if not found:
         return [], f"no close security review is recorded for head {head}"
     taken, rows = accepted_rows(spec_dir), {}
+    import agent_seal_findings  # here: only a head with a review reads the seal
+    if agent_seal_findings.required(spec_dir):
+        said, why = agent_seal_findings.close_answer(spec_dir, head)
+        if why:
+            return [], why
+        for ident, row in row_ids(crs.blocking_lines(said)):
+            if (head, ident) not in taken:
+                rows.setdefault(ident, row)
     for text, path, recorded in found:
         counts, message = crs.check_findings(crs.plain_count_line(text), path)
         if counts is None:
@@ -104,7 +112,9 @@ def artefacts(spec_dir, events):
     close = os.path.join(spec_dir, ".run", "handoff", "close")
     found = list(os.listdir(close)) if os.path.isdir(close) else []
     found += [f"a {event['kind']} line of {AGENT}" for event in events if event.get("agent") == AGENT]
-    return found + ["a row a person accepted"] * bool(held_record().get(os.path.realpath(spec_dir)))
+    accepted = held_record().get(os.path.realpath(spec_dir)) or []
+    closing = any(not (isinstance(row, dict) and row.get("of") == "review") for row in accepted)
+    return found + ["a row a person accepted"] * closing
 
 
 def pr_findings(spec_dir, head):
@@ -172,8 +182,10 @@ def accept(args, argv):
     if not args.reason.strip():
         print("accept-finding: REFUSED, nothing recorded: --reason says why a person accepts this row")
         return 2
+    import open_findings  # here: it imports this module
     rows, why = open_rows(args.spec_dir, args.head)
-    if why or args.row not in {ident for ident, _ in rows}:
+    of_review = args.row in {ident for ident, _, _ in open_findings.split_rows(args.spec_dir, args.head)[0]}
+    if not of_review and (why or args.row not in {ident for ident, _ in rows}):
         print(f"accept-finding: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row of head "
               f"{args.head}" + (f" ({why})" if why else ""))
         return 2
@@ -186,7 +198,8 @@ def accept(args, argv):
     key = os.path.realpath(args.spec_dir)
     with loop_paths.exclusive(loop_paths.home(), "the accept record"):  # read, change and write under one lock
         held = held_record()
-        held.setdefault(key, []).append({"head": args.head, "digest": args.row, "reason": args.reason.strip()})
+        kind = {"of": "review"} if of_review else {}
+        held.setdefault(key, []).append({"head": args.head, "digest": args.row, "reason": args.reason.strip(), **kind})
         person_step.write_file(accept_path(), held, ACCEPT_NAME)
     print(f"accept-finding: recorded row {args.row} for head {args.head}")
     return 0

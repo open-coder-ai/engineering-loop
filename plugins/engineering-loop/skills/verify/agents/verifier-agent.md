@@ -53,8 +53,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 4. Do what the **Verify** section of each check pack says, for real, and record the command and what it showed.
 5. A test proves a requirement only if it can fail: where the branch history does not show the test failing
    before its code existed, break the behaviour yourself in a scratch copy under `build/scratch/` in the checkout folder (never on the
-   branch), confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). Run the
-   copy's tests through `run_in_checkout.py` with a command that names the copy; for Python: `run_in_checkout.py
+   branch): write the one file you break, at its own path there. Confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). Run the
+   copy's tests through `run_in_checkout.py`, which adds the other files, with the test command naming the copy; for Python: `run_in_checkout.py
    [checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch`. Where the only allowed suite
    command is fixed (npm's test script, an exact entry point) and cannot target the copy, record that limit in the
    requirement's row; never `cd` or run the command directly. A test that stays green is a "fail" for its requirement. Skip this only for a
@@ -64,8 +64,10 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    A recorded red run is an observation of an earlier state, never a pass.
 5a. Compare your suite result with `baseline.md`. A red test is "pre-existing" (Notes of the command's row) only
    when its failing line in your run equals its failing line in `baseline.md`; a different failure, a test green
-   there and red in your run, or any red test when `baseline.md` is absent is a regression. A pre-existing test is
-   never counted as passing. A red suite never passes: the requirements it covers are marked as your evidence shows,
+   there and red in your run, or any red test when `baseline.md` is absent is a regression. Name each pre-existing test in that
+   row's Notes as `baseline.md` writes it: a red row in "Commands run" with fewer names than failures refuses the record. A pre-existing test is
+   never counted as passing, and its suite is reported red with that note: for a requirement's row, run and quote its
+   own test file alone. A red suite never passes: the requirements it covers are marked as your evidence shows,
    and a red suite is never reported green.
 5b. Given `Repeat new tests: k`, run only the tests the task added k times. Each time rewrite `.run/repeat-N.txt` (N is
    1 to k): first line `commit [sha]`, then one `pass`, `fail` or `skip` line per test with its id; when the task added

@@ -2,14 +2,18 @@
 import json
 import os
 import sys
+import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, seal, write
+from seal_helpers import agent_call
 
 sys.path.insert(0, SCRIPTS)
 import agent_identity  # noqa: E402
+from dry_run_agent import MARKER  # noqa: E402
 import check_backlog  # noqa: E402
 import check_tests_locked  # noqa: E402
 
@@ -252,13 +256,51 @@ class Correction(RepoCase):
         self.git("push", "-q", "-u", "origin", "HEAD")
         code, stamp = self.script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, stamp)
-        write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()))
+        agent_call(self, self.spec, self.repo, "verifier-agent",
+                   work=lambda: write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip())))
         seal(self.spec)
         self.git("add", "-A", repo=specs)
         self.git("commit", "-q", "-m", "001 verify", repo=specs)
         env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": os.path.join(specs, ".home")}
         code, out, err = run_script("loop_gate.py", "check", "pr", "--repo", self.repo, env=env, cwd=self.repo)
         self.assertEqual(code, 0, out + err)
+
+    def test_the_refusal_prints_the_exact_line_that_asks(self):
+        self.changed(MORE)
+        line = next(one for one in self.refused().splitlines() if "agent_seal_ask.py" in one)
+        self.assertNotIn("[", line)
+        done = subprocess.run(shlex.split(line), capture_output=True, text=True, check=False, cwd=self.repo)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("in the foreground, with exactly this prompt", done.stdout)
+        write(os.path.dirname(os.path.dirname(self.spec)), MARKER, "{}")  # the spec folder is now in a dry run
+        out = self.refused()
+        line = next(one for one in out.splitlines() if "agent_seal_ask.py" in one)
+        self.assertIn(" exec --dir ", line)
+        self.assertIn("dry_run.py", line)
+        self.assertIn("same `dry_run.py exec`", out)
+
+    def test_in_the_verifiers_own_call_the_missing_seal_is_a_note_and_only_there(self):
+        write(self.spec, "spec.md", SPEC)
+        code, stamp = self.script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, stamp)
+        table = VERIFY.replace("__STAMP__", stamp.strip())
+        check = ("verify_record.py", "check", self.spec, "--repo", self.repo)
+        seen = {}
+
+        def inside():
+            write(self.spec, "verify.md", table)
+            seen["plain"] = self.script(*check)
+            seen["merge"] = self.script(*check, "--merge")
+            seen["seal"] = self.script("verify_record.py", "seal", self.spec)
+
+        agent_call(self, self.spec, self.repo, "verifier-agent", work=inside)
+        code, out = seen["plain"]
+        self.assertEqual(code, 0, out)
+        self.assertIn("sealed when the verifier returns", out)
+        self.assertNotIn("verify record: pass", out)
+        self.assertEqual((seen["merge"][0], seen["seal"][0]), (1, 1), seen)
+        code, out = self.script(*check)  # returned and not sealed: a refusal as before
+        self.assertEqual(code, 1, out)
 
 
 if __name__ == "__main__":

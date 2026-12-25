@@ -1,4 +1,5 @@
 test_figure
+test_full_path_gate
 test_gate_step_env_driver_names
 test_headless_rules
 test_python_boxed_only

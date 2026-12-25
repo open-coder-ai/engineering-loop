@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from helpers import SCRIPTS, RepoCase, fake_gh, review_plan, run_script, seal, write, allow_remote
-from seal_helpers import approve_for
+from seal_helpers import agent_call, approve_for
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -313,6 +313,7 @@ class Run:
                              ("reviewer-agent", ("--blocking", "1")), ("security-reviewer-agent", ("--blocking", "0"))):
             self.agent("build", agent, *extra, task="T02")
         self.record("fix-round", "--stage", "build", "--task", "T02")
+        self.agent("build", "reviewer-agent", "--blocking", "0", task="T02")  # sees the fix: the row is closed
         self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
                     "--rounds", "1")
         self.record("task", "--task", "T02", "--path", "full", "--declared", declared, "--actual", actual,
@@ -359,13 +360,14 @@ class Run:
         checkout = prepared[0][len("checkout: "):]
         self.case.addCleanup(shutil.rmtree, checkout, True)
         self.case.assertEqual(prepared[1], "commit: " + self.case.git("rev-parse", "HEAD"))
-        write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
+        table = text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip())
+        agent_call(self.case, self.folder, self.case.repo, "verifier-agent", env=self.env,
+                   work=lambda: write(self.folder, "verify.md", table))
         seal(self.folder)
         self.ok("verify_checkout.py", "status", checkout)
         self.ok("verify_checkout.py", "clean", checkout)
         self.check("check_coverage.py", self.folder)
         self.check("verify_record.py", "check", self.folder)
-        self.agent("verify", "verifier-agent", always=True)
         self.progress("Stage: verify")
         self.commit_specs("001: verify")
 
@@ -421,7 +423,7 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("budget: pass (12 of 80 agent runs", run.used)
+        self.assertIn("budget: pass (13 of 80 agent runs", run.used)
 
 
 class WrongMoves(RepoCase):

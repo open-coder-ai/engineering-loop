@@ -62,6 +62,14 @@ class RecordedFailureModes(unittest.TestCase):
         self.assertIn("unverified", row[4])
         self.assertNotIn("yes", row[4].lower().split(":")[0])
 
+    def test_codex_says_what_its_source_does_with_a_failed_and_with_an_untrusted_hook(self):
+        with open(os.path.join(ROOT, "tools", "vendors.json"), encoding="utf-8") as handle:
+            basis = json.load(handle)["codex"]["basis"]
+        for said in (self.rows()["Codex"][4], basis):
+            self.assertRegex(said, r"a crash, a timeout and exit 2 refuse")
+            self.assertRegex(said, r"skipped, which is fail-open")
+        self.assertNotIn("fail-open per the vendor docs", text(os.path.join(HOOKS, "AGENTS-HOOKS.md")))
+
     def test_opencode_records_that_the_v1_file_may_not_load(self):
         row = self.rows()["OpenCode"]
         self.assertIn("V1", row[3] + row[4] + row[6])

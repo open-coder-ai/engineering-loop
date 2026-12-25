@@ -36,6 +36,12 @@ def waiting(call, *args):
             time.sleep(HELD_WAIT)
 
 
+def read_text(path):
+    """Return a file's UTF-8 text."""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
 def stale(path):
     """Say whether a lock file is older than LOCK_STALE seconds."""
     try:

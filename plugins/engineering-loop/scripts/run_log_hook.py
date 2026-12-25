@@ -1,6 +1,6 @@
 """Hook on the Agent tool: record an agent's begin and end in the run log, and print one visible line for each. Its
-`stop` branch is NOT wired: hooks/claude-hooks.json has no SubagentStop entry (the owner's edit), so a background
-return is recorded at the next Agent call's pre or post hook."""
+`stop` branch is NOT wired: hooks/claude-hooks.json and hooks/codex-hooks.json have no SubagentStop entry (the owner's
+edit), so a background return is recorded at the next Agent call's pre or post hook, and a Codex helper's not at all."""
 import json
 import os
 import re
@@ -184,14 +184,17 @@ def notice(text, code=0):
 
 
 def main(argv=None, stdin=None):
-    """Run the hook for the event in argv[0] (pre, post or stop); exit 0, or 2 for a reached budget, a missing model
-    or an unreadable run log."""
-    event = (argv if argv is not None else sys.argv[1:])[:1]
+    """Run the hook for the event in argv[0] (pre, post or stop) and the client after --agent (none: Claude Code, or
+    Copilot by its input); exit 0, or 2 for a reached budget, a missing model or an unreadable run log."""
+    words = argv if argv is not None else sys.argv[1:]
+    event = words[:1]
     if stdin is None:
         from loop_md import stdin_text  # UTF-8 whatever the console's code page is
         call = read_call(stdin_text())
     else:
         call = read_call(stdin.read())
+    import run_log_clients
+    event, call = run_log_clients.as_claude(event, call, words[2] if words[1:2] == ["--agent"] and words[2:] else None)
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     fields = run_log_line(tool.get("prompt"))
     if event not in (["pre"], ["post"], ["stop"]):
@@ -212,10 +215,13 @@ def main(argv=None, stdin=None):
             return notice(f"{label} run-log: spec= {fields['spec']!r} is not a spec folder (no spec.md, item.json or "
                           "feature.md, and no number in its name); not recorded")
         args = arguments(call, fields)
+        import agent_seal
+        args.own_model = event == ["pre"] and args.model == "inherit" and agent_seal.own_model(call, args.spec_dir)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
-            import agent_seal
+            import agent_seal_review
             said = agent_seal.on_call(event[0], call, args.spec_dir)
+            said = agent_seal_review.on_call(event[0], call, {**fields, "task": args.task}) or said
             text += f"; {said}" if said else ""
         if event == ["pre"] and code == 0:
             try:

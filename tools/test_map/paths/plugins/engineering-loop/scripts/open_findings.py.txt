@@ -1,0 +1,3 @@
+test_figure
+test_open_findings
+test_skill_commands

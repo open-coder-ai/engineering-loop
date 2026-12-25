@@ -9,10 +9,12 @@ test_el_size
 test_figure
 test_folder_mode_e2e
 test_folder_scripts
+test_full_path_steps
 test_gate_step_env_driver_names
 test_headless_rules
 test_names_convention
 test_no_git
 test_on_demand_rules
+test_seal_review
 test_select_tests
 test_skill_commands

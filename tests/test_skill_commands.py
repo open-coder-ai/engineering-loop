@@ -18,8 +18,9 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "open_findings.py",  # imported by the gate, the run summary and close_review.py; no command of its own
     "lean_beside.py",
-    "lean_builder.py", "lean_check.py", "lean_check_stop.py",
+    "lean_builder.py", "lean_client.py", "lean_check.py", "lean_check_stop.py",
     "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
     "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
@@ -54,9 +55,11 @@ HELPERS = {
     "onboard_detect.py", "onboard_first.py",
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
-    "onboard_rules.py", "agent_seal.py", "agent_identity.py",
+    "onboard_rules.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "agent_seal_findings.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
+    # the scratch copy of run_in_checkout.py and the fix tasks of check_size.py; imported, never run
+    "run_in_scratch.py", "check_fix_tasks.py",
     # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
     "check_coverage_quick.py", "check_size_quick.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
@@ -108,7 +111,7 @@ HELPERS = {
     # H5b gate_confread split
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
-    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_develop.py", "gate_layout2_carried.py",
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_names.py", "gate_trust_develop.py", "gate_layout2_carried.py",
     # EL-LIVE-4: a script's $1 read as the words written for it; imported by the gate, no CLI
     "gate_script_words.py",
     # H5b gate_wrappers split
@@ -215,7 +218,7 @@ HELPERS = {
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
-    "collect_run_summary_plan.py", "run_log_background.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
+    "collect_run_summary_plan.py", "run_log_background.py", "run_log_clients.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI

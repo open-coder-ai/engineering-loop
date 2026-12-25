@@ -1,8 +1,11 @@
 test_budget_fix
 test_budget_fix2
+test_codex_walk
 test_collect_run_summary_fix
 test_dry_run_walk
 test_figure
+test_full_path_gate
+test_full_path_steps
 test_gate_windows_forms
 test_hook_failure_modes
 test_lean_gate
@@ -12,6 +15,7 @@ test_lean_reader
 test_lean_reader_kept
 test_manifests
 test_run_log_background
+test_run_log_clients
 test_run_log_hook
 test_run_log_reply
 test_runlog_fix

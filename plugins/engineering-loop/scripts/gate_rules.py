@@ -7,6 +7,7 @@ import gate_agents
 import gate_confread
 import gate_has_project
 import loop_paths
+import open_findings
 from gate_base import BRANCH, CannotCheck, git, item_number, loop_branch, names, spec_folder, specs_paths
 from gate_gitrepo import known
 from gate_rules_approval import (  # noqa: F401
@@ -126,6 +127,8 @@ def of_branch(repo, event, command="", tests_commit=False, asked=False, message_
         findings += [wire.ITEM_PR.format(base=item["base"])] if wire else []
     findings += rule_lean_pr(repo, folder, head) if lean else \
         rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
+    if event in ("pr", "merge") and not lean and changed and folder:  # a reviewer's blocking row nobody settled
+        findings += open_findings.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
     if event == "pr" and not item and changed and folder:  # a standalone run's close security review
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
     # a lean run's branch pushed without -u is pushed: its remote-tracking ref is read, not an upstream

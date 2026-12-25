@@ -20,6 +20,7 @@ test_folder_lock
 test_folder_mode_e2e
 test_folder_scripts
 test_folder_specs
+test_full_path_gate
 test_gate_layout2
 test_gate_lock_catch_up
 test_gate_lock_not_yet

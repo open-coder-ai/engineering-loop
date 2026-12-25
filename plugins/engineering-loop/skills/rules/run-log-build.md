@@ -5,7 +5,8 @@ Read in the build stage, beside `run-log.md`.
 - **Red record.** `record [spec-folder] red --task T[nn] --test [file and name] --output [line]`: `--output` is the
   runner's own one failing line for that test (`FAILED file::test - ...`, `FAIL: test (dotted.id)`, `✕ name`,
   `× name`, `1) name`, `--- FAIL: Test`, `Class.method:line expected ...`, `Failed Name`, `rspec ./file:line # name`,
-  `test name ... FAILED`). `--test` is the file, then the test: a unittest or Java dotted id works too, a bare Go,
+  `test name ... FAILED`). Type the line you read, in single quotes: a line built by command substitution, a variable or a pipe
+  is refused. `--test` is the file, then the test: a unittest or Java dotted id works too, a bare Go,
   Rust or C# name does not lock. It is refused unless the line names the test (the part of `--test`
   after its last `::`, `:`, `.` or space, a trailing `[parameters]` dropped; a bare `FAIL file` header names none),
   and refused when the first error it names is a setup failure (ImportError, ModuleNotFoundError, SyntaxError,

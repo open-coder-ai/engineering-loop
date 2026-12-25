@@ -2,6 +2,7 @@
 import os
 import re
 
+from collect_run_summary_ci import moved_since, verdict_line
 from collect_run_summary_findings import FINDING_ROW
 from loop_git_text import numstat_rows
 from loop_md import read_text, shown
@@ -101,25 +102,6 @@ def duplicate_lines(spec_dir, events, unread=()):
     return ["- Duplicate findings (one row per file and line; the counts above stay per agent):", *dupes]
 
 
-def verdict_line(spec_dir):
-    """Return the Verify line from verify.md's result column, or unknown when there is no readable record."""
-    path = os.path.join(spec_dir, "verify.md")
-    if not os.path.isfile(path):
-        return f"- Verify: {UNKNOWN} (no verify.md)"
-    try:
-        text = read_text(path)
-    except (OSError, SystemExit):
-        return f"- Verify: {UNKNOWN} (verify.md cannot be read)"
-    results = [m.group(1).lower() for line in text.splitlines() if re.match(r"^\| R\d+ \|", line)
-               for m in [re.search(r"\|\s*(pass|fail|cannot tell)\s*\|", line, re.IGNORECASE)] if m]
-    if not results:
-        return f"- Verify: {UNKNOWN} (verify.md lists no requirement result)"
-    commit = re.search(r"Commit verified: ([0-9a-f]{40})", text)
-    word = "pass" if all(r == "pass" for r in results) else "not passed"
-    return (f"- Verify: {word} · {results.count('pass')} pass, {results.count('fail')} fail, "
-            f"{results.count('cannot tell')} cannot tell · commit {commit.group(1)[:7] if commit else UNKNOWN}")
-
-
 def tests_line(events):
     """Return the Tests line: how many locked tests have a recorded red run, or unknown."""
     reds = [e for e in events if e["kind"] == "red"]
@@ -145,8 +127,9 @@ def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
     lines = text.splitlines()
     lines = replace_table(lines, "| Task |", task_rows(events, repo))
     lines = replace_table(lines, "| Policy |", refusal_rows(events))
+    import open_findings  # here: it imports collect_run_summary, which imports this module
     out, dupes, inside = [], False, False
-    for line in lines:
+    for line in open_findings.without_summary_lines(lines):
         if line.startswith("- Duplicate findings"):
             dupes, inside = True, True
             out.extend(duplicate_lines(spec_dir, events, open_files))
@@ -158,8 +141,11 @@ def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
             inside = False
             out.append(line)
     verdict = (f"- Verify: {UNKNOWN} (a verifier run has no end)" if "verifier-agent" in open_agents
-               else verdict_line(spec_dir))
-    out.extend([tests_line(events), verdict])
+               else verdict_line(spec_dir, repo))
+    said, open_count = open_findings.summary_lines(spec_dir, repo)
+    if open_count and verdict.startswith("- Verify: pass"):
+        verdict = verdict.replace("- Verify: pass", f"- Verify: not passed ({open_count} open blocking finding(s))", 1)
+    out.extend([tests_line(events), verdict, *said])
     if not dupes:
         out.extend(duplicate_lines(spec_dir, events, open_files))
     return "\n".join(out) + "\n"
@@ -220,12 +206,15 @@ def render_progress(args, events, fields, busy, tasks):
         state, commit, rounds = task_state(name, events, tasks.get(name))
         rows.append(f"| {name} | {after} | {path} | {state} | {commit} | {rounds} | |")
     cycle_text = pick(args.set_cycle, "Build↔verify cycle", cycle)
+    verification = pick(args.set_verification, "Verification")
+    if verification.startswith("current") and moved_since(args.spec_dir, args.repo):
+        verification = "stale"
     return [
         f"# Progress {feature_name(args.spec_dir)}", "",
         "- Production repo: unknown · Branch: unknown · Head commit: unknown · Pushed: unknown",
         f"- Stage: {args.stage or (staged[-1] if staged else pick(None, 'Stage'))} · "
         f"State: {pick(args.set_state, 'State')} · Build↔verify cycle: {cycle_text}",
-        f"- Verification: {pick(args.set_verification, 'Verification')} · Pull request: "
+        f"- Verification: {verification} · Pull request: "
         f"{pick(args.set_pull_request, 'Pull request')} · Merge policy: {pick(args.set_merge_policy, 'Merge policy')}",
         f"- In progress: {args.set_in_progress or busy or UNKNOWN}", "",
         "| Task | After | Path | State | Commit | Rounds | Notes |", "| --- | --- | --- | --- | --- | --- | --- |",

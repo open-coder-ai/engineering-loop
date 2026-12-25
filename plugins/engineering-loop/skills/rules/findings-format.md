@@ -32,6 +32,9 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   held to the test rule below, so mark every blocking row, exactly as `[behaviour]` or `[other]`. The mark is part of the row, so a sent-back or withdrawn
   row repeats it. `non-blocking:` rows carry no mark. A `[behaviour]` row is reported until a new test is recorded
   red after the return that raised it (`run-log-build.md`, Behaviour findings); you check that, nothing reports it.
+- A later round of a findings file replaces the earlier one, so it repeats, unchanged, each earlier `blocking:` row that
+  still holds. `check pr` refuses while a reviewer's or security reviewer's latest round holds a blocking row that its
+  reviewer did not withdraw and no person accepted.
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
   "No findings" alone is not a report. A `counted:` line says what was counted (forms tried and held, or N of M refused) and the result, or "unmeasured"; it is not a finding, and goes before the count line, with or without finding rows. "N of M refused" with N above 0 needs a blocking `[behaviour]` row; the command refuses the reply without one.
 - `collect_run_summary.py save-findings` (the full command is in `run-log.md`, Saving a reply) drops a plain `none:` line that sits beside finding rows, and appends the count line when it is
@@ -56,7 +59,7 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 
 ## Evidence answers (the reviewer's reply to the diff-evidence listing)
 The reply is saved as `findings-evidence.md` (a later round, `findings-evidence-round2.md`, ...) and answers each numbered
-item of `yagni-evidence.md` in one row: `evidence N: fix` or `evidence N: keep: [reason in words]`. An earlier round's
+item of `yagni-evidence.md` in one finding row, as `reviewer-agent.md` words it (Check: evidence review). An earlier round's
 answer stands unless a later round answers that item again; a round may answer only the items still open. Before you
 accept a reply, check all rounds together: every item is answered, none twice in one file, none for a number the
 list lacks, no `keep:` without a reason (letters or digits, not punctuation). A reply that fails goes back to the

@@ -23,6 +23,8 @@ test_finding_check
 test_first_use
 test_folder_mode_e2e
 test_folder_scripts
+test_full_path_gate
+test_full_path_steps
 test_gate_a4
 test_gate_drive_words
 test_gate_fix_l1
@@ -52,6 +54,7 @@ test_run_log_background
 test_run_render
 test_safe_git_honest
 test_seal_correction
+test_seal_review
 test_select_checks
 test_ship_folder
 test_skill_commands

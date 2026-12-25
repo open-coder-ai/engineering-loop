@@ -5,6 +5,7 @@ test_dry_run_standalone
 test_dry_run_walk
 test_e2e_run
 test_figure
+test_full_path_gate
 test_gate_layout2
 test_lean_gate_kept
 test_loop_features

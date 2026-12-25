@@ -35,10 +35,12 @@ def model_group(name):
 
 def model_refusal(args):
     """Return why the call is refused for want of a model, or '' when it names one (the person's answer for the
-    agent's group: never `inherit`, never an omitted parameter) or when the agent belongs to no group."""
+    agent's group: never `inherit`, never an omitted parameter), when the agent belongs to no group, or when the
+    program itself ordered this call without one (a client whose sessions keep their own model)."""
     import model_choice
     group = model_group(args.agent)
-    if group is None or str(args.model).strip().lower() not in model_choice.UNANSWERED:
+    named = str(args.model).strip().lower() not in model_choice.UNANSWERED
+    if group is None or named or getattr(args, "own_model", False):
         return ""
     return (f"no model chosen for the {group} group: the person must name one (the settings file's Models line, "
             f"or --model-{group}); start {short(args.agent)} again with its model parameter set")

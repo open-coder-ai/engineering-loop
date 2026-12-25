@@ -30,7 +30,7 @@ LIBRARIES = (
     # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
     "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
     "lean_beside.py",
-    "lean_builder.py", "lean_check.py", "lean_check_stop.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
+    "lean_builder.py", "lean_client.py", "lean_check.py", "lean_check_stop.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
     "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
     "lean_end_say.py", "lean_end_title.py", "lean_points_text.py",
@@ -60,6 +60,8 @@ LIBRARIES = (
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
+    # the fix tasks beside that line, imported by it; the scratch copy of run_in_checkout.py, imported by that
+    "check_fix_tasks.py", "run_in_scratch.py",
     "check_new_dependencies.py",  # run by gate_installs.py and check_task.py; the figure draws neither call
     "onboard_rules.py",  # read by the short setup; no CLI
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
@@ -76,7 +78,7 @@ LIBRARIES = (
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
-    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_develop.py", "gate_layout2_carried.py",
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_names.py", "gate_trust_develop.py", "gate_layout2_carried.py",
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
@@ -217,7 +219,7 @@ LIBRARIES = (
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
-    "collect_run_summary_plan.py", "run_log_background.py", "run_log_reply.py", "gate_pr_text.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
+    "collect_run_summary_plan.py", "run_log_background.py", "run_log_clients.py", "run_log_reply.py", "gate_pr_text.py", "run_log_refusals.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py", "collect_run_summary_usage.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
@@ -249,6 +251,7 @@ LIBRARIES = (
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
     "agent_seal.py", "agent_identity.py",  # read by the Agent hook: no CLI
+    "agent_seal_review.py", "agent_seal_findings.py",  # the reviewers' seals: read by the hook and checks, no CLI
     "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI
@@ -267,6 +270,7 @@ LIBRARIES = (
     "verify_checkout_ignored.py", "verify_record_command.py", "verify_record_runners.py",  # libraries of the verify checkout and record; no command
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
+    "open_findings.py",  # library of the gate, the run summary and close_review.py: the reviewers' open rows; not drawn
 )
 
 

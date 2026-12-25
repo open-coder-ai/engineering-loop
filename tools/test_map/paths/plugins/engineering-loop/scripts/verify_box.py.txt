@@ -4,6 +4,7 @@ test_check6_tmpdir
 test_command_census
 test_confirmation2_commands
 test_figure
+test_full_path_gate
 test_git_routing
 test_git_routing_main
 test_headless_rules

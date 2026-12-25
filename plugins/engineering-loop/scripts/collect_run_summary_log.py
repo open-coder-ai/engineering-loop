@@ -43,6 +43,7 @@ REQUIRED = {
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
     "spec-gap": ("task", "why"),
+    "fix-task": ("task", "why"),
     "repair": ("line", "dropped_bytes", "dropped_sha256"),
 }
 PLAN_GAP_LIMIT = 3

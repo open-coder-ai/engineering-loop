@@ -20,7 +20,7 @@ import loop_gate  # noqa: E402
 from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 from helpers import person_only  # noqa: E402
-from seal_helpers import approve_change  # noqa: E402
+from seal_helpers import agent_call, approve_change  # noqa: E402
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 
@@ -606,9 +606,11 @@ class LoopGate(RepoCase):
         self.push()
         self.record("001 lock changed")
         self.refused("merge", "tests-lock.json is not the one that was verified")
-        self.verify()
+        # The approval ran the Agent hook for this folder, so the new table is the verifier's only if its call wrote it.
+        agent_call(self, self.spec, self.repo, "verifier-agent", env=self.env, work=self.verify)
         self.record("001 verify again")
-        self.assertEqual(self.gate("merge")[0], 0)
+        code, out, err = self.gate("merge")
+        self.assertEqual(code, 0, out + err)
 
     @person_only
     def test_a_default_branch_that_moved_is_refused_at_merge(self):

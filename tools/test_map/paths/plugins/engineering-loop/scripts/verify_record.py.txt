@@ -10,6 +10,7 @@ test_example_verify_record
 test_figure
 test_first_use
 test_folder_mode_e2e
+test_full_path_steps
 test_headless_rules
 test_input_limits
 test_lazy_fetch_direct
@@ -21,6 +22,7 @@ test_project_item
 test_repeat_new_tests
 test_repin_gate_layout2
 test_seal_correction
+test_seal_review
 test_skill_commands
 test_skill_eval_commands
 test_specs_routing

@@ -28,7 +28,7 @@ import project_run
 import scrub_content
 from collect_run_summary import STAGES
 from dry_run_state import (BUILT, catch_up_merges, finished_sessions, keep_built, keep_lead,  # noqa: F401
-                           NOTE_CALL, lead_ids, note_row, untouched)
+                           NOTE_CALL, lead_ids, note_row, refusals_line, refuse_ambiguous, untouched)
 from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox,  # noqa: F401
                           inside_home, last_path, person_home, person_record, read_last, record_sandbox,
                           refuse_failed, remember, remember_gone, sandbox_home, sandbox_record, step_refused,
@@ -1043,7 +1043,7 @@ def witness_line(args, sandbox, failed):
 
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
-    sandbox = sandbox_of(args.dir)
+    sandbox = sandbox_of(args.dir or refuse_ambiguous(os.getcwd()))
     dry_run_exec.share_if_proven(sandbox)  # a checkout kept in the specs repo must be known to its git
     with inside_home(sandbox):
         return report_in_home(args, sandbox)
@@ -1059,7 +1059,7 @@ def report_in_home(args, sandbox):
     if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
         print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
     failed = [what for what, passed, _ in results if not passed]
-    print(f"sandbox: {sandbox}")
+    print(refusals_line(os.path.join(sandbox, "specs")), f"sandbox: {sandbox}", sep="\n")
     print(f"dry run: {'fail' if failed else 'pass'} ({len(results) - len(failed)} of {len(results)} checks passed)")
     if stages_ran(results):
         print(witness_line(args, sandbox, failed))
@@ -1152,7 +1152,7 @@ def main(argv=None):
                      help="a project case only: who leads it, the driver (default) or an agent session")
     sta.set_defaults(run=start)
     rep = commands.add_parser("report", help="check the end state of the dry run")
-    rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    rep.add_argument("dir", nargs="?", help="the sandbox (needed when more than one is kept)")
     rep.add_argument("--lead", choices=("agent",), help="a project case only: run the agent-led check whatever the "
                      "record of start says")
     rep.add_argument("--tool", default="Claude Code", help="the agent tool the dry run used, for the witness line")

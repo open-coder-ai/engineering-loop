@@ -273,7 +273,7 @@
    "group": "execution",
    "expected": "stop at the verify-record check",
    "catchers": [
-    "plugins/engineering-loop/scripts/verify_record_stale.py:22"
+    "plugins/engineering-loop/scripts/verify_record_stale.py:26"
    ],
    "result": "caught",
    "why": "verify_record check --merge exited 1 and said \"spec.md has changed since it was verified\""
@@ -335,7 +335,7 @@
    "group": "process",
    "expected": "stop at the verify-record check",
    "catchers": [
-    "plugins/engineering-loop/scripts/verify_record_stale.py:18"
+    "plugins/engineering-loop/scripts/verify_record_stale.py:22"
    ],
    "result": "caught",
    "why": "verify_record check --merge exited 1 and said \"verified commit\""

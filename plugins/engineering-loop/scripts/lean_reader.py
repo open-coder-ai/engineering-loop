@@ -8,6 +8,7 @@ import os
 import re
 
 import agent_seal
+import lean_client
 import lean_place
 import lean_reader_inputs as written
 import lean_reader_reply as replies
@@ -121,10 +122,9 @@ def order(ctx, why, rows=None):
     if role == FIRST:  # a new first reading: an earlier look is no longer the one to take
         agent_seal.update(ctx.spec, lambda record: [record.get(key, {}).pop(LOOK, None)
                                                     for key in ("asked", "returned")])
-    agent_seal.ask(ctx.spec, role, AGENT, prompt, path, files=files, rows=rows, tests=tests, blind=blind)
     named = model(ctx)
-    named = f", model {named}" if named else ""
-    return f"DO: start engineering-loop:{AGENT}{named}, in the foreground, with exactly this prompt:\n{prompt}"
+    agent_seal.ask(ctx.spec, role, AGENT, prompt, path, files=files, rows=rows, tests=tests, blind=blind, model=named)
+    return f"DO: start {lean_client.start(AGENT, named)}, with exactly this prompt:\n{prompt}"
 
 
 def reports(transcript):
