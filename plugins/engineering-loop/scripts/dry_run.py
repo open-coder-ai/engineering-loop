@@ -1058,9 +1058,8 @@ def report_in_home(args, sandbox):
         print(f"NOTE  expected of the lead, checked in a live run only, not here: {what['says']} ({what['source']})")
     if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
         print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
-    print(refusals_line(os.path.join(sandbox, "specs")))
     failed = [what for what, passed, _ in results if not passed]
-    print(f"sandbox: {sandbox}")
+    print(refusals_line(os.path.join(sandbox, "specs")), f"sandbox: {sandbox}", sep="\n")
     print(f"dry run: {'fail' if failed else 'pass'} ({len(results) - len(failed)} of {len(results)} checks passed)")
     if stages_ran(results):
         print(witness_line(args, sandbox, failed))

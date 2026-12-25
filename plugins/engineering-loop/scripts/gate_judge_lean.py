@@ -9,7 +9,8 @@ import person_step
 from gate_base import BRANCH, SHELLS, head_branch, spec_folder, specs_paths
 from gate_ghwords import api_path
 from gate_trust_develop import developing
-from gate_trust_scripts import held_names, plugin_script, script_names
+from gate_trust_names import script_names
+from gate_trust_scripts import held_names, plugin_script
 from gate_gitrepo import known
 from gate_lean_text import holds
 from gate_rules import check

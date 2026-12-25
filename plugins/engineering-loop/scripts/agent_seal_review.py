@@ -150,6 +150,12 @@ def plan_refusal(spec_dir):
     return f"{' and '.join(changed)} changed after it was asked" if changed else ""
 
 
+def plan_findings(spec_dir, not_reviewed):
+    """Return the plan check's finding for a clean review that is not the reviewer's own, as a list."""
+    why = plan_refusal(spec_dir)
+    return [f"{not_reviewed} ({why}); start the plan reviewer again"] if why else []
+
+
 def written_by(transcript, target):
     """Return the text an agent's Write and Edit calls left in the target file, or None when it wrote none."""
     text, wanted = None, os.path.normcase(os.path.realpath(target))

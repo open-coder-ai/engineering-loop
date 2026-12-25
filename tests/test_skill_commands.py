@@ -111,7 +111,7 @@ HELPERS = {
     # H5b gate_confread split
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
-    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_develop.py", "gate_layout2_carried.py",
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_trust_names.py", "gate_trust_develop.py", "gate_layout2_carried.py",
     # EL-LIVE-4: a script's $1 read as the words written for it; imported by the gate, no CLI
     "gate_script_words.py",
     # H5b gate_wrappers split

@@ -7,8 +7,7 @@ import sys
 from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
 from loop_paths_say import Later, repair
-from person_step_lock import waiting
-
+from person_step_lock import read_text, waiting
 
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -76,12 +75,6 @@ def folder_owner(settings):
         raise NotSet(f"cannot read {settings}: {error.strerror}") from error
     value = found.group(1).split("·")[0].strip().strip("`").rstrip("/") if found else ""
     return value if "/" in value and not value.startswith("[") and " " not in value else None
-
-
-def read_text(path):
-    """Return a file's UTF-8 text."""
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
 
 
 def folder_claim(folder):
