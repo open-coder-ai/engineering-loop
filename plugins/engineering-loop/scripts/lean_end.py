@@ -103,6 +103,8 @@ def old_lines(facts):
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
     if unasked := facts.get("unasked"):
         out.append(fill("old_unasked", names=listed([f"{row['test']} ({row['how']})" for row in unasked])))
+    if otherwise := facts.get("otherwise"):
+        out.append(fill("old_otherwise", names=listed([row["test"] for row in otherwise])))
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))

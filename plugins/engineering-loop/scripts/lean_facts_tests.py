@@ -125,6 +125,8 @@ class _Body:
         elif isinstance(node, (ast.With, ast.AsyncWith)):
             for item in node.items:
                 call = item.context_expr
+                if isinstance(item.optional_vars, ast.Name):  # `with client.get() as rv`: rv is that call
+                    self.env[item.optional_vars.id] = _Put(self.env).visit(copy.deepcopy(call))
                 if isinstance(call, ast.Call) and re.search(r"(?i)raises|warns|logs", _name_of(call.func)):
                     inside = ";".join(_said(one.value, self.env) for one in node.body if isinstance(one, ast.Expr))
                     self.add((_name_of(call.func).replace("assert", "").lower(),

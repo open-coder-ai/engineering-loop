@@ -87,6 +87,7 @@ def follow(ctx, facts):
         return end(ctx) if rows else read_or_end(ctx, facts)
     tries = TRIES if lean_kinds.hopeless(facts) else lean_record.get(ctx.spec, "tries") or 0
     rows = lean_kinds.worth_sending(facts, lean_facts.blocking(facts, tries < TRIES))
+    rows += once_more(ctx, facts) if tries < TRIES else []
     if rows and tries < TRIES:
         lean_record.put(ctx.spec, "tries", tries + 1)
         return send_back(ctx, rows)
@@ -94,6 +95,17 @@ def follow(ctx, facts):
         return on_answer(ctx)
     said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
     return said or (end(ctx) if rows else read_or_end(ctx, facts))
+
+
+def once_more(ctx, facts):
+    """Return the rows for old tests that expect something else, the first time these are seen; then a reader's."""
+    names = "\n".join(row["test"] for row in facts.get("otherwise") or [])
+    said = show.at(ctx, "otherwise.said")
+    if not names or show.read(said) is not None:
+        return []
+    write_atomic(said, names)
+    return [f"an old test expects something else now; if the request does not ask for that, put it back: {name}"
+            for name in names.split("\n")]
 
 
 def on_answer(ctx):

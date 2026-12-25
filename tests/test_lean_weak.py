@@ -8,6 +8,7 @@ from lean_samples import BASE, CHANGE, OLD_TEST, PYTEST, UNITTEST, Project, lean
 from lean_walk import OLD_TEST as OLD, POINTS, REQUEST, named, next_line
 from test_lean_walk import COMMIT, Walking
 
+import lean_facts_same as same
 import lean_facts_tests as read
 import lean_facts_weak as weak
 
@@ -34,7 +35,7 @@ def found(before, after, path=T, more=None):
     old = {path: read.tests_of(path, before)}
     new = {path: read.tests_of(path, after)} if after is not None else {}
     new.update({name: read.tests_of(name, text) for name, text in (more or {}).items()})
-    return [how for _, _, how in weak.compared(old, new)]
+    return [how for _, _, how in same.compared(old, new)]
 
 
 def body(*lines):
@@ -143,6 +144,14 @@ class Kinds(unittest.TestCase):
             with self.subTest(before):
                 self.assertEqual(found(body(before), body(after)), [])
 
+    def test_a_replaced_test_a_rewritten_condition_and_a_revert(self):
+        was = body("assert app.option.is_flag")
+        more = py("    def test_flag_detection(self):\n        self.assertEqual(app.option.is_flag, True)\n")
+        self.assertEqual(found(was, more), ["changed"])
+        marked = py("    @unittest.skipIf(app.name == 'nt', 'x')\n" + ONE)
+        self.assertEqual(found(marked, marked.replace("app.name == 'nt'", "app.WIN")), ["changed"])
+        self.assertTrue(weak.asked("Revert the greeting change.", T, "Greet::test_greet", "removed"))
+
     def test_a_table_kept_under_a_name(self):
         table = PARAM.replace("['a', 'b']", "NAMES").replace("@pytest", "NAMES = ['a', 'b']\n\n\n@pytest")
         more, fewer = table.replace("'b']", "'b', 'c']"), table.replace(", 'b']", "]")
@@ -174,18 +183,26 @@ class Runs(unittest.TestCase):
             handle.write(text.replace("Add what is asked.", words))
         return project.take()
 
-    def test_a_weakened_test_the_code_still_passes_waits_and_blocks(self):
+    def test_a_weakened_test_the_code_still_passes_is_the_second_readers(self):
         weak_test = OLD_TEST.replace("self.assertEqual(app.greet('a'), 'hello a')", "self.assertTrue(True)")
         for command in (UNITTEST, PYTEST):
             with self.subTest(command):
                 facts = self.take(weak_test, commands=command)
                 self.assertEqual(facts["old_tests"]["broken"], [])
-                self.assertEqual(facts["unasked"], [{"test": "tests/test_greet.py::Greet::test_greet",
-                                                     "how": "changed"}])
-                self.assertIn("nobody asked", " ".join(lean_facts.blocking(facts, tries_left=False)))
+                self.assertEqual(facts["otherwise"], [{"test": "tests/test_greet.py::Greet::test_greet",
+                                                       "how": "changed"}])
+                self.assertEqual((facts["unasked"], lean_facts.blocking(facts)), ([], []))
+                self.assertIn("old-test", facts["signals"])
+
+    def test_an_emptied_test_waits_and_blocks(self):
+        emptied = OLD_TEST.replace("self.assertEqual(app.greet('a'), 'hello a')", "pass")
+        facts = self.take(emptied)
+        self.assertEqual([row["how"] for row in facts["unasked"]], ["emptied"])
+        self.assertIn("nobody asked", " ".join(lean_facts.blocking(facts, tries_left=False)))
 
     def test_a_deleted_test_file_is_named_unless_the_words_ask(self):
-        facts = self.take(None)
+        facts = Project(self, change={"app.py": BASE["app.py"] + "# more\n", "tests/test_greet.py": None},
+                        shown="P1: no test: x\n").take()
         self.assertEqual([row["how"] for row in facts["unasked"]], ["removed"])
         self.assertEqual(self.take(None, words="Delete the greeting test.")["unasked"], [])
 

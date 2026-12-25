@@ -91,10 +91,12 @@ def take(ctx, said=None):
         facts["commands"] = copies.log
         rows = weak.unasked(ctx.repo, ctx.base, commit, changed, facts["old_tests"],
                             lean_asked.request_words(ctx.run, request))
-        facts["unasked"] = [{**row, "test": clean_text(row["test"])[:300]} for row in rows]
+        rows = [{**row, "test": clean_text(row["test"])[:300]} for row in rows]
+        facts["unasked"] = [row for row in rows if row["how"] != "changed"]  # these wait for the person
+        facts["otherwise"] = [row for row in rows if row["how"] == "changed"]  # these are a second reader's
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")
-        if facts["old_tests"]["changed"]:
+        if facts["old_tests"]["changed"] or facts["otherwise"]:
             facts["signals"].append("old-test")
     finally:
         origin.unlink_dependencies(folder)

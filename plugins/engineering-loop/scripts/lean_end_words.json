@@ -112,6 +112,7 @@
   "specs_commit": "The specs repo refused the run summary's commit.\n",
   "specs_push": "The specs repo refused the push; pull there with --no-rebase and push again.\n",
   "unasked_first": "Old tests that ask less now though nobody asked: __N__",
+  "old_otherwise": "- Old tests that expect something else now: __NAMES__.",
   "old_unasked": "- Old tests changed though nobody asked: __NAMES__.",
   "broke_one": "1 old test broke",
   "broke_many": "__N__ old tests broke",
