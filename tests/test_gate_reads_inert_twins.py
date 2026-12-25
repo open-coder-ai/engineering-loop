@@ -1,9 +1,17 @@
 """A push written inside a substitution stays refused, wherever in the line the substitution stands.
 
 The lines below are text given to the gate's hook: none is run."""
+import os
+import shutil
+import sys
+import tempfile
 import unittest
 
+from helpers import SCRIPTS
 from lean_walk import LeanWalk, next_line
+
+sys.path.insert(0, SCRIPTS)
+import gate_gitrepo_attacks  # noqa: E402
 
 PUSH = "git push origin main"
 FORMS = [
@@ -25,6 +33,20 @@ class Twins(LeanWalk):
             line = form.format(p=PUSH)
             with self.subTest(line):
                 self.assertIn('"deny"', self.gate(line), line)
+
+
+class Revisions(unittest.TestCase):
+    """Two revisions are no two files, where the folder is not yet a repository."""
+
+    def test_revisions_pass_and_files_do_not(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        for args in (["HEAD~6", "HEAD"], ["--stat", "HEAD^", "HEAD"]):
+            self.assertFalse(gate_gitrepo_attacks.two_paths_outside_a_repo("diff", args, folder), args)
+        open(os.path.join(folder, "HEAD"), "w").close()
+        for args in (["a.txt", "b.txt"], ["HEAD~6", "/etc/passwd"], ["HEAD", "a.txt"], ["HEAD~1", "HEAD"],
+                     ["../HEAD", "HEAD~1"], ["HEAD~1", "HEAD/x"]):
+            self.assertTrue(gate_gitrepo_attacks.two_paths_outside_a_repo("diff", args, folder), args)
 
 
 if __name__ == "__main__":
