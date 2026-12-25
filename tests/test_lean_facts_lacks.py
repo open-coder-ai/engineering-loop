@@ -211,7 +211,9 @@ class Words(unittest.TestCase):
             settings = os.path.join(root, "settings.md")
             write(root, {"settings.md": onboard_make.settings_text(template, plan)})
             self.assertEqual(settings_commands(settings, ("Build",)), line)
-            self.assertEqual(settings_commands(settings, ("Unit tests",)), ["npm test"])
+            # the sample's python tests are a second suite, which setup finds and saves beside npm's
+            self.assertEqual(settings_commands(settings, ("Unit tests",)),
+                             ["npm test", "python3 -m unittest discover -s tests"])
             self.assertEqual("Build" in lean_commands.now(settings), bool(line))  # shown to the person with the others
 
     def test_the_build_command_of_a_project(self):

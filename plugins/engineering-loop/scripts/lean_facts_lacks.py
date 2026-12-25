@@ -126,8 +126,12 @@ def points_said(rows, needs):
 def leave_out(old, before):
     """Take the old tests that lacked something out of those failing already, and say it where none could run."""
     needs = needs_of(before)
-    old["red_before"] = [name for name in old["red_before"] if name not in needs]
-    old["reasons"] = {name: why for name, why in old["reasons"].items() if name not in needs}
+
+    def lacked(name):
+        """A file that did not load may be named as its module: it is the same file."""
+        return name in needs or name.replace(".", "/") + ".py" in needs
+    old["red_before"] = [name for name in old["red_before"] if not lacked(name)]
+    old["reasons"] = {name: why for name, why in old["reasons"].items() if not lacked(name)}
     if needs and old["state"] == "not-run" and not any(run["end"] == "time" for run in before.runs):
         old["why"] = f"they need {', '.join(sorted(set(needs.values())))}, which git ignores"
 
