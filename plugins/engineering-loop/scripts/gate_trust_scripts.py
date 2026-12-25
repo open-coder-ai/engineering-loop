@@ -39,32 +39,34 @@ def held_names(text):
             if value and times[name] == 1 and not re.search(VARIABLE_BUILT.format(name=re.escape(name)), text)}
 
 
-LEADING = re.compile(r"""\s*([A-Za-z_]\w*)=("[^"\n`\\]*"|'[^'\n]*'|[^\s'"|;&<>()`\\]+)[ \t]*(?:;(?!;)|\n)""")
-OWN_MEANING = re.compile(r"_|IFS|PATH|(?:OLD)?PWD|S?RANDOM|SECONDS|LINENO|REPLY|EPOCH\w*|OPT\w+|BASH\w*|FUNCNAME")
-# a first word after which a name may hold something else, or its command may not run in this shell
-SETTERS = frozenset(("export", "unset", "read", "readonly", "declare", "typeset", "local", "mapfile", "readarray",
-                     "let", "eval", "getopts", "printf", "source", ".", "trap", "alias", "enable", "shopt", "set",
-                     "exec", "command", "builtin", "coproc", "wait", "for", "select", "case", "function"))
+LEADING = re.compile(r"""[ \t\n]*([A-Za-z_]\w*)=("[^"\n`\\]*"|'[^'\n]*'|[^\s'"|;&<>()`\\]+)[ \t]*(?:;(?!;)|\n)""")
+# names a shell sets or reads itself: what the line gives them is not what a later word finds there
+OWN_MEANING = re.compile(r"_|IFS|[FM]?PATH|CDPATH|(?:OLD)?PWD|S?RANDOM|SECONDS|LINENO|REPLY|EPOCH\w*|OPT\w+|BASH\w*"
+                         r"|FUNCNAME|E?UID|PPID|GROUPS|ARGV|(?:PIPE)?STATUS", re.IGNORECASE)
+# a plain call after the names: python, flags that take no value, one name, words with no shell syntax but `$NAME`
+CALL = re.compile(r"""[ \t\n]*python3?(?:[ \t]+-[BEIOSsuqv]+)*[ \t]+(?:"\$\w+"|"\$\{\w+\}"|\$\w+|\$\{\w+\})"""
+                  r"""(?:[ \t]+(?:"(?:[^"$`\\\n]|\$(?:[A-Za-z_]|\{\w+\}))*"|'[^'\n]*'|\$(?:[A-Za-z_]|\{\w+\})"""
+                  r"""|[^\s'"|;&<>()`\\$#{}!*?\[\]])+)*[ \t]*(?:&&|;(?!;)|\n|$)""")
+LONGEST = 4096  # characters of a value filled from other names
 
 
 def script_names(text):
     """Return {name: value} for the names a script word may be read from: only those the line starts with, each a whole
-    command `NAME=value` that ends in `;` or a line end, and only where no later command could change one."""
-    from gate_shell_split import simple_commands  # at the call: they import the gate's other parts
-    from gate_shell_words import words
+    command `NAME=value` that ends in `;` or a line end, and only where nothing but plain calls (CALL) follows them."""
     held, at, use = {}, 0, trust().VARIABLE_USE
     while found := LEADING.match(text, at):
         name, value = found.groups()
-        if name in held or OWN_MEANING.fullmatch(name):
-            return {}
         if value[0] != "'":
             value = use.sub(lambda one: held.get(one.group(1) or one.group(2), "$"), value)
+        if name in held or OWN_MEANING.fullmatch(name) or "$" in value or len(value) > LONGEST:
+            return {}
         held[name], at = value.strip("\"'"), found.end()
-    rest = text[at:]
-    if not held or "()" in re.sub(r"\s", "", rest) or re.search(r"\{\w+\}[<>]", rest):
-        return {}
-    first = [found[0] for _, piece, _ in simple_commands(rest) if piece.strip() and (found := words(piece))]
-    return {} if any(word in SETTERS or re.search(r"[$`=\[]", word) for word in first) else held
+    while text[at:].strip(" \t\n"):
+        found = CALL.match(text, at)
+        if not found:
+            return {}
+        at = found.end()
+    return held
 
 
 def plugin_script(word, text, held=None):

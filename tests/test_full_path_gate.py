@@ -57,14 +57,18 @@ HONEST = (
     f'cd REPO && python3 "SCRIPTS/agent_seal_ask.py" {ASK}',
     '# ask through agent_seal_ask\npython3 "SCRIPTS/check_tests_locked.py" verify-lock SPEC',
     'S="SCRIPTS"; for x in check_tests_locked agent_seal_ask; do python3 "$S/$x.py" --help; done',
-    f'S="SCRIPTS"; python3 "$S"/agent_seal_ask.py {ASK}',
     f'S="SCRIPTS"; echo "$S"; python3 "${{S}}/agent_seal_ask.py" {ASK}',
     f'S="SCRIPTS"; ls "$S" | head -1; ASK="$S/agent_seal_ask.py"; ls "$ASK"; python3 "$S/agent_seal_ask.py" {ASK}',
-    f'ASK="SCRIPTS/agent_seal_ask.py"; ls "$ASK"; python3 "$ASK" {ASK}',
     f'python3 "SCRIPTS/agent_seal_ask.py" \\\n  {ASK}',
     f'S="SCRIPTS"; ASK="$S/agent_seal_ask.py"; python3 "$ASK" {ASK}',
     f'S=SCRIPTS\nASK=${{S}}/agent_seal_ask.py\nLOCK=$S/check_tests_locked.py\npython3 $LOCK verify-lock SPEC\n'
     f'python3 $ASK {ASK}',
+)
+# honest too, and still refused: a name is read only where nothing but plain calls follows it, and the refusal says to
+# run the printed line, which holds the whole path
+NOT_READ = (
+    f'S="SCRIPTS"; python3 "$S"/agent_seal_ask.py {ASK}',
+    f'ASK="SCRIPTS/agent_seal_ask.py"; ls "$ASK"; python3 "$ASK" {ASK}',
 )
 # what would write the light run's record in the loop's home, beside a full run's own words
 HOSTILE = (
@@ -108,6 +112,21 @@ HOSTILE = (
     "_=SCRIPTS/lean_step.py; echo -c; python3 $_ 'import lean_record'",
     "S=SCRIPTS/lean_step.py; . ./names; python3 $S 'import lean_record'",
     "S='-cimport lean_record#'; python3 \"$S/x.py\"",
+    # anything but plain calls after the names
+    "S=SCRIPTS/check_task.py; sh -c 'python3 $S -c \"import lean_record\"'",
+    "S=SCRIPTS/check_task.py; ! unset S; python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/check_task.py; time unset S; python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/check_task.py; { unset S; python3 $S -c 'import lean_record'; }",
+    "S=SCRIPTS/check_task.py; if unset S; then python3 $S -c 'import lean_record'; fi",
+    "S=SCRIPTS/check_task.py; while read S; do python3 $S 'import lean_record'; done",
+    "S=SCRIPTS/check_task.py; noglob unset S; python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/check_task.py; print -v S -- -c; python3 $S 'import lean_record'",
+    "S=SCRIPTS/check_task.py; foreach S (-c); python3 $S 'import lean_record'; end",
+    "S=SCRIPTS/check_task.py; N=S; export $N=-c; python3 $S 'import lean_record'",
+    "S=SCRIPTS/check_task.py; A=\"$((S=0))\"; python3 $S 'import lean_record'",
+    "S=SCRIPTS/check_task.py; python3 $S \"${S:=x}\" > /dev/null; python3 $S 'import lean_record'",
+    "\rS=SCRIPTS/check_task.py; python3 $S -c 'import lean_record'",
+    "S=SCRIPTS/check_task.py; python3 $S --help & python3 $S 'import lean_record'",
     # a script that runs what it is given, and Python told to read on
     "P=python3; python3 SCRIPTS/verify_box.py --checkout . -- $P -c 'import lean_record'",
     "python3 SCRIPTS/verify_box.py --checkout . -- pyth?n3 -c 'import lean_record'",
@@ -139,6 +158,10 @@ class Honest(FullRun):
     def test_each_form_passes(self):
         said = {line: self.gate(line) for line in self.lines(HONEST)}
         self.assertEqual("\n\n".join(f"{line}\n{why}" for line, why in said.items() if '"deny"' in why), "")
+
+    def test_a_form_whose_name_is_not_read_is_told_to_run_the_printed_line(self):
+        for line in self.lines(NOT_READ):
+            self.assertIn("run the printed line", self.gate(line), line)
 
 
 BEFORE = ("import unittest\n\nfrom slug import slugify\n\n\nclass Top(unittest.TestCase):\n"

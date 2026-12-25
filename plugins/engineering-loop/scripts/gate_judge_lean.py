@@ -66,16 +66,17 @@ def lookalike(tokens, folder, guarded):
 
 
 def interpreted(source):
-    """Yield (the words after an interpreter, its piece's text) for each interpreter the command line starts, those
-    in a shell's -c text too."""
+    """Yield (the words after an interpreter, its piece's text, whether the line itself starts it) for each interpreter
+    the command line starts, those in a shell's -c text too."""
     for _, text, _ in simple_commands(source):
         found = words(text) if text.strip() else []
         for at, token in enumerate(found):
             if program_name(token) in SHELLS and "-c" in found[at + 1:-1]:
-                yield from interpreted(found[found.index("-c", at + 1) + 1])
+                for args, inner, _ in interpreted(found[found.index("-c", at + 1) + 1]):
+                    yield args, inner, False  # another shell: it has none of the line's names
                 break
             if gate_trust.language(program_name(token)):
-                yield found[at + 1:], text
+                yield found[at + 1:], text, True
                 break
 
 
@@ -83,9 +84,9 @@ def code_of(source):
     """Return the text an interpreter of the line runs as its own code: its words, or the whole line where it comes from
     a heredoc or a pipe; not a script it runs, nor what a script of this plugin or another program is given."""
     said, held = [], script_names(source)
-    for args, text in interpreted(source):
+    for args, text, here in interpreted(source):
         script = next((arg for arg in args if not PLAIN_FLAG.match(arg)), "")  # else code, or an option with a value
-        own = plugin_script(script, source, held) if script else None
+        own = plugin_script(script, source, held if here else None) if script else None
         if own and os.path.basename(own) in HANDS_ON:
             said.append(gate_trust.without_plugin_scripts(source))
         elif own:
@@ -103,7 +104,7 @@ def code_of(source):
 def plugin_scripts(source, folder):
     """Say whether the line runs a script of this plugin, or one named as a lean step."""
     scripts, held = os.path.join(gate_trust.PLUGIN_ROOT, "scripts") + os.sep, held_names(source)
-    for args, _ in interpreted(source):
+    for args, _, _ in interpreted(source):
         for arg in args:
             name = os.path.basename(arg)
             if name.endswith(".py") and (name in LEAN_SCRIPTS or plugin_script(arg, source, held)
