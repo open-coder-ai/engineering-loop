@@ -4,5 +4,6 @@ test_lean_gate
 test_lean_reader
 test_lean_reader_kept
 test_new_dependencies_moves
+test_run_log_clients
 test_run_log_reply
 test_skill_commands

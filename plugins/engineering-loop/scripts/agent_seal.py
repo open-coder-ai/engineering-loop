@@ -145,13 +145,27 @@ def said_last(transcript):
     return found.strip()
 
 
+def role_of(call, spec_dir):
+    """Return the role of the order this Agent call answers, or None."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    asked = held(spec_dir).get("asked", {})
+    return next((name for name, one in asked.items() if theirs(one, tool, call.get("cwd"))), None)
+
+
+def own_model(call, spec_dir):
+    """Say whether this call was ordered with no model named: the client's session keeps its own. A record that
+    cannot be read says no."""
+    try:
+        return held(spec_dir).get("asked", {}).get(role_of(call, spec_dir), {}).get("model") == ""
+    except Exception:  # noqa: BLE001  no doubt lets a call through
+        return False
+
+
 def on_call(event, call, spec_dir):
     """The Agent hook's part: seal the return of a call that was asked for; return the words to show, or ''."""
-    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     if event != "post":
         return ""
-    asked = held(spec_dir).get("asked", {})
-    role = next((name for name, one in asked.items() if theirs(one, tool, call.get("cwd"))), None)
+    role = role_of(call, spec_dir)
     if role is None:
         return ""
     transcript = run_log_reply.transcript_of(call)

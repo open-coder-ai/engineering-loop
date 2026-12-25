@@ -224,7 +224,7 @@
       "skills": "./skills",
       "hooks": "./hooks/codex-hooks.json"
     },
-    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed; the hook file is read from openai/codex codex-rs/hooks and codex-rs/plugin/src/manifest.rs @ef5c017, read 2026-12-13 (manifest field hooks, PreToolUse, onFailure); fail-open: the 2026-12-18 record of the vendor docs (learn.chatgpt.com/docs/hooks) says onFailure is not in the documented schema and a failing PreToolUse hook run continues the tool call, so it is not fail-closed, and the matcher omits MCP and other local tools; unverified against docs from this build"
+    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed; the hook file is read from openai/codex codex-rs/hooks and codex-rs/plugin-materialization/src/manifest.rs @f8cc658d, read 2026-12-25 (manifest field hooks, PreToolUse, onFailure); by that source a crash, a timeout and exit 2 refuse the call with onFailure block, but only once a person has trusted the hook: until then it is skipped, which is fail-open; the matcher omits MCP and other local tools; unverified in a live run"
   },
   "devin": {
     "display": "Devin",

@@ -4,6 +4,7 @@ import re
 
 PLUGIN = "engineering-loop"
 HOMES = (".claude", ".cursor", ".github", ".codex")  # each may hold an agents folder
+MOVED = {".codex": "CODEX_HOME"}  # where the user's own one is, when a variable says so
 MOST = 2000  # agent files looked at in one folder
 
 
@@ -31,21 +32,27 @@ def places(folder):
     yield os.path.expanduser("~")
 
 
+def homes(folder, names=HOMES):
+    """Yield each app folder of these names that a session in `folder` reads, there or not."""
+    for place in places(folder):
+        yield from (os.path.join(place, name) for name in names)
+    yield from (os.environ[MOVED[name]] for name in names if os.environ.get(MOVED.get(name, "")))
+
+
 def defined(agent, folder):
     """Say whether an agent file of this name, by file name or by its `name:` line, is where an app reads them."""
-    wanted = re.compile(rf"(?m)^name:[ \t]*[\"']?{re.escape(agent)}[\"']?[ \t]*\r?$")
-    for place in places(folder):
-        for home in HOMES:
-            seen = 0
-            for top, _, names in os.walk(os.path.join(place, home, "agents")):
-                for name in names:
-                    seen += 1
-                    if name.split(".")[0] == agent or seen > MOST:
-                        return True
-                    try:
-                        with open(os.path.join(top, name), encoding="utf-8", errors="replace") as handle:
-                            if wanted.search(handle.read(4096)):
-                                return True
-                    except OSError:
-                        return True  # a file that cannot be read may be it
+    wanted = re.compile(rf"(?m)^name[ \t]*[:=][ \t]*[\"']?{re.escape(agent)}[\"']?[ \t]*\r?$")
+    for home in homes(folder):
+        seen = 0
+        for top, _, names in os.walk(os.path.join(home, "agents")):
+            for name in names:
+                seen += 1
+                if name.split(".")[0] == agent or seen > MOST:
+                    return True
+                try:
+                    with open(os.path.join(top, name), encoding="utf-8", errors="replace") as handle:
+                        if wanted.search(handle.read(4096)):
+                            return True
+                except OSError:
+                    return True  # a file that cannot be read may be it
     return False

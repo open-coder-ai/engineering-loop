@@ -676,6 +676,18 @@ on a real repo. The other ten have never been installed.**
 | Goose | none: a folder with the skills and scripts, built on your machine where Goose looks for user plugins | fallback: a fresh session with the agent's file | in a clone of this repo: `python tools/build_packaging.py --build goose --out ~/.agents/plugins/engineering-loop`, then start a new Goose session | not tested |
 | Antigravity | its own `plugin.json` (name and description only), built into a folder on your machine with the skills and scripts | fallback: a fresh session with the agent's file | in a clone of this repo: `python tools/build_packaging.py --build antigravity --out <folder>`, then `agy plugin install <folder>` | not tested |
 
+How a run starts, `<wish>` being what you want. Every row but the first is by that agent's own documents or source,
+read 2026-12-25, **not tried**:
+
+| Agent | Start a run | Before that |
+| --- | --- | --- |
+| Claude Code | `/engineering-loop:run <wish>` | tried |
+| Codex | `$engineering-loop:run <wish>` | trust the hook when "Hooks need review" comes; let its sandbox write the loop's folders: [Try the loop in Codex](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/try-in-codex.md) |
+| Copilot CLI | `/run <wish>`, or `/engineering-loop/run <wish>` when another plugin has a `run` | nothing |
+| Cursor | not known; perhaps `/run` | its documents could not be read |
+| Gemini CLI | `/run <wish>` | in a clone: `python tools/build_packaging.py --build gemini --out <folder>`, then `gemini extensions install <folder>`; its own README names company licences only |
+| OpenCode | `@run <wish>` | a line in `opencode.jsonc`: `"skills": ["<clone>/plugins/engineering-loop/skills"]`; the gate does not load in its version 2, so there is no guard |
+
 Known gaps in the ten untested agents:
 - **Sub-agents.** Copilot uses the Claude Code package as it is, skills and agent files alike; whether it registers
   agents that the manifest lists as files inside the stage folders has not been seen. Devin loads them only from a
@@ -684,10 +696,12 @@ Known gaps in the ten untested agents:
   each tool does that is not tested.
 - **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`model: inherit` throughout). Cursor has no
   `tools` field, and no tool but Claude Code has been seen to accept the `model` field.
-- **Command names.** Commands are written `/engineering-loop:run`. Cursor shows skills without the plugin name
-  (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
-- **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells
-  other tools what it stands for.
+- **Command names.** Commands are written `/engineering-loop:run`; the table above has each agent's own form. A name
+  without the plugin's may clash with the agent's own commands.
+- **Script paths.** The skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the run skill and the rules
+  skill tell other tools what it stands for.
+- **The second reader** is counted in Claude Code. The code for a helper's answer in Codex and Copilot is checked by unit
+  tests; Codex's hook file does not register it yet, so there the end says that nobody but the author read the change.
 - **Antigravity and Goose are built, not read in place.** Antigravity reads only a root `plugin.json` in its own
   format and does not load Claude Code plugins, and that file would be picked up by Copilot ahead of the Claude Code
   manifest. Goose discovers a local plugin only as a folder under `~/.agents/plugins/`. So the repo carries no files
@@ -695,10 +709,10 @@ Known gaps in the ten untested agents:
   again after updating the plugin.
 - **Sub-agents in the six newer agents.** None of Factory Droid, Kimi Code, OpenHands, Grok, Goose or Antigravity
   has been checked for a way to register the plugin's agent files as named sub-agents, so all six use the fallback.
-- **The loop's own rules.** The hook is wired for Claude Code only. Each of the other agents has its own hook
-  format and its own way of refusing a call, which the gate does not speak. Copilot reads the same package, so it may run
-  the hook too; that has not been seen. In every other agent the rules are checked only when the orchestrator
-  agent runs `loop_gate.py`, as the skills tell it to.
+- **The loop's own rules.** The hook has been seen at work in Claude Code only. By their documents, Copilot loads the
+  same hook file and Codex and Cursor the ones their manifests name (Codex once you trust it); none was seen to fire.
+  Devin, OpenHands, Grok, Goose and Antigravity get no hook: there the rules are checked only when the orchestrator agent
+  runs `loop_gate.py`, as the skills tell it to.
 - **Guardrails.** `guardrails/setup_guardrails.py` is run by a person, never by an agent. It arms Chock for Claude
   Code, Cursor and Copilot. The loop's gate hook ships for Claude Code and, as a hook file per agent, for the seven
   agents in the Other agents section, none of them witnessed.
