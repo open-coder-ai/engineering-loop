@@ -1,3 +1,5 @@
 test_figure
+test_gate_honest_forms
 test_gate_judge_specs_code_binds
+test_gate_script_forms
 test_skill_commands

@@ -100,7 +100,7 @@ class AfterTheEnd(LeanWalk):
         self.build(out, **how)
         out = self.step(next_line(out))
         for _ in range(6):
-            if "A check failed" in out or next_line(out).startswith("nothing") or not commands(out):
+            if "A check failed" in out or next_line(out).startswith("nothing") or not commands(out) and "Reader: " not in out:
                 break
             out = self.follow(out)
         return out
@@ -245,7 +245,7 @@ class Committing(LeanWalk):
         self.points(out)
         out = self.step(next_line(out))
         self.build(out)
-        return self.step(next_line(out))
+        return self.read_step(self.step(next_line(out)))
 
     def test_the_step_says_to_add_nothing_to_the_message(self):
         out = self.to_commit()
@@ -268,7 +268,7 @@ class Committing(LeanWalk):
         self.git("commit", "-q", "-m", "wip: rate", "--", "rate.py")
         for line in commands(out):
             self.shell(line)
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn("wip: rate", out)
         self.assertEqual(commands(out), [], "the question by itself")
         self.assertIn("git branch", out)

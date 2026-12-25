@@ -80,7 +80,7 @@ A direct run needs no intake and no approval; `--full` takes the full path. The 
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
 | Guard scan run by the run step at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
-| Close security review of the whole diff, after the last push | With `--full`: once, and it stops nothing by itself (see below). Without: a second reader on a signal | No: an item opens no pull request |
+| Close security review of the whole diff, after the last push | With `--full`: once, and it stops nothing by itself (see below). Without: a second reader, unless only documents and new tests changed | No: an item opens no pull request |
 
 Neither way merges for you.
 

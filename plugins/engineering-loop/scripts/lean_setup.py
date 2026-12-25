@@ -1,4 +1,6 @@
 """What a lean run says of a project before it starts: no setup yet, or no remote."""
+import os
+
 import lean_open
 import loop_paths
 import onboard_short
@@ -17,6 +19,17 @@ def no_remote(repo):
 def setup_needed(repo):
     """Say whether the project has no setup for the loop yet."""
     return not onboard_short.set_up(repo)
+
+
+def gone(repo):
+    """Return the words that say the specs folder saved for this project is no longer there, else ''."""
+    try:
+        paths = loop_paths.locate(repo)
+    except (loop_paths.NoSpecs, loop_paths.NotSet):
+        return ""
+    if paths["source"] != "saved for this repo" or os.path.isdir(paths["specs"]):
+        return ""
+    return " (the folder saved for this project is gone)"
 
 
 def setup_offer(repo):

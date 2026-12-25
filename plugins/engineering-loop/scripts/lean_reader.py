@@ -1,6 +1,6 @@
 """The lean run's one reader: when it is wanted, the one Agent call that starts it, and what its reply says.
 
-`order` writes the diff, the facts and the prompt into the run folder and notes the call in the loop's home. The Agent
+`order` writes the request, diff, facts and prompt into the run folder and notes the call in the loop's home. The Agent
 hook keeps what the agent of exactly that call returns in the loop's home (agent_seal); `take` reads only that, never
 a file.
 """
@@ -71,21 +71,7 @@ def wanted(points, facts, settings, flags):
     signals = [name for name in SIGNALS if name in declared or name in (facts.get("signals") or [])]
     if signals:
         return f"the change touches {', '.join(signals)}"
-    if not declared and called_small(points) and len(changed) > small()["files"]:
-        return f"taken for a small task, but {len(changed)} files changed"
-    return ""
-
-
-def small():
-    """Return the builder's size of a small task: {"points", "files"}."""
-    import lean_builder  # here: the size and the models' names are its own
-    return lean_builder.table()["small"]
-
-
-def called_small(points):
-    """Say whether the points as recorded, with no Touches, were of a small task."""
-    asked = points.get("points") if isinstance(points, dict) else None
-    return len(listed(points, "files")) <= small()["files"] and len(asked or []) <= small()["points"]
+    return "the change holds more than a readme or the like, docs/ pages and new tests"
 
 
 def model(ctx):

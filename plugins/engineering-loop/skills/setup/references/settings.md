@@ -18,7 +18,7 @@ and record only commands that work.
   `explore [x] · write [y] · review [z] · lead [w]`. The line is the person's to edit; a
   run reads it before it asks again (`models.md`).
 - **Independent check:** write `on signals`; `always` only when the person asks. A settings file without the line
-  is complete and means `on signals`.
+  is complete and means `on signals`: a second agent reads every change that is more than documents and new tests.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
   security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".

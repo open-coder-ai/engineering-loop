@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.4.3.
+Version 0.4.4.
 
 - The check of a light run now runs its whole test runs side by side: without the change, the old tests on it and the
   change as it is (three at once on four cores or more). The run without the change is kept for the run's later checks
@@ -21,6 +21,20 @@ Version 0.4.3.
   fix try is left. Where the code before needed longer, the change's run is made once more alone, and what still does
   not end is said as not known. No pass of the old tests is claimed without a whole run of their old text on the
   change.
+
+Version 0.4.3.
+
+- On the light path the second reader is now shown your request and asked five concrete questions about the change.
+- It now reads every change that is more than documents and new tests, whatever the change touches, so more runs take
+  a second reader's time and cost.
+- The builder is told to try other spellings and nearby correct inputs of a rule before writing it.
+- Codex: the plugin's hook file now registers `SubagentStop`, so a second reader's answer can be counted there. A
+  run-log line is written only where the helper's start was recorded, which no Codex hook does. It needs `python3`, and
+  was not seen in a real Codex run; Codex asks you to trust the changed hook again.
+- The guard reads scripts more strictly. It also refuses fewer everyday lines: a small python script that walks or
+  lists folders and writes only files it names. Where it still refuses, it names the form that works.
+- Light path: when the specs folder saved for a project was deleted, the setup question says so, and no longer says
+  that git does not know your name when it does.
 
 Version 0.4.2.
 

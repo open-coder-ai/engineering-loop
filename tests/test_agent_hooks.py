@@ -102,7 +102,7 @@ class HookFiles(unittest.TestCase):
         self.assertEqual(list(load("copilot-hooks.json")["hooks"]), ["preToolUse"])
         self.assertEqual(load("copilot-hooks.json")["version"], 1)
         self.assertEqual(list(load("cursor-hooks.json")["hooks"]), ["preToolUse"])
-        self.assertEqual(list(load("codex-hooks.json")["hooks"]), ["PreToolUse"])
+        self.assertEqual(list(load("codex-hooks.json")["hooks"]), ["PreToolUse", "SubagentStop"])
         self.assertEqual(list(load("droid-hooks.json")["hooks"]), ["PreToolUse"])
         self.assertEqual(list(load("gemini-hooks.json")["hooks"]), ["BeforeTool"])
         with open(os.path.join(HOOKS, "kimi-hooks.toml"), encoding="utf-8") as handle:
@@ -117,6 +117,9 @@ class HookFiles(unittest.TestCase):
 
     def test_each_hook_file_matches_the_tools_the_agent_names(self):
         self.assertEqual(load("codex-hooks.json")["hooks"]["PreToolUse"][0]["matcher"], "Bash|apply_patch")
+        self.assertEqual(load("codex-hooks.json")["hooks"]["SubagentStop"], [{"hooks": [{
+            "type": "command", "timeout": 10,
+            "command": 'python3 -E -s "${PLUGIN_ROOT}/scripts/run_log_hook.py" stop --agent codex; exit 0'}]}])
         for key, expect in (("droid-hooks.json", ("Execute", "Create", "Edit", "ApplyPatch")),
                             ("gemini-hooks.json", ("run_shell_command", "write_file", "replace"))):
             hooks = load(key)["hooks"]

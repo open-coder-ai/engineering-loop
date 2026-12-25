@@ -156,7 +156,7 @@ def setup(repo, name, words):
     notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
     said = "which command runs them? (their answer goes for [command]; none if no tests)"
     said = f"`{tests}`, run once and saved" if tests else said
-    return 1, (text("setup", specs=lean_open.shown(specs), tests=said, notes=notes)
+    return 1, (text("setup", specs=lean_open.shown(specs) + lean_setup.gone(repo), tests=said, notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
 
 

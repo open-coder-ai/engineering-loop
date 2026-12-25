@@ -256,7 +256,7 @@ class Walk(Walking):
                  .replace("\nFiles:", "\nP2: Delete the old test test_a_word_stays.\nFiles:"))
         out = self.step(next_line(out))
         self.build(out, shown=SHOWN + "P2: no test: removal\n")
-        out = self.step(next_line(out))
+        out = self.read_step(self.step(next_line(out)))
         self.assertIn(COMMIT, out, self.facts_said())
 
     def facts_of_fix(self):
