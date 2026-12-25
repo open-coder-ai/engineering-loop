@@ -15,6 +15,7 @@ New here? Read the [Quick start](quick-start.md), then [Getting started](getting
 | [Overview](overview.md) | The stages in one table, the figures, folder mode, the guardrails and the files (the README's long form) |
 | [Getting started](getting-started.md) | Try a dry run, then run one feature or a whole project |
 | [Installation](installation.md) | What you need, how to install, and how to check it worked |
+| [Try the loop in Codex](try-in-codex.md) | Be the first to run it there: ten minutes in a project you can throw away |
 | [Concepts](concepts.md) | The vocabulary: stages, agents, the gate, the specs repo, project mode |
 | [Architecture](architecture.md) | How the pieces fit: skills, agents, scripts, the gate and the project steps |
 | [Reference](reference.md) | The scripts a person runs, with their commands |

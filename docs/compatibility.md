@@ -34,10 +34,11 @@ For the ten packaged agents, the install command is in the plugin README and has
 cannot start a named sub-agent, the orchestrator starts a fresh session with the agent's file; how well each tool
 does that is not tested.
 
-Two parts are Claude Code only today:
+Two parts have been seen in Claude Code only:
 
-- **The gate as a hook.** The hook is wired for Claude Code. In every other agent the rules are checked only when the
-  orchestrator runs `loop_gate.py`, as the skills tell it to. That is an instruction, not enforcement.
+- **The gate as a hook.** By their documents, Copilot loads the Claude Code hook file and Codex, Cursor and Factory Droid
+  the one their manifest names; nobody has seen one fire. In an agent that gets no hook the rules are checked only when
+  the orchestrator runs `loop_gate.py`, as the skills tell it to. That is an instruction, not enforcement.
 - **The project steps.** The lead agent is a Claude Code skill, and `headless.json` holds a headless command for
   `claude` only, which `project_step.py run` uses for each item. Another agent would need the older driver's
   `project_run.py --agent-command`, which has not been tried.
@@ -57,7 +58,7 @@ this session. "Not evaluated" means no entry was tried, not that one was refused
 | --- | --- | --- | --- | --- | --- |
 | GitHub Copilot (CLI and VS Code) | `copilot-hooks.json`, `preToolUse`. Input shape: VS Code from a recorded sample; CLI from docs | Reads `events.jsonl`; exit from `shellExecution.exitCode`. A compound command keeps its exit only in Copilot's `$LASTEXITCODE` guard form | None: no text read says a call that would prompt is refused under `-p` | Tested (hook and reader) | No hook fired live. The `powershell` command is unmeasured on Windows |
 | Cursor | `cursor-hooks.json`, `preToolUse`. Shape from a sibling repo's partial live run, not ours; the vendor page was unreachable | Reads the transcript. It records no result, so every shell exit is unknown | None: Cursor CLI docs unreachable from the session's network | Tested (hook and reader) | No hook fired live. Shell exits never known |
-| Codex | `codex-hooks.json`, `PreToolUse`. Schema from openai/codex source; docs only | Reads the rollout; exit from `CommandExecution.exit_code`, kept only when exactly one command ran and its text matches | None: `codex exec` documents no per-run tool or command restriction, and no text says an approval is refused in exec | Tested (hook and reader) | Hook is untrusted until approved in `/hooks`. No hook fired live |
+| Codex | `codex-hooks.json`, `PreToolUse`. Schema from openai/codex source; docs only | Reads the rollout; exit from `CommandExecution.exit_code`, kept only when exactly one command ran and its text matches | None: `codex exec` documents no per-run tool or command restriction, and no text says an approval is refused in exec | Tested (hook and reader) | Hook is untrusted until approved in `/hooks`. No hook fired live. How to be the first: [Try the loop in Codex](try-in-codex.md) |
 | OpenCode | `opencode-gate.js`, `tool.execute.before`. Written for the V1 plugin API; docs only | Reads the session export; exit from `state.metadata.exit` | None: rules live in a config file, not a flag | Tested (hook and reader) | V2 plugin API not built. No hook fired live |
 | Factory Droid | `droid-hooks.json`, `PreToolUse`. Docs only | None | Not evaluated | Tested (hook) | No hook fired live. No transcript reader |
 | Kimi Code | `kimi-hooks.toml`, `PreToolUse`. Docs only; hooks read only from `~/.kimi/config.toml` | None | Not evaluated | Tested (hook) | Fails open by vendor design: a crash or timeout lets the call through. No hook fired live |
@@ -70,10 +71,14 @@ Not done, for all of them:
 - No hook has fired in a live session of any agent other than Claude Code.
 - The OpenCode V2 plugin API is not built.
 - Kimi hooks fail open by the vendor's design.
-- Codex needs its hook trusted in `/hooks` before it runs.
+- Codex needs its hook trusted at the start or in `/hooks` before it runs. By its source (2026-12-25) a trusted hook that
+  crashes or times out refuses the call.
+- A second reader's answer is counted in Claude Code. For Codex and Copilot it is checked by unit tests only
+  (`tests/test_run_log_clients.py`), and Codex's hook file does not register the event it needs yet.
 - The Windows failure in `test_headless_rules` is being fixed separately, in [PR #546](https://github.com/open-coder-ai/engineering-loop/pull/546). Nothing here changes it.
 
-The "Two parts are Claude Code only today" list above still holds: no hook has run in a live session.
+The start word differs by agent: see "Supported agents" in the
+[plugin's README](../plugins/engineering-loop/README.md#supported-agents).
 
 ## Operating systems
 

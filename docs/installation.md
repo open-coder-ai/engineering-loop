@@ -26,7 +26,7 @@ The commands then appear as `/engineering-loop:setup`, `:run`, `:idea-to-pr`, `:
 
 Each of the other ten agents installs from its own command, or from a folder built on your machine. The table is in
 [`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md) under "Supported agents". None of them
-has been installed. The project's run step starts its item sessions with a headless command that is known for Claude Code
+has been installed. For Codex there is a page of steps: [Try the loop in Codex](try-in-codex.md). The project's run step starts its item sessions with a headless command that is known for Claude Code
 only (`plugins/engineering-loop/scripts/headless.json` holds one entry, `claude`); for another agent you would pass
 your own `--agent-command` to the older driver, `project_run.py`, and that has not been tried.
 

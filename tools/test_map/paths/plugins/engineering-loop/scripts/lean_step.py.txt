@@ -1,4 +1,5 @@
 test_client_run_text
+test_codex_walk
 test_command_census
 test_figure
 test_headless_rules
