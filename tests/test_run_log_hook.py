@@ -427,22 +427,13 @@ class SpecMustBeASpecFolder(Case):
         self.assertIn("is not a spec folder", self.said(out))
         self.assertFalse(os.path.exists(os.path.join(other, ".run")))
 
-    def test_the_quick_paths_writer_is_recorded_in_a_numbered_folder_before_spec_md_exists(self):
-        folder = os.path.join(os.path.dirname(self.spec), "004-slug")
-        os.makedirs(folder)
-        prompt = f"Do it.\nRUN-LOG: spec={folder.replace(os.sep, '/')} stage=spec agent=writer-agent\n"
-        code, out, err = self.run_hook("pre", self.call(agent="writer-agent", prompt=prompt))
-        self.assertEqual(code, 0, err)
-        self.assertIn("writer started", self.said(out))
-        self.assertTrue(os.path.isfile(os.path.join(folder, ".run", "run-log.jsonl")))
-
     def test_only_feature_md_makes_a_named_folder_a_spec_folder(self):
         for marker, recorded in (("feature.md", True), ("split.md", False), ("notes.md", False)):
             with self.subTest(marker):
                 folder = os.path.join(os.path.dirname(self.spec), "greet-" + marker[:-3])
                 write(folder, marker, "x\n")
-                prompt = f"Do it.\nRUN-LOG: spec={folder.replace(os.sep, '/')} stage=spec agent=writer-agent\n"
-                code, out, err = self.run_hook("pre", self.call(agent="writer-agent", prompt=prompt))
+                prompt = f"Do it.\nRUN-LOG: spec={folder.replace(os.sep, '/')} stage=spec agent=planner-agent\n"
+                code, out, err = self.run_hook("pre", self.call(agent="planner-agent", prompt=prompt))
                 self.assertEqual(code, 0, err)
                 self.assertEqual(os.path.exists(os.path.join(folder, ".run", "run-log.jsonl")), recorded)
                 if not recorded:
@@ -504,7 +495,7 @@ class HookFile(unittest.TestCase):
             "merge_merge_request|enable_pr_auto_merge|push_files|create_or_update_file|delete_file|"
             "pull_request_review_write|create_pull_request_review|submit_pending_pull_request_review|"
             "approve_merge_request|update_pull_request_branch|create_repository|delete_repository|"
-            "actions_run_trigger)"))
+            "actions_run_trigger|create_pull_request|update_pull_request|create_merge_request|update_merge_request)"))
         self.assertIn("scripts/loop_gate.py", first["hooks"][0]["command"])
 
 

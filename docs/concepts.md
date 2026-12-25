@@ -2,14 +2,16 @@
 
 The words these pages use, each with the file that makes it true.
 
-## The small path
+## A run
 
 | Term | Meaning |
 | --- | --- |
-| Small path | What `/engineering-loop:run <request>` does for one small task (the `quick` skill; `/engineering-loop:quick` and `--quick` mean the same) |
-| Size rule | Code, not a judgement call: up to 3 requirements and 5 files, one module, nothing that would break a user outside the repository, no stored data, configuration or CI change, nothing high-risk. A bigger task gets the reasons and an offer of the full path; you decide |
-| Brief | `spec.md` and `plan.md` for the task, written by one agent and read critically by another. Nothing is built before you allow it at the prompt |
-| Full path | Spec, plan, build, verify, ship with more agents; `--full`. The next table describes it |
+| Run | What `/engineering-loop:run <request>` does: one command, `lean_step.py next`, prints each step, and nothing stops for an approval |
+| Points | Every sentence of your request, word for word, in `points.md`; a sentence in no point is said and asked for |
+| Who builds | A small task (at most 3 points and 5 files; nothing others build on, no stored data, security or packages) goes to the small model, the rest to the middle one |
+| Facts | What a program finds in a clean copy: the old tests as they stood before, new tests red without the change and green with it, files nobody named, secrets, new packages |
+| End block | Each point as *done, shown by* a test, *not shown* or *not done*, written from the facts into the pull request |
+| Full path | Spec, plan, build, verify, ship with more agents and a brief you approve; `--full`. The next table describes it |
 
 ## The loop
 
@@ -19,8 +21,8 @@ The words these pages use, each with the file that makes it true.
 | Stage | One of spec, plan, build, verify, ship. Each is a skill folder (`plugins/engineering-loop/skills/<stage>/SKILL.md`). A skill is instructions for the orchestrator, not an agent |
 | Outer loop | The `run` skill on the full path: the stages in order, and back to plan then build when a requirement fails verification: at most 2 verify cycles, so a fail returns to plan at most once |
 | Inner loop | A stage's own cycle: start its agents, check what they return, send fixes back (at most two rounds in spec and plan, three per task in build), commit |
-| Sub-agent | One of seventeen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: seven have no shell or write tools. The list is in the plugin README |
-| Task | A unit of the plan. It carries a sizing block of facts; small tasks use a builder and a reviewer, full tasks a test author, an implementer and a reviewer |
+| Sub-agent | One of nineteen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: seven have no shell or write tools. The list is in the plugin README |
+| Task | A unit of the plan. It carries a sizing block of facts; on the full path, small tasks use a builder and a reviewer, full tasks a test author, an implementer and a reviewer |
 
 ## Records and repos
 

@@ -4,18 +4,21 @@ import sys
 import model_choice
 import onboard_detect
 import onboard_make as make
-import onboard_quick
+import onboard_short
 
 
 def models_given(args, models, groups):
-    """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --quick
+    """Return (the groups this setup needs, the models to write, those of the needed groups nobody named). --short
     needs write, review and lead, explores with the writing model unless one is named, and implies --first-run."""
-    needed = ("write", "review", "lead") if args.quick else groups
-    if args.quick:
+    needed = ("write", "review", "lead") if args.short else groups
+    if args.short and args.no_models:  # the lean path: the Models line stays unanswered, lean.json decides
+        args.first_run = True
+        return needed, {group: "unset" for group in groups}, []
+    if args.short:
         args.first_run = True
         models = {**models, "explore": models["explore"] or models["write"]}
     absent = [group for group in needed if (models[group] or "").strip().lower() in ("", "inherit", "unset")]
-    if args.quick:
+    if args.short:
         absent += [group for group in groups
                    if group not in absent and not model_choice.VALUE.fullmatch(models[group] or "")]
     return needed, models, absent
@@ -28,9 +31,9 @@ def tokens(args):
 
 def detected(plan, args):
     """Return what --first-run found (the commands run only with --try-commands), printed; None without --first-run.
-    With --quick the test and lint commands run once, the yes to the setup message being the yes to run them."""
-    if args.quick:
-        return onboard_quick.detected(plan, args)
+    With --short the test and lint commands run once, the yes to the setup message being the yes to run them."""
+    if args.short:
+        return onboard_short.detected(plan, args)
     return onboard_detect.detect_and_say(plan["root"], plan["branch"], args.try_commands) if args.first_run else None
 
 
@@ -55,9 +58,10 @@ def add(commands, run_parser, project):
                             "command is run once), mark each default as changeable, default the specs to a local repo")
     run_parser.add_argument("--try-commands", action="store_true", help="with --first-run, run each detected test and "
                             "lint command once (only after the person said yes)")
-    run_parser.add_argument("--quick", action="store_true", help="the quick path's setup: --model-write, "
+    run_parser.add_argument("--short", action="store_true", help="the short setup: --model-write, "
                             "--model-review and --model-lead are needed; implies --first-run; runs the tests once")
-    run_parser.add_argument("--test-command", help="with --quick: the command that runs the tests")
-    run_parser.add_argument("--save-failing", action="store_true", help="with --quick: save the test command though "
+    run_parser.add_argument("--no-models", action="store_true", help="with --short: ask for no model and write none")
+    run_parser.add_argument("--test-command", help="with --short: the command that runs the tests")
+    run_parser.add_argument("--save-failing", action="store_true", help="with --short: save the test command though "
                             "it fails today (the person saw the result and said so)")
     return det

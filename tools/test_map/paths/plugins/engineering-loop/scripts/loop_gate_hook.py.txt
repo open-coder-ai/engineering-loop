@@ -64,6 +64,7 @@ test_git_routing
 test_hook_seen_count
 test_hook_seen_env
 test_lazy_fetch_paths
+test_lean_gate_kept
 test_lock_strict
 test_loop_gate
 test_loop_gate_blind_spots
@@ -86,8 +87,6 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
-test_quick_gate
-test_quick_runs
 test_readme_contracts
 test_run_trace
 test_select_tests

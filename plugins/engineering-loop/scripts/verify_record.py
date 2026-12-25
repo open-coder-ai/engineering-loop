@@ -89,10 +89,6 @@ def main(argv=None):
         return verify_folder.run(args)
     try:
         if args.command == "seal":
-            if os.path.exists(os.path.join(args.spec_dir, ".run", "critic-review.json")):  # a quick run
-                print("REFUSED: a quick run's table is sealed by the verifier's return (where no hook sees it: the "
-                      "quick path's `seal` command)")
-                return 1
             print(seal(args.spec_dir))
             return 0
         if args.command == "stamp":

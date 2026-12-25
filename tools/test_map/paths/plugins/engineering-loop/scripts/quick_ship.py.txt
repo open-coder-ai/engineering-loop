@@ -1,5 +1,0 @@
-test_figure
-test_quick_lead
-test_quick_lead_paths
-test_quick_ship_honest
-test_skill_commands

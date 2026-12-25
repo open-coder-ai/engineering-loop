@@ -1,0 +1,4 @@
+test_figure
+test_lean_end_kept
+test_lean_facts_windows
+test_skill_commands

@@ -1,0 +1,148 @@
+"""The clean copies of one take and the runs made in them."""
+import os
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import lean_facts_named as named
+import lean_facts_old as old
+import lean_facts_tree as trees
+import lean_tests
+from loop_md import read_text
+from onboard_rules import settings_commands
+
+LINT = ("Lint / format / type check",)
+RED_BEFORE = "it was red before the change too"
+
+
+class Copies:
+    """The clean copies of one take, made when first asked for, and what ran in them."""
+
+    def __init__(self, ctx, commit, folder, budget, commands, shims, said):
+        self.ctx, self.commit, self.folder = ctx, commit, folder
+        self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
+        self.log, self.made, self.ran = [], {}, {}
+        self.lock = threading.Lock()
+
+    def tree(self, name, commit, edit=None):
+        """Return the copy of that name, made of the commit and then edited."""
+        if name not in self.made:
+            self.made[name] = trees.copy(self.ctx.repo, commit, self.folder, self.commit)
+            if edit:
+                edit(self.made[name])
+        return self.made[name]
+
+    def run(self, tree, command, what, tests=True, one=False):
+        """Run one command in a copy, keep its line for the facts and say it was done."""
+        result = lean_tests.run(command, tree, self.shims, self.budget, tests, one, self.ctx.repo)
+        with self.lock:
+            self.log.append({"line": command, "seconds": result["seconds"], "end": result["end"]})
+            if self.said:
+                self.said(f"ran {what}: {result['end']} after {result['seconds']:g} s")
+        return result
+
+    def suite(self, tree, what, commands=None):
+        """Run the test commands in a copy (else these, which name single files), once."""
+        key = (tree, tuple(commands or ()))
+        if key not in self.ran:
+            runs = [self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
+            self.ran[key] = old.Suite(runs)
+        return self.ran[key]
+
+    def side_by_side(self, sides):
+        """Run every test command in two copies at once; `sides`: [(tree, what)]."""
+        with ThreadPoolExecutor(2) as pool:
+            return list(pool.map(lambda side: self.suite(*side), sides))
+
+    def each_file(self, tree, files):
+        """Return {file: the commands that run it alone}, or {} when one of them cannot be run so."""
+        found = {path: self.narrowed(tree, [path]) for path in files}
+        return found if all(found.values()) else {}
+
+    def narrowed(self, tree, files):
+        """Return the commands that run only these files, or [] when one command cannot be narrowed."""
+        found = []
+        for command in self.commands:
+            found += named.commands(command, lean_tests.recipe(command, tree), files)
+        return list(dict.fromkeys(found))
+
+
+class Before:
+    """The base with the change's new tests on it, run when a point asks."""
+
+    def __init__(self, copies, base, side, narrowed):
+        self.copies, self.base, self.side, self.narrowed = copies, base, side, narrowed
+        self.found, self.files = None, {}
+
+    def place(self, name, paths):
+        """Return a copy of the base with these test files as the change has them."""
+        return self.copies.tree(name, self.base, lambda tree: [trees.put(tree, self.copies.commit, path)
+                                                               for path in paths])
+
+    def suite(self):
+        """Return the runs of every test command with every new and changed test file."""
+        if self.found is None:
+            what = "every test with the new ones, without the change"
+            self.found = self.copies.suite(self.place("red", self.side), what)
+        return self.found
+
+    def of(self, file):
+        """Return the runs that say how one file's tests do without the change."""
+        if file not in self.narrowed:
+            return self.suite()
+        tree = self.place("red", self.side)
+        return self.copies.suite(tree, f"the named tests of {file} without the change", self.narrowed[file])
+
+    def without(self, file, text):
+        """Return the runs of one file on the base with this text, its failing imports taken out."""
+        key = ("cut", file, text)
+        if key not in self.files:
+            tree = self.place(f"red-cut-{len(self.files)}", self.side)
+            with open(os.path.join(tree, file), "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+            what = f"{file} without the change and its new imports"
+            self.files[key] = self.copies.suite(tree, what, self.narrowed.get(file))
+        return self.files[key]
+
+    def alone(self, file):
+        """Return the runs with one test file of the change, and its conftests and data."""
+        if file not in self.files:
+            others = [path for path in self.side if path != file and not path.endswith("conftest.py")
+                      and not set(path.split("/")[:-1]) & trees.SIDE_FOLDERS]
+            paths = [path for path in self.side if path not in others]
+            tree = self.place(f"red-{len(self.files)}", paths)
+            self.files[file] = self.copies.suite(tree, f"{file} without the change")
+        return self.files[file]
+
+    def __getattr__(self, name):
+        """Answer as the suite does: tests, runs, silent."""
+        return getattr(self.suite(), name)
+
+
+def no_lint(settings):
+    """Say why no lint command is set: none was found, or setup saw the one it found fail and did not record it."""
+    text = read_text(settings) if os.path.isfile(settings) else ""
+    failed = re.search(rf"(?m)^-[ \t]*{re.escape(LINT[0])}:.*<!--.*`([^`]+)` failed", text)
+    return f"`{failed.group(1)}` failed at the setup, so it is not set" if failed else "the project has no lint command"
+
+
+def lint(copies, ctx):
+    """Return the facts' lint: red only counts against the change when the base was green."""
+    commands = settings_commands(ctx.settings, LINT)
+    if not commands:
+        return {"state": "not-run", "why": no_lint(ctx.settings)}
+    red_before, unrun = False, ""
+    for command in commands:  # every one: a new error in a later command is not hidden by an earlier red one
+        result = copies.run(copies.tree("lint", copies.commit), command, "the lint", tests=False)
+        if result["end"] == "time" or not result["ran"]:
+            why = result["why"].removeprefix("NoShell: ").replace(f"`{command}` ", "")  # the command once
+            unrun = unrun or f"`{command}`: {why}"
+        elif result["end"] == "fail":
+            was = copies.run(copies.tree("lint-base", ctx.base), command, "the lint without the change", tests=False)
+            if was["end"] == "pass":
+                tail = " · ".join(line.strip()[:120] for line in result["out"].splitlines()[-3:] if line.strip())
+                return {"state": "fail", "why": f"`{command}`: {tail}"}
+            red_before = True
+    if unrun:
+        return {"state": "not-run", "why": unrun, "unrun": True}  # a command is set and nothing was checked by it
+    return {"state": "fail", "why": RED_BEFORE} if red_before else {"state": "pass", "why": ""}

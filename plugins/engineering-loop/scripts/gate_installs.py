@@ -1,6 +1,8 @@
-"""The packages an install command names, and the refusal for one that neither the plan nor a manifest names."""
+"""The packages an install command names, and the refusal for one that nothing names: the plan and the manifests,
+or in a lean run the person's words, the manifests and the tool its test or lint command runs."""
 import os
 import re
+import shlex
 
 from gate_base import CannotCheck, EXPANSION, git, loop_branch, read, spec_folder, specs_paths
 from gate_gitrepo import nearest_folder
@@ -9,6 +11,13 @@ from gate_shell import subcommand
 REFUSAL = ("install: {name} is named by neither the plan nor a manifest of this repository, and its install scripts "
            "would run before anyone reads it; name it in backticks in the task's Do line of the plan, or a person "
            "installs it.")
+
+LEAN_REFUSAL = ("install: {name} is named by neither the person's request, a manifest of this repository nor its test "
+                "or lint command, and installing it runs a stranger's code before anybody reads it. Do not install "
+                "it: tell the person which package and why; they install it themselves, or say its name as a new "
+                "wish (`lean_step.py next <name> --wish`).")
+CHECKS = ("Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check")
+FETCHERS = ("npx", "bunx", "uvx", "pipx", "uv", "poetry", "pnpm", "yarn", "npm")  # each runs the tool named after it
 
 # program: the words that install what follows them
 INSTALLS = {
@@ -153,6 +162,65 @@ def plan_text(folder):
     return (read(os.path.join(spec, "plan.md")) if spec else None) or ""
 
 
+def lean_spec(folder):
+    """Return the spec folder of the lean run whose loop branch is checked out here, or ""."""
+    import gate_rules_lean  # here: it loads the lean run's modules, needed only on such a branch
+    name = loop_branch(folder)
+    spec = spec_folder(specs_paths(folder), name) if name else None
+    return spec if gate_rules_lean.lean_run(spec) else ""
+
+
+def tools_run(command):
+    """Return the programs a test or lint command runs: each part's first word, and what a runner or -m names."""
+    found = set()
+    for part in re.split(r"&&|\|\||[;|]", command.strip("` ")):
+        try:
+            tokens = shlex.split(part)
+        except ValueError:
+            continue
+        words = [token for token in tokens if not re.match(r"\w+=", token)]
+        if not words:
+            continue
+        program = os.path.basename(words[0])
+        found.add(program)
+        if "-m" in words[1:-1]:
+            found.add(words[words.index("-m") + 1])
+        elif program in FETCHERS:
+            rest = [word for word in words[1:] if word not in ("run", "exec", "dlx", "tool") and word[:1] != "-"]
+            found.update(rest[:1])
+    return found
+
+
+def lean_named(spec, folder):
+    """Return the words of the person's request, and the tools the settings' test and lint commands run."""
+    import check_settings
+    import lean_asked
+    import lean_record
+    points = lean_record.points_path(spec)
+    said = lean_asked.request_words(os.path.dirname(points), read(points) or "")
+    path = specs_paths(folder).get("settings") or ""
+    text = (read(path) or "") if path else ""
+    tools = set().union(*(tools_run(check_settings.line_of(text, label) or "") for label in CHECKS))
+    return said, tools
+
+
+def lean_refusal(spec, top, folder, names):
+    """Return the refusal for the first package a lean run may not install, else []."""
+    import check_new_dependencies
+    left = check_new_dependencies.unnamed(top, "", names)
+    if not left:
+        return []
+    said, tools = lean_named(spec, folder)
+
+    def plain(text):
+        return re.sub(r"[-_.]+", "-", text.lower())
+
+    def held(name):
+        return name in tools or re.search(rf"(?<![\w@/-]){re.escape(plain(name))}(?![\w/]|-\w)", plain(said))
+
+    return [LEAN_REFUSAL.format(name=name) for name in [one for one in left if not held(one)][:1]]
+
+
 def refusal(names, folder):
     """Return the refusal for the first of these packages that nothing names, else []."""
     import check_new_dependencies  # here: its readers are not needed until something is installed by name
@@ -162,6 +230,7 @@ def refusal(names, folder):
         plan = plan_text(folder)
     except (CannotCheck, OSError, ValueError):
         plan = ""
-    if not plan:  # with no plan for this branch there is nothing to name a package in: installs are not judged
-        return []
+    if not plan:  # a lean run has no plan; off both, there is nothing to name a package in: installs are not judged
+        spec = lean_spec(folder)
+        return lean_refusal(spec, top, folder, names) if spec else []
     return [REFUSAL.format(name=name) for name in check_new_dependencies.unnamed(top, plan, names)[:1]]

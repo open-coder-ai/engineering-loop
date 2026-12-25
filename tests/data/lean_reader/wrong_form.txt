@@ -1,0 +1,5 @@
+1. In src/pager.py the division can fail when size is zero.
+2. Consider adding tests.
+
+Overall the change is fine.
+END

@@ -5,7 +5,7 @@ Usage: onboard.py status [--repo REPO]
        onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
-                      [--runs N] [--tokens N|none] [--quick [--test-command C] [--save-failing]]
+                      [--runs N] [--tokens N|none] [--short [--test-command C] [--save-failing]]
                       [--chock repo|agent|both|none] [--git-hooks yes|no]
 
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
@@ -17,7 +17,7 @@ step records how to undo itself: when one fails, everything this run made is rem
 Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
 recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
 choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
-mandatory and never assumed; --quick (the quick path's setup) needs write, review and lead.
+mandatory and never assumed; --short (one message, one command) needs write, review and lead.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -44,7 +44,7 @@ import onboard_first
 import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
-import onboard_quick
+import onboard_short
 import onboard_remote as remote
 import onboard_resume
 import onboard_status
@@ -144,9 +144,10 @@ def checked(args):
             raise make.StepFailed("gh is not signed in (a real call to the GitHub API failed): run `gh auth login` in "
                                   "your own terminal, or pass --specs <a clone with an ssh remote> and leave out "
                                   "--project-remote github")
-    onboard_quick.need_identity(plan, args.quick)
+    onboard_short.need_identity(plan, args.short)
     plan.update(models=models, runs=args.runs, tokens=onboard_first.tokens(args), chock=args.chock,
-                hooks=args.git_hooks == "yes", branch="main", quick=args.quick)
+                 hooks=args.git_hooks == "yes", branch="main", short=args.short,
+                 no_models=getattr(args, "no_models", False))
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
@@ -167,7 +168,7 @@ def run(args):
         doctor.show(stopped, sys.stderr)
         print("onboard: failed: a check of this machine needs its fix first. Nothing was made.", file=sys.stderr)
         return 1
-    later = onboard_quick.say_fixes(results, args.quick)
+    later = onboard_short.say_fixes(results, args.short)
     if (code := onboard_resume.finish(args)) is not None:  # a rerun after "committed, not pushed"
         return code
     undo, plan = Undo(), {}
@@ -200,7 +201,10 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print(onboard_quick.done_lines(later) if args.quick else make.next_line(paths["settings"]))
+    if not args.short:
+        print(make.next_line(paths["settings"]))
+    else:
+        onboard_short.say_end(plan, later, args.no_models, paths["settings"])
     return 0
 
 

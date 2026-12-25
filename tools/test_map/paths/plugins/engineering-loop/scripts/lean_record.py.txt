@@ -1,0 +1,5 @@
+test_figure
+test_lean_gate
+test_lean_gate_kept
+test_lean_reader
+test_lean_walk

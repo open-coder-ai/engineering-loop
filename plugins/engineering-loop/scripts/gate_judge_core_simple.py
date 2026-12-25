@@ -1,4 +1,5 @@
 """The rules for one simple command and for a git command in the loop gate judge."""
+import gate_judge_lean
 import gate_commands
 import gate_gitargs
 import gate_installs
@@ -136,6 +137,10 @@ class JudgeCoreSimple:
             if not person_step.LIVE.search(word or "") and not person_step.own_script(word, step[0], folder):
                 return [LOOKALIKE_REFUSAL.format(script=step[0], word=word or "-m")]
             self.steps.append((*step, folder))
+        lean = gate_judge_lean.lookalike(tokens, folder, self.guarded) \
+            or gate_judge_lean.interpreter_findings(source, folder, self.guarded)
+        if lean:
+            return lean
         preflight = person_step.script_call(tokens, ("preflight.py",))
         if preflight and "repo" in preflight[1] and gate_unread.item_session():
             return [PREFLIGHT_REPO_REFUSAL]
@@ -234,4 +239,5 @@ class JudgeCoreSimple:
         hidden += gate_trust_develop.new_repo(word, rest[:index], rest[index + 1:], folder)
         hidden += self.home_git(rest, index, folder, where, word)
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
-                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
+                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0],
+                              self.source or text))

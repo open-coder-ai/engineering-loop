@@ -235,7 +235,7 @@ def main(argv):
     print(f"shard {argv[0]} of {argv[1]}: {len(ids)} tests in {jobs} processes", file=sys.stderr)
     if os.name == "nt":
         test_alone.warm()
-    started = time.monotonic()
+    started, before = time.monotonic(), test_alone.plugin_files()
     passed, seconds = run_parallel(ids, times, jobs)
     report(seconds)
     if os.environ.get("TEST_TIMES_OUT"):
@@ -243,7 +243,7 @@ def main(argv):
             json.dump(seconds, handle)
     print(f"shard {argv[0]} of {argv[1]}: {len(seconds)} of {len(ids)} tests ran in "
           f"{time.monotonic() - started:.1f} s", file=sys.stderr)
-    return 0 if passed and ids and len(seconds) == len(ids) else 1
+    return 0 if test_alone.untouched(before) and passed and ids and len(seconds) == len(ids) else 1
 
 
 if __name__ == "__main__":

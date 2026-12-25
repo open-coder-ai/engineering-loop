@@ -9,6 +9,37 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.0.
+
+`/engineering-loop:run` now takes one request to a pull request without stopping for you in between. A model builds;
+a program runs the tests and writes down what is proven. It takes the place of the small path.
+
+- **No brief to approve.** You ask in your own words. It says in one line who will build: a small model for a small,
+  clear task, a middle one for the rest, or the model you name. If your session already runs that model, it builds the
+  change itself. [Who builds, and why](docs/who-builds.md).
+- **A program checks what was built.** Your old tests run as they stood before the change. A new test has to fail
+  without the change and pass with it. Lint, secrets, new packages and files you did not name are looked at too, and
+  a package nobody named is not installed: you are told which one and why.
+- **The end says what is proven.** For each point of your request: done and shown by a test, not shown, or not done.
+  With a broken old test or a secret in the change no pull request is opened, and you are told where the work is.
+- **A second reader only when it matters:** a change to what others build on, stored data, security or packages, an old
+  test changed to fit, a small task that grew, when you ask (`--care`), or with `Independent check: always`.
+- **While it runs** you can change your wish, drop the run (its uncommitted files are saved as a patch), or say "no
+  commit", "no push" or "no pull request". Files you had begun stay out of the commit unless the request names them.
+- **Test and lint commands run without asking.** You see them the first time, and a change to them waits for your Allow.
+  `- Command time limit: SECONDS` in `engineering-loop.md` sets how long one may take. One that needs a shell now runs
+  on Windows from Git Bash too.
+- **Two new steps are a person's:** accepting a second reader's blocking finding, and accepting changed test or lint
+  commands.
+- **A pull request or merge request** that a connector's tool opens or edits now goes through the gate too.
+- **Removed:** `/engineering-loop:quick` and the small path with its brief. A run of that path that is still open is
+  finished with version 0.3.154, or started again under another name; its branch stays.
+- **Not yet:** a project with git submodules is refused at the start of a run, cost and time of this version are not
+  measured, and native Windows has had no real run of it.
+
+`--full` and projects (`/engineering-loop:idea-to-pr`) keep their brief, plan, locked tests and fresh reviewers.
+[What a run does not do](docs/limits.md).
+
 Version 0.3.154.
 
 - Two feature runs at once no longer disturb each other: a check that could not run says why, Windows waits for a file

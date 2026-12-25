@@ -1,4 +1,4 @@
 test_figure
 test_first_use
-test_quick_runs
+test_onboard_rules
 test_skill_commands

@@ -17,6 +17,7 @@ test_gh_fallback
 test_git_hook_py_launcher
 test_git_routing
 test_interpreter
+test_lean_next_kept
 test_loop_gate
 test_onboard
 test_onboard_all_or_nothing
@@ -27,7 +28,6 @@ test_preflight
 test_preflight_runner
 test_project_trust_more
 test_python_version
-test_quick_lead_paths
 test_run_in_checkout
 test_safe_git_honest
 test_skill_commands

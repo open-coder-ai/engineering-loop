@@ -115,17 +115,6 @@ class Check(unittest.TestCase):
             code, out, _ = self.check(re.sub(rf"(?m)^- {label}:.*$", f"- {label}: {line}", filled()))
             self.assertEqual(code, 1, f"{line}: {out}")
 
-    def test_quick_checks_only_the_lines_a_quick_run_reads(self):
-        lean = "- Production repo: github.com/acme/tool\n- Default branch: main\n- Budget per run: 8 agent runs"
-        path = write(self.folder, "engineering-loop.md", lean + " · none tokens\n")
-        self.assertEqual(run_script("check_settings.py", "check", "--file", path)[0], 1)
-        code, out, err = run_script("check_settings.py", "check", "--quick", "--file", path)
-        self.assertEqual(code, 0, out + err)
-        path = write(self.folder, "engineering-loop.md", "- Production repo: github.com/acme/tool\n")
-        code, out, _ = run_script("check_settings.py", "check", "--quick", "--file", path)
-        self.assertEqual(code, 1)
-        self.assertIn("Budget per run: the line is missing", out)
-
     def test_a_missing_file_is_cannot_check_not_a_pass(self):
         code, _, err = run_script("check_settings.py", "check", "--file", os.path.join(self.folder, "none.md"))
         self.assertEqual(code, 2)

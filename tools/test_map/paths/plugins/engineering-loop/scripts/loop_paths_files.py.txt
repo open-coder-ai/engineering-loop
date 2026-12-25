@@ -40,6 +40,7 @@ test_lazy_fetch_direct
 test_lazy_fetch_followups
 test_lazy_fetch_harden
 test_lazy_fetch_paths
+test_lean_gate
 test_lock_contention
 test_loop_features
 test_loop_features_p3c

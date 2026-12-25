@@ -129,6 +129,9 @@ ALLOWED = {
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",
     ("onboard_detect.py", "run_once"): "runs the repo's own test or lint command once in the project folder, as the person would; it is not git and touches no specs repo",
     ("safety_cases.py", "run"): "runs a check script or git in a temporary fixture repo the runner built under a deadline; no specs repo",
+    ("lean_check.py", "spawn"): "starts this plugin's own lean_check.py with this Python, argv only; it runs no git itself",
+    ("lean_tests.py", "process"): "runs the settings file's test or lint command in a clean copy of the project under a "
+                                  "time limit, and on Windows taskkill to end its tree; no specs repo",
 }
 
 

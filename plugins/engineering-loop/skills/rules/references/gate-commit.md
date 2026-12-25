@@ -19,5 +19,3 @@ Why: what reaches a pull request must be specified, tested, verified and free of
 - **"specs repo: ... not committed"**: commit it in the specs repo. "left by an interrupted write": remove it, do not
   commit it. "one number, one folder": take the next number.
 - **"final pull request"**: use the branch of this project's split.
-- **"quick path"**: run the new test on the code before the change and record it; change only the files the plan
-  declares, or stop and ask the person.

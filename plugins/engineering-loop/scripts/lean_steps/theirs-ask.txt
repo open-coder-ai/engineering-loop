@@ -1,0 +1,2 @@
+__FILES__ was there before the run and the request does not name it: named, it goes into the pull request.
+DO: ask the person once. Yes: write __RUN__/points.md again as it is. No: take it out of `Files:`. Then run NEXT.

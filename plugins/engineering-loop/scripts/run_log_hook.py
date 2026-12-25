@@ -51,12 +51,16 @@ def run_log_line(prompt, windows=os.name == "nt"):
         return None
     words = line_words(found.group(1), windows)
     pairs = [word.partition("=") for word in words]
-    return {key: value for key, _, value in pairs if key in KEYS and value}
+    fields = {key: value for key, _, value in pairs if key in KEYS and value}
+    if "spec" in fields:
+        import lean_place  # here: only a call with a RUN-LOG line needs it
+        fields["spec"] = lean_place.real(fields["spec"])
+    return fields
 
 
 def spec_folder(path):
     """Say whether spec= names a spec folder: one with spec.md, feature.md or item.json, or a numbered feature folder
-    (the quick path's writer agent runs before spec.md is written)."""
+    (a lean run's helpers run before any of them is written)."""
     import loop_paths
     return (any(os.path.isfile(os.path.join(path, name)) for name in ("spec.md", "feature.md", "item.json"))
             or bool(loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.normpath(path)))) and os.path.isdir(path))
@@ -167,9 +171,6 @@ def post(call, args):
                 f"{f' --findings-file {args.findings_file}' if args.findings_file else ''})"), 0
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
     args.tokens, args.tokens_trusted = whole(reply.get("totalTokens")), True  # the tool's own count
-    if args.agent == "critic-agent" and not args.findings_file:
-        from run_log_reply import critic_counts
-        args.blocking, args.non_blocking = critic_counts(call) or (None, None)
     return returned(args, duration(call, args, events), events)[0], 0
 
 
@@ -214,11 +215,8 @@ def main(argv=None, stdin=None):
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
             import agent_seal
-            import quick_late
-            import quick_seal
-            said = [module.on_call(event[0], call, args.spec_dir) for module in (quick_seal, agent_seal)]
-            said += [quick_late.moved(call, args.spec_dir, fields)] if event == ["post"] else []
-            text += "".join(f"; {one}" for one in said if one)
+            said = agent_seal.on_call(event[0], call, args.spec_dir)
+            text += f"; {said}" if said else ""
         if event == ["pre"] and code == 0:
             try:
                 back.note_lead(call, args.spec_dir, quiet)

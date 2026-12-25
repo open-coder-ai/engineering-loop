@@ -30,6 +30,16 @@ def hermetic_environment():
     for name in ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM", "GIT_DIR",
                  "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL"):
         os.environ.pop(name, None)
+    if "RUSTUP_HOME" not in os.environ:  # rustup looks for its toolchain under the account's home, not this one
+        if os.name == "nt":  # USERPROFILE may already be a test runner's own folder here
+            account = os.path.join(os.environ.get("SystemDrive", "C:") + os.sep, "Users",
+                                   os.environ.get("USERNAME", ""))
+        else:
+            import pwd
+            account = pwd.getpwuid(os.getuid()).pw_dir
+        rustup = os.path.join(account, ".rustup")
+        if os.path.isdir(rustup):
+            os.environ["RUSTUP_HOME"] = rustup
     os.environ.update({"HOME": root, "USERPROFILE": root, "XDG_CONFIG_HOME": os.path.join(root, ".config"),
                        "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"})
     child_text_is_utf8()
@@ -394,6 +404,27 @@ def skill_text(name):
                     with open(path, encoding="utf-8") as reference:
                         lines += reference.read().splitlines()
     return "\n".join(lines) + "\n"
+
+
+def sparse_file(path, size):
+    """Make a file of `size` zero bytes that takes next to no disk: one byte written at its end.
+
+    truncate() does not do it on Windows: Python's writes every zero (1 GB took a slow hosted runner about 44 s, and the
+    child timed beside it started while the disk was still busy). There the file is marked sparse first (FSCTL_SET_SPARSE
+    through kernel32, so no program is started as fsutil would be); a refused mark raises, never a dense file."""
+    with open(path, "wb") as handle:
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            call = ctypes.WinDLL("kernel32", use_last_error=True).DeviceIoControl
+            call.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID,
+                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            if not call(msvcrt.get_osfhandle(handle.fileno()), 0x900C4, None, 0, None, 0,
+                        ctypes.byref(wintypes.DWORD(0)), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+        handle.seek(size - 1)
+        handle.write(b"\0")
 
 
 def write(root, name, text):

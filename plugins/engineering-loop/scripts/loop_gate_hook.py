@@ -1,12 +1,11 @@
 """Judge a shell command and a pre-tool hook event: judge, judged, hook, hook_judged, hook_event_judged and refuse (H5
 split of loop_gate.py)."""
 import json
-import time
 
+import gate_mcp_lean
 import gate_agents
 import gate_bootstrap
 import gate_confread
-import gate_ghwrites
 import gate_has_project
 import gate_last_net
 import gate_lines
@@ -179,7 +178,7 @@ def hook_event_judged(payload=None):
                     reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                         if tool in FILE_TOOLS else judged(command, repo)
                     if str(tool).startswith("mcp__") and known(repo):
-                        reason = gate_ghwrites.mcp_refusal(tool, payload.get("tool_input") or {})
+                        reason = gate_mcp_lean.refusals(tool, payload.get("tool_input") or {}, repo)
                     if patched:  # a patch given to a shell writes the files it names: judged as a file tool's write
                         reason = "\n".join(dict.fromkeys([reason, *(file_judged("apply_patch", item, repo)
                                                                       for item in patched)])).strip()
@@ -217,27 +216,7 @@ def hook_event_judged(payload=None):
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
         refuse(reason, repo, payload, ["timeout"] if timed_out else gate_seen.rule_ids(reason) or ["gate-refusal"])
-    elif tool in (None, "Bash") and not unjudged:
-        late_end(payload, command, repo)
     return 0
-
-
-def late_end(payload, command, repo):
-    """Before a quick stage command runs, seal or save what a background agent left (quick_late). It never changes the
-    gate's answer: a fault seals nothing, and `sealed` then says so.
-
-    It writes, partly through other processes that no runner of the gate sees, so it keeps no answer of git: the
-    cache is off while it works and empty afterwards, for a further call judged in the same process."""
-    kept, loop_paths.GIT_CACHE = loop_paths.GIT_CACHE, None
-    held, gate_once.CACHE = gate_once.CACHE, None
-    try:
-        import quick_late
-        quick_late.at_stage(payload, command, repo)
-    except Exception:  # noqa: BLE001 - nothing is sealed or saved; the stage command names what is missing
-        pass
-    finally:
-        loop_paths.GIT_CACHE = None if kept is None else {}
-        gate_once.CACHE = None if held is None else {}
 
 
 def refuse(reason, repo, payload, ids):

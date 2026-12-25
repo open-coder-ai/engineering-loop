@@ -49,9 +49,10 @@ class JudgeCoreRoots:
         """Return the refusal for a command the gate cannot read, in a folder the loop judges or a dry run holds."""
         return [f"{UNREADABLE} ({why})."] if known(folder) or dry_run_sandbox(folder) is not None else []
 
-    def verdict(self, event, folder, text, target=None, message_known=True, staged=False):
+    def verdict(self, event, folder, text, target=None, message_known=True, staged=False, only=None):
         """Return what the loop's rules say about an event in a folder; target is the pull request's base branch."""
         try:
-            return check(folder, event, text, target=target, agent=True, message_known=message_known, staged=staged)
+            return check(folder, event, text, target=target, agent=True, message_known=message_known, staged=staged,
+                         only=only)
         except CannotCheck as error:
             return [f"the gate could not check this {event}: {error}"]

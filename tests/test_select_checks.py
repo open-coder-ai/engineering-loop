@@ -11,14 +11,12 @@ import unittest
 from unittest import mock
 
 import helpers
-import quick_walk as walk
-from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
+from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, sparse_file, write
 
 sys.path.insert(0, SCRIPTS)
 import select_checks
 import select_checks_diff
 import select_checks_read
-from test_quick_path import critic, folder_with
 
 SYMLINKS_OK = can_symlink()
 
@@ -150,20 +148,63 @@ SIGNAL_DIFFS = (
 )
 
 
+SMALL_PLAN = """# Plan 001: Slug
+<!-- template: rollback-line -->
+
+## How it works today
+`slug.py` has the one function.
+
+## Approach
+1. Change it.
+
+## Decisions
+| # | Decision | Options rejected | Why | Confidence | Architectural impact |
+| --- | --- | --- | --- | --- | --- |
+| D1 | one function | a class | smaller | high | no |
+
+## Requirement coverage
+| ID | Where | Tests to write |
+| --- | --- | --- |
+| R1 | slug.py | unit: three words |
+| R2 | slug.py | unit: empty title |
+
+## Risks and failure cases
+- None beyond the tests.
+
+## Guardrail forecast
+| Task | What it will meet (policy) | Cleared by | Asked at plan stage |
+| --- | --- | --- | --- |
+| T01 | none | none | no |
+
+## Tasks
+### T01: slugify
+- Requirements: R1, R2 · Approach sections: [1] · After: [none]
+- Do: change slugify
+- Reuse: grep slug; none found
+- Smallest: one function
+- Done when: python3 -m unittest
+- Test files: [tests/test_slug.py] · Interfaces: none
+- Sizing: files [2: slug.py, tests/test_slug.py] · module [.] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: none
+- Type: feat
+"""
+
+
 class SecuritySignals(RepoCase):
-    """A security signal in the diff: which lines select the reviewer, and that a quick run is not stopped by one."""
+    """A security signal in the diff: which lines select the reviewer."""
 
     def setUp(self):
-        """Commit an empty production repo and write a brief whose plan declares no security check."""
+        """Commit an empty production repo and write a plan that declares no security check."""
         super().setUp()
         self.specs, self.project = self.specs_repo()
-        self.spec = folder_with(os.path.join(self.project, "slug"))
+        self.spec = os.path.join(self.project, "slug")
+        write(self.spec, "plan.md", SMALL_PLAN)
         self.env = {"ENGINEERING_LOOP_SPECS": "", "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
         write(self.repo, "slug.py", "x = 1\n")
         self.base = self.commit("existing code")
 
     def diff(self):
-        """Run the diff selection for the plan's task, as the quick path and check_task.py do."""
+        """Run the diff selection for the plan's task, as check_task.py does."""
         return run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, "--plan",
                           os.path.join(self.spec, "plan.md"), "--task", "T01", env=self.env)
 
@@ -173,40 +214,11 @@ class SecuritySignals(RepoCase):
             with self.subTest(signal=signal):
                 self.assertTrue(any(re.search(signal, line, re.IGNORECASE) for line in SIGNAL_LINES))
 
-    def test_on_a_quick_run_every_signal_starts_the_security_reviewer_and_stops_nothing(self):
-        self.assertEqual(critic(self.spec), 0)
-        for line in SIGNAL_LINES:
-            with self.subTest(line=line):
-                write(self.repo, "slug.py", f"x = 1\n{line}\n")
-                code, out, err = self.diff()
-                self.assertEqual(code, 0, (out, err))
-                self.assertIn("security reviewer agent: yes (security)", out)
-                self.assertNotIn("UNDECLARED", out)
-        _, out, _ = run_script("check_task.py", self.spec, "--task", "T01", "--base", self.base, "--repo", self.repo,
-                               env=self.env, cwd=self.repo)
-        self.assertRegex(out, r"(?m)^select_checks: .*security reviewer agent: yes \(security\)")
-
-    def test_on_a_quick_run_the_ship_trigger_still_asks_for_the_close_security_review(self):
-        write(self.repo, "slug.py", "x = 1\n# the title may hold a password reset subject\n")
-        head = self.commit("a comment")
-        code, out, err = run_script("quick_record.py", "trigger", self.spec, "--repo", self.repo, "--base",
-                                    self.base, "--head", head, env=self.env)
-        self.assertEqual(code, 0, (out, err))
-        self.assertIn("TRIGGERED (security)", out)
-
     def test_on_the_full_path_an_undeclared_signal_is_still_refused(self):
         write(self.repo, "slug.py", "x = 1\n# the title may hold a password reset subject\n")
         code, out, _ = self.diff()
         self.assertEqual(code, 1, out)
         self.assertIn("UNDECLARED by the plan for T01: security", out)
-
-    def test_on_a_quick_run_another_undeclared_area_is_still_refused(self):
-        self.assertEqual(critic(self.spec), 0)
-        write(self.repo, "slug.py", 'x = 1\nQUERY = "DELETE FROM users"  # password\n')
-        code, out, _ = self.diff()
-        self.assertEqual(code, 1, out)
-        self.assertIn("UNDECLARED by the plan for T01: data\n", out)
-        self.assertIn("security reviewer agent: yes (security)", out)
 
     def test_the_listed_diffs_select_the_security_reviewer_as_recorded(self):
         areas = select_checks.load_areas(select_checks.AREAS_FILE)
@@ -223,18 +235,6 @@ class SecuritySignals(RepoCase):
         areas = select_checks.load_areas(select_checks.AREAS_FILE)
         write(self.repo, "src/author.py", "authors = [author.name for author in book.authored_by]\n")
         self.assertNotIn("security", select_checks.areas_of_diff(areas, self.repo, self.base, None))
-
-
-class QuickReviewers(walk.Walk):
-    """From the diff of a quick run to the reviewers its check-task step asks for."""
-
-    def test_a_security_word_in_a_comment_adds_the_security_reviewer_to_the_list(self):
-        spec = self.approved()
-        self.build(spec)
-        write(self.repo, "slug.py", walk.CODE + "\n# the title may hold a password reset subject\n")
-        self.q("check-task", "--tests", "Ran 1 test OK")
-        with open(os.path.join(spec, ".run", "prompts", "expected"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read().split(), ["review", "security"])
 
 
 class SelectChecks(RepoCase):
@@ -668,10 +668,7 @@ class SelectChecks(RepoCase):
         self.assertLess(rss, 200 * 1024, rss.detail)
 
     def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
-        def make(path):
-            with open(path, "wb") as handle:
-                handle.truncate(1 << 30)
-        self.cannot_check(make)
+        self.cannot_check(lambda path: sparse_file(path, 1 << 30))
 
     @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
     def test_a_manifest_that_links_to_dev_zero_cannot_be_checked(self):

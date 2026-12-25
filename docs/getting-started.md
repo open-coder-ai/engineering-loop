@@ -1,8 +1,7 @@
 # Getting started
 
-Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is
-untested. Native Windows is supported for small tasks only (the small path); projects and `--full` are not, because the
-whole test suite is not reliably green there and strict mode needs Linux.
+Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
+`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |
@@ -45,24 +44,20 @@ You can add one for the verify record yourself: [Run the verify record as a requ
 
 ## Two ways to start
 
-A direct run needs no intake. A small task takes the small path by itself; `--full` takes the full path. The table
-says what each way has.
+A direct run needs no intake and no approval; `--full` takes the full path. The table says what each way has.
 
 | | Direct run: `/engineering-loop:run <request or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` |
 | --- | --- | --- |
-| Spec with its independent critic agent | Yes (on the small path, the brief) | Yes, for each item |
+| Spec with its independent critic agent | With `--full` | Yes, for each item |
 | The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the run step accepts an item |
 | Verify against the exact commit | Yes | Yes, for each item |
 | A person merges | Yes, the pull request | Yes, the one final pull request |
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
 | Guard scan run by the run step at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
-| Close security review of the whole diff, after the last push | Small path: when the change calls for it. Full path: once, and it stops nothing by itself (see below) | No: an item opens no pull request |
+| Close security review of the whole diff, after the last push | With `--full`: once, and it stops nothing by itself (see below). Without: a second reader on a signal | No: an item opens no pull request |
 
 Neither way merges for you.
-
-`/engineering-loop:quick` and `run --quick` mean the same as the small path. How often it asks you depends on your
-agent's permission mode: see [the reference](reference.md#fewer-permission-prompts-on-a-quick-run).
 
 ## 1. One small task
 
@@ -73,19 +68,16 @@ In your project's folder, with nothing set up first:
 /engineering-loop:run #42
 ```
 
-1. **A brief.** What will change, how it will be tested, which files. A second agent reads it critically.
-2. **You approve it** at an Allow prompt. Nothing is built before that.
-3. **Tests, then code.** The new tests must fail first. Then they are locked and the code is written.
-4. **Review and check.** A reviewer reads the change. A verifier that did not build it checks each requirement.
+1. **One line: who builds.** A small, clear task goes to the small model, the rest to the middle one.
+2. **It builds.** No brief to approve.
+3. **A program checks.** The old tests as they stood before; a new test red without the change and green with it.
+4. **The end.** Each sentence of your request as *done, shown by* a test, *not shown* or *not done*.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 
-Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
-repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
-and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
-you decide. It never switches on its own.
+While it runs you can change your wish ("not this, but that"), drop the run ("forget it"), or say "no commit", "no
+push" or "no pull request". [What it does not do](limits.md).
 
-The first start sets itself up (the `setup` skill, run for you). For a small task it asks one message with four questions (the models, the budget, your test command, the git hooks), and "yes" takes
-every default. It installs nothing
+The first start asks you once to set up (your test command, the git hooks, where the specs go). It installs nothing
 else for you. Only you merge; the loop never merges into your default branch.
 
 ### The full path

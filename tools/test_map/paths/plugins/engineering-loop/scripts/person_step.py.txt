@@ -13,6 +13,8 @@ test_gate_script_words
 test_gate_step_env_driver_names
 test_gate_trial_refusals
 test_intake_fix
+test_lean_gate
+test_lean_next_kept
 test_onboard_fix
 test_person_step
 test_person_step_held
@@ -21,12 +23,6 @@ test_project_amend_layout2
 test_project_lead
 test_project_repin_layout2
 test_project_step_person_hold
-test_quick_brief_build
-test_quick_lead
-test_quick_lead_paths
-test_quick_lead_report
-test_quick_record
-test_quick_run
 test_quick_start
 test_run_trace
 test_skill_commands

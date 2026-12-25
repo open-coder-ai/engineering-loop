@@ -37,6 +37,10 @@ test_gate_trial_refusals
 test_gate_unread_item
 test_gate_verify_checkouts
 test_guard_checks
+test_lean_background
+test_lean_builder
+test_lean_days_2
+test_lean_reader
 test_loop_gate
 test_loop_md_no_lazy_fetch
 test_loop_paths_nits_b
@@ -50,10 +54,9 @@ test_project_rules_quiet
 test_project_rules_repo
 test_project_run
 test_python_version
-test_quick_lead_paths
 test_quick_start
 test_readme_contracts
-test_red_reach
+test_readme_strangers_code
 test_retro_skill
 test_rules_hook_shell
 test_safe_git

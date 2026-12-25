@@ -2,11 +2,12 @@
 name: plan
 description: Turn spec.md into a plan of sized tasks.
 argument-hint: "[feature]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: plan
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. You do not write the plan and you do not choose between options; the planner agent does both and
 logs every decision. The plan is the design that build implements and decides nothing of (the rules, The plan decides),
 so it must leave nothing for build to guess. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill. Every agent of this stage (fix-round re-runs included) carries a RUN-LOG line with `stage=plan`, as the rules say.
@@ -18,7 +19,7 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    write (not `save-findings`, which is for findings replies; its script is `collect_run_summary.py`). Skip it
    for the small class where the spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md (when the explorer ran), `templates/plan.md` (its top comment is the whole plan format: tell the planner agent to read it and never `scripts/*.py`), the paths of
-   `scripts/quick_path.json` and `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
+   `scripts/lean.json` and `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
    packs --section Plan`, its output handed over, not the pack files) → `plan.md` with approach,
    decisions (options rejected, why, confidence), coverage table (requirement IDs only, never their wording; where, tests to write), risks,
    and tasks each with a sizing block, the path, a risk, the check packs, its test files and its interfaces. If the

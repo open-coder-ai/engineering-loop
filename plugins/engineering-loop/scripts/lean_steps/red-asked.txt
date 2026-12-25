@@ -1,0 +1,5 @@
+The test you asked for fails __WHERE__; __ANSWER__.
+__TESTS__
+Nothing is committed or published.
+DO: tell the person these lines, and ask which it is. Change no file until they say.
+DO: after their answer ("repair it", or what the test should expect), run NEXT.

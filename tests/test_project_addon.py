@@ -1,7 +1,6 @@
-"""The default install runs without the project add-on: on a copy of the plugin with those files deleted, the quick
+"""The default install runs without the project add-on: on a copy of the plugin with those files deleted, the lean
 path's main walks and the safety cases pass, and a repo that does have a project is refused, never let through."""
 import ast
-import concurrent.futures
 import glob
 import json
 import os
@@ -13,12 +12,22 @@ import unittest
 
 from helpers import RepoCase, write
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import test_shards  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADD_ON = os.path.join(ROOT, "tests", "project_addon_files.json")
 PLUGIN = os.path.join("plugins", "engineering-loop")
-# The walks run on the copy, side by side with the safety cases: a whole run from brief to pull request, its close,
-# the locked red run and the approval. Every test_quick*.py takes over four minutes; the rest run on the full tree.
-WALKS = ("test_quick_lead", "test_quick_lead_close", "test_quick_run", "test_quick_path")
+# The walks run on the copy, each in a process of its own: whole lean runs to the pull request. The rest run on the
+# full tree. Their ids are spread over GROUPS test methods, so that the shard tool can put them on different shards.
+WALKS = ("test_lean_walk",)
+GROUPS = 16  # one after the other in a group: the shard tool already runs one process for each CPU
+LIST = """import sys, unittest
+stack = [unittest.TestLoader().loadTestsFromName(name) for name in sys.argv[1:]]
+while stack:
+    one = stack.pop()
+    stack.extend(one) if isinstance(one, unittest.TestSuite) else print(one.id())
+"""
 SAID = "the project add-on of engineering-loop is not installed"
 
 
@@ -34,7 +43,7 @@ def setUpModule():
     """Copy the repo once and delete the add-on's files; every test reads that one copy."""
     folder = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(folder.cleanup)
-    COPY["root"] = os.path.join(os.path.realpath(folder.name), "copy")
+    COPY["root"] = os.path.join(os.path.realpath(folder.name), "kept")  # "copy" in a path reads as a command to the gate
     ignore = shutil.ignore_patterns("__pycache__", ".git", "node_modules")
     shutil.copytree(ROOT, COPY["root"], ignore=ignore, symlinks=True)
     for name in add_on_files():
@@ -75,20 +84,50 @@ class NoKeptFileNeedsOne(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+def walk_ids():
+    """Return the id of every test of the walk modules, as the loader finds them in the copy."""
+    found = run("-c", LIST, *WALKS, cwd=os.path.join(COPY["root"], "tests"), stdin="")
+    assert found.returncode == 0, found.stderr[-4000:]
+    return sorted(found.stdout.split())
+
+
+def group(ids, number):
+    """Return the ids of one group. The shard tool's own split deals them out by their recorded time, so the groups are
+    alike in length and each id is in exactly one; a walk with no time counts as the median."""
+    return test_shards.split(ids, GROUPS, test_shards.load_test_times())[number]
+
+
 class WithoutTheAddOn(unittest.TestCase):
     """The copy with the add-on's files deleted."""
 
-    def test_the_main_quick_walks_and_the_safety_cases_pass(self):
-        tests = os.path.join(COPY["root"], "tests")
-        jobs = [(("-m", "unittest", name), tests) for name in WALKS]
-        jobs.append(((os.path.join("tools", "safety_cases.py"),), COPY["root"]))
-        with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
-            done = list(pool.map(lambda job: run(*job[0], cwd=job[1], stdin=""), jobs))
-        for (words, _), result in zip(jobs, done):
-            self.assertEqual(result.returncode, 0, f"{words}: {(result.stdout + result.stderr)[-4000:]}")
+    def test_the_safety_cases_pass(self):
+        done = run(os.path.join("tools", "safety_cases.py"), cwd=COPY["root"], stdin="")
+        self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-4000:])
         with open(os.path.join(ROOT, "evals", "safety", "results.json"), encoding="utf-8") as handle:
             counts = json.load(handle)["counts"]
-        self.assertIn(" · ".join(f"{word}: {count}" for word, count in counts.items()), done[-1].stdout)
+        self.assertIn(" · ".join(f"{word}: {count}" for word, count in counts.items()), done.stdout)
+
+    def test_every_walk_is_in_exactly_one_group(self):
+        found = walk_ids()
+        self.assertTrue(found)
+        self.assertTrue(all(one.split(".")[0] in WALKS for one in found), found)  # a module that fails to load is not
+        self.assertEqual(sorted(one for number in range(GROUPS) for one in group(found, number)), found)
+        self.assertEqual(len(set(found)), len(found))
+
+    def walks(self, number):
+        """Run the walks of one group on the copy, each in a process of its own; a failure names its test."""
+        tests = os.path.join(COPY["root"], "tests")
+        ids = group(walk_ids(), number)
+        self.assertTrue(ids)
+        for one in ids:
+            with self.subTest(one):
+                result = run("-m", "unittest", one, cwd=tests, stdin="")
+                self.assertEqual(result.returncode, 0, f"{one}: {(result.stdout + result.stderr)[-4000:]}")
+
+
+for NUMBER in range(GROUPS):
+    setattr(WithoutTheAddOn, f"test_the_lean_walks_pass_group_{NUMBER}",
+            lambda self, number=NUMBER: self.walks(number))
 
 
 class ARepoWithAProject(RepoCase):

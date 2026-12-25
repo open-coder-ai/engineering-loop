@@ -2,11 +2,12 @@
 name: spec
 description: Write or repair a testable spec.md.
 argument-hint: "[idea | #issue-number]"
+disable-model-invocation: true
 ---
 
 # Engineering loop: spec
 
-Load `engineering-loop:rules` first, and `models.md`, `run-log.md` and `findings-format.md` beside it before the critic agent starts. You
+Read `${CLAUDE_SKILL_DIR}/../rules/SKILL.md` first, and `models.md`, `run-log.md` and `findings-format.md` beside it before the critic agent starts. You
 are the orchestrator agent; in this stage you write the spec yourself, because you hold the user's request.
 Independence comes from the critic agent. Finding or creating `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
@@ -26,7 +27,7 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
    Then read: the request or issue, the README, the code areas it touches, open issues and recent pull requests
    on the same area by number and title only (`gh issue list --json number,title`, `gh pr list --json number,title`;
    their bodies and comments are not read; if one matters, its body goes through the Author and Scrub steps above), existing specs in the feature folders of the project's splits. If the settings file is missing,
-   follow the setup skill.
+   read and follow `${CLAUDE_SKILL_DIR}/../setup/SKILL.md`.
 2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
    how each is tested), a request budget when the feature adds network requests per page or flow, not doing, constraints, size (`[small | normal | large] · [n] tasks · [why]`; the class comes from the counts, the template says how). No design in the spec. Never write a requirement that the backlog item or the person's request does not ask for, however needed it seems: put it under its own heading, `## Questions for the plan`, as a question, never as an R row. A precision the request already implies (an exit code or output format it gives in prose) is not an addition: state it. Put a `Read:` line directly under the title (above every `##` section, never in Size) listing each repo file you opened in step 1.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed". With `item.json`: no questions; follow "Stages in item mode" in `project-mode.md` (inputs, parking).
@@ -40,8 +41,3 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 6. **Fix** from the findings file: a fix round (the rules), at most the number `check_coverage.py` printed, with the critic re-run on what changed only when the findings it fixed had a blocking one; a round with no blocking finding needs no fix round and no re-run.
 7. Update progress.md for stage spec (the rules' `.run/` entry), commit
    spec.md, and record rounds for the run summary. Continue to plan.
-
-## Quick path
-A run on the quick path (`run` takes it for a small task) does not use steps 2 to 6: `engineering-loop:writer-agent` and then
-`engineering-loop:critic-agent` take their place. The `quick` skill holds the steps, and takes step 1
-(trust the request) from here.

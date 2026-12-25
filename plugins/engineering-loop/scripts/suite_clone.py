@@ -90,6 +90,9 @@ def checkout(repo, folder, commit, steps=None):
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
         raise Failed(f"cannot make a fresh checkout: {output}")
+    if steps is None and git(tree, "cat-file", "-e", f"{commit}^{{commit}}")[0] != 0:
+        # a clone of a shallow repository holds only what its branches reach: take the commit from the same folder
+        git(tree, "fetch", "--quiet", "--update-shallow", repo, commit)
     for command in steps or (("checkout", "--quiet", "--detach", commit),):
         code, output = git(tree, *command)
         if code != 0:
@@ -155,10 +158,15 @@ def shell(env=None):
     found = shutil.which("git", path=path)
     if not found:
         return None
-    top = os.path.dirname(os.path.dirname(os.path.realpath(found)))  # <Git>\cmd\git.exe or <Git>\bin\git.exe
-    for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
-        if os.path.isfile(candidate):
-            return candidate
+    # git.exe sits in <Git>\cmd or \bin, and a process started from Git Bash finds <Git>\mingw64\bin's first
+    top = os.path.dirname(os.path.realpath(found))
+    for _ in range(3):  # as far as <Git>\mingw64\libexec\git-core, and never up to the drive's own bin
+        top = os.path.dirname(top)
+        if top == os.path.dirname(top):
+            break
+        for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
+            if os.path.isfile(candidate):
+                return candidate
     return None
 
 

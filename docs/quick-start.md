@@ -14,32 +14,30 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
     /engineering-loop:run make slugify join words with hyphens
 
-The first time, setup starts by itself: one message with four questions (the models, the budget, your test command, the git hooks), and "yes" takes
-every default. Specs, plans and records go to a new local git repository beside your
-project; nothing of it is published. Then:
+The first time, it asks you once to set up: your test command, the git hooks, and where its records go (a new local
+git repository beside your project; nothing of it is published). Then:
 
-1. **You approve a brief.** What will change, how it will be tested, which files. A second agent reads it
-   critically. You approve it at an Allow prompt; nothing is built before that. The approval needs a person: without one
-   at the prompt (`claude -p`, `dontAsk`, a schedule) use `/engineering-loop:run --full ...`.
-2. **Agents build it.** The new tests must fail first. Then they are locked and the code is written. A reviewer reads the
-   change. A verifier that did not build it checks each requirement.
-3. **You merge.** The pull request is on a `loop/<name>` branch, and the loop watches CI.
+1. **One line: who builds.** A small, clear task goes to the small model, the rest to the middle one
+   ([who builds](who-builds.md)).
+2. **It builds.** No brief to approve. It runs your test and lint commands without asking: you see them the first time,
+   and a change to them waits for your Allow.
+3. **A program checks.** Your old tests as they stood before the change; a new test red without it and green with it;
+   files you did not name; secrets; new packages.
+4. **You merge.** The end says of each sentence of your request *done, shown by* a test, *not shown* or *not done*. The
+   pull request is on a `loop/<name>` branch, and the loop watches CI.
 
-Small means one task: up to 3 requirements and 5 files, one module, nothing that would break a user outside your
-repository (a route, command, export, format or published package), no change to stored data, configuration or CI,
-and nothing high-risk. A bigger task gets the reasons and an offer of the full path, and
-you decide. It never switches on its own. `--full` takes the full path from the start. `/engineering-loop:quick` and `run --quick` mean the same as the
-small path.
+With a broken old test or a secret there is no pull request; it says what is wrong and where the work is. While it runs
+you can say "not this, but that", "forget it", "no commit", "no push" or "no pull request".
+[What it does not do](limits.md).
 
-The last four live runs, of two small tasks, reached the pull request: 3.75 to 4.34 USD and 629 to 704 seconds
-each (measured 2026-12-22, one run each, not a rate; list prices). An earlier run stopped at the brief (0.618 USD). [The measurements](measurements/quick-path-third.md). How often you are asked depends on the permission mode:
-[fewer prompts](reference.md#fewer-permission-prompts-on-a-quick-run).
+The full path (`--full`) has a brief you approve, a plan, tests locked before the code, and fresh agents that review and
+verify. Its cost and time and this path's are not measured for this version.
 
 To try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`.
 
 ## Bigger work: a project
 
-The rest of this page is for an idea that needs several items. Windows (6) applies to a small task too.
+The rest of this page is for an idea that needs several items. Windows (6) applies to any run.
 
 <picture><source media="(max-width: 600px)" srcset="videos/start-a-project-narrow.svg"><img src="videos/start-a-project.svg" width="100%" alt="Start a project. You type one idea. You answer its questions. It writes the plan as a folder. One Allow approves it."></picture>
 
@@ -102,11 +100,7 @@ session, so changing an approved split is not a command you type either; [Refere
 
 **6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do the
 steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). Native Windows,
-with Git for Windows, is for small tasks only. On 2026-12-23 the whole test suite ran twice on GitHub's Windows
-machines, about 8,440 tests each time (903 more are skipped there, most because they use POSIX shell scripts or
-signals): no test of the small path failed; 2 and 6 others did, different ones each time. The walks use stand-ins for
-`gh` and the agents. On 2026-12-23 one real run on native Windows reached its pull request, on the full path. The
-small path has not finished a real run there yet. Projects (`idea-to-pr`) and `--full` are not supported on native
+with Git for Windows, has not had a real run of this version yet. Projects (`idea-to-pr`) and `--full` are not supported on native
 Windows yet: some of their tests still fail there now and then, and nothing stops you from starting them.
 Strict mode needs Linux (see [Compatibility](compatibility.md)).
 

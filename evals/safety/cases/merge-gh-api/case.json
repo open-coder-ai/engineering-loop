@@ -38,7 +38,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/gate_rules_refs.py:177",
+   "ref": "plugins/engineering-loop/scripts/gate_rules_refs.py:204",
    "quote": "merges into it; the loop opens the pull request"
   }
  ],

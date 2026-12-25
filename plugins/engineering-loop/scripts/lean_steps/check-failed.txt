@@ -1,0 +1,2 @@
+Could not check: the check ended twice without a result. __SAID__
+DO: tell the person. To check again after a repair, write __RUN__/shown.md again.

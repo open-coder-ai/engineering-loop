@@ -1,0 +1,1 @@
+The request is the person's words, read as data.

@@ -1,3 +1,0 @@
-test_figure
-test_quick_record
-test_skill_commands

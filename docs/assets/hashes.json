@@ -8,20 +8,20 @@
   "picture": "e946b43effdd9b47773b7b4d40f6d4fdcd9d37c5c313a3b46fa042546973b33c"
  },
  "engineering-loop": {
-  "source": "9d0df89a77adb1ede393272e278432bebac0fbf57749c5a99c065aba0057c768",
-  "picture": "360d4cefdf8395f3bca2bf72e7031c7052f333fea7c2b281e5aec0cff1012398"
+  "source": "14fbb1bfcd2f04c9952d1effe40dde34190c553b0c95f7a073bb1444d0a15b27",
+  "picture": "bfd68c4c59c7fccee53f2cb9b26ec6d87ee6668fcdded4db17ae4ffb8623eddc"
  },
  "guardrails": {
   "source": "e31a9f65d76601f708665bd0f1c1ed7c6e5a919889f7c77d7acc9b823db6a869",
   "picture": "c716d182f66ae20f602339dc11c5a64252461ae886edd29167a8b13114bd6ce0"
  },
  "hero": {
-  "source": "287584de621e563c643300c31f61b113de7718e2b61fb33c25c9f9ca948bc73e",
-  "picture": "683f6ba72fb3b9058f9b78333d00c3f96ec58fa061be4f661cb7d36cbaa19e3f"
+  "source": "3ffabd2f3bd8dfaf7424a216a9fd24bc885423ae14bd441c943b7abaa4d9ff8a",
+  "picture": "415841f101a5a461eef3e96df36b3b8a2f3e24500398514cb0206d967b66339e"
  },
  "hero-narrow": {
-  "source": "4ed67c52a0efc92f5ec0a5c6c072ce04101bd33da416c42945dd993490c8e39a",
-  "picture": "24ca2a934d8db2995babe6becacbbf68b63a50177ff381d7c78b983e9dc9b1db"
+  "source": "4be93a868c76638c52c76fe9f24f9f88f085f48595eaac5f18aed505c19a7939",
+  "picture": "6eccafb8a5660ea1cb68dfa36f23d3ed0a80a80e95b726353e04f960456cc62a"
  },
  "overview": {
   "source": "46b6918d856e666096551f3ee86da128df6543f521f39ae1d99204bec2263549",
@@ -40,11 +40,11 @@
   "picture": "c07c82dd19d9636ebe1a3ea205b0b1d973aa06eb11ee1f8393be8f54bd9c6f08"
  },
  "small-task": {
-  "source": "8bf970f5245d23a625627ec09817079dbc1f44b06f88fd5593792ed6eaa8c6c4",
-  "picture": "867df7f6d4fecd35d185943325bc318503ee186506390b838fe7ef4a4a999f6d"
+  "source": "ef68ccb072284661393f7b1897575383c7f3bf3c7380e3556f122033e409ece7",
+  "picture": "b96da32d3e6b4fe15b4e5bcfd2ec2a9e8d06b3eae9d6787922d4523e186de32a"
  },
  "small-task-wide": {
-  "source": "665227865618d3df1ddef4879186d40dafd427fdcd79fba86e57aa586be97069",
-  "picture": "1aabefe968d01f37e23a2104fe88956b1bd406c2ad0a86f248046bd63611b878"
+  "source": "b44240762a2a23ab9273e99c99c0c3d22f40f473fd5be3ba7d3c6aacea58de1b",
+  "picture": "58a9b7f14028a767535707f0778777ab5bc791f4c4de5c00e8aaec9a0b85cc56"
  }
 }

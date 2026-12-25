@@ -1,5 +1,5 @@
 test_figure
 test_gate_program_words
 test_gate_wrappers
-test_quick_gate
+test_lean_gate_kept
 test_skill_commands

@@ -2,9 +2,9 @@
 
 A script records what it asked (the role, the exact prompt, the inputs file as written); the hook keeps what the agent
 of exactly that call returned. Nothing here takes a report from a command line or a file an agent writes. The record
-is in the loop's home, where the gate refuses every session a write, beside the verify seal (quick_seal).
+is in the loop's home, where the gate refuses every session a write.
 """
-import json
+import hashlib
 import os
 import re
 import uuid
@@ -14,16 +14,22 @@ import close_witness
 import gate_records
 import loop_paths
 import person_step
-import quick_seal
 import run_log_background
 import run_log_reply
+from run_log_notice import blocks
 from verify_record_base import text_sha256
 
 KEY = "agent_seals"  # a key of the record in the loop's home
-CORRECTION, CRITIC = "correction", "critic"
+CORRECTION = "correction"
+FIRST_ONLY = ("reader", "reader-look")  # the lean reader: the first return of the asked call counts, never a later one
 VERDICT = re.compile(r"(?mi)^[ \t>*_#-]*(?:verdict:[ \t]*)?(APPROVE|REFUSE)[*_]*(?=[ \t]*(?:$|[.:,;(—-]))")
 APPROVED = re.compile(r"(?i)approve(?:\s*[.:\-—–].*)?")
 CONDITION = re.compile(r"(?i)\b(?:once|if|when|after|provided|unless|only|but)\b")
+
+
+def digest(prompt):
+    """Return the hash of an Agent prompt with its white space made plain."""
+    return hashlib.sha256(" ".join(str(prompt).split()).encode()).hexdigest()
 
 
 def held(spec_dir):
@@ -42,7 +48,7 @@ def update(spec_dir, change):
 def ask(spec_dir, role, agent, prompt, inputs, **more):
     """Record that this Agent call was asked for; an earlier return of the role counts no longer."""
     with open(inputs, "rb"):  # the inputs file is there
-        asked = {"agent": agent, "prompt": quick_seal.digest(prompt), "inputs": inputs,
+        asked = {"agent": agent, "prompt": digest(prompt), "inputs": inputs,
                  "inputs_sha256": text_sha256(inputs), **more}
 
     def change(record):
@@ -54,9 +60,10 @@ def ask(spec_dir, role, agent, prompt, inputs, **more):
 
 def theirs(asked, tool, folder):
     """Say whether an Agent call is the one asked for, by the plugin's own agent, with its inputs file as written."""
-    return (asked["prompt"] == quick_seal.digest(tool.get("prompt"))
+    return (asked["prompt"] == digest(tool.get("prompt"))
             and agent_identity.ours(tool.get("subagent_type"), asked["agent"], folder)
-            and os.path.isfile(asked["inputs"]) and text_sha256(asked["inputs"]) == asked["inputs_sha256"])
+            and os.path.isfile(asked["inputs"]) and text_sha256(asked["inputs"]) == asked["inputs_sha256"]
+            and all(text_sha256(path) == was for path, was in asked.get("files", {}).items()))
 
 
 def verdict(text):
@@ -99,47 +106,21 @@ def barred(spec_dir, changes):
             if (name, was, new) in refused or unclear.count((name, was, new)) >= 2]
 
 
-def keep(spec_dir, role, text, transcript, background=False):
+def keep(spec_dir, role, text, transcript, background=False, **launched):
     """Seal one return: its text, and the agent's transcript where a later report of the same agent is read."""
     latest = run_log_reply.handed_back(transcript) or said_last(transcript) or text
     entry = {"text": text, "transcript": transcript, "taken": run_log_reply.digest(latest),
-             "background": background, "unreadable": not (text or transcript or background)}
-
-    if role == CRITIC:
-        import check_coverage_quick
-        entry["about"] = check_coverage_quick.hashes(spec_dir)
-    rows = [[role, row] for row in findings_of(role, text)]
+             "background": background, "unreadable": not (text or transcript or background), **launched}
 
     def change(record):
+        if role in FIRST_ONLY and record.get("returned", {}).get(role):
+            return  # the same call started again: what the first one said stands
         record.setdefault("returned", {})[role] = entry
-        named = record.setdefault("named", [])
-        named.extend(row for row in rows if row not in named)
         asked = record.get("asked", {}).get(role, {})
         if role == CORRECTION and not background:  # a launch says nothing yet
             judge_correction(record, asked, text, f"{transcript}:{entry['taken']}" if transcript else uuid.uuid4().hex)
 
     update(spec_dir, change)
-
-
-def findings_of(role, text):
-    """Return the findings a report holds, to be named in the pull request however they end: the critic's all, a
-    reviewer's blocking rows."""
-    if not text or role == CORRECTION:
-        return []
-    if role != CRITIC:
-        from collect_run_summary_findings import blocking_lines, tidy_findings
-        return blocking_lines(tidy_findings(text)[0])
-    import check_coverage_quick
-    try:
-        return check_coverage_quick.parse(json.loads(critic_json(text)))[1]
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return []
-
-
-def critic_json(text):
-    """Return the JSON object inside a critic's report, or ''."""
-    found = re.search(r"\{.*\}", text or "", re.DOTALL)
-    return found.group(0) if found else ""
 
 
 def seen(asked):
@@ -157,10 +138,11 @@ def hashes(repo, names, raw):
 
 def said_last(transcript):
     """Return the last text of a sub-agent's transcript, or ''."""
-    if not transcript:
-        return ""
-    import quick_late
-    return quick_late.said_last(transcript)
+    found = ""
+    for row in run_log_reply.rows(transcript) if transcript else ():
+        if row.get("type") == "assistant":
+            found = "\n".join(str(block.get("text")) for block in blocks(row) if block.get("type") == "text") or found
+    return found.strip()
 
 
 def on_call(event, call, spec_dir):
@@ -174,21 +156,11 @@ def on_call(event, call, spec_dir):
         return ""
     transcript = run_log_reply.transcript_of(call)
     if run_log_background.launched_in_background(call):
-        keep(spec_dir, role, "", transcript, background=True)
+        keep(spec_dir, role, "", transcript, background=True,  # where a later message to it would show
+             session=call.get("transcript_path"), launch=str(call.get("tool_use_id") or ""))
         return ""
     keep(spec_dir, role, run_log_reply.reply_of(call), transcript)
     return "what it returned is sealed"
-
-
-def late(fields, text, transcript):
-    """A background agent that was asked for has ended: seal its report (quick_late, in the gate's hook)."""
-    import quick_late
-    spec_dir = fields["spec"]
-    record = held(spec_dir)
-    for role, asked in record.get("asked", {}).items():
-        entry = record.get("returned", {}).get(role, {})
-        if entry.get("background") and asked.get("reply", f"reply-{asked['agent']}.md") == quick_late.name_of(fields):
-            keep(spec_dir, role, text, transcript)
 
 
 def latest(spec_dir, role):

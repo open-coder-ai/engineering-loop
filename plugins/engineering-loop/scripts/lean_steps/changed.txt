@@ -1,0 +1,3 @@
+__RUN__/points.md was changed after the builder was chosen. The recorded points stand.
+DO: run the line below; it puts the recorded file back.
+DO: did the person change their wish? Run this instead: __WISH__

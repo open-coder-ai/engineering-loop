@@ -1,0 +1,6 @@
+test_figure
+test_lean_builder
+test_lean_gate
+test_lean_messages
+test_lean_reader
+test_skill_commands

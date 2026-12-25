@@ -1,0 +1,7 @@
+test_figure
+test_lean_end_kept
+test_lean_gate
+test_lean_ship
+test_lean_words
+test_listing_budget
+test_skill_commands

@@ -222,7 +222,7 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
                       commands(section(self.TEXT, "Quick start")))
 
     def test_the_readme_speaks_of_coding_agents_and_says_once_which_were_tried(self):
-        self.assertEqual(self.TEXT.count("A plugin for coding agents. Agents write the brief"), 1)
+        self.assertEqual(self.TEXT.count("A plugin for coding agents. A model builds"), 1)
         self.assertNotIn("A plugin for Claude Code", self.TEXT)
         start = section(self.TEXT, "Quick start")
         self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "

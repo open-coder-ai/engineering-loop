@@ -1,0 +1,12 @@
+test_figure
+test_lean_background
+test_lean_end
+test_lean_end_claims
+test_lean_end_kept
+test_lean_end_say
+test_lean_facts_ignored
+test_lean_facts_windows
+test_lean_gate
+test_lean_repairs
+test_lean_ship
+test_skill_commands

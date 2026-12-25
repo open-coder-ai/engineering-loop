@@ -1,0 +1,4 @@
+test_figure
+test_lean_gate
+test_safe_git
+test_skill_commands

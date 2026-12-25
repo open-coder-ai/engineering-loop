@@ -22,7 +22,26 @@ def load(*parts):
         return json.load(handle)
 
 
+# the light loop's agents: these figures draw the full path, as they leave out the lean scripts below
+LEAN_AGENTS = {"skills/run/agents/coder-agent.md", "skills/run/agents/reader-agent.md"}
+
+
 LIBRARIES = (
+    # the lean path: run by lean_step.py and the lines its steps print, or imported; no skill names them yet
+    "gate_judge_lean.py", "gate_lean_taken.py", "gate_lean_text.py", "gate_mcp_lean.py", "gate_rules_lean.py", "gate_rules_lean_carried.py",
+    "lean_beside.py",
+    "lean_builder.py", "lean_check.py", "lean_commands.py", "lean_drop.py", "lean_end.py", "lean_end_claims.py",
+    "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
+    "lean_end_say.py", "lean_end_title.py", "lean_points_text.py",
+    "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_new.py",
+    "lean_facts_old.py", "lean_facts_origin.py", "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py",
+    "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py",
+    "lean_asked.py", "lean_kept.py", "lean_kinds.py",
+    "lean_limits.py", "lean_named.py", "lean_next.py", "lean_next_points.py", "lean_open.py",
+    "lean_place.py", "lean_points.py", "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
+    "lean_reader_reply.py",
+    "lean_record.py", "lean_runs.py", "lean_setup.py", "lean_ship.py", "lean_ship_said.py", "lean_show.py",
+    "lean_step.py", "lean_tests.py", "lean_wish.py",
     # RULES-FINDER: the written rules of a repository, read by project_rules.py for project_rules_hook.py; not drawn
     "project_rules.py", "project_rules_git.py", "project_rules_match.py", "project_rules_md.py",
     # RULES-ACT: the hook for those rules; its entry in hooks/ is not made yet, and the hook imports the rest
@@ -34,14 +53,8 @@ LIBRARIES = (
     "gate_plain_folder.py",  # C1: the answers outside git where no folder mode was recorded
     # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
     "check_size.py",
-    # L4: the quick path's checks, reached through check_coverage.py --quick and check_size.py --quick; imported
-    "check_coverage_quick.py", "check_size_quick.py",
-    # L5b: scripts of the quick path (skills/quick/SKILL.md) alone; the five-stage figure draws the full path
-    "quick_record.py", "quick_build.py", "check_new_dependencies.py",
-    # C0: the quick path's stage commands (quick_step.py and the modules it imports); same path, same reason
-    "quick_check.py", "quick_close.py", "quick_context.py", "quick_flow.py", "quick_open.py", "quick_prompt.py", "quick_correct.py", "quick_late.py",
-    "quick_runs.py", "onboard_rules.py", "quick_seal.py",
-    "quick_ship.py", "quick_step.py",
+    "check_new_dependencies.py",  # run by gate_installs.py and check_task.py; the figure draws neither call
+    "onboard_rules.py",  # read by the short setup; no CLI
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     "collect_run_summary_render.py",  # L3: the rendered rows of run-summary.md and progress.md; imported, no CLI
@@ -69,7 +82,7 @@ LIBRARIES = (
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
-    "onboard_quick.py",  # FIRST-1: the quick path's setup; imported by onboard.py and quick_open.py, no CLI
+    "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own
       # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
@@ -119,7 +132,7 @@ LIBRARIES = (
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
-    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py", "gate_rules_quick.py",
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
@@ -226,7 +239,7 @@ LIBRARIES = (
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "check_tool_configs_attributes.py", "loop_git_text.py",  # modules of check_tool_configs.py and loop_git.py: no CLI
-    "agent_seal.py", "agent_seal_review.py", "agent_identity.py", "approved_commands.py",  # read by the Agent hook and the quick path: no CLI
+    "agent_seal.py", "agent_identity.py",  # read by the Agent hook: no CLI
     "agent_seal_ask.py",  # prints the Agent call whose APPROVE the lock counts; judges no change itself
     "pr_text_check.py",  # the commit rule's matcher, read by the gate alone
     "gate_ghleaks.py", "gate_outbound.py", "gate_installs.py", "gate_person_settings.py",  # what is sent out or installed: read by the gate, no CLI
@@ -272,7 +285,7 @@ class Figure(unittest.TestCase):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
         drawn |= {agent["file"] for card in figures()[1] for agent in card.get("agents", [])}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
-        self.assertEqual(drawn, listed)
+        self.assertEqual(drawn, listed - LEAN_AGENTS)
 
     def test_each_agent_is_labelled_with_its_own_name(self):
         agents = [agent for stage in self.stages for group in stage["groups"] for agent in group["agents"]]
@@ -510,8 +523,8 @@ def alt_of(name):
 
 
 SMALL_STEPS = [
-    ("You approve a brief", "What changes, how it is tested. Nothing is built before that.", True),
-    ("Agents build it", "Tests first, then the code. Fresh agents review it.", False),
+    ("You ask", "In your own words. No brief to approve.", True),
+    ("It builds and checks", "Old tests, new tests, files and secrets.", False),
     ("You merge", "One pull request. The merge is yours.", True),
 ]
 BIGGER_STEPS = [
@@ -544,15 +557,15 @@ class CoverFigure(unittest.TestCase):
     def test_its_words_are_these_and_gold_is_the_persons(self):
         figure, card = self.figure, self.figure["card"]
         self.assertEqual((figure["name"], figure["eyebrow"]), ("Open Coder Engineering Loop", "A plugin for coding agents"))
-        self.assertEqual(figure["description"], ["On a small task you approve a short brief first.",
-                                                 "Then tests, code, review and one pull request."])
+        self.assertEqual(figure["description"], ["Ask for a change. It is built without stopping.",
+                                                 "A program checks it, then one pull request."])
         self.assertEqual([(label["t"], label.get("you", False)) for label in figure["labels"]],
-                         [("You approve", True), ("Tests first", False), ("Fresh review", False), ("You merge", True)])
+                         [("You ask", True), ("Old tests run", False), ("Proof shown", False), ("You merge", True)])
         self.assertEqual((card["tag"], card["title"]), ("One small task", "Join words with hyphens"))
         self.assertEqual((card["approve"]["label"], " ".join(card["approve"]["lines"])),
-                         ("YOU APPROVE", "A short brief: what changes, how it is tested."))
+                         ("YOU ASK", "For the change, in your own words."))
         self.assertEqual((card["get"]["label"], " ".join(card["get"]["lines"])),
-                         ("YOU GET", "One pull request, tested and reviewed."))
+                         ("YOU GET", "One pull request that says what is proven."))
         self.assertEqual((card["start"], card["command"]), ("Start with", "/engineering-loop:run"))
 
     def test_the_root_readme_shows_it_first_with_an_alt_text_that_says_every_word(self):
@@ -592,10 +605,9 @@ class StepFigures(unittest.TestCase):
         self.check("small-task", SMALL_STEPS, "What happens", "One small task. Three steps.")
         listed = text_of("README.md").split("## What happens")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^(\d)\. \*\*(.+?)\.\*\*", listed, re.M),
-                         [("1", "You approve a brief"), ("2", "Agents build it"), ("3", "You merge")])
-        for fact in ("A second agent reads it critically", "at an Allow prompt", "nothing is built before that",
-                     "deny it and say what to change", "The new tests must fail first. Then they are locked",
-                     "A reviewer reads the change", "A verifier that did not build it checks each requirement",
+                         [("1", "You ask"), ("2", "It builds and checks"), ("3", "You merge")])
+        for fact in ("who will build", "No brief to approve", "as they stood before the change",
+                     "fail without the change and pass with it", "done, shown by", "not shown", "not done",
                      "`loop/<name>` branch", "the loop watches CI"):
             self.assertIn(fact, listed)
 

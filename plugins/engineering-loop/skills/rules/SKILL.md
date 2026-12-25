@@ -2,12 +2,13 @@
 name: rules
 description: Shared rules; load first with any engineering-loop skill.
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # Engineering loop: rules every stage follows
 
 The loop takes an idea or a GitHub issue to a verified pull request that a person merges: **spec → plan → build → verify → ship**.
-The core of every stage; the small path (quick work) does not load it. Read no reference before its step.
+The core of every stage; a lean run does not load it. Read no reference before its step.
 
 ## Hard stops (the only things automation never does on its own)
 - Push or commit directly to the production repo's default branch; force-push (the gate refuses it); rewrite published history.
@@ -70,7 +71,7 @@ fork's). Where they differ, the repo and GitHub are right: `... collect_run_summ
 - Run every check for real; never ask whether to continue to the next stage; never go on with a blocking security finding open.
 - Only a hard stop stops the run, and only for an action that is a person's alone: a merge, an Allow prompt.
 
-After a shortened conversation, call this skill and your stage's skill again before you go on; files you had read are gone too.
+After a shortened conversation, read this file and your stage's `SKILL.md` again before you go on; files you had read are gone too.
 
 ## The interpreter
 Every `python` command in a skill, an agent file or a template is spelled with the word `python` and means the

@@ -1,0 +1,6 @@
+test_figure
+test_lean_attacks
+test_lean_drop
+test_lean_gate
+test_lean_next_kept
+test_skill_commands

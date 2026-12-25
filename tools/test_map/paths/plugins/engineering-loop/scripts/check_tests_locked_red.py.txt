@@ -1,5 +1,5 @@
 test_check_tests_locked_content
 test_checks_fix_2
 test_figure
-test_quick_run
+test_lean_gate_kept
 test_skill_commands

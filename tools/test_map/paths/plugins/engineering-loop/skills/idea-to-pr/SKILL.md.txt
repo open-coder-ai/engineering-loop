@@ -41,6 +41,7 @@ test_intake_fix
 test_interpreter
 test_keep_run_log
 test_lead_fix_3_skills
+test_listing_budget
 test_loop_gate_refs
 test_loop_md_bounded
 test_loop_subject_forms
@@ -57,7 +58,6 @@ test_project_lead
 test_project_run
 test_public_interface
 test_python_version
-test_quick_lead
 test_quick_start
 test_readme_contracts
 test_retro_skill
@@ -66,7 +66,6 @@ test_root_cause
 test_run3_ask_text
 test_run_in_checkout
 test_run_log_background
-test_run_small_default
 test_run_trace
 test_runlog_fix
 test_save_findings_mentions

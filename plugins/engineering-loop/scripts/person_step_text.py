@@ -6,6 +6,8 @@ ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a c
 WHAT = {
     "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
                "and the settings it sets",
+    "accept-commands": "let the loop run the settings file's command lines as they are now, with nobody asked; read "
+                       "the old and the new lines first",
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
     "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
              "every resume and next item until you have changed the documents, approved them and re-pinned",
@@ -37,8 +39,8 @@ WHAT = {
                 "keep as the anchor where the agent cannot write; read the head it prints",
     "add": "add the remote {target}: the specs repo is pushed to that address from then on, so read the address "
            "first; nothing is contacted now",
-    "full": "take the run of {target} off the quick path: its approval and trigger records are removed and the gate "
-            "judges it as a full-path run from then on",
+    "accept-row": "accept one open blocking row of the reader, {target}, so the pull request is no longer refused "
+                  "for it at that tree (changed code voids it); read the row and the reason first",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -59,9 +61,6 @@ def target(words):
         named = [name for name in (value("--features") or "").split(",") if name]
         reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
         return f"{folder}{reads} as {value('--by') or '?'}"
-    if words[0] == "full":
-        folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
-        return f"{folder} as {value('--by') or '?'}"
     if words[0] in ("unpark", "clear-session"):
         return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
     if words[0] == "ship":
@@ -71,6 +70,10 @@ def target(words):
             value("--head"), value("--row"), value("--reason"))), "?")
         return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
                 f"reason: {value('--reason') or '?'}")
+    if words[0] == "accept-commands":
+        return f"the lines {value('--hash') or '?'} of the run {value('--name') or '?'}"
+    if words[0] == "accept-row":
+        return f"row {value('--row') or '?'}, reason: {value('--reason') or '?'}"
     if words[0] == "accept-check":
         return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
                 f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")
