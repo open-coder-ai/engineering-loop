@@ -39,7 +39,7 @@ def note_untracked(run, repo):
     held = os.path.join(run, AT_OPEN)
     if not os.path.exists(held):
         os.makedirs(run, exist_ok=True)
-        write_atomic(held, "\0".join(untracked(repo)))
+        write_atomic(held, "\0".join(untracked(repo, build_output=True)))
 
 
 def there_at_open(run):
@@ -82,10 +82,16 @@ def taken(repo, run):
     theirs = opened | changed_before(repo, run)
     import lean_kept  # here: it imports this module
     said = lean_kept.counted(run, said, theirs)
-    secret = set(secret_paths([*untracked(repo, build_output=True), *sorted(theirs)]))  # staged or not
-    found = differing(repo) - secret
+    new = untracked(repo, build_output=True)
+    secret = set(secret_paths([*new, *sorted(theirs)]))  # staged or not
+    found = (differing(repo) | {name for name in new if name in said | built}) - secret  # named: no build output
     mine = {name for name in found if name in said or name in built and name not in theirs}
     return mine, sorted(found - mine)
+
+
+def only_built(repo, run):
+    """Return the untracked files left out of the change as build output, those there at open not among them."""
+    return sorted(set(untracked(repo, build_output=True)) - differing(repo) - there_at_open(run) - taken(repo, run)[0])
 
 
 def left_out(repo, run):

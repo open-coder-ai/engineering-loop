@@ -2,7 +2,6 @@
 import argparse
 import json
 import os
-import re
 import sys
 import tempfile
 import time
@@ -11,6 +10,7 @@ from types import SimpleNamespace
 import lean_asked
 import lean_facts_near as near
 import lean_facts_new as new
+import lean_facts_lacks as lacks
 import lean_facts_old as old
 import lean_facts_origin as origin
 import lean_facts_own as own
@@ -53,9 +53,9 @@ def take(ctx, said=None):
     tree = trees.tree_id(ctx.repo, ctx.run)
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
-    secrets, guard = scan.scans(ctx.repo, ctx.base, commit)
+    secrets, guard, locked = scan.scans(ctx.repo, ctx.base, commit)
     found = lean_new_packages.find(ctx.repo, ctx.base, commit)
-    packages = scan.packages(found, request.split("\nFiles:")[0])
+    packages = scan.packages(found, request.split("\nFiles:")[0]) + locked
     new = [f"{name} ({path})" for path, name in found[0]]
     unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
@@ -160,12 +160,13 @@ def tested(copies, ctx, changed, listed):
         seen = {one["file"] for run in new.runs_on(copies, base_tree)[0] for one in run["tests"]}
         found["unrun"] = [one["command"] for one in onboard_suites.left_out(base_tree, copies.commands, seen)]
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
-    missing, unended = found.pop("package", None), found.pop("unended", False)
+    missing, unended, lacked = found.pop("package", None), found.pop("unended", False), {}
     brought = {"count": 0, "red": [], "errors": []}
     if copies.commands:
         brought = new.check(copies, changed, texts, (now_tree(), copies.tree("base", ctx.base)),
                             {"broken": kept, "red_before": found["red_before"]}, getattr(evidence, "stopped", {}))
         new.unsaid_points(rows, brought)
+        lacked = lacks.said(copies, rows, kept, now_tree(), copies.tree("base", ctx.base))
         if not missing and brought["red"]:  # a package only the new code needs shows in the new tests alone
             before, now = (old.Suite(new.runs_on(copies, tree)[0])
                            for tree in (copies.tree("base", ctx.base), now_tree()))
@@ -182,7 +183,7 @@ def tested(copies, ctx, changed, listed):
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
     if copies.commands:
         near.slow(copies, found, now_tree())
-    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **more}
+    return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **lacked, **more}
 
 
 def blocking(facts, tries_left=True):

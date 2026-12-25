@@ -15,7 +15,7 @@ import person_step
 from loop_md import clean_text, console_replace, stop
 from onboard_rules import settings_commands
 
-LABELS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
+LABELS = ("Install", "Build", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
           "Rule tests")
 KEY = "lean_commands"  # the record's key, one entry a repository
 TITLE = "Commands the loop runs without asking:"

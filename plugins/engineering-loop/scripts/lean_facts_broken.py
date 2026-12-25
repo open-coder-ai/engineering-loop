@@ -1,6 +1,7 @@
 """The old tests of a lean run: their old text run without the change and on it, and what broke said."""
 import os
 
+import lean_facts_lacks as lacks
 import lean_facts_near as near
 import lean_facts_old as old
 import lean_facts_origin as origin
@@ -46,6 +47,7 @@ def old_tests(copies, base, changed, now_tree, endless):
              "files": old.file_notes(changed, settings, broken, state, after),
              "missing": origin.missing(copies.ctx.repo, base_tree),
              "reasons": kinds.red_reasons(before, old.label), "package": None}
+    lacks.leave_out(facts, before)
     if broken or state != "pass":
         facts["package"] = kinds.missing_package(before, after, reader(probe), probe)
     return facts, broken

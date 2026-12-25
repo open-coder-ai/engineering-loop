@@ -18,6 +18,9 @@ FILES = (r"FileNotFoundError[^\n]*?'([^'\n]+)'", r"ENOENT[^\n]*?'([^'\n]+)'", r"
 SETUP = (r"fixture '\w+' not found", r"PermissionError|EACCES", r"ConnectionRefusedError|ECONNREFUSED",
          r"command not found|executable file not found", r"can't find crate|no matching package named",
          r"no required module provides package|cannot find package", r"MemoryError|OSError: \[Errno 28\]")
+# words, in small letters, of code that makes a file
+WRITERS = {"open", "write", "writefile", "writefilesync", "createwritestream", "dump", "save", "create", "touch",
+           "copy", "copyfile", "rename", "writetext", "writestring", "writealltext"}
 READ = 20_000  # of one failure's text: its end, so hostile output takes little time
 WORD = re.compile(r"[A-Za-z_]\w*")
 MODULE = re.compile(r"""^\s*from\s+([\w.]+)|(['"][^'"]+['"])|^\s*import\s+([\w., ]+)""")  # what an import names
@@ -56,6 +59,15 @@ def handles(err, names, changed):
     return any(at == path or at.endswith("/" + path) for path in changed)
 
 
+def written(name, names):
+    """Say whether the change's own code makes a file of this name: it holds the name's words, or it writes files and
+    holds the ending. The file is new then, so it can't be there without the change."""
+    said = {word.lower() for word in names}
+    words, ending = re.findall(r"[a-z]+", stem(name).lower()), posixpath.splitext(name)[1][1:].lower()
+    parts = {part for word in said for part in word.split("_")} | said
+    return bool(words) and set(words) <= parts or ending in said and bool(WRITERS & parts)
+
+
 def judge(err, names, added, changed=()):
     """Return (missing behaviour or not, why, the missing names) for one failure's text at the base.
 
@@ -78,7 +90,8 @@ def judge(err, names, added, changed=()):
         return True, "", missing
     for pattern in FILES:
         for path in re.findall(pattern, err):
-            if posixpath.basename(path.replace("\\", "/")) not in {posixpath.basename(one) for one in added}:
+            name = posixpath.basename(path.replace("\\", "/"))
+            if name not in {posixpath.basename(one) for one in added} and not written(name, names):
                 return False, f"broken setup: the file {posixpath.basename(path)} is not there", []
     for pattern in SETUP:
         if found := re.search(pattern, err):

@@ -2,6 +2,7 @@ test_check_settings
 test_command_census
 test_figure
 test_headless_rules
+test_lean_facts_lacks
 test_onboard
 test_onboard_first_run
 test_onboard_fix_2

@@ -141,6 +141,8 @@ def check(copies, changed, texts, trees_of, old, stopped):
     runs, _ = runs_on(copies, tree)
     before, _ = runs_on(copies, base)
     known = set(old["broken"]) | set(old["red_before"]) | {key for run in before for key in run["loads"]}
+    needs = {name for run in runs for name in run.get("lacks", {})}  # could not run in a clean copy: said as that
+    known |= needs | {path for name in needs for path in loaded_file(name, files)}
     suspects = red_tests(runs, files, known)
     if suspects:
         suspects = again(copies, files, suspects)

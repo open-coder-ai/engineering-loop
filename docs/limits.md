@@ -39,6 +39,11 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
 - **What your ignored files hold.** Tests run in a clean copy. Installed dependencies and small settings files that git
   ignores are linked in; other ignored files are not there, and a test that needs one says nothing. An old test that is
   red only in the clean copy is said as that, not as failing before your change.
+- **Tests that need something you build first**, like a `dist/` folder that git ignores. With a line
+  `- Build: COMMAND` in `engineering-loop.md` the loop builds in the clean copy when a test needs it; a new setup writes
+  that line when it finds a build command. Without one, or when the build fails there, the end says “These tests
+  couldn't be run on a clean copy, which lacks `dist/` because git ignores it”, and names them. They count neither as
+  passed nor as red: the pull request can still be opened, and a point only they would show says *not shown*.
 - **A project with git submodules** can't have a lean run yet. It is refused at the start and nothing is changed.
 
 ## Saying what it must not do
@@ -48,6 +53,10 @@ other words are only as good as the model's reading, so look at the `Limits:` li
 
 A limit said in plain words, like "do not push", stays for the run. Only words like "You may push now" in a later wish
 lift it, and the end of the run quotes them. The program can't tell whether the agent copied those words from you.
+
+Words that speak of your program are not taken for a limit: "With --dry-run, do not push" or "If the tag exists already,
+do not push it". The agent is asked once whether you meant the run, and the end names a sentence that was not read as a
+limit. To limit the run, say it in a sentence of its own.
 
 ## What it does not protect you against
 
@@ -61,6 +70,11 @@ push, a push to your main branch, skipping your git checks. It is built for an a
   your sign-ins.
 - **Every secret.** A secret split into parts or encoded can pass.
 - **Every package.** A package whose name is an ordinary word of your request can be installed without a refusal.
+- **What is inside an updated package.** A lock file that changes alone (`npm audit fix`, `cargo update`) passes when it
+  only updates packages from the registry your project already uses. The loop reads the lock file, never the packages,
+  and Cargo and Python lock files don't say whether a package runs code when it is installed; the end says so. A lock
+  file it can't read (it reads those of npm 7 and later, Cargo, Poetry and uv; the last three need Python 3.11) is
+  still refused when it changes alone.
 - **Text that tries to steer the agent.** An issue, a comment or a file can carry instructions. The loop treats them as
   things to read and cleans some hidden text. That lowers the risk; it does not remove it.
 - **You, or someone at your keyboard.** The guard does not stop a person, and git hooks can be switched off.

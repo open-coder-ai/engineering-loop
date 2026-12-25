@@ -1,10 +1,16 @@
 {
-  "_about": "Facts for first-run setup (onboard_detect.py): the first rule of a label whose condition holds wins. A rule's conditions: file (exists), contains + in (text found in one of those files), npm_script (a script of package.json that is not npm's placeholder), make_target (a target of the Makefile).",
+  "_about": "Facts for first-run setup (onboard_detect.py): the first rule of a label whose condition holds wins. A rule's conditions: file (exists), contains + in (text found in one of those files), npm_script (a script of package.json that is not npm's placeholder), make_target (a target of the Makefile). `build`: the first that holds, and whose `with` file is there, makes what git ignores; setup writes it and never runs it.",
   "labels": {
     "install": "Install",
     "unit": "Unit tests",
     "lint": "Lint / format / type check"
   },
+  "build": [
+    {"npm_script": "build", "with": "pnpm-lock.yaml", "command": "pnpm run build"},
+    {"npm_script": "build", "with": "yarn.lock", "command": "yarn run build"},
+    {"npm_script": "build", "command": "npm run build"},
+    {"make_target": "build", "command": "make build"}
+  ],
   "rules": [
     {"label": "unit", "make_target": "test", "command": "make test"},
     {"label": "lint", "make_target": "lint", "command": "make lint"},

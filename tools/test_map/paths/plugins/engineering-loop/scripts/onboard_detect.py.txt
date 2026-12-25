@@ -1,6 +1,7 @@
 test_figure
 test_first_use
 test_git_routing
+test_lean_facts_lacks
 test_onboard_first_run
 test_onboard_suites
 test_onboard_wild

@@ -13,6 +13,8 @@ Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockf
 `block-test-skips` were read for which cases matter; the lists here are the loop's own), and two that are the
 loop's own settings and facts, with no catalog source:
 `limits.json` (the size bounds of a scan) and `checks.json` (facts about each check id, such as its CWE).
+`known_packages.json` is the loop's own list too: names many projects use, which a new name in a lock file is held
+against (`scripts/guard_checks/lock_update.py`).
 
 `secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
 a separate file so the copy stays as scan-secrets 0.1.5 wrote it, but for one group. The secret check runs both on every line. A

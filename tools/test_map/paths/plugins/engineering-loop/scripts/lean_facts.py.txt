@@ -6,6 +6,7 @@ test_lean_facts_collected
 test_lean_facts_copies
 test_lean_facts_ignored
 test_lean_facts_kept
+test_lean_facts_lacks
 test_lean_facts_new_red
 test_lean_facts_printed
 test_lean_facts_read

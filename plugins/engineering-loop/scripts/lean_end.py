@@ -8,9 +8,9 @@ import lean_kinds as kinds
 import lean_limits
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, joined, reader_lines
-from lean_end_facts import (changed_tests, cut, fill, guard_errors, ids, kind_lines, lint_red, lint_unrun, new_red,
-                            no_pull_request, old_state, safe, timed_out, words)
-from lean_end_facts import listed, passed, slow_line
+from lean_end_facts import (changed_tests, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
+                            lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed, safe,
+                            slow_line, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 BROKEN = 10  # broken old tests named
@@ -38,8 +38,7 @@ def headline(facts):
         worst.append(fill("lint_first"))
     elif lint_unrun(facts):
         worst.append(fill("lint_norun_first"))
-    if guard_errors(facts):
-        worst.append(fill("guard_first"))
+    worst += guard_first(facts)
     missed, unshown, total = ids(facts, "not-done"), ids(facts, "not-shown"), len(points)
     done = total - len(missed) - len(unshown)
     if not total:
@@ -107,6 +106,7 @@ def old_lines(facts):
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))
     if old.get("unrun"):
         out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
+    out += lacks_lines(facts, NAMES)
     if old.get("settings"):
         out.append(fill("settings", names=listed(old["settings"])))
     return out
@@ -127,7 +127,7 @@ def change_lines(facts):
     if red := new_red(facts):
         asked = any(kinds.ASKS_TEST.search(point["text"]) for point in facts.get("points") or [])
         out.append(fill("new_red", names=listed(red)) + (fill("found_bug") if asked else ""))
-    out += [fill("guard", says=says) for says in guard_errors(facts)[:ROWS]]
+    out += guard_lines(facts, ROWS)
     lint = facts.get("lint") or {}
     if lint.get("state") == "fail" or lint.get("state") == "not-run" and lint.get("why"):
         out.append(fill("lint" if lint["state"] == "fail" else "lint_norun", why=safe(lint.get("why") or "", 200)))
@@ -139,11 +139,7 @@ def change_lines(facts):
         out.append(fill("modules", names=listed(modules)))
     if unsaid := (facts.get("files") or {}).get("unsaid"):
         out.append(fill("unsaid", names=listed(unsaid)))
-    packages = facts.get("packages") or []
-    if new := [name for name in packages if not name.startswith("not checked: ")]:
-        out.append(fill("packages", names=listed(new)))
-    if unread := [name.removeprefix("not checked: ") for name in packages if name.startswith("not checked: ")]:
-        out.append(fill("unchecked", names=listed(unread)))
+    out += package_lines(facts, NAMES)
     if (seconds := timed_out(facts)) is not None:
         out.append(fill("slow", s=seconds))
     return out + kind_lines(facts, NAMES)
@@ -228,7 +224,9 @@ def where(ctx, facts, ci):
         return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
-    return out + ([fill("ci_" + ci)] if named and "ci_" + str(ci) in words() else [])
+    reported = listed(pull.get("reported") or [])
+    ci = "passed_but" if ci == "passed" and reported else ci
+    return out + ([fill("ci_" + ci, names=reported)] if named and "ci_" + str(ci) in words() else [])
 
 
 def last_words(ctx, ci):

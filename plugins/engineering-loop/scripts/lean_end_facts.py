@@ -4,6 +4,8 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = "a rule of this plugin: "  # begins a guard row that no rule of the project's own made
+SCRIPTS = "scripts not known: "  # begins a packages row on a lock file that does not say what runs at an install
 RED_BEFORE = "it was red before the change too"  # lean_facts' words for lint that was red at the base
 # folders of one machine; a path below one is cut to its last name, wherever the text is made
 MACHINE = re.compile(r"(?<![\w.:/-])(?:(?:~|/(?:home|Users|root|tmp|var|private|mnt|workspace|opt|srv|builds|__w))"
@@ -85,9 +87,33 @@ def open_points(facts):
 
 
 def guard_errors(facts):
-    """Return the findings of the project's rules that block, as words."""
-    return [safe(line.removeprefix("error: ")) for line in facts.get("guard") or []
+    """Return the findings of the plugin's and the project's rules that block, as words."""
+    return [safe(line.removeprefix("error: "), 300) for line in facts.get("guard") or []
             if str(line).startswith("error: ")]
+
+
+def package_lines(facts, most):
+    """Return the lines on packages: the new ones, the files not read, and where an install may run code unsaid."""
+    rows = [str(row) for row in facts.get("packages") or []]
+    kinds = (("packages", ""), ("unchecked", "not checked: "), ("scripts", SCRIPTS))
+    marks = tuple(mark for _, mark in kinds if mark)
+    held = {name: [row[len(mark):] for row in rows if (row.startswith(mark) if mark else not row.startswith(marks))]
+            for name, mark in kinds}
+    return [fill(name, names=", ".join(safe(one, 100) for one in found[:most])
+                 + (f" and {len(found) - most} more" if len(found) > most else ""))
+            for name, found in held.items() if found]
+
+
+def guard_lines(facts, most):
+    """Return the first findings that block, each with whose rule it is."""
+    return [fill("guard_plugin" if line.startswith(PLUGIN) else "guard", says=line.removeprefix(PLUGIN))
+            for line in guard_errors(facts)[:most]]
+
+
+def guard_first(facts):
+    """Return the headline's words for findings that block: whose rules refuse part of the change."""
+    whose = {line.startswith(PLUGIN) for line in guard_errors(facts)}
+    return [fill(name) for name, plugin in (("guard_first", False), ("guard_plugin_first", True)) if plugin in whose]
 
 
 def lint_red(facts):
@@ -124,6 +150,21 @@ def no_pull_request(facts):
 def changed_tests(facts):
     """Return the old tests the request asked to change, each {"test", "how", "point"}."""
     return (facts.get("old_tests") or {}).get("changed") or []
+
+
+def lacks_lines(facts, most):
+    """Return the line on tests that need ignored build output a clean copy lacks, and what would build it there."""
+    held = facts.get("lacks")
+    if not held:
+        return []
+    names = [", ".join(safe(name, 100) for name in held[key][:most])
+             + (f" and {len(held[key]) - most} more" if len(held[key]) > most else "") for key in ("needs", "tests")]
+    how = ""
+    if held.get("failed"):
+        how = fill("lacks_failed", why=safe(held["failed"], 200))
+    elif held.get("offer"):
+        how = fill("lacks_offer", line=safe(held["offer"], 100))
+    return [fill("lacks", needs=names[0], names=names[1], how=how)]
 
 
 def kind_lines(facts, most):

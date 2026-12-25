@@ -130,7 +130,8 @@ def refused(text, facts, own=()):
     broken, secrets = list(old.get("broken") or []), facts.get("secrets") or []
     old_bad = bool(broken) or old_state(facts) != "pass"
     red = new_red(facts)
-    tests_bad = old_bad or bool(red) or bool(old.get("red_before")) or timed_out(facts) is not None
+    lacked = bool(facts.get("lacks"))
+    tests_bad = old_bad or bool(red) or bool(old.get("red_before")) or lacked or timed_out(facts) is not None
     lint_bad = (facts.get("lint") or {}).get("state") == "fail"
     why = []
 
@@ -154,6 +155,7 @@ def refused(text, facts, own=()):
                   else "not every test run ended" if timed_out(facts) is not None
                   else "tests were " + ("red in a clean copy" if old.get("missing") else "failing before this change")
                   if old.get("red_before") and not old_bad
+                  else "some tests couldn't be run on a clean copy" if lacked and not old_bad
                   else "the old tests were not seen to pass")
         say(claim(sentences, TESTS, NOT_NEW), reason)
     elif lint_bad:

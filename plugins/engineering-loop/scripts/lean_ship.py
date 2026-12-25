@@ -20,6 +20,7 @@ import lean_open
 import loop_paths
 from gate_base import CannotCheck
 from lean_end_facts import HERE, fill, no_pull_request, unrun_words
+from lean_facts_tree import only_built
 from lean_ship_said import keep_own, push, put, settled, unmade, with_theirs
 from loop_md import clean_text, read_text, write_atomic
 
@@ -134,19 +135,21 @@ def checks(ctx, pull):
     number = pull["number"]
     if no_checks_expected(ctx):
         return done(ctx, "not-run")
-    state, at = ask.checks(ctx, number), ask.head(ctx)
+    (state, names), at = ask.checks(ctx, number), ask.head(ctx)
     held = lean_end.held(ctx, "pr") or {}
     if state == "passed":
+        put(ctx, reported=names)
         return done(ctx, "passed")
     if state == "pending":
         return watch(ctx, number, "running")
-    if state == "none":
+    if state in ("none", "skipped", "partly"):  # more may still report: a workflow takes a while to show
         seen = held.get("none") or {}
         if seen.get("head") == at and time.time() - seen.get("at", 0) >= REGISTER_SECONDS:
-            return done(ctx, "unknown")
+            put(ctx, reported=names)
+            return done(ctx, "unknown" if state == "none" else state)
         if seen.get("head") != at:
             put(ctx, none={"head": at, "at": time.time()})
-        return watch(ctx, number, "unreported")
+        return watch(ctx, number, "unreported" if state == "none" else "reported_some")
     failed = held.get("failed") or []
     if at not in failed:
         if len(failed) >= ROUNDS:
@@ -184,7 +187,8 @@ def ship(ctx):
                 drop = lean_open.q("drop", ctx.feature)
                 return fill("step_commit_gone", sha=lost[:12], branch=ctx.branch, drop=drop), again(ctx)
             put(ctx, over=facts.get("tree"))
-            return fill("step_nothing"), ""
+            built = only_built(ctx.repo, ctx.run)
+            return (fill("step_only_built", names=lean_end.listed(built)) if built else fill("step_nothing")), ""
         if names and not facts.get("secrets") and limit != "no commit":
             return unmade(ctx, facts, names, commit(ctx, names))
         if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
