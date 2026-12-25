@@ -9,7 +9,9 @@ import collections
 import os
 import random
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,11 @@ STANDINS = ("git", "gh", "rm", "grep", "sed", "cat", "cut", "head", "tr", "ls")
 BASH = shutil.which("bash") or "/bin/bash"
 TAG = re.compile(r"t\d+$")
 BUILT = ("$(", "`", "<(", ">(")
+
+
+def all_closed(reader, seconds=10):
+    """Wait until every process of a line has ended (each holds the pipe's other end); say whether it did in time."""
+    return bool(select.select([reader], [], [], seconds)[0])
 
 
 class Sandbox:
@@ -44,15 +51,29 @@ class Sandbox:
         os.mkdir(self.work)
         open(self.log, "w").close()
         env = {"PATH": self.stubs, "LOG": self.log, "HOME": self.work}
+        reader, writer = os.pipe()
         try:
-            done = subprocess.run([BASH, "--norc", "--noprofile", "-c", line], cwd=self.work, env=env, timeout=10,
-                                  capture_output=True, text=True, errors="replace")
-        except subprocess.TimeoutExpired:
-            return [], False
+            with subprocess.Popen([BASH, "--norc", "--noprofile", "-c", line], cwd=self.work, env=env, text=True,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  errors="replace", start_new_session=True, pass_fds=(writer,)) as running:
+                os.close(writer)
+                writer = None
+                try:
+                    _, errors = running.communicate(timeout=10)
+                    ended = all_closed(reader)
+                except subprocess.TimeoutExpired:
+                    ended = False
+                if not ended:
+                    os.killpg(running.pid, signal.SIGKILL)  # only the group this call started
+                    return [], False
+        finally:
+            os.close(reader)
+            if writer is not None:
+                os.close(writer)
         with open(self.log, encoding="utf-8", errors="replace") as log:
             records = [record.split("\x1f") for record in log.read().split("\x1e") if record]
         records = [[re.sub(r"^/dev/fd/\d+$", "/dev/fd/63", word) for word in record] for record in records]
-        return records, not re.search(r"syntax error|unexpected EOF|bad substitution", done.stderr)
+        return records, not re.search(r"syntax error|unexpected EOF|bad substitution", errors)
 
     def close(self):
         shutil.rmtree(self.root, ignore_errors=True)
