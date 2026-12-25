@@ -17,7 +17,7 @@ KINDS = {"node": r"npm|yarn|pnpm|npx|node|jest|vitest|mocha|bunx?|ava|turbo|lern
 WORDS = {kind: re.compile(rf"(?<![\w.-])(?:{words})(?![\w-])") for kind, words in KINDS.items()}
 AGGREGATES = {"make": "Makefile", "just": "justfile", "tox": "python", "nox": "python"}
 # one that goes through every package below it, so a folder's own suite is run from the top
-WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|\s-ws\b|\bpnpm\b.*\s(?:-r|--recursive)\b"),
+WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|\s-ws\b|\bpnpm .*\s(?:-r|--recursive)\b"),
          "python": re.compile(r"\b(?:pytest|tox|nox)\b"), "cargo": re.compile(r"\[workspace\]")}
 PROGRAMS = {"tox": "tox.ini", "nox": "noxfile.py"}
 STARTED = {kind: re.compile(rf"(?<![\w./-])(?:{words})(?![\w-])") for kind, words in {
