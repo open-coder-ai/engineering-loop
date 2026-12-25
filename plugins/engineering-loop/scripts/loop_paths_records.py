@@ -7,6 +7,7 @@ import sys
 from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
 from loop_paths_say import Later, repair
+from person_step_lock import waiting
 
 
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
@@ -77,15 +78,21 @@ def folder_owner(settings):
     return value if "/" in value and not value.startswith("[") and " " not in value else None
 
 
+def read_text(path):
+    """Return a file's UTF-8 text."""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
 def folder_claim(folder):
     """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
     try:
-        with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
-            text = handle.read()
+        text = waiting(read_text, os.path.join(folder, CLAIM))  # Windows refuses it while a reserve replaces it
     except FileNotFoundError:
         return None
     except OSError as error:
-        raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
+        cause = error.__cause__ or error  # a refusal that outlasted the wait keeps the system's own words as its cause
+        raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {cause.strerror}") from error
     if text and not text.endswith("\n"):
         raise NotSet(f"{os.path.join(folder, CLAIM)} is cut short, so its owner is unknown; delete it and run again")
     return text.strip() or None
