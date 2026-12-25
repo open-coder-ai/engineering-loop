@@ -21,6 +21,7 @@ HELPERS = {
     "lean_beside.py",
     "lean_builder.py", "lean_check.py", "lean_check_stop.py",
     "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
+    "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
     "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
     "lean_modules.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",

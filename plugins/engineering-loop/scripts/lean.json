@@ -36,6 +36,7 @@
     "- For every point, write a test that fails without your change. Run it and see. A point that only asks for a test of what works already: it may pass; change no code to make it red.",
     "- Under a point name only tests that fail without your change (or such a test of what works already);",
     "  others go on the `Also:` line by their file.",
+    "- Give each point a test of its own, and name a test by its title as the runner prints it.",
     "- Never change an old test to make it pass. Only when a point itself asks for other behaviour;",
     "  then name that test after changes: or removes: in the file below.",
     "- Give each run __SECONDS__ seconds at most. Stop a longer one and say so.",

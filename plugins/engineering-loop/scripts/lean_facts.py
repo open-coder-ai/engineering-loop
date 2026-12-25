@@ -22,6 +22,7 @@ import lean_facts_shims
 import lean_modules
 import lean_facts_tree as trees
 import lean_facts_weak as weak
+import lean_facts_whole as whole
 import lean_kinds as kinds
 import lean_new_packages
 import lean_tests
@@ -100,7 +101,7 @@ def named_runs(copies, tree, names, present):
                if any(run["end"] == "time" or run.get("outside") for run in suite.runs)}
     for path, suite in suites.items():
         seen = any(run["loads"] for run in suite.runs) or all(
-            any(points.matches(name, one) for one in suite.tests.values())
+            any(points.matches(name, one) or points.fits(name, one) for one in suite.tests.values())
             for name in names if points.parts(name)[0] == path)
         if path not in stopped and (suite.silent() or not seen):
             return None, {}, {}
@@ -118,15 +119,17 @@ def evidence_for(copies, ctx, changed, names, texts):
                                       (now_tree, "every test on the change")])
     trees.COLLECTED |= collected.files(now.runs, now_tree, changed)
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
-    green = bool(narrowed) or all(run["end"] == "pass" or run.get("empty") for run in copies.suite(
-        copies.tree("base", ctx.base), "every test without the change").runs)  # no test yet: nothing was red
+    green = bool(narrowed) or all(run["end"] == "pass" or run.get("empty") for run in copies.suite(  # unread only
+        copies.tree("base", ctx.base), "every test without the change").runs if not run["read"])
     found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
                             scan.added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)
     found.stopped = stopped
     found.changed, found.side = {path for path, kind in changed.items() if kind != "D"}, trees.is_side
     found.only = kinds.only_tests(set(changed), trees.is_side, texts[1], texts[0])
-    return found, "" if narrowed else now.silent()
+    if any(not run["read"] and run["ran"] for run in now.runs):
+        found.unread = whole.Unread(found, copies, now_tree)
+    return found, "" if narrowed or any(run["ran"] and run["end"] != "time" for run in now.runs) else now.silent()
 
 
 def tested(copies, ctx, changed, listed):

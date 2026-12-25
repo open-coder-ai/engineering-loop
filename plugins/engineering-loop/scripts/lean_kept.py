@@ -9,6 +9,7 @@ import re
 import close_witness
 import gate_records
 import lean_points
+import lean_points_text
 import loop_paths
 import person_step
 from lean_facts_tree import AT_OPEN, CHANGED_AT_OPEN, head_blobs, taken, unmoved
@@ -196,7 +197,7 @@ def person_words(run):
     path = os.path.join(run, "points.md")
     if not os.path.isfile(path):
         return "", ""
-    said = re.split(r"(?m)^P\d+:", read_text(path))[0]
+    said = lean_points_text.request_part(read_text(path))
     if not os.path.isfile(os.path.join(run, "request.md")):
         return said, ""
     import lean_record  # here: the record loads the gate's own modules

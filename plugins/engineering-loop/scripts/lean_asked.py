@@ -11,6 +11,8 @@ from gate_base import git
 from lean_end_facts import safe
 from lean_end_title import DOCS
 from lean_facts_collected import is_tests
+from lean_facts_tree import is_side
+from lean_points_text import request_part
 from loop_md import clean_text, read_text
 
 # the point's own verb has a test as its object: "add tests", "cover x with"; "add a test command" does not
@@ -33,9 +35,8 @@ def only_a_test(texts):
 
 def request_words(run, text):
     """Return the person's own words: what stands under `Request:` in points.md, and an issue's request.md."""
-    found = re.search(r"(?ms)^Request:(.*?)(?=^P\d+:|\Z)", text)
     issue = os.path.join(run, "request.md")
-    return (found[1] if found else "") + (read_text(issue) if os.path.isfile(issue) else "")
+    return request_part(text) + "\n" + (read_text(issue) if os.path.isfile(issue) else "")
 
 
 def not_named(paths, words):

@@ -20,6 +20,7 @@ SETUP = (r"fixture '\w+' not found", r"PermissionError|EACCES", r"ConnectionRefu
          r"no required module provides package|cannot find package", r"MemoryError|OSError: \[Errno 28\]")
 READ = 20_000  # of one failure's text: its end, so hostile output takes little time
 WORD = re.compile(r"[A-Za-z_]\w*")
+MODULE = re.compile(r"""^\s*from\s+([\w.]+)|(['"][^'"]+['"])|^\s*import\s+([\w., ]+)""")  # what an import names
 
 
 def stem(path):
@@ -131,10 +132,12 @@ def defined(missing, added, read):
 
 
 def imported_from(source, missing):
-    """Return the names a test file takes from a missing module, the module's own among them."""
+    """Return the names a test file takes from a missing module, the module's own among them; a name that is missing
+    from a module that is there takes no other with it."""
     found = set(missing)
     for line in source.splitlines():
-        if re.match(r"\s*(from|import|const|let|var)\b", line) and found & set(WORD.findall(line)):
+        module = MODULE.search(line) if re.match(r"\s*(from|import|const|let|var)\b", line) else None
+        if module and set(missing) & set(WORD.findall(next(filter(None, module.groups())))):
             found.update(WORD.findall(line))
     return found - {"from", "import", "const", "let", "var", "require", "as"}
 

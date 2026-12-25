@@ -12,6 +12,12 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
   result. For a stranger's code, read the change yourself.
 - **More than the tests show.** A test that passes shows that case, not every case. “Sort every list” can be marked as
   shown by a test that sorts one.
+- **Which test of a file, with some test commands.** A point is shown by the test it names. Where the test command names
+  no single test and can't run one by its name, the title must stand in the file as a new or changed test, and the end
+  says that only the whole file shows the point.
+- **What one test for several wishes checks.** The first line of the checked result says when one test is named under
+  several points, or one point asks for more things than it has tests. Whether the test checks each of them, you see only
+  by reading it.
 - **Anything without tests.** With no test or no test command, every point says *not shown*.
 - **Old tests that broke in a very slow suite.** A test command that takes longer than its limit is stopped (15 minutes,
   or your `- Command time limit: SECONDS` line in `engineering-loop.md`). The loop can then name only the old tests it

@@ -3,6 +3,7 @@ import os
 import re
 
 from lean_end_facts import scrub
+from lean_points_text import request_part
 
 
 def read_run(ctx, name):
@@ -18,9 +19,8 @@ def points_file(ctx):
     """Return the request and the assumptions of points.md, each '' when there is none. An issue's run holds the
     request in request.md: its title stands for the request."""
     text = read_run(ctx, "points.md")
-    request = re.search(r"(?ms)^Request:\s*(.*?)(?=^P\d+:|\Z)", text)
     assumed = re.search(r"(?ms)^Assumed:\s*(.*)", text)
-    said = request[1].strip() if request else ""
+    said = request_part(text)
     if not said and (title := re.search(r"(?m)^# (.+)$", read_run(ctx, "request.md"))):
         said = title[1].strip()
     return said, (assumed[1].strip() if assumed else "")
