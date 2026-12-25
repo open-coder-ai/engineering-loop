@@ -13,6 +13,8 @@ Version 0.4.1.
 
 - First setup and first runs fit more projects: a watching jest script runs once, PHPUnit is found, a first Maven test
   counts, slow or missing tests are said as they are, bracketed test folders run by name.
+- On the full path, agent prompts and shell lines name the file that holds a project's text instead of quoting it, so a
+  strict workplace hook finds far less to refuse; docs/limits.md says which words are still typed.
 - The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
   box of their own, so copying a box never installs the plugin and removes it again.
 - A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run
