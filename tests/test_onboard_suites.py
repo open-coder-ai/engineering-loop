@@ -5,12 +5,14 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import helpers
 from helpers import SCRIPTS, run_script
 from lean_samples import ADDED, BASE, CHANGE, PYTEST, Project, lean_facts, write
 
 import lean_end
+import lean_show
 import onboard_detect
 import onboard_suites
 
@@ -40,6 +42,8 @@ class LeftOut(unittest.TestCase):
             {**PYTHON, **WEB, "admin/package.json": package("jest"), "admin/a.test.js": "",
              "Makefile": "test:\n\tpytest\n\tcd web && npx jest\n"}, ["make test"], ["cd admin && npm test"]),
         "python left out by a folder's command": ({**PYTHON, **WEB}, ["cd web && npm test"], [f"{PY} -m pytest"]),
+        "a program that starts one of them": (
+            {**PYTHON, **NODE, "tools/check.py": "run('pytest')\n"}, ["python3 tools/check.py"], ["npm test"]),
         "go beside python": ({**PYTHON, "go.mod": "module m\n", "a_test.go": ""}, ["tox"], ["go test ./..."]),
     }
     QUIET = {
@@ -48,6 +52,11 @@ class LeftOut(unittest.TestCase):
             {**PYTHON, **NODE, "Makefile": "test: unit web\nunit:\n\tpytest\nweb:\n\tnpm test\n"}, ["make test"]),
         "a script of the project that runs both": (
             {**PYTHON, **NODE, "all.sh": "pytest\nnpm test\n", "Makefile": "test:\n\tsh all.sh\n"}, ["make test"]),
+        "a program of the project that starts both": (
+            {**PYTHON, **NODE, "tools/check.py": "for one in ('pytest', 'npm test'):\n    run(one)\n"},
+            ["python3 tools/check.py --all"]),
+        "a tox file that runs the web part too": ({**PYTHON, **WEB, "tox.ini": "[testenv:web]\ncommands = npm test\n"},
+                                                  ["tox"]),
         "a package's script that runs both": (
             {**PYTHON, **WEB, "package.json": package("npm --prefix web test && pytest")}, ["npm test"]),
         "a variable of the Makefile": ({**PYTHON, "Makefile": "RUN = python3 -m pytest\ntest:\n\t$(RUN)\n"},
@@ -85,6 +94,21 @@ class LeftOut(unittest.TestCase):
     def test_a_recipe_that_leads_to_itself_ends(self):
         self.assertEqual(self.left({**NODE, "Makefile": "test: all\nall: test\n\tpytest\n\tmake test\n"},
                                    ["make test"]), ["npm test"])
+
+
+class Offer(unittest.TestCase):
+    """The step that offers a setup names every command it will run."""
+
+    def test_both_commands_stand_in_the_question(self):
+        for files, said in (({**PYTHON, **WEB}, f"`{PY} -m pytest` and `cd web && npm test`, run once and saved"),
+                            (PYTHON, f"`{PY} -m pytest`, run once and saved"), ({}, "which command runs them?")):
+            with self.subTest(said), tempfile.TemporaryDirectory() as root:
+                write(root, files)
+                subprocess.run(["git", "init", "-q", root], check=True)
+                plan = {"root": root, "specs": root}
+                with mock.patch("onboard.project", return_value=plan), \
+                        mock.patch("onboard.platform_stop", return_value=""):
+                    self.assertIn(said, lean_show.setup(root, "slug", [])[1])
 
 
 class First(unittest.TestCase):
