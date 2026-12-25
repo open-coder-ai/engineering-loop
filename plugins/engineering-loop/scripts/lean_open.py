@@ -1,4 +1,6 @@
 """Open a lean run (set-up check, folder, branch, record) and load its context for every later step."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -72,10 +74,13 @@ def reserve(repo, name):
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     if spec:
         return spec
+    import loop_features  # here: only an opening needs it
     for words in (("split", "add", "--single"), ("add", "--name", name, "--split", "single")):
-        done = script(repo, "loop_features.py", *words, "--light")
-        if done.returncode and words[0] == "add":
-            raise Refused(f"the name {name} was not reserved: {(done.stdout + done.stderr).strip()[-300:]}\n"
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = loop_features.main([*words, "--repo", repo], light=True)
+        if code and words[0] == "add":
+            raise Refused(f"the name {name} was not reserved: {said.getvalue().strip()[-300:]}\n"
                           "A taken name is never given a suffix: ask the person for another")
     return loop_paths.feature_dir(loop_paths.locate(repo), name)
 
@@ -229,9 +234,11 @@ def load(repo="."):
     spec = loop_paths.feature_dir(paths, name) if name else None
     if not spec or not lean_record.is_lean(spec):
         stop(f"no lean run on this branch ({branch_of(repo)}); start one with: {q('next', 'new-task')}")
-    default = default_branch(paths["settings"])
+    import lean_runs  # here: it imports this module
+    settings = lean_runs.seen_settings(spec, paths["settings"])
+    default = default_branch(settings)
     lean_kept.restore(spec, os.path.join(spec, ".run"))
     return SimpleNamespace(
         repo=repo, spec=spec, run=shown(spec, ".run"), feature=name, branch=f"loop/{name}",
-        base=lean_record.start(spec, repo, base_of(repo, default)), default=default, settings=paths["settings"],
+        base=lean_record.start(spec, repo, base_of(repo, default)), default=default, settings=settings,
         flags=dict(lean_record.get(spec, "flags") or {}))

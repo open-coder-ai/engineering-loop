@@ -17,7 +17,7 @@ import lean_kept
 import lean_open
 import lean_wish
 from gate_base import git
-from loop_md import console_replace, read_text, write_atomic
+from loop_md import console_replace, read_text, stop, write_atomic
 from process_start import start_time
 
 WAIT = 500  # seconds one call waits at most: a client's shell call ends after ten minutes
@@ -68,6 +68,8 @@ def key(ctx):
         elif os.path.isfile(path):
             with open(path, "rb") as handle:
                 seen.update(f"{os.stat(path).st_mode} ".encode() + hashlib.sha256(handle.read()).digest())
+    if os.path.isfile(ctx.settings):  # settings the person took anew are a new check, but for white space at line ends
+        seen.update("\n".join(line.rstrip() for line in read_text(ctx.settings).splitlines()).encode("utf-8"))
     points = os.path.join(ctx.run, "points.md")
     if os.path.isfile(points):  # new points are a new check, whatever the tree
         seen.update(read_text(points).encode("utf-8"))
@@ -181,7 +183,10 @@ def take(ctx, wanted):
             handle.write(" ".join(str(text).split()) + "\n")
 
     ctx.earlier = lean_record.get(ctx.spec, "facts")
+    by = read_text(ctx.settings) if os.path.isfile(ctx.settings) else None
     facts = lean_facts.take(ctx, said=said)
+    if by is not None and (not os.path.isfile(ctx.settings) or read_text(ctx.settings) != by):
+        stop("the settings this check goes by were changed while the tests ran, so its result does not count")
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
         return

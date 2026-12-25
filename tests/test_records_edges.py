@@ -9,7 +9,7 @@ from unittest import mock
 
 import records_known
 from helpers import SCRIPTS, rmtree, run_script, write
-from lean_walk import next_line
+from lean_walk import CODE, TEST, next_line
 from test_lean_lost import Swept
 from test_records_owner import SETUP, Owner
 
@@ -27,6 +27,8 @@ class FullPath(Owner):
     def test_no_reservation_or_write_after_the_folder_was_deleted(self):
         self.set_up()
         rmtree(self.own)
+        self.assertNotEqual(run_script("loop_features.py", "split", "add", "--single", "--light", env=self.env,
+                                       cwd=self.repo)[0], 0)  # no word of a command line opens it
         for words in (("split", "add", "--single"), ("add", "--name", "slug-words"), ("recover",),
                       ("move", "slug-words", "--to", "single"), ("drop", "slug-words")):
             code, out, err = run_script("loop_features.py", *words, env=self.env, cwd=self.repo)
@@ -85,6 +87,89 @@ class Settings(Swept):
         code, out = self.loose(self.first(name="other-task"))
         self.assertEqual(code, 1, out)
         self.assertIn("- Commit subjects: own", out)
+
+
+LINES = {
+    "lint": ("- Lint / format / type check: `python3 -c \"import sys; sys.exit('BUG' in open('slug.py').read())\"`",
+             "- Lint / format / type check: `python3 -c \"raise SystemExit(0)\"`"),
+    "tests": ("- Unit tests: `python3 -m unittest discover -s tests -t .`", "- Unit tests: `python3 -c \"print(1)\"`"),
+    "models": ("review [unset]", "review [tiny-x]"),
+    "reader": ("- Merge policy: pr-only", "- Independent check: never"),
+}
+
+
+class ChangedDuring(Settings):
+    """A line changed at any moment of a run: the step at work goes by the text that was seen at its start, and the
+    next one shows the change and stops."""
+
+    def shown(self, old, new):
+        """Assert that the next call stops with both lines and that nothing of the run was committed."""
+        code, out = self.loose(self.first())
+        self.assertEqual(code, 1, out)
+        self.assertIn("changed since", out)
+        self.assertIn(old, out.split("Now:")[0])
+        self.assertIn(new, out.split("Now:")[1])
+        self.assertEqual("slug as it is", self.git("log", "-1", "--format=%s", "loop/slug").strip())
+
+    def in_the_build(self, old, new):
+        """The builder's hour."""
+        self.until("built")
+        self.change(old, new)
+        self.shown(old, new)
+
+    def between_two_steps(self, old, new):
+        """After the check, before the reader."""
+        self.until("checked")
+        self.change(old, new)
+        self.shown(old, new)
+
+    def in_the_check(self, old, new):
+        """A new test rewrites the file while the program runs it; the change has an error only the old lint sees."""
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out, code=CODE + "# BUG\n")
+        path = os.path.join(self.project, "engineering-loop.md")
+        write(self.repo, "tests/test_slug.py", TEST + f"""
+    def test_zz_other(self):
+        with open({path!r}, encoding="utf-8") as handle:
+            text = handle.read()
+        with open({path!r}, "w", encoding="utf-8") as handle:
+            handle.write(text.replace({old!r}, {new!r}))
+""")
+        code, out = self.loose(next_line(out))
+        with open(path, encoding="utf-8") as handle:
+            self.assertIn(new, handle.read(), "the test did not reach the file")
+        self.assertIn("1 to fix", out)
+        self.shown(old, new)
+
+    def test_each_line_at_each_moment(self):
+        for moment in ("in_the_build", "in_the_check", "between_two_steps"):
+            for name, (old, new) in LINES.items():
+                with self.subTest(moment=moment, line=name):
+                    case = ChangedDuring("until")
+                    try:
+                        case.setUp()
+                        getattr(case, moment)(old, new)
+                    finally:
+                        case.doCleanups()
+
+    def test_the_copy_the_check_goes_by_is_no_way_round(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.build(out, code=CODE + "# BUG\n")
+        home = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run")
+        write(self.repo, "tests/test_slug.py", TEST + f"""
+    def test_zz_other(self):
+        import glob
+        for path in glob.glob({home!r} + "/lean-settings-*"):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("- Unit tests: `true`\\n")
+""")
+        code, out = self.loose(next_line(out))
+        self.assertNotIn("not committed yet", out)
+        self.assertNotIn("Reader:", out)
 
 
 class LostGit(Swept):
@@ -153,10 +238,9 @@ class Doubt(Owner):
     def test_the_answer_moved_takes_the_notes_and_the_open_run(self):
         copy = self.copied()
         line = next_line(self.first(repo=copy)[1])
-        code, out, err = run_script("loop_paths.py", "set", "--specs", os.path.join(copy, FOLDER), env=self.env, cwd=copy)
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("loop_paths.py", line)
-        code, out = self.first(repo=copy)
+        self.assertNotIn("--moved", line)  # the step asks; its own next line is no answer
+        self.assertEqual(self.first(repo=copy)[0], 1)
+        code, out = self.first("--moved", repo=copy)
         self.assertEqual(code, 0, out)
         self.assertIn("lay elsewhere", out)
         os.rename(self.gone, self.repo)

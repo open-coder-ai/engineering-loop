@@ -1,4 +1,6 @@
 """Whose records a folder in the project holds: the loop's home says so by an id, never the folder itself."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -11,6 +13,7 @@ from test_onboard_card import Card
 from test_records_place import ORIGIN
 
 sys.path.insert(0, SCRIPTS)
+import loop_features  # noqa: E402
 import loop_paths  # noqa: E402
 import onboard  # noqa: E402
 import records_place as place  # noqa: E402
@@ -178,10 +181,11 @@ class LeftOut(Owner):
     def test_a_reservation_stops_too(self):
         self.set_up()
         write(self.repo, ".gitignore", "!*/\n")
-        code, out, err = run_script("loop_features.py", "split", "add", "--single", "--light", env=self.env, cwd=self.repo)
-        self.assertNotEqual(code, 0, out)
-        self.assertIn("nothing was started", out + err)
-        self.assertIn("does not leave", out + err)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertNotEqual(loop_features.main(["split", "add", "--single", "--repo", self.repo], light=True), 0)
+        self.assertIn("nothing was started", said.getvalue())
+        self.assertIn("does not leave", said.getvalue())
 
 
 if __name__ == "__main__":

@@ -85,8 +85,9 @@ def forget(spec):
     """Remove the run's file once the run is over."""
     keep(BEFORE, os.path.realpath(spec), None)
     keep(AGREED, os.path.realpath(spec), None)
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(store(spec))
+    for path in (store(spec), store(spec).replace("lean-open-", "lean-settings-")):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
 
 
 def restore(spec, run):

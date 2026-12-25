@@ -18,7 +18,7 @@ import loop_paths
 import model_choice
 import records_start
 from gate_base import CannotCheck
-from loop_md import console_replace
+from loop_md import console_replace, read_text
 
 NEW = "new-task"  # the name a refused call offers, so that its NEXT line runs as printed
 
@@ -43,6 +43,7 @@ def parser():
     step.add_argument("--notes", help="before setup, a change of the card: another folder for the loop's notes")
     step.add_argument("--test-command", help="before setup, a change of the card: another test command, or none")
     step.add_argument("--git-hooks", help="before setup, a change of the card: yes or no")
+    step.add_argument("--moved", action="store_true", help="the person says this project was moved here, not copied")
     step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
     return made
 
@@ -95,7 +96,9 @@ def next_step(args):
         return refusal(stopped, name or NEW)
     given, wishes = given_flags(args), wishes_of(args)
     if asked := records_start.doubt(repo, lambda *more: lean_open.q("next", name, *words_of(given), *more)):
-        if not wishes:
+        if args.moved:
+            records_start.moved_here(repo)
+        elif not wishes:
             return 1, asked
         wishes = {} if set(wishes) == {"notes"} and not lean_setup.elsewhere(repo, wishes["notes"]) else wishes
     back, lost = lean_lost.back(repo, name)
@@ -115,7 +118,9 @@ def next_step(args):
         return nothing
     paths = loop_paths.locate(repo)
     spec = loop_paths.feature_dir(paths, name)
-    seen, changed = lean_commands.compare(repo, paths["settings"], name, spec and lean_record.get(spec, "settings"))
+    text = read_text(paths["settings"])  # read once: the step goes by this text, whatever becomes of the file
+    seen, changed = lean_commands.compare(repo, paths["settings"], name, text,
+                                          spec and lean_record.get(spec, "settings"))
     if changed:  # before anything goes by a line of the file
         return 1, changed
     ended = "" if args.wish else lean_beside.over(repo, name)  # a wish is answered on the run's branch
@@ -133,8 +138,8 @@ def next_step(args):
         stood = lean_beside.standing(repo)
         lean_open.open_run(repo, name, given)
         lean_beside.keep_cut(repo, name, stood)
+    lean_lost.keep_settings(loop_paths.feature_dir(paths, name), text)
     ctx = lean_open.load(repo)
-    lean_lost.keep_settings(ctx.spec, ctx.settings)
     lean_open.ensure_request(ctx)
     if touched := lean_modules.changed(ctx):
         why = (f"files inside the submodule {', '.join(touched)} changed during the run, and a small run cannot commit "
@@ -142,7 +147,7 @@ def next_step(args):
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
-    lean_commands.remember(repo, paths["settings"])  # only once they are printed
+    lean_commands.remember(repo, paths["settings"], text)  # only once they are printed
     lean_lost_place.noted(repo)
     if seen:
         said = f"{seen}\nDO: show the person these lines, once.\n{said}"

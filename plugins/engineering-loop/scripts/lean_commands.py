@@ -24,9 +24,9 @@ TEXT = "lean_settings"  # its key for the whole file as last seen, one entry a f
 TITLE = "Commands the loop runs without asking:"
 
 
-def now(settings):
-    """Return {label: its commands} of the settings file as it is."""
-    found = {label: settings_commands(settings, (label,)) for label in LABELS}
+def now(settings, text=None):
+    """Return {label: its commands} of the settings file as it is, or of the `text` it had when it was read."""
+    found = {label: settings_commands(settings, (label,), text) for label in LABELS}
     return {label: commands for label, commands in found.items() if commands}
 
 
@@ -51,9 +51,10 @@ def remembered(repo):
     return lean_kept.held(KEY, loop_paths.project_key(repo))
 
 
-def remember(repo, settings):
-    """Keep the settings file as seen: its commands for this repository, its text for this very file."""
-    commands, text, place = now(settings), read_text(settings), os.path.realpath(settings)
+def remember(repo, settings, text):
+    """Keep the settings as seen: the commands for this repository, the text for this very file. `text`: what was
+    compared and shown; the file is not read again, for it may have changed since."""
+    commands, place = now(settings, text), os.path.realpath(settings)
     if remembered(repo) != commands:
         lean_kept.keep(KEY, loop_paths.project_key(repo), commands)
     if lean_kept.held(TEXT, place) != text:
@@ -68,10 +69,10 @@ def differing(was, text):
                  for sign in "-+")
 
 
-def compare(repo, settings, name, kept=None):
-    """Return (what to print above the step, the stopping step or None). The same lines as before say nothing. `kept`:
-    the text the open run keeps, for a file that was never seen by itself."""
-    current, was, text = now(settings), remembered(repo), read_text(settings)
+def compare(repo, settings, name, text, kept=None):
+    """Return (what to print above the step, the stopping step or None) for the file's `text`. The same lines as before
+    say nothing. `kept`: the text the open run keeps, for a file that was never seen by itself."""
+    current, was = now(settings, text), remembered(repo)
     seen = lean_kept.held(TEXT, os.path.realpath(settings)) or kept
     if seen is None and was is None:
         return f"{TITLE}\n{listing(current)}", None
@@ -89,7 +90,8 @@ def accept(args, argv):
     """A person's step: take the settings file as it is; return the exit code."""
     repo = lean_open.top(args.repo)
     settings = loop_paths.locate(repo)["settings"]
-    if digest(read_text(settings)) != args.hash:
+    text = read_text(settings)
+    if digest(text) != args.hash:
         print(f"accept-commands: REFUSED, nothing recorded: the lines changed again.\n"
               f"NEXT: {lean_open.q('next', args.name)}")
         return 1
@@ -99,7 +101,7 @@ def accept(args, argv):
         if why:
             print(f"REFUSED: {person_step.refusal('accept-commands', signal, why)}. The settings are yours to accept.")
             return 1
-    remember(repo, settings)
+    remember(repo, settings, text)
     print(f"accept-commands: recorded.\nNEXT: {lean_open.q('next', args.name)}")
     return 0
 

@@ -7,7 +7,7 @@ import loop_features_reserve
 import loop_paths
 from lean_lost_place import UNTOUCHED, in_home, lost_place, place_back
 from loop_features_git import in_git, lock_folder, prepare, settle
-from loop_md import read_text, write_atomic
+from loop_md import write_atomic
 
 POINTS, SHOWN = ("points.md", "points.kept.md"), "shown.md"
 JUDGED = ("reader", "answer", "end")  # the steps after the builder's words were read
@@ -56,10 +56,9 @@ def gone(repo, name, folder=False):
     return f"{said}\nNEXT: {lean_open.q('next', name)}"
 
 
-def keep_settings(spec, path):
-    """Keep the settings file's text with the run."""
+def keep_settings(spec, text):
+    """Keep the settings' text that was seen at this step's start with the run, which goes by it."""
     import lean_record
-    text = read_text(path)
     if lean_record.get(spec, "settings") != text:
         lean_record.put(spec, "settings", text)
 

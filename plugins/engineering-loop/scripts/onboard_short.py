@@ -56,8 +56,10 @@ def say_end(plan, later, no_models, settings):
         print(f"The lint command `{lint['command']}` {how}; it is kept.\nDO: tell the person once.")
     if no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands  # here: its imports lead back to this module
-        commands = lean_commands.now(settings)
-        lean_commands.remember(plan["root"], settings)
+        with open(settings, encoding="utf-8") as handle:
+            text = handle.read()
+        commands = lean_commands.now(settings, text)
+        lean_commands.remember(plan["root"], settings, text)
         print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
 
 

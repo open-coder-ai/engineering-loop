@@ -1,4 +1,6 @@
 """The records lie inside the project by default: the place, its link, worktrees, second clones, names taken."""
+import contextlib
+import io
 import json
 import ntpath
 import os
@@ -12,6 +14,7 @@ from helpers import SCRIPTS, RepoCase, can_symlink, run_script, write
 sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
 import lean_facts_origin  # noqa: E402
+import loop_features  # noqa: E402
 import loop_paths  # noqa: E402
 import onboard  # noqa: E402
 import records_place as place  # noqa: E402
@@ -144,8 +147,8 @@ class Setup(Placed):
         self.assertEqual(self.onboard(*SHORT)[0], 0)
         write(self.repo, ".git/info/exclude", "")
         for words in (("split", "add", "--single"), ("add", "--name", "slug-words", "--split", "single")):
-            code, out, err = run_script("loop_features.py", *words, "--light", env=self.env, cwd=self.repo)
-        self.assertEqual(code, 0, out + err)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(loop_features.main([*words, "--repo", self.repo], light=True), 0)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
 
 
