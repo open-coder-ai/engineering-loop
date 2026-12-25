@@ -17,6 +17,13 @@ The short form in plain words. The full lists are [Security](../SECURITY.md) and
   or your `- Command time limit: SECONDS` line in `engineering-loop.md`). The loop can then name only the old tests it
   saw fail before the stop, not every one your change broke. One it saw stops the pull request. If it saw none, the pull
   request can still be opened, and the first line of its checked result says that the tests did not end.
+- **A second suite that `engineering-loop.md` does not name.** The first setup looks for further suites in the project's
+  files, like a web part beside Python, runs each once and saves those that pass. One that is not in the `Unit tests`
+  line is not run, and the end names it.
+- **Which old test broke, with a runner it can't read.** pytest, unittest, node:test, jest, vitest, mocha, minitest,
+  rspec, phpunit, go and cargo are read test by test, also behind a Makefile or a script. Of another runner only its
+  exit code and its last lines count. If it failed before your change too and names no test, the end says that a newly
+  broken one can't be told.
 - **A second opinion on every change.** A second reader reads only when the change touches what others build on, stored
   data, security or packages, when an old test was changed to fit, when a task taken for small grew, when you ask
   (`--care`) or when the settings say `Independent check: always`. Otherwise nobody but the author reads it.
