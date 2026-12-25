@@ -254,6 +254,13 @@ class FullWalk(LeanWalk):
         self.sh(f"git -C SPECS add -- {files}")
         self.sh(f'git -C SPECS commit -q -m "chore: notes tool top {word}" -- {files}')
 
+    def listed_records(self):
+        """Return the spec folder's files that `specs-repo.md` names in its commit line and that exist."""
+        with open(os.path.join(SCRIPTS, "..", "skills", "rules", "references", "specs-repo.md"), encoding="utf-8") as handle:
+            line = re.search(r"add -- (\[spec-folder\][^`]*)`", handle.read()).group(1)
+        names = re.findall(r"\[spec-folder\]/(\S+)", line)
+        return [name for name in names if os.path.exists(os.path.join(self.top, name))]
+
     def progress(self, stage, more=""):
         self.py("collect_run_summary.py", f"progress SPEC --render --stage {stage} --set-state running {more}".rstrip())
 
@@ -460,7 +467,7 @@ class FullWalk(LeanWalk):
         self.assertIn(self.old, self.sh(f"cd CHECKOUT && {SUITE}", 1))
         self.evidence(cycle)
         self.progress("verify", f'--set-cycle "{cycle} of 2" --set-verification "current for commit HEAD_ID"')
-        self.notes("verify", "verify.md")
+        self.notes("verify", *self.listed_records())
 
     def verifier(self, stamp, number, passed):
         """The verifier's work, with the commands of its own file."""

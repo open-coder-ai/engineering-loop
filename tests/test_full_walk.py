@@ -31,6 +31,7 @@ class Walk(FullWalk):
         self.assertIn("PR open #7", summary)
         self.assertIn("- Verify: pass", summary)
         self.assertEqual(self.unprinted(), [])
+        self.assertEqual(self.sh("git -C SPECS status --porcelain -- SPEC").strip(), "")
 
 
 if __name__ == "__main__":

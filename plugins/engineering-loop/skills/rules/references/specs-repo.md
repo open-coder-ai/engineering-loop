@@ -80,7 +80,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:
   `git -C [specs repo] add -- [spec-folder]/spec.md [spec-folder]/plan.md [spec-folder]/tests-lock.json
-  [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; never
+  [spec-folder]/verify.md [spec-folder]/baseline.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; never
   `[project]/.production-key`), then
   `git -C [specs repo] commit -m "chore: notes [project] [nnn] [stage word]" -- [the same files]`, `push`. Never `commit` without
   the `--` and the files, never `commit -a` or `--amend`. Never `add [project]` or `add -A`, and never stage `.run/`;
