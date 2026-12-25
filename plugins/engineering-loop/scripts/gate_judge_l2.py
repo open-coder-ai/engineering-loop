@@ -73,6 +73,10 @@ class JudgeL2:
         own = self.feature_session()
         return found + (gate_layout2.reach_findings(words, text, folder, own, "a command", data=data) if own else [])
 
+    def records_inside(self, word, args, target):
+        """Return the refusals of a git command that would take the records inside a project, or put a file there."""
+        return gate_records_inside.git_refusals(word, args, target) + gate_records_carried.moved_in(word, args, target)
+
     def protected_line(self, folder):
         """Say whether the line being judged is in, or names, a specs repo, the loop's home or the grant folder: its
         start, a folder any of its commands runs in, or any of its words (a feature session's own checkout in the home

@@ -114,7 +114,7 @@ class Walks(Walking):
         self.assertNotIn("reader", self.record())
 
     def test_the_build_step_says_who_builds_in_one_line(self):
-        self.assertIn('DO: tell the person: "Small: the small model builds.', self.to_build())
+        self.assertEqual(self.to_build().count("\n  - Small: the small model builds."), 1)
 
     def test_a_large_task_has_one_reader_and_the_end(self):
         out = self.step(self.first())

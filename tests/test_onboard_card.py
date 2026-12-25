@@ -14,6 +14,7 @@ sys.path.insert(0, SCRIPTS)
 import lean_setup  # noqa: E402
 import onboard  # noqa: E402
 import onboard_card as cards  # noqa: E402
+import onboard_card_seen as seen  # noqa: E402
 
 TITLE = "Before I start: what happens and where things go"
 PULL, LOCAL = "I open one pull request. You decide whether to merge it.", "there is no pull request"
@@ -151,7 +152,7 @@ class Later(Card):
         self.assertEqual(code, 0, out)
         self.assertIn("  - Branch: `loop/slug-words`; your `main` branch stays as it is.\n", out)
         self.assertRegex(out, r"  - Tests: new ones for the request, then `python3? -m unittest .*`, in a clean copy\.\n")
-        self.assertIn(f"  - My notes: {INSIDE}.\n", out)
+        self.assertIn(f"  - My notes: {INSIDE}. To change this: edit ", out)
         self.assertNotIn(TITLE, out)
         self.assertEqual(self.onboard("card", "--again", "--name", "slug-words")[1].count("\n"), 3)
 
@@ -207,7 +208,7 @@ class Shown(Placed):
         return {"type": "user", "message": {"content": [{"type": "tool_result", "content": TITLE}]}}
 
     def test_a_dropped_card_is_told_once(self):
-        cards.mark("s-card")
+        seen.mark("s-card")
         self.assertIn("setup card was printed", self.stop(self.result()))
         self.assertEqual(self.stop(self.result()), "")
 
@@ -216,14 +217,14 @@ class Shown(Placed):
         asked = {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": [{"question": TITLE}]}}]}}
         for entries, message in (((), f"**{TITLE}**\n..."), ((self.result(), answer), "ok"), ((asked,), "ok")):
-            cards.mark("s-card")
+            seen.mark("s-card")
             self.assertEqual(self.stop(*entries, message=message), "")
 
     def test_what_cannot_be_read_and_another_session_hold_nothing(self):
-        cards.mark("s-card")
+        seen.mark("s-card")
         self.assertEqual(self.stop(self.result(), session="s-other"), "")
         event = {"session_id": "s-card", "transcript_path": os.path.join(self.side, "none.jsonl")}
-        self.assertEqual(cards.dropped(event), "")
+        self.assertEqual(seen.dropped(event), "")
 
     def test_the_run_leaves_the_mark_where_the_client_names_its_session(self):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "s-card"}):

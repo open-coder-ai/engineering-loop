@@ -37,6 +37,9 @@ def parser():
     step.add_argument("--no-questions", action="store_true", help="ask the person nothing")
     step.add_argument("--model-write", help="the model that builds")
     step.add_argument("--model-review", help="the model that reads")
+    step.add_argument("--notes", help="before setup, a change of the card: another folder for the loop's notes")
+    step.add_argument("--test-command", help="before setup, a change of the card: another test command, or none")
+    step.add_argument("--git-hooks", help="before setup, a change of the card: yes or no")
     step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
     return made
 
@@ -54,6 +57,11 @@ def given_flags(args):
         if value and not model_choice.VALUE.fullmatch(value):
             raise lean_open.Refused(f"{value!r} is not a model name")
     return given
+
+
+def wishes_of(args):
+    """Return what the person changes on the setup card."""
+    return {key: getattr(args, key) for key in ("notes", "test_command", "git_hooks") if getattr(args, key) is not None}
 
 
 def words_of(given):
@@ -84,7 +92,9 @@ def next_step(args):
         return refusal(stopped, name or NEW)
     given = given_flags(args)
     if lean_setup.setup_needed(repo):
-        return lean_show.setup(repo, name, words_of(given))
+        return lean_show.setup(repo, name, words_of(given), wishes_of(args))
+    if set_up := lean_setup.changed_after(repo, wishes_of(args)):
+        return refusal(set_up, name)
     nothing = lean_runs.before_next(repo, args)
     if nothing:
         return nothing

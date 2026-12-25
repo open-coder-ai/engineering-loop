@@ -68,12 +68,8 @@ After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL
    project). Ask only what that last line names (always the four models, never defaulted), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
    `detect`, to see the result). Item 2 is the full list.
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it.
-   For a run (not `idea-to-pr`) run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" card --name [feature]` first and
-   **show the person the card between its two marks, whole and as it is**: its last line is the question, and the points
-   below that it does not name go into the same message. Another folder they name is `--specs`. For `idea-to-pr` run it
-   with `--project` instead, show its lines and ask where the specs go (with gh signed in, recommend **a private GitHub
-   repo `<owner>/<project>-specs` made with gh**, `--remote github`; else a clone with an ssh remote; a clone whose
-   remote is a path or `file://` is no answer). The points:
+   First read `references/card.md`: it prints the card (`onboard.py card`), which you **show whole and as it is**, takes
+   the person's changes, and for `idea-to-pr` asks where the specs go. The other points of the message:
    whether to make the project's own private GitHub repo `<owner>/<project>` from the folder (the one `project remote:`
    line of `status` says what is possible; **recommended: yes when gh is signed in**; a folder that already has an
    origin keeps it, and that question is left out);

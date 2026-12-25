@@ -146,10 +146,10 @@ def checked(args):
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
         return plan
-    if not os.path.isdir(paths["specs"]):  # the saved folder is gone: a new one is made
-        return plan
     if os.path.exists(paths["settings"]):
         raise make.StepFailed(f"{paths['settings']} already exists: {check_settings.edit_hint()}")
+    if args.specs or not os.path.isdir(paths["specs"]):  # another folder was named, or the saved one is gone
+        return plan
     plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
 

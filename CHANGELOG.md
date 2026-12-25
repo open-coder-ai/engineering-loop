@@ -16,7 +16,9 @@ Version 0.4.4.
   set up before keeps its folder; a larger project (`idea-to-pr`) keeps its records outside, in a repository with a
   remote.
 - Before the first run in a project a card says how the work goes, what goes where and which tests run, and asks once.
-  Every later run says its branch, tests and notes in three lines.
+  You can change the notes' folder, the test command and the git hooks there first: the changed lines are shown again,
+  an answer that cannot be carried out is said, and nothing is made or saved before your yes. Every later run says its
+  branch, tests and notes in three lines, and where to change them.
 - The guard keeps the notes out of your commits, and refuses an agent's `git clean -ffdx`, a forced add or a wide `find`
   that would reach them. A `find` that names files the notes do not have passes.
 - A saved notes folder that was deleted is said once, and a new one is offered.

@@ -6,7 +6,7 @@ import gate_hooks
 import lean_open
 import loop_paths
 import onboard_short
-import onboard_suites
+import records_place
 from gate_base import CannotCheck, git
 from loop_md import stop
 
@@ -53,20 +53,38 @@ def planned(repo, project):
     return {**plan, "why": "saved"} if plan["specs"] == specs else plan
 
 
-def setup_offer(repo):
-    """Return (what setup would use, its test commands, the one setup command, who git misses) for a project with no
-    setup."""
+def changed_after(repo, wishes):
+    """Return why the card's changes do nothing once the project is set up, or ''; its own folder again is none."""
+    if not wishes:
+        return ""
+    paths = loop_paths.locate(repo)
+    folder = os.path.realpath(os.path.join(repo, os.path.expanduser(wishes.get("notes") or paths["specs"])))
+    if set(wishes) == {"notes"} and records_place.same(folder, os.path.realpath(paths["specs"])):
+        return ""
+    settings = paths["settings"].replace("\\", "/")
+    return (f"this project is set up already; its commands are changed in {settings}, and another folder for the notes "
+            "is taken with `loop_paths.py set --specs <folder>`")
+
+
+def setup_offer(repo, name, wishes):
+    """Return (the card's lines, the one setup command, who git misses, {change: why it cannot be}) for a project with
+    no setup. `wishes`: what the person changes on the card."""
     import onboard
+    import onboard_changes
     stopped = onboard.platform_stop()
     if stopped:
         stop(stopped)
     try:
-        plan = planned(repo, onboard.project)
+        fit = planned(repo, onboard.project)["hooks"]
+        wrong = onboard_changes.problems(repo, wishes, fit)
+        if wrong:
+            return [], "", "", wrong
+        plan, lines = onboard_changes.card_lines(repo, name, onboard.project, wishes)
     except (onboard_short.onboard_make.StepFailed, loop_paths.NotSet) as error:
         raise lean_open.Refused(f"setup cannot start: {error}") from error
-    found = onboard_short.candidates(plan["root"])
     unnamed = onboard_short.NO_IDENTITY if onboard_short.no_identity(plan["root"], plan["specs"]) else ""
-    command = onboard_short.setup_command(plan["root"], plan["hooks"])
-    tests = [found[0]["command"]] if found else []
-    tests += [one["command"] for one in onboard_suites.left_out(plan["root"], tests)] if tests else []
-    return plan, tests, command, unnamed
+    if plan.get("kept"):
+        return lines, onboard_changes.link_command(plan["specs"]), unnamed, {}
+    command = onboard_short.setup_command(plan["root"], plan["hooks"], "test_command" not in wishes)
+    more = {key: value for key, value in wishes.items() if key != "git_hooks"}
+    return lines, " ".join([command, *onboard_changes.setup_words(repo, more)]), unnamed, {}

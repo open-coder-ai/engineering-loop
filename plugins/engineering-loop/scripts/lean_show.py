@@ -82,10 +82,8 @@ def changed(ctx):
 def build(ctx, held, choice):
     """Return the step that has the builder build."""
     import lean_builder
-    import lean_facts
     import onboard_card
-    lines = onboard_card.again(ctx.repo, ctx.feature, lean_facts.settings_commands(ctx.settings, lean_facts.TESTS),
-                               loop_paths.locate(ctx.repo)["specs"], ctx.default)
+    lines = onboard_card.again(ctx.repo, ctx.feature, loop_paths.locate(ctx.repo), ctx.default)
     return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
                 card="\n".join(f"  - {one}" for one in lines),
                 order=ordered(lean_builder.order(ctx, choice)))
@@ -154,15 +152,23 @@ def said_by(row):
     return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
 
 
-def setup(repo, name, words):
-    """Return the step for a project with no setup: the card, its one question and one command."""
+def setup(repo, name, words, wishes=None):
+    """Return the step for a project with no setup: the card, or its lines the person's changes give, its one question
+    and one command. Nothing is made or saved here."""
     import onboard_card
-    plan, tests, command, unnamed = lean_setup.setup_offer(repo)
+    import onboard_card_seen
+    import onboard_changes
+    wishes = wishes or {}
+    lines, command, unnamed, wrong = lean_setup.setup_offer(repo, name, wishes)
+    if wrong:
+        return step("setup-cannot", lean_open.q("next", name, *words, *onboard_changes.open_words(wishes, wrong)), 1,
+                    why="; ".join(wrong.values()))
     notes = f"DO: first, the person's: {unnamed}\n" if unnamed else ""
-    card = onboard_card.card(repo, name, plan, tests, note=lean_setup.gone(repo))
-    onboard_card.mark()
-    return 1, (text("setup", card=onboard_card.framed(card), notes=notes)
-               + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
+    if not wishes:
+        onboard_card_seen.mark()
+    return step("setup-changed" if wishes else "setup", f"{command} && {lean_open.q('next', name, *words)}", 1,
+                card=onboard_card.framed(lines), notes=notes,
+                again=lean_open.q("next", name, *words, *onboard_changes.words(wishes)))
 
 
 def unasked(path, background):

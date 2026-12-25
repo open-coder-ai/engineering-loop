@@ -186,8 +186,8 @@ def doctor(world, **env):
     return world.script("onboard.py", "doctor", **env)
 
 
-def setup_run(world, **env):
-    return world.script("onboard.py", "run", "--remote", "local", "--git-hooks", "no", *MODELS, **env)
+def setup_run(world, *more, **env):
+    return world.script("onboard.py", "run", "--remote", "local", "--git-hooks", "no", *MODELS, *more, **env)
 
 
 def paths_show(world, **env):

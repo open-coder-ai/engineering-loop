@@ -227,7 +227,7 @@ class AddressAndFolder(unittest.TestCase):
 
     def set_up(self):
         world = World(self)
-        done = setup_run(world)
+        done = setup_run(world, "--specs", os.path.join(world.root, "project-specs"))  # outside: every clone finds it
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         world.git("remote", "add", "origin", self.ADDRESS)  # then recorded under it, as a project with an origin is
         done = world.script("loop_paths.py", "set", "--specs", os.path.join(world.root, "project-specs"), "--name",

@@ -5,12 +5,14 @@ import json
 import os
 
 import loop_paths
-import project_rules_state as state
+import onboard_card_seen as seen
 import records_place
 from gate_base import git
 from loop_md import clean_text, read_text
+from onboard_rules import settings_commands
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = ("Unit tests", "Integration tests", "End-to-end tests")  # the settings lines a run runs as tests
 OPEN, CLOSE = "--- card ---", "--- end of card ---"  # around the printed card; the person sees neither
 
 
@@ -48,28 +50,38 @@ def place(words, specs, why, root):
     return filled(words["place"][kind], path=path_shown(specs))
 
 
-def card(repo, name, plan, commands, full=False, note="", limits=None):
-    """Return the card's lines for a first run. `plan`: onboard.project's; `commands`: the test commands found; `note`:
-    words after the notes' place; `limits`: (runs, tokens), said on the full path, where they stop a run."""
+def tests_line(words, commands, form):
+    """Return the line on the tests: found and run once at the start, typed by the person, or asked for."""
+    if form == "tests_typed":
+        more = " " + filled(words["tests_more"], tests=" and ".join(map(coded, commands[1:]))) if commands[1:] else ""
+        return filled(words[form], tests=coded(commands[0])) + more
+    return filled(words[form], tests=" and ".join(map(coded, commands)))
+
+
+def card(repo, name, plan, commands, full=False, note="", limits=None, form="tests"):
+    """Return the card's lines for a first run. `plan`: onboard.project's; `commands`: its test commands; `note`: words
+    after the notes' place; `limits`: (runs, tokens), said on the full path, where they stop a run; `form`: which line
+    of the table says the tests."""
     words, rows = table(), table()["rows"]
     end = words["end"] if plan["is_repo"] and git(repo, "remote", check=False) else words["end_no_remote"]
     steps = list(words["full" if full else "light"])
-    if not full and not commands:
+    if not full and form in ("tests_ask", "tests_none"):
         steps[2] = words["light_no_tests"]
     slots = {"branch": f"`loop/{clean_text(name)}`" if name else "`loop/` and a short name", "end": end,
              "main": main_branch(repo) if plan["is_repo"] else "main",
              "place": place(words, plan["specs"], plan["why"], plan["root"]) + note,
              "home": path_shown(loop_paths.home())}
+    own = not (plan["hooks"] or plan.get("asked_none") or plan.get("kept"))  # the project's own git hooks stay
     shown = [rows["code"], rows["notes_full" if full else "notes_light"], rows["home"],
-             rows["hooks" if plan["hooks"] else "own_hooks"]]
+             rows["hooks" if plan["hooks"] else "own_hooks" if own else "no_hooks"]]
     lines = [f"**{words['title']}**", "", f"**{words['how']}**"]
     lines += [f"{number}. {filled(step, **slots)}" for number, step in enumerate(steps, 1)]
     lines += ["", "| " + " | ".join(words["table"]) + " |", "|---|---|"]
     lines += [filled("| " + " | ".join(row) + " |", **slots) for row in shown]
-    lines += ["", filled(words["tests"], tests=" and ".join(map(coded, commands))) if commands else words["tests_ask"]]
+    lines += ["", tests_line(words, commands, form)]
     lines += [filled(words["limit"], runs=str(limits[0]), tokens=f"{int(limits[1]):,}")] if full and limits else []
     lines += [words["models"] if full else words["helpers"], "",
-              words["change" if plan["hooks"] else "change_own_hooks"], "", words["ask"]]
+              words["change_own_hooks" if own else "change"], "", words["ask"]]
     return lines
 
 
@@ -78,12 +90,15 @@ def framed(lines):
     return "\n".join([OPEN, *lines, CLOSE])
 
 
-def again(repo, name, commands, specs, main):
-    """Return the three lines before every later run; `main`: the default branch its settings name."""
+def again(repo, name, paths, main):
+    """Return the three lines before every later run, the last with how to change the settings; `paths`: as
+    loop_paths.locate gives them, `main`: the default branch its settings name."""
     words = table()
+    commands = settings_commands(paths["settings"], TESTS)
     tests = " and ".join(map(coded, commands)) or "no command is set"
     return [filled(line, branch=f"`loop/{clean_text(name)}`", main=clean_text(main), tests=tests,
-                   place=place(words, specs, "", loop_paths.production_root(repo)))
+                   place=place(words, paths["specs"], "", loop_paths.production_root(repo)),
+                   settings=path_shown(paths["settings"]))
             for line in words["again"]]
 
 
@@ -97,25 +112,33 @@ def for_project(repo):
 def command(args, project):
     """The card of a full run, or with --again its three lines, or with --project where a larger project's records
     go. Makes nothing in the project."""
-    import lean_facts
     import lean_open
     import lean_setup
+    import onboard_changes
     import onboard_detect
     if args.project:
         print("\n".join(for_project(args.repo)))
         return 0
     if args.again:
         paths = loop_paths.locate(args.repo)
-        commands = lean_facts.settings_commands(paths["settings"], lean_facts.TESTS)
-        print("\n".join(again(args.repo, args.name or "[feature]", commands, paths["specs"],
+        print("\n".join(again(args.repo, args.name or "[feature]", paths,
                               lean_open.default_branch(paths["settings"]))))
         return 0
-    plan = lean_setup.planned(args.repo, project)
-    unit = onboard_detect.commands(plan["root"]).get("unit")
+    wishes = {key: value for key, value in (("notes", args.specs), ("test_command", args.test_command),
+                                            ("git_hooks", args.git_hooks)) if value is not None}
+    fit = lean_setup.planned(args.repo, project)["hooks"]
+    if wrong := onboard_changes.problems(args.repo, wishes, fit):
+        print(f"Nothing was made: {'; '.join(wrong.values())}.\nDO: tell the person and ask for another answer; never "
+              "go on with the default by yourself.")
+        return 1
     limits = (80, onboard_detect.table()["first_run_tokens"])
-    print(framed(card(plan["root"], args.name, plan, [unit["command"]] if unit else [], True,
-                      lean_setup.gone(args.repo), limits)))
-    mark()
+    plan, lines = onboard_changes.card_lines(args.repo, args.name, project, wishes, True, limits)
+    print(framed(lines))
+    if plan.get("kept"):
+        print(f"On yes: {onboard_changes.link_command(plan['specs'])}; no other setup is needed")
+    elif wishes:
+        print("On yes, add to the setup line: " + " ".join(onboard_changes.setup_words(args.repo, wishes)))
+    seen.mark()
     return 0
 
 
@@ -126,45 +149,8 @@ def add(commands, project):
     said.add_argument("--name", help="the feature's name, for its branch")
     said.add_argument("--again", action="store_true", help="the three lines before a later run")
     said.add_argument("--project", action="store_true", help="where a project of several features keeps its records")
+    said.add_argument("--specs", help="a change: another folder for the notes; the changed lines are printed")
+    said.add_argument("--test-command", help="a change: another test command (none: the project has none yet)")
+    said.add_argument("--git-hooks", choices=("yes", "no"), help="a change: no git hooks")
     said.set_defaults(run=lambda args: command(args, project))
     return said
-
-
-def mark(session=None):
-    """Keep that a card was printed for this session, so that the stop hook can tell once when nobody showed it."""
-    session = session or os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if session:
-        state.save(state.place("rules-sessions", "card " + session), {"printed": True})
-
-
-def said(transcript, title):
-    """Say whether an answer or a question of the lead in the session's transcript holds the card's title; None when
-    the transcript cannot be read."""
-    try:
-        with open(transcript, encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                if title not in line or '"assistant"' not in line:
-                    continue
-                entry = json.loads(line)
-                content = (entry.get("message") or {}).get("content") if entry.get("type") == "assistant" else None
-                parts = [content] if isinstance(content, str) else [
-                    part.get("text") or "" if part.get("type") == "text" else json.dumps(part.get("input") or {})
-                    for part in content or [] if isinstance(part, dict) and part.get("type") in ("text", "tool_use")]
-                if any(title in part for part in parts):
-                    return True
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
-    return False
-
-
-def dropped(event):
-    """Return, once, the reason to hold a stop when the card was printed in this session and never shown, else ''."""
-    session = event.get("session_id")
-    path = state.place("rules-sessions", "card " + session) if session else ""
-    if not path or event.get("stop_hook_active") or not state.load(path).get("printed"):
-        return ""
-    words = table()
-    state.save(path, {"printed": False})
-    if words["title"] in str(event.get("last_assistant_message") or ""):
-        return ""
-    return words["missing"] if said(event.get("transcript_path") or "", words["title"]) is False else ""

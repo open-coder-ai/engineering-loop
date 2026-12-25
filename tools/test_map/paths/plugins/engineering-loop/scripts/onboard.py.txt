@@ -12,6 +12,7 @@ test_lean_walk
 test_onboard
 test_onboard_all_or_nothing
 test_onboard_card
+test_onboard_changes
 test_onboard_es3
 test_onboard_first_run
 test_onboard_fix

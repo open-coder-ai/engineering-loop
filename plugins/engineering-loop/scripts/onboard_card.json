@@ -27,6 +27,7 @@
     "notes_full": ["My notes: spec, plan, reviews, test results", "__PLACE__"],
     "home": ["The record that the checks really ran", "__HOME__"],
     "hooks": ["Git hooks that check commits and pushes", "this copy of the project only"],
+    "no_hooks": ["Git hooks", "none are added"],
     "own_hooks": ["Git hooks", "none of mine: this project has its own"]
   },
   "place": {
@@ -38,6 +39,10 @@
     "home": "__PATH__, beside this project: this is your home folder or holds the loop's own"
   },
   "tests": "**Tests:** __TESTS__, run once when we start and saved.",
+  "tests_typed": "**Tests:** __TESTS__, saved as you gave it; the run is the first to run it.",
+  "tests_more": "Also __TESTS__, run once when we start and saved.",
+  "tests_none": "**Tests:** none yet, as you say.",
+  "tests_kept": "**Tests:** as the settings in that folder say.",
   "tests_ask": "**Tests:** I found no command. Which one runs them? (\"none\" if there are no tests)",
   "helpers": "**Helpers:** a builder and a reader, at most three rounds of fixes.",
   "limit": "**Limit:** __RUNS__ helper runs and __TOKENS__ tokens.",
@@ -48,7 +53,7 @@
   "again": [
     "Branch: __BRANCH__; your `__MAIN__` branch stays as it is.",
     "Tests: new ones for the request, then __TESTS__, in a clean copy.",
-    "My notes: __PLACE__."
+    "My notes: __PLACE__. To change this: edit __SETTINGS__; another folder for the notes: `--specs <folder>`."
   ],
   "project": [
     "A larger project (several features) keeps its records outside the project, in a repository with a remote:",
