@@ -2,7 +2,7 @@
 
 Other files named here are in the rules skill's folder, one level up, unless they are beside this one.
 
-- **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
+- **Fix round.** Give the path of the file with the real output, the findings or the refusal text (Text goes by file) to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
   one for the last), with its own RUN-LOG line, and record a `fix-round`.
   Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.

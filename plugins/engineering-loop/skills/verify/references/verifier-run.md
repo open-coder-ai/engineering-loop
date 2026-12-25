@@ -5,8 +5,8 @@
 Put a RUN-LOG line in its prompt (Run log, `run-log.md`; `stage=verify agent=verifier-agent`; the hook records the
 start). Start it
 with the spec folder's path (it writes `[spec-folder]/verify.md` there, never into the checkout), spec.md,
-plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
-sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
+the path of a file with plan.md's coverage table and nothing else of the plan, the branch, the checkout folder, the settings file, the path of the Verify
+sections' file, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
 stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
 `collect_run_summary.py red-runs [spec-folder]`.
 When preflight.md has `Repeat new tests: k`, give it k.

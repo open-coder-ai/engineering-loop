@@ -62,6 +62,12 @@ fork's). Where they differ, the repo and GitHub are right: `... collect_run_summ
   Only you push and open the pull request; only a person merges it, and the driver delivers an item (an item run opens
   and merges none: see `project-mode.md`).
 
+## Text goes by file
+A prompt, a message to an agent and a shell command name the file that holds the project's words and never quote them
+(a workplace hook may refuse a line for a word of the product). Where a stage says "give" an agent a requirement, a
+section, a finding, an output or a refusal, give its path; text with no file yet goes into `[spec-folder]/.run/handoff/`
+with the Write tool first. This is no way round a hook: every such file is still written and read where hooks see it.
+
 ## Who does what
 - The **orchestrator agent** is this main session. It runs the stages, starts sub-agents, checks their work, commits,
   and keeps the files. It does not write production code or tests in the build stage, and it never reviews its own writing.

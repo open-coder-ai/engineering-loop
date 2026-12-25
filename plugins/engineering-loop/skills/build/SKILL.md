@@ -56,9 +56,9 @@ failing tests named in `baseline.md`).
    the plan path, the task ID and this file, never the plan's text; it reads only the files the task names, the tests and
    the pack files. Where they differ, the plan's approach and coverage rows win; correct the hand-off and note it.
 2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs that command printed. You derive
-   neither. Each agent is handed only the section it applies, printed by `python
+   neither. Each agent is given the path of a file with only the section it applies, written by `python
    "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
-   or Review]` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
+   or Review] --out [spec-folder]/.run/handoff/T[nn]/handed-[section].md` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
 3. **Tests first.** Small task: start `engineering-loop:builder-agent` and ask for tests only. Full task: before you
    start any agent, read `references/full-task.md` (it holds steps 3 and 4 of a full task).
    Then, before you run or lock the new tests, read `references/tests-first.md`.
@@ -68,10 +68,10 @@ failing tests named in `baseline.md`).
 6. **Review.** Only if the diff selection said "security reviewer agent: yes": before you start either reviewer, read
    `references/security-review.md`. Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
    (below), with the base commit and the command that prints the diff (`git diff [base]`, run as
-   `python "[plugin scripts path]/loop_git.py" diff [repo top] [base]`; the reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
-   the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
-   of `findings-format.md`, the real output line of your run of the task's tests in
-   step 5, the `added dependency` lines of the diff selection, and one line: "tests and code by: one agent / separate agents".
+   `python "[plugin scripts path]/loop_git.py" diff [repo top] [base]`; the reviewer reads it, you never paste it), the path of `.run/task-T[nn].md` (the task, its approach sections and coverage rows),
+   the path of the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
+   of `findings-format.md`, the path of the file with your run's output of the task's tests in
+   step 5, the diff selection's `--out` file (its `added dependency` lines), and one line: "tests and code by: one agent / separate agents".
    Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
    line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
    save its reply unchanged and in full, never retyped (the branch review's reply is the one cut, after the last task): Write it with the Write tool to a file of its own in `.run` and run
@@ -87,7 +87,7 @@ failing tests named in `baseline.md`).
    `references/fix-round.md` (it holds "When a task keeps failing" and "A SPEC GAP").
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
-   its output; a refusal goes to the same agent as a fix round. **Commit** "[type]: [nnn] T[nn] title" (`[type]` is the task's `Type:` line), record the task in
+   its output; a refusal goes to the same agent as a fix round. **Commit** the task (`references/specs-repo.md`, Commit subjects, of the rules skill), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
    printed) beside the agents, findings, wrong reports caught and rounds already recorded, then update
    progress.md for stage build (the rules' `.run/` entry).

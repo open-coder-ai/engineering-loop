@@ -15,8 +15,8 @@
    test is unchanged.
    Then lock them, and note the commit the task started from. The lock is the kept file
    `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
-   - Small: run `python "[plugin scripts path]/loop_gate.py" check commit`, commit the tests,
-     "test: [nnn] T[nn] tests: title", then lock that commit's files:
+   - Small: run `python "[plugin scripts path]/loop_gate.py" check commit`, commit the tests
+     (subject "test: [nnn] T[nn] tests: title", written by `render_task_extract.py ... --message [nnn] --tests`, the rules' Commit subjects), then lock that commit's files:
      `python "[plugin scripts path]/check_tests_locked.py" lock [spec-folder] --task T[nn] --commit
      [tests commit]`.
    - On both paths add `--also [file]` for each fixture the tests read and for the test runner's configuration, so

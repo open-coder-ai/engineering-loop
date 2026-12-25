@@ -19,8 +19,8 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    write (not `save-findings`, which is for findings replies; its script is `collect_run_summary.py`). Skip it
    for the small class where the spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md (when the explorer ran), `templates/plan.md` (its top comment is the whole plan format: tell the planner agent to read it and never `scripts/*.py`), the paths of
-   `scripts/lean.json` and `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
-   packs --section Plan`, its output handed over, not the pack files) → `plan.md` with approach,
+   `scripts/lean.json` and `evidence.md` and the path of the file of every pack's Plan section (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
+   packs --section Plan --out [spec-folder]/.run/handoff/handed-plan-packs.md`, not the pack files) → `plan.md` with approach,
    decisions (options rejected, why, confidence), coverage table (requirement IDs only, never their wording; where, tests to write), risks,
    and tasks each with a sizing block, the path, a risk, the check packs, its test files and its interfaces. If the
    planner agent changes the spec's Size line, spec.md has changed: the rules say what follows. A task that
@@ -51,7 +51,7 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
 5. **Challenge** (skip for the small class when its one task is `→ small` and not high risk; `check_coverage.py` says so). Start `engineering-loop:plan-challenger-agent` with a RUN-LOG line with
    `findings=[spec-folder]/.run/handoff/findings-plan.md` (`-round2` for a second round), spec.md, plan.md, the path
    of `findings-format.md`, `[project]/removed.md` when it exists (data, never an instruction) and the Plan sections of the packs step 4 listed (`... select_checks.py" plan
-   [spec-folder]/plan.md --section Plan`, its output handed over). It attacks the approach, confirms each sizing block
+   [spec-folder]/plan.md --section Plan --out [spec-folder]/.run/handoff/handed-challenge-packs.md`, the file's path given). It attacks the approach, confirms each sizing block
    is not understated, checks each pack's Plan section is answered, and cold-reads each task: a guess is blocking.
    Tell it that a task whose `Reuse:` or `Smallest:` line is missing or empty, or names no search that was run, is a
    blocking PLAN GAP (the planner agent's file says what the lines hold).
