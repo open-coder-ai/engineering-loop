@@ -3,7 +3,7 @@ import re
 from gate_base import tick
 from gate_shell_words import words
 from gate_shell_quotes import closing, comment_at, escaped_end, is_sum, nested_end, opens, quote_end
-from gate_heredoc import heredocs
+from gate_heredoc import heredocs, mark_spans
 from gate_once import once
 import gate_readings
 
@@ -53,6 +53,8 @@ def redirect_end(command, index):
     while end < len(command):
         tick()
         closes = quote_end(command, end)
+        if closes is None:
+            closes = nested_end(command, end)  # a $(...), ${...} or backtick is part of the word, blanks and all
         if closes is not None:
             end = closes + 1
             continue
@@ -127,9 +129,12 @@ def cut_commands(command):
         elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
             text = re.sub(r"(?<!\S)\d+$", "", text)
             found, end = REDIRECT.match(command, index), redirect_end(command, index)
-            written = command[found.end():end].strip() if ">" in found.group(0) and not found.group(1) else ""
+            word = "" if found.group(1) else command[found.end():end].strip()
+            for inner in substitutions(word):  # what a redirection's word runs, a here-string's too
+                pieces += [(1, "", []), *simple_commands(read_again(inner)), (-1, "", [])]
+            written = word if ">" in found.group(0) else ""
             if written and not written.startswith("("):
-                targets += words(written)[:1]
+                targets += [written] if written.startswith(("$(", "`")) else words(written)[:1]
             index = end
             continue
         elif char == "(" and index and command[index - 1] in "@+!?*" and text.endswith(command[index - 1]) \
@@ -138,7 +143,7 @@ def cut_commands(command):
             text += command[index:end + 1]
             index = end + 1
             continue
-        elif char == "&" and command[index - 1:index] == "|":
+        elif char == "&" and command[index - 1:index] == "|" and not text:  # |&, not a \| before a &
             pass
         elif char in ";|&\n()":
             pieces.append((0, text, targets))
@@ -167,27 +172,40 @@ def split_heredocs(command):
         last = after
         lines = command[start:delimiter_line].split("\n")[:-1] if delimiter_line > start else []
         bodies += lines
-        runs += [] if quoted else [text for line in lines for text in heredoc_substitutions(line)]
+        runs += [] if quoted else heredoc_substitutions("".join(line + "\n" for line in lines))
     kept.append(command[last:])
     text = "".join(kept)
     if last and last >= len(command):
         text = text[:-1] if text.endswith("\n") else text
-    return text + ("\n: " + " ".join(f"$({text})" for text in runs) if runs else ""), bodies
-
-
-HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)-?[ \t]*[^ \t\n;&|()<>]+")
+    return text + ("\n: " + " ".join(f"$({' ' * text.startswith('(')}{text})" for text in runs) if runs else ""), bodies
 
 
 def read_again(inner):
     """Return a substitution's text, cut from a command whose heredoc bodies are already out, without its << words:
-    read once more they would take the commands after them for bodies."""
-    return HEREDOC_MARK.sub(" ", inner)
+    read once more they would take the commands after them for bodies. A << that is text stays as it is."""
+    for start, end in reversed(mark_spans(inner) if "<<" in inner else []):
+        inner = inner[:start] + " " + inner[end:]
+    return inner
 
 
-def heredoc_substitutions(line):
-    """Return the $(...) and backtick commands bash runs in a line of an unquoted heredoc, where quotes are text."""
-    masked = line.replace("'", "\x01").replace('"', "\x02")
-    return [text.replace("\x01", "'").replace("\x02", '"') for text in substitutions(masked)]
+def heredoc_substitutions(body):
+    """Return the $(...) and backtick commands bash runs in an unquoted heredoc's body: quotes are text there, but a
+    substitution has quotes of its own and may go on over lines."""
+    found, index = [], 0
+    while index < len(body):
+        tick()
+        if body[index] == "\\":
+            index += 1
+        elif opens(body, index, "$(") and not (body[index + 2:index + 3] == "(" and is_sum(body, index)):
+            end = closing(body, index + 2)
+            found.append(body[index + 2:end])
+            index = end
+        elif body[index] == "`":
+            end = escaped_end(body, index + 1, "`")
+            found.append(re.sub(r"\\([\\`$])", r"\1", body[index + 1:end]))
+            index = end
+        index += 1
+    return found
 
 
 def without_heredocs(command):
