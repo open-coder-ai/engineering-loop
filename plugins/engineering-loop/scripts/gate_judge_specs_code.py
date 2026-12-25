@@ -16,7 +16,8 @@ CALLS = ("open", "Path", "print", "len", "range", "enumerate", "sorted", "revers
 METHODS = frozenset((
     "replace", "split", "rsplit", "splitlines", "join", "strip", "rstrip", "lstrip", "startswith", "endswith", "format",
     "upper", "lower", "find", "index", "count", "partition", "rpartition", "append", "extend", "insert", "items",
-    "keys", "values","get", "isdigit", "encode", "decode", "read", "write", "writelines", "readlines", "readline", "sub",
+    "keys", "values", "get", "isdigit", "encode", "decode", "read", "write", "writelines", "readlines", "readline",
+    "sub",
     "search", "match", "findall", "finditer", "group", "escape", "compile", "loads", "dumps", "load", "dump", "dedent",
     "basename", "dirname", "exit", "sort", "add", "update", "setdefault", "pop", "close", "flush", "seek", "tell"))
 PATH_METHODS = ("read_text", "write_text", "read_bytes", "write_bytes", "exists", "is_file")
