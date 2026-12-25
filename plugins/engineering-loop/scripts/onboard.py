@@ -11,12 +11,12 @@ Usage: onboard.py status [--repo REPO]
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
 (the lines say what a run would make, and what the person must answer). Exit 2: stopped (this system cannot run the
 loop yet; one line says what to do). `run` makes, in order: git init of the project folder (only with --git-init), the
-build-output lines, the specs repo (a sibling folder `<project>-specs` unless --specs names one) with its first commit,
-the saved link, the identity check, the complete settings file and the git hooks (only with --git-hooks yes). Every
+build-output lines, the specs repo (`.engineering-loop/` in the project, kept out of its commits, unless --specs names
+a folder) with its first commit, the saved link, the identity check, the complete settings file and the git hooks (only with --git-hooks yes). Every
 step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
-Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
-recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
-choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
+Another place only when the person names it: `--specs FOLDER`, or `--remote github` (a private
+`<owner>/<project>-specs` made with gh and cloned beside the project). A project of several features needs one of the two: a remote. `card` prints
+what a run does and where things go, for the person to read before setup. The four models are
 mandatory and never assumed; --short (one message, one command) needs write, review and lead.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
@@ -38,6 +38,7 @@ import sys
 import check_settings
 import loop_paths
 import loop_paths_notice
+import onboard_card
 import onboard_detect
 import onboard_doctor as doctor
 import onboard_first
@@ -124,13 +125,8 @@ def checked(args):
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
-    if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
-        args.remote = "local"  # the first-run default: a local specs repo, changeable later
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
-        raise make.StepFailed("say where the specs go (never defaulted: a project run needs a specs repo with a "
-                              "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
-                              "gh), --specs "
-                              "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
+        args.remote = "local"  # the default: the folder inside the project, a repository with no remote
     plan = project(args.repo, args.specs, args.git_init, args.remote)
     if (problem := remote.names_problem(plan["name"], args.remote, args.project_remote)):
         raise make.StepFailed(problem)
@@ -148,6 +144,8 @@ def checked(args):
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
+        return plan
+    if not os.path.isdir(paths["specs"]):  # the saved folder is gone: a new one is made
         return plan
     if os.path.exists(paths["settings"]):
         raise make.StepFailed(f"{paths['settings']} already exists: {check_settings.edit_hint()}")
@@ -233,8 +231,9 @@ def main(argv=None):
                     help="the person's answer on Chock guardrails")
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")
     det = onboard_first.add(commands, mk, project)
+    crd = onboard_card.add(commands, project)
     mk.set_defaults(run=run)
-    for sub in (shw, doc, mk, det):
+    for sub in (shw, doc, mk, det, crd):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names

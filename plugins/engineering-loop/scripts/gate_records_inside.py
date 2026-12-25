@@ -26,8 +26,8 @@ CLEANED = ("records: git clean with two forces would delete {folder}/, the loop'
 FOUND = ("records: this find can reach {folder}/, the loop's own notes, and changes what it finds. Give it a -name "
          "that no file there has (-name '*.py'), or leave the folder out before the action: "
          "-not -path './{folder}/*' -type f.")
-DOTS = ("records: with dotglob or GLOBIGNORE a * also takes {folder}/, the loop's own notes. Run it without, or name the "
-        "files.")
+DOTS = ("records: with dotglob or GLOBIGNORE a * also takes {folder}/, the loop's own notes. Run it without, or "
+        "name the files.")
 TOPS = re.compile(r"(?:^|[\s;|&(])(?:rm|mv|shred|chmod|chown|sed|truncate|unlink)\b[^;|&\n]*\s(?:\./)?\*(?=[\s;|&)]|$)")
 PLAIN_NAME = re.compile(r"[\w.*?+@ -]+\Z")  # a pattern read here exactly as find reads it
 ACTS = ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")

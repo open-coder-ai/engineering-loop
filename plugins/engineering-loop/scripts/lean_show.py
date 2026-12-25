@@ -9,6 +9,7 @@ import lean_kept
 import lean_open
 import lean_points
 import lean_setup
+import loop_paths
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
@@ -81,7 +82,12 @@ def changed(ctx):
 def build(ctx, held, choice):
     """Return the step that has the builder build."""
     import lean_builder
+    import lean_facts
+    import onboard_card
+    lines = onboard_card.again(ctx.repo, ctx.feature, lean_facts.settings_commands(ctx.settings, lean_facts.TESTS),
+                               loop_paths.locate(ctx.repo)["specs"], ctx.default)
     return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
+                card="\n".join(f"  - {one}" for one in lines),
                 order=ordered(lean_builder.order(ctx, choice)))
 
 
@@ -149,14 +155,13 @@ def said_by(row):
 
 
 def setup(repo, name, words):
-    """Return the step for a project with no setup: one question for the person and one command."""
-    specs, tests, command, unnamed = lean_setup.setup_offer(repo)
-    notes = lean_setup.no_remote(repo).strip()
-    notes = f"{notes}\n" if notes else ""
-    notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
-    said = "which command runs them? (their answer goes for [command]; none if no tests)"
-    said = f"`{tests}`, run once and saved" if tests else said
-    return 1, (text("setup", specs=lean_open.shown(specs) + lean_setup.gone(repo), tests=said, notes=notes)
+    """Return the step for a project with no setup: the card, its one question and one command."""
+    import onboard_card
+    plan, tests, command, unnamed = lean_setup.setup_offer(repo)
+    notes = f"DO: first, the person's: {unnamed}\n" if unnamed else ""
+    card = onboard_card.card(repo, name, plan, tests, note=lean_setup.gone(repo))
+    onboard_card.mark()
+    return 1, (text("setup", card=onboard_card.framed(card), notes=notes)
                + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
 
 

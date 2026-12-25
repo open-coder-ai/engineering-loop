@@ -1,0 +1,58 @@
+{
+  "_about": "The words of the card a person reads before the first run in a project (onboard_card.py). __NAME__ marks are filled in; a line whose fact does not hold for the run at hand is left out or taken from its other form.",
+  "title": "Before I start: what happens and where things go",
+  "how": "How I work",
+  "light": [
+    "I turn your request into short points, with a test for each one a test can show.",
+    "The change is built on a new branch, __BRANCH__. Your `__MAIN__` branch stays as it is.",
+    "A program runs the new tests and your old tests in a clean copy.",
+    "A second reader checks the change against your request, unless it is only documents or new tests.",
+    "__END__"
+  ],
+  "light_no_tests": "A program runs the new tests in a clean copy. This project has no tests I found.",
+  "full": [
+    "I write down what you want as a spec, and a second helper looks for gaps in it.",
+    "I write a plan, and another helper reviews it before anything is built.",
+    "The tests of each task are written first and locked before its code is written.",
+    "The work is built task by task on a new branch, __BRANCH__, and each task is reviewed. Your `__MAIN__` branch stays as it is.",
+    "A fresh helper checks the whole result against the spec, in a clean copy.",
+    "__END__"
+  ],
+  "end": "If the checks pass, I open one pull request. You decide whether to merge it.",
+  "end_no_remote": "This project has no remote, so there is no pull request: the work ends as commits on that branch. You decide what to do with them.",
+  "table": ["What", "Where"],
+  "rows": {
+    "code": ["Your code", "only on the new branch"],
+    "notes_light": ["My notes: request, points, test results", "__PLACE__"],
+    "notes_full": ["My notes: spec, plan, reviews, test results", "__PLACE__"],
+    "home": ["The record that the checks really ran", "__HOME__"],
+    "hooks": ["Git hooks that check commits and pushes", "this copy of the project only"],
+    "own_hooks": ["Git hooks", "none of mine: this project has its own"]
+  },
+  "place": {
+    "": "`.engineering-loop/` in this project, never in your commits",
+    "saved": "__PATH__",
+    "named": "__PATH__, the folder you named",
+    "github": "__PATH__, a copy of a private repository on GitHub",
+    "taken": "__PATH__, beside this project: it has something else named `.engineering-loop`",
+    "home": "__PATH__, beside this project: this is your home folder or holds the loop's own"
+  },
+  "tests": "**Tests:** __TESTS__, run once when we start and saved.",
+  "tests_ask": "**Tests:** I found no command. Which one runs them? (\"none\" if there are no tests)",
+  "helpers": "**Helpers:** a builder and a reader, at most three rounds of fixes.",
+  "limit": "**Limit:** __RUNS__ helper runs and __TOKENS__ tokens.",
+  "models": "**I also need from you:** which model explores, writes, reviews and leads.",
+  "change": "**You can change now:** the folder for my notes, the test command, no git hooks.",
+  "change_own_hooks": "**You can change now:** the folder for my notes, the test command.",
+  "ask": "Shall I set this up and start?",
+  "again": [
+    "Branch: __BRANCH__; your `__MAIN__` branch stays as it is.",
+    "Tests: new ones for the request, then __TESTS__, in a clean copy.",
+    "My notes: __PLACE__."
+  ],
+  "project": [
+    "A larger project (several features) keeps its records outside the project, in a repository with a remote:",
+    "__PATH__, a copy of a private GitHub repository `__REPOSITORY__`, or a folder you name."
+  ],
+  "missing": "The setup card was printed, and the person has not seen it. Show it now, whole and as it was printed: it says what happens and where things go. Then go on."
+}

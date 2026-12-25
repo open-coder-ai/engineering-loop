@@ -94,7 +94,7 @@ class FirstRun(unittest.TestCase):
         self.project = os.path.join(self.top, "proj")
         os.mkdir(self.project)
         subprocess.run(["git", "-C", self.project, "init", "-q"], check=True, env={**os.environ, **self.env})
-        self.settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
+        self.settings = os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md")
 
     def first_run(self, makefile, *more):
         """Write the Makefile and run first-run setup (the commands tried: the person said yes) with only the four
@@ -172,7 +172,7 @@ class FirstRun(unittest.TestCase):
         self.assertIn(f"- Budget per run: 80 agent runs · {cap} tokens   <!-- {onboard_detect.MARK_DEFAULT}", self.text())
         self.assertNotIn("none tokens", self.text())
         self.assertEqual(run_script("check_settings.py", "check", "--file", self.settings, env=self.env)[0], 0)
-        loop_paths.rmtree(os.path.join(self.top, "proj-specs"))  # git's objects are read-only on Windows
+        loop_paths.rmtree(os.path.join(self.project, ".engineering-loop"))  # git's objects are read-only on Windows
         loop_paths.rmtree(os.path.join(self.top, "loop-home"))
         self.assertEqual(self.first_run("test:\n\ttrue\n", "--tokens", "none")[0], 0)
         self.assertIn("80 agent runs · none tokens", self.text())

@@ -1,5 +1,6 @@
 Not set up for the loop; nothing was started.
-__NOTES__DO: ask once: "Set up the loop and start? (recommended) yes: I set up and start; no: I stop.
-Up to 80 agent runs a run; tests: __TESTS__; git hooks here; specs in __SPECS__."
-DO: on yes, "as you recommend" or the like: run NEXT. On no, or with --no-questions: stop.
+__NOTES__DO: show the person this card, whole and as it is; its last line is the one question:
+__CARD__
+DO: on yes, "as you recommend" or the like: run NEXT. A change they name goes into NEXT first: --specs <folder>,
+--test-command '<command>', or --git-hooks no in place of yes. On no, or with --no-questions: stop.
 Building without the loop is never one of the answers.

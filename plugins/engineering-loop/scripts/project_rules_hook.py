@@ -151,11 +151,20 @@ def handle(event):
     return None
 
 
+def card_printed(event):
+    """Say whether a setup card was printed in this session and nobody has looked yet if the person saw it."""
+    return bool(state.load(state.place("rules-sessions", "card " + event["session_id"])).get("printed"))
+
+
 def lean(event, answer):
     """Add to a Stop answer what a lean run's last message says beyond its facts; any doubt adds nothing."""
+    reason = ""
     try:
         import lean_end_say
         reason = lean_end_say.check(event)
+        if not reason and card_printed(event):
+            import onboard_card
+            reason = onboard_card.dropped(event)
     except BaseException:  # noqa: BLE001 - nothing that cannot be read holds a session
         return answer
     if not reason:

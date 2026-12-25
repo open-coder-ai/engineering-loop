@@ -1,4 +1,4 @@
-"""Say where a production repo's specs live: the specs repo the person chose, its own folder inside the project or one outside."""
+"""Say where a production repo's specs live: a folder of its own inside the project, or one outside."""
 import argparse
 import atexit
 import contextlib

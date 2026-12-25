@@ -50,16 +50,16 @@ class Onboard(unittest.TestCase):
         code, out, _ = run_script("onboard.py", "status", cwd=self.project, env=self.env)
         self.assertEqual(code, 1, out)
         self.assertIn("setup needed", out)
-        self.assertIn("proj-specs", out)
+        self.assertIn(os.path.join("proj", ".engineering-loop"), out)
         self.assertIn("ask together, once", out)
         self.assertIn("80 agent runs, a cap of 5000000 tokens)", out)  # what `run --first-run` writes
         self.assertNotIn("no token limit", out)
-        self.assertEqual(os.listdir(self.top).count("proj-specs"), 0)
+        self.assertEqual(os.listdir(self.project), [])
 
-    def test_an_empty_folder_gets_a_repo_a_sibling_specs_repo_a_complete_settings_file_and_a_first_commit(self):
+    def test_an_empty_folder_gets_a_repo_a_specs_repo_inside_a_complete_settings_file_and_a_first_commit(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        specs = os.path.join(self.top, "proj-specs")
+        specs = os.path.join(self.project, ".engineering-loop")
         settings = os.path.join(specs, "proj", "engineering-loop.md")
         self.assertTrue(os.path.isdir(os.path.join(self.project, ".git")))
         self.assertIn("settings and project claim", self.git(specs, "log", "--format=%s"))
@@ -80,7 +80,7 @@ class Onboard(unittest.TestCase):
         with open(os.path.join(self.project, ".gitignore"), encoding="utf-8") as handle:
             self.assertIn("__pycache__/", handle.read())
         self.assertEqual(self.git(self.project, "log", "--format=%s").strip(), "")
-        helpers.rmtree(os.path.join(self.top, "proj-specs"))
+        helpers.rmtree(os.path.join(self.project, ".engineering-loop"))
         helpers.rmtree(os.path.join(self.top, "loop-home"))
         self.git(self.project, "add", "-A")
         self.git(self.project, "commit", "-q", "-m", "first")
@@ -92,7 +92,7 @@ class Onboard(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--git-init", err)
         self.assertFalse(os.path.exists(os.path.join(self.project, ".git")))
-        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
 
     def test_a_missing_model_stops_before_anything_is_made(self):
         code, _, err = run_script("onboard.py", "run", "--git-init", "--model-explore", "small-x", "--model-write",
@@ -123,7 +123,7 @@ class Onboard(unittest.TestCase):
             self.assertEqual(onboard.main(["run", "--repo", self.project, "--remote", "local", *MODELS]), 1)
         with open(ignore, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "mine/\n")
-        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
         self.assertFalse(os.path.exists(os.path.join(self.top, "loop-home", "repos.json")))
 
     def test_each_late_step_that_fails_takes_back_every_earlier_one(self):
@@ -131,13 +131,13 @@ class Onboard(unittest.TestCase):
             with self.subTest(step=step):
                 shutil.rmtree(self.project)
                 os.mkdir(self.project)
-                helpers.rmtree(os.path.join(self.top, "proj-specs"))
+                helpers.rmtree(os.path.join(self.project, ".engineering-loop"))
                 with mock.patch.dict(os.environ, self.env), \
                         mock.patch.object(onboard_make, step, side_effect=onboard_make.StepFailed("boom")):
                     code = onboard.main(["run", "--repo", self.project, "--remote", "local", "--git-init", "--git-hooks", "yes", *MODELS])
                 self.assertEqual(code, 1)
                 self.assertEqual(os.listdir(self.project), [])
-                self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+                self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
                 self.assertFalse(os.path.exists(os.path.join(self.top, "loop-home", "repos.json")))
 
     def test_in_an_existing_specs_repo_a_failure_removes_only_the_project_folder_made(self):
@@ -163,7 +163,7 @@ class Onboard(unittest.TestCase):
         self.assertIn("--git-hooks no", err)
         with open(hook, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "#!/bin/sh\nexit 0\n")
-        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
 
     def test_git_hooks_yes_installs_them_and_they_stay_when_the_run_works(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init", "--git-hooks", "yes")
@@ -172,7 +172,7 @@ class Onboard(unittest.TestCase):
 
     def test_an_existing_settings_file_is_never_overwritten(self):
         self.assertEqual(self.onboard("run", "--remote", "local", "--git-init")[0], 0)
-        settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
+        settings = os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md")
         with open(settings, "a", encoding="utf-8") as handle:
             handle.write("- Mine: kept\n")
         code, _, err = self.onboard("run", "--remote", "local")
@@ -209,12 +209,12 @@ class Remote(Onboard):
         self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
         return bare
 
-    def test_no_answer_about_where_the_specs_go_makes_nothing_and_never_picks_a_local_repo(self):
-        code, _, err = run_script("onboard.py", "run", "--git-init", *MODELS, cwd=self.project, env=self.env)
-        self.assertEqual(code, 1)
-        self.assertIn("--remote github", err)
-        self.assertIn("never defaulted", err)
-        self.assertEqual(os.listdir(self.project), [])
+    def test_no_answer_about_where_the_specs_go_puts_them_inside_the_project(self):
+        code, out, err = run_script("onboard.py", "run", "--git-init", *MODELS, cwd=self.project, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("specs remote: none", out)
+        self.assertTrue(os.path.isdir(os.path.join(self.project, ".engineering-loop", ".git")))
+        self.assertEqual(self.git(self.project, "status", "--porcelain", "--untracked-files=all").strip(), "")
         self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
 
     def test_remote_github_makes_the_repo_pushes_the_settings_and_says_so(self):
@@ -238,7 +238,7 @@ class Remote(Onboard):
         self.fake_gh(signed_in=False)
         out = run_script("onboard.py", "status", cwd=self.project, env=self.env)[1]
         self.assertIn("gh is not signed in", out)
-        self.assertIn("single direct run", out)
+        self.assertIn("the notes stay on this machine", out)
 
     def test_a_clone_whose_remote_cannot_be_read_stops_with_the_one_fix_and_leaves_the_clone_alone(self):
         specs = os.path.join(self.top, "mine")

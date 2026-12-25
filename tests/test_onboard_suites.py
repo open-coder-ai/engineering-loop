@@ -164,7 +164,7 @@ class Short(unittest.TestCase):
         code, out, err = run_script("onboard.py", "run", "--short", "--no-models", "--runs", "80", "--tokens", "1000",
                                     "--git-hooks", "no", cwd=self.project, env=self.env)
         self.assertEqual(code, 0, out + err)
-        with open(os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
+        with open(os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
             return out, next(line for line in handle if line.startswith("- Unit tests:"))
 
     def test_both_suites_are_run_and_saved(self):

@@ -160,10 +160,10 @@ def detected(plan, args):
     return result
 
 
-def setup_command(root):
+def setup_command(root, hooks=True):
     """Return the one setup command, with its defaults filled in; no model is asked and none written."""
     words = ["run", "--short", "--no-models", "--runs", "80", "--tokens",
-             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
+             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes" if hooks else "no"]
     if not candidates(root):
         words += ["--test-command", "'[command]'"]
     return script_line("onboard.py", *words)

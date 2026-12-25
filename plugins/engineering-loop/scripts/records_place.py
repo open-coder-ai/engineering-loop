@@ -9,7 +9,7 @@ import loop_paths_files as files
 
 FOLDER = ".engineering-loop"
 LINE = f"/{FOLDER}/"  # the line in .git/info/exclude
-REFUSED = f"inside the production repo {{root}}; only {FOLDER} at its top may hold the records, else a folder outside"
+REFUSED = f"inside the project folder {{root}}; only {FOLDER} at its top may hold the records, else a folder outside"
 CLAIM = ".production-key"  # as loop_paths_records.CLAIM: the mark of a project folder the loop made
 
 

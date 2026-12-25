@@ -68,10 +68,10 @@ class Gone(unittest.TestCase):
 
     def test_the_setup_question_carries_the_words(self):
         self.saved("saved for this repo")
-        offer = mock.patch.object(lean_setup, "setup_offer", return_value=(self.specs, "", "true", ""))
-        with offer, mock.patch.object(lean_setup, "no_remote", return_value=""):
-            said = lean_show.setup(self.root, "slug", ())[1]
-        self.assertIn(f"specs in {lean_open.shown(self.specs)} (the folder saved for this project is gone).", said)
+        said = lean_show.setup(self.root, "slug", ())[1]
+        self.assertIn("`.engineering-loop/` in this project, never in your commits (the folder saved for this project "
+                      "is gone) |", said)
+        self.assertNotIn(lean_open.shown(self.specs), said)
 
 
 if __name__ == "__main__":
