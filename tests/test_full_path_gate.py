@@ -172,8 +172,8 @@ class Correction(FullRun):
     def test_a_new_file_with_a_red_run_is_part_of_it_and_a_new_file_without_one_is_not(self):
         write(self.repo, "tests/test_top_empty.py", MORE)
         write(self.repo, "tests/test_top_other.py", MORE)
-        self.tool("collect_run_summary.py", "record SPEC red --task T01 --test tests/test_top_empty.py::test_an_empty_text"
-                  ' --output "FAIL: test_an_empty_text (tests.test_top_empty.Top.test_an_empty_text)"')
+        self.tool("collect_run_summary.py", "record SPEC red --task T01 --test "
+                  'tests/test_top_empty.py::test_an_empty_text --output "FAIL: test_an_empty_text (tests.test_top_empty.Top.test_an_empty_text)"')
         self.record()
         with open(os.path.join(self.top, ".run", "handoff", "T01", "correction.json"), encoding="utf-8") as handle:
             self.assertEqual(list(json.load(handle)["files"]), ["tests/test_top_empty.py"])

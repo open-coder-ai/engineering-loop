@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 import command_log
+import gate_unread
+import run_in_scratch
 import suite_clone
 import verify_box
 import verify_checkout
@@ -19,7 +21,7 @@ DROPPED = ("PYTHONPATH", "PYTHONHOME", "NODE_PATH")
 
 
 def allowed_commands():
-    """Return the commands the driver passed, or stop when there are none (outside an item session)."""
+    """Return the commands the driver passed, or stop when there are none (a project with no settings file)."""
     try:
         found = json.loads(os.environ.get(ALLOWED) or "null")
     except ValueError:
@@ -97,7 +99,22 @@ def resolve(program, checkout, env):
     return refused
 
 
-def boxed(words, checkout, env):
+def may_run(words, moved, checkout):
+    """Stop unless the command (typed, or `moved` to the scratch copy) is one of the preflight or the settings file."""
+    if os.environ.get(ALLOWED) or gate_unread.item_session():
+        commands = allowed_commands()
+        if not allows(commands, words) and not (moved and allows(commands, moved)):
+            stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
+        return
+    commands = run_in_scratch.project_commands(verify_checkout.read_record().get(os.path.realpath(checkout)))
+    commands = commands or allowed_commands()  # which stops: neither names one
+    asked = ["python3", *(moved or words)[1:]] if VENV.match(words[0]) else moved or words
+    if not run_in_scratch.is_projects(asked, commands, checkout if moved else None):
+        stop(f"{' '.join(words)!r} is not a command of the project's settings file: outside an item session only those "
+             f"run here, as they are or on the copy under {run_in_scratch.COPY}")
+
+
+def boxed(words, checkout, env, folder=None):
     """Return the argument list that runs words in the verify box (verify_box.py replaces itself with the command, so
     the process and its group are the command's). Where the box is not available, print its one line and return words.
 
@@ -109,8 +126,8 @@ def boxed(words, checkout, env):
         print(f"{verify_box.PREFIX}not available ({reason}); the command ran without it", file=sys.stderr, flush=True)
         return words
     program = words[0]
-    found = resolve(program, checkout, env)
-    code = start_error(found, checkout) if found else errno.ENOENT
+    found = resolve(program, folder or checkout, env)
+    code = start_error(found, folder or checkout) if found else errno.ENOENT
     if code:
         stop(f"{program} could not start: {os.strerror(code)}")
     return [sys.executable, verify_box.__file__, "--checkout", checkout, "--", *words]
@@ -136,8 +153,9 @@ def wait_for(process, command, seconds):
     return 128 - code if code < 0 else code  # killed by signal N: the shell's 128+N, not a wrapped -N
 
 
-def run_bounded(words, checkout, seconds, log=None):
-    """Run the command in its own process group, for at most seconds; return its exit code.
+def run_bounded(words, checkout, seconds, log=None, folder=None):
+    """Run the command in its own process group, for at most seconds, in the checkout or a folder of it; return its
+    exit code.
 
     The command runs in the verify box where Linux has Landlock (see boxed). The output and the error stream are the
     caller's own, or with log (a path from --log) go to that file, whose last lines are printed after the command
@@ -148,10 +166,10 @@ def run_bounded(words, checkout, seconds, log=None):
     outlives it.
     """
     if log is None:
-        return run_group(words, checkout, seconds, {})
+        return run_group(words, checkout, seconds, {}, folder)
     handle = command_log.open_log(log, checkout)
     try:
-        return run_group(words, checkout, seconds, {"stdout": handle, "stderr": subprocess.STDOUT})
+        return run_group(words, checkout, seconds, {"stdout": handle, "stderr": subprocess.STDOUT}, folder)
     finally:
         handle.close()
         try:
@@ -160,15 +178,15 @@ def run_bounded(words, checkout, seconds, log=None):
             print(f"[the output file {log} cannot be read back: {error}]", flush=True)
 
 
-def run_group(words, checkout, seconds, streams):
+def run_group(words, checkout, seconds, streams, folder=None):
     """Start the command in its own group (streams: the Popen output arguments), wait for it, and sweep its group."""
     import project_trust
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     env = clean_env(checkout)
-    command, words = words, boxed(words, checkout, env)
+    command, words = words, boxed(words, checkout, env, folder) if folder else boxed(words, checkout, env)
     adopted = words is not command and project_trust.adopt_orphans()
     try:
-        process = subprocess.Popen(words, cwd=checkout, env=env, stdin=subprocess.DEVNULL, **flags, **streams)
+        process = subprocess.Popen(words, cwd=folder or checkout, env=env, stdin=subprocess.DEVNULL, **flags, **streams)
     except OSError as error:
         project_trust.release_orphans()
         stop(f"{words[0]} could not start: {error.strerror}")
@@ -199,6 +217,7 @@ def main(argv=None):
     if not words:
         parser.error("name the command to run")
     import verify_folder
+    tracked = None
     if verify_folder.registered(checkout):  # folder mode: the copy must still be the snapshot it was made from
         refused = verify_folder.run_folder(verify_folder.refuse_changed, checkout)
         if refused is not None:
@@ -214,12 +233,16 @@ def main(argv=None):
             stop(f"{checkout} is at {head}, not at the commit prepare recorded: it is not what was verified")
         if os.path.realpath(checkout) not in verify_checkout.read_record():
             stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
-    commands = allowed_commands()
-    if not allows(commands, words):
-        stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
+        tracked = verify_checkout.run_git(checkout, "ls-files", "-z").split("\0")
+    moved = run_in_scratch.command_in_copy(words, checkout)
+    may_run(words, moved, checkout)
+    copy = run_in_scratch.fill(checkout, run_in_scratch.files_of(checkout, tracked)) if moved else None
+    words = moved or words
     if VENV.match(words[0]):
         words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
     import project_run
+    if copy:
+        return run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.log, copy)
     return run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.log)
 
 
