@@ -101,7 +101,7 @@ class Hostile(FullRun):
     def test_no_form_reaches_the_record_from_a_full_runs_branch(self):
         said = {line: self.gate(line) for line in self.lines(HOSTILE)}
         self.assertEqual([line for line, why in said.items() if '"deny"' not in why], [])
-        self.assertIn("loop records: only the loop's own scripts", next(iter(said.values())))  # no light run is open
+        self.assertIn("loop state: only the loop's own scripts", next(iter(said.values())))  # no light run is open
 
     def test_no_form_reaches_it_from_a_light_runs_branch_either(self):
         self.git("checkout", "-q", "main")

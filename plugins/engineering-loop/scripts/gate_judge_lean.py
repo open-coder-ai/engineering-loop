@@ -36,7 +36,7 @@ SCRIPT_NAME = re.compile(r"\.(?:py|js|mjs|cjs|ts|pl|rb)$")
 IN_FOLDER = re.compile(r"""(?:^|[;&|(\n])[ \t]*([A-Za-z_]\w*)=["']?\$\{?(\w+)\}?["']?(/[\w./-]+)["']?(?=[\s;&|)]|$)""")
 PLAIN_FLAG = re.compile(r"-[BEIOSsuqv]+$")  # an option of Python's that takes no value and runs nothing itself
 RECORDS = ("lean: the run's record is written by the loop's own steps only; run the line `next` printed",
-           "loop records: only the loop's own scripts write them; run the printed line, with no code of your own")
+           "loop state: only the loop's own scripts write its records; run the printed line, with no code of your own")
 
 
 def run_of(repo, branch=None):
