@@ -2,6 +2,7 @@
 import gate_folders
 import gate_judge_specs_code
 import gate_records
+import gate_records_inside
 import gate_trust
 import loop_paths
 import os
@@ -56,6 +57,7 @@ class JudgeSpecsWords:
         backtick. A glob or built word is matched against every run the settings know, not only its nearest folder.
         A run's files are looked up where the loop keeps them, never by walking a folder.
         """
+        args = gate_records_inside.without_excludes(program, args)
         expanded = [word for arg in args for word in gate_folders.braces(arg)]
         built = {word: gate_folders.glob_start(word, folder, gate_folders.BUILT)
                  for word in gate_folders.words_of(expanded) if EXPANSION.search(word)}
@@ -81,7 +83,8 @@ class JudgeSpecsWords:
                 real = os.path.normcase(os.path.realpath(path))
                 hits += [file for file in gate_folders.reaches(path, files) if not (read_only and file == real)]
             start = built[word] if word in built else gate_folders.glob_start(word, folder)
-            hits += gate_folders.starts(start or "\0", files) if not read_only else []
+            hits += gate_folders.starts(start or "\0", gate_records_inside.apart(word, folder, files)) \
+                if start and not read_only else []
         found = self.specs_files(list(dict.fromkeys(hits)), folder, program) if hits else []
         folders = [path for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)]
         names = {os.path.basename(word.rstrip("/\\")) for word in words}

@@ -54,6 +54,23 @@ def came_from(spec, repo):
     lean_kept.keep(FROM, real, hashlib.sha256(data.encode("utf-8")).hexdigest())
 
 
+def frozen(spec):
+    """Return the run's copy of the settings in the loop's home: under a name the guard refuses every write to."""
+    return lean_kept.store(spec).replace("lean-open-", "lean-settings-")
+
+
+def seen_settings(spec, path):
+    """Return the file the run's settings are read from: a copy of the text that was compared and shown at the step's
+    start, written anew from the record; the settings file itself for a run that keeps none."""
+    text = record(spec, "settings")
+    if text is None:
+        return path
+    if not os.path.isfile(frozen(spec)) or read_text(frozen(spec)) != text:
+        os.makedirs(os.path.dirname(frozen(spec)), exist_ok=True)
+        write_atomic(frozen(spec), text)
+    return frozen(spec)
+
+
 def lost(spec):
     """Say whether lean_kept's own file is gone or is not the one written: what was there before is not known."""
     wanted = lean_kept.held(lean_kept.BEFORE, os.path.realpath(spec))

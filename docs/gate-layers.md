@@ -10,6 +10,7 @@ the short index, [`gate-layers.md`](../plugins/engineering-loop/skills/rules/gat
   - [Limits of the driver's records and sessions](#limits-of-the-drivers-records-and-sessions)
   - [Limits of a lean run](#limits-of-a-lean-run)
   - [A person's step taken without the person](#a-persons-step-taken-without-the-person)
+  - [Records inside the project (`.engineering-loop/`)](#records-inside-the-project-engineering-loop)
   - [A feature session and the specs repo (layout 2)](#a-feature-session-and-the-specs-repo-layout-2)
   - [The base ref and added packages](#the-base-ref-and-added-packages)
 - [The three layers](#the-three-layers)
@@ -297,6 +298,24 @@ Not seen: code in a script file, a web link a person follows.
     without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`
     (undocumented).
   - Still holds: the person's review of the project branch at merge.
+
+### Records inside the project (`.engineering-loop/`)
+
+- **The specs repo in the project's own folder.** Every rule on a specs repo holds there. Since a command on the project
+  itself may now reach it, these are refused as well, only where records lie inside:
+  - `git add` or `git stage` with a force whose paths take the folder, and `git update-index` with a path in it;
+  - a commit whose index holds the folder, and a push of a commit that does: in the agent's hook and in the git hooks,
+    on any branch and whoever commits;
+  - `git clean` with two forces that reaches it (one force leaves a repository of its own alone);
+  - a write of `.git/info/exclude` that drops the folder's line (any other edit of that file passes);
+  - a `find` that names the folder and deletes, writes or runs a program there;
+  - a patch, a copied folder or an archive unpacked in the project that holds a file of the folder, and `git mv`,
+    `git worktree add` or a submodule into it.
+- The folder is known by its id, so a project that was moved and not started again is covered too.
+- A command that sweeps the whole tree without naming the folder (`find . -name '*.md' -exec ...`, `grep -rl | xargs`,
+  `rsync --delete`) passes and may change or delete the notes: what a small run goes by lies in the loop's home, so it
+  puts back what is gone, or stops and says what changed.
+- A project that tracks a folder of that name keeps it: its records go beside the project, and none of this applies.
 
 ### A feature session and the specs repo (layout 2)
 

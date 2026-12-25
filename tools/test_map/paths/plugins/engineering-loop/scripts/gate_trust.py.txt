@@ -23,6 +23,7 @@ test_gate_trial_refusals
 test_gate_values
 test_gate_windows_forms
 test_lean_gate
+test_records_place
 test_safe_git_honest
 test_skill_commands
 test_special_git_files

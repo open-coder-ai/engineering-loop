@@ -83,7 +83,7 @@ run summary.
 
 ## Places where the two meet awkwardly
 - **`protect-agent-config`** refuses agent writes to `AGENTS.md`, `.claude/`, `.agents/`, `.chock/`, `.mcp.json`.
-  The loop writes none of its own files into the production repo (they go to the specs repo), so it never meets
+  The loop writes none of its own files into the production repo's commits (they go to the specs repo), so it never meets
   this policy for its own work. A task that must change agent
   configuration is a question for a person.
 - **`protect-test-integrity`** blocks a deleted test file or a net loss of assertions, including in an honest

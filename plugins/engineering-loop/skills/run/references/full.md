@@ -7,7 +7,7 @@ its path and never asked for by its name (the Skill tool refuses it). A skill fo
 You are the **orchestrator agent**. Read `[plugin scripts path]/../skills/rules/SKILL.md` first and follow it throughout.
 
 0. **Ready?** Run `python "[plugin scripts path]/loop_paths.py" show` in the production repo (after
-   `python "[plugin scripts path]/loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
+   `python "[plugin scripts path]/loop_paths.py" set --specs [folder]` when `--specs` was given and setup is done; before it, it is a change of setup's card). If the specs repo is `.engineering-loop` in the project (a small run's), run `onboard.py status` beside it, tell the person its words, run its command only on their yes, and until then nothing. If no specs repo is set, or the settings file
    it names is missing, read and follow `[plugin scripts path]/../skills/setup/SKILL.md` first (it starts with `onboard.py status`; the person
    types no command for it). Then, for a standalone run (not with `--feature` or `--item`: the project's own checks cover those), run
    `python "[plugin scripts path]/check_settings.py" check` before anything is written: exit 1 names each line
@@ -33,7 +33,8 @@ You are the **orchestrator agent**. Read `[plugin scripts path]/../skills/rules/
    folder and prints the folder and the branch. Never choose the name silently and never create the folder by hand. Create that branch,
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and write progress.md for stage spec (the rules' `.run/` entry).
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
-   supported.
+   supported. In a standalone run whose setup was done before, run `python "[plugin scripts path]/onboard.py" card --again
+   --name [feature]` now and tell the person its three lines; ask nothing.
 2. **Spec**: read and follow `[plugin scripts path]/../skills/spec/SKILL.md`.
 3. **Plan**: read and follow `[plugin scripts path]/../skills/plan/SKILL.md`.
 4. **Build**: read and follow `[plugin scripts path]/../skills/build/SKILL.md`.

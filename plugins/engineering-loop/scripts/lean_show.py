@@ -9,9 +9,11 @@ import lean_kept
 import lean_open
 import lean_points
 import lean_setup
+import loop_paths
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
+NOT_SET_UP = "Not set up for the loop; nothing was started."
 CUT = "cut.said"  # in the run folder: where the branch was cut from, then the lines on what is not in it
 
 
@@ -72,7 +74,12 @@ def points(ctx, code=0, name="points", **tokens):
 
 
 def changed(ctx):
-    """Return the step that has the recorded points.md put back."""
+    """Return the step that has the recorded points.md put back; the copy is written from the record, for a change
+    made to one may have reached both."""
+    import lean_record
+    text = (lean_record.get(ctx.spec, "points") or {}).get("text")
+    if text is not None and read(at(ctx, "points.kept.md")) != text:
+        write_atomic(at(ctx, "points.kept.md"), text)
     words = " ".join(interpreter.path_word(at(ctx, name)) for name in ("points.kept.md", "points.md"))
     wish = lean_open.q("next", ctx.feature, "--wish")
     return step("changed", f"cp {words} && {again_line(ctx)}", 1, run=ctx.run, wish=wish)
@@ -81,7 +88,10 @@ def changed(ctx):
 def build(ctx, held, choice):
     """Return the step that has the builder build."""
     import lean_builder
+    import onboard_card
+    lines = onboard_card.again(ctx.repo, ctx.feature, loop_paths.locate(ctx.repo), ctx.default)
     return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
+                card="\n".join(f"  - {one}" for one in lines),
                 order=ordered(lean_builder.order(ctx, choice)))
 
 
@@ -148,16 +158,24 @@ def said_by(row):
     return f"{row['file']}:{row['line']}: {row['says']} (input: {row['input']})"
 
 
-def setup(repo, name, words):
-    """Return the step for a project with no setup: one question for the person and one command."""
-    specs, tests, command, unnamed = lean_setup.setup_offer(repo)
-    notes = lean_setup.no_remote(repo).strip()
-    notes = f"{notes}\n" if notes else ""
-    notes += f"DO: first, the person's: {unnamed}\n" if unnamed else ""
-    said = "which command runs them? (their answer goes for [command]; none if no tests)"
-    said = f"`{tests}`, run once and saved" if tests else said
-    return 1, (text("setup", specs=lean_open.shown(specs) + lean_setup.gone(repo), tests=said, notes=notes)
-               + f"\nNEXT: {command} && {lean_open.q('next', name, *words)}")
+def setup(repo, name, words, wishes=None, lost=""):
+    """Return the step for a project with no setup: the card, or its lines the person's changes give, its one question
+    and one command. Nothing is made or saved here. `lost`: said in place of the first line, for a run whose notes went
+    away."""
+    import onboard_card
+    import onboard_card_seen
+    import onboard_changes
+    wishes = wishes or {}
+    lines, command, unnamed, wrong = lean_setup.setup_offer(repo, name, wishes)
+    if wrong:
+        return step("setup-cannot", lean_open.q("next", name, *words, *onboard_changes.open_words(wishes, wrong)), 1,
+                    why="; ".join(wrong.values()))
+    notes = f"DO: first, the person's: {unnamed}\n" if unnamed else ""
+    if not wishes:
+        onboard_card_seen.mark()
+    return step("setup-changed" if wishes else "setup", f"{command} && {lean_open.q('next', name, *words)}", 1,
+                card=onboard_card.framed(lines), notes=notes, state=lost or NOT_SET_UP,
+                again=lean_open.q("next", name, *words, *onboard_changes.words(wishes)))
 
 
 def unasked(path, background):

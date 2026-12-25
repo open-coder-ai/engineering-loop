@@ -8,8 +8,9 @@ Two repos, never mixed:
   write a spec, plan, verify record, run summary, settings file or working file into it; the gate refuses it.
   Documentation, README and changelog changes the work calls for are tasks in the plan, built in the build stage:
   nothing is added to the production repo after verify, and never in ship.
-- The **specs repo** is the one the person pointed the loop at. Everything the loop writes about the work lives
-  there, in this project's folder. One specs repo can serve many projects.
+- The **specs repo** holds everything the loop writes about the work, in this project's folder. By default it is
+  `<project>-specs` beside the project; a small run's is `.engineering-loop/` in the project, a git repository of its own
+  that the project's git leaves out, never staged, committed or copied. One outside can serve many projects.
 
 `python "[plugin scripts path]/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the production key. If it says no specs repo is

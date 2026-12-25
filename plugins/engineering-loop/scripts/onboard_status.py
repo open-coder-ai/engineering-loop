@@ -39,9 +39,9 @@ def needed(plan):
     print(f"git: {'repository' if plan['is_repo'] else 'not a repository (ask once: git init, recommended)'}")
     print(f"specs repo: {plan['specs']} ({'exists' if os.path.isdir(plan['specs']) else 'a new local repository'})")
     login = remote.owner()
-    print("remote: " + (f"github, a private {login}/{plan['name']}-specs made with gh (recommended)" if login else
-                        "gh is not signed in: use an ssh remote (--specs <clone>); --remote local is the last choice, "
-                        + remote.LOCAL_NOTE))
+    print("remote: none, the notes stay on this machine. A project of several features needs one: " + (
+        f"--remote github, a private {login}/{plan['name']}-specs made with gh" if login else
+        "gh is not signed in: use an ssh remote (--specs <clone>)"))
     print("project remote: " + ("kept: the folder has an origin" if plan["origin"] else
           (f"github, a private {login}/{plan['name']} made with gh from this folder (first commit, push; "
            "recommended)") if login else "none: gh is not signed in"))

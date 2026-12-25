@@ -15,6 +15,7 @@ test_lean_messages
 test_lean_reader
 test_lean_reader_kept
 test_manifests
+test_records_edges
 test_run_log_background
 test_run_log_clients
 test_run_log_hook

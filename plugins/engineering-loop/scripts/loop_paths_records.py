@@ -7,7 +7,7 @@ import sys
 from loop_paths_files import NotSet, Unreadable
 from loop_paths_layout import numbered
 from loop_paths_say import Later, repair
-from person_step_lock import read_text, waiting
+from person_step_lock import names_held, read_text, record_text, waiting  # noqa: F401
 
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -213,11 +213,11 @@ def unreadable(what):
 def read_links(home):
     """Return the person's saved links from production repos to specs repos: what repos.json holds, and no more."""
     path = os.path.join(home, "repos.json")
-    if not os.path.exists(path):
-        return {"projects": {}}
     try:
-        with open(path, encoding="utf-8") as handle:
-            saved = json.load(handle)
+        text = record_text(path)
+        if text is None:
+            return {"projects": {}}
+        saved = json.loads(text)
     except (OSError, ValueError) as error:
         raise unreadable(f"cannot read the saved links {path} ({error})") from error
     if not isinstance(saved, dict):

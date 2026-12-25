@@ -14,7 +14,6 @@ printf 'def slugify(text):\n    return text.lower()\n' > slug.py
 mkdir tests && touch tests/__init__.py
 printf 'import unittest\n\nfrom slug import slugify\n\n\nclass Lower(unittest.TestCase):\n    def test_lower(self):\n        self.assertEqual(slugify("A"), "a")\n' > tests/test_lower.py
 git add . && git commit -m "Start"
-git init -b main ../try-loop-specs
 mkdir -p ~/.engineering-loop
 ```
 
@@ -28,13 +27,13 @@ codex plugin add engineering-loop@engineering-loop
 ## 3. Start Codex with the folders the loop writes
 
 ```
-codex --sandbox workspace-write --add-dir .git --add-dir ../try-loop-specs --add-dir ../try-loop-specs/.git --add-dir ~/.engineering-loop
+codex --sandbox workspace-write --add-dir .git --add-dir ~/.engineering-loop
 ```
 
 | Folder | What the loop writes there |
 | --- | --- |
 | the project and its `.git` | the code, a branch `loop/<name>`, the commit, its git hooks |
-| `../try-loop-specs` and its `.git` | the points of your wish, the settings, the record of the run |
+| `.engineering-loop/` in the project | the points of your wish, the settings, the record of the run; never in a commit |
 | `~/.engineering-loop` | which project belongs to which records, and what the program saw |
 | the temporary folder | copies of the project for the test runs; Codex allows it already |
 
@@ -54,8 +53,8 @@ In Codex the start word begins with `$`, not `/`:
     $engineering-loop:run Make slugify join words with hyphens. No pull request.
 
 It asks once to set up: answer yes. Codex's own model builds. If Codex asks to run a command outside the sandbox, read
-it first. The loop's own are `python3` with a script of the plugin (`lean_step.py`, `onboard.py`) and `git` in these two
-folders: allow those, nothing else. The run ends with one message that says of your wish *done, shown by* a test, *not
+it first. The loop's own are `python3` with a script of the plugin (`lean_step.py`, `onboard.py`) and `git` in the project
+and that folder: allow those, nothing else. The run ends with one message that says of your wish *done, shown by* a test, *not
 shown* or *not done*.
 
 ## 5. See the guard refuse
@@ -81,7 +80,7 @@ also when it broke at step 2:
 Leave out your session file: it holds your paths and texts.
 
 To remove it: `codex plugin remove engineering-loop@engineering-loop`, `codex plugin marketplace remove engineering-loop`,
-then delete the two folders and, if you use the loop nowhere else, `~/.engineering-loop`.
+then delete the folder and, if you use the loop nowhere else, `~/.engineering-loop`.
 
 ## Not known until someone runs it
 

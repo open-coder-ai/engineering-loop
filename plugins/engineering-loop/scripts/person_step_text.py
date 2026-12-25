@@ -6,8 +6,8 @@ ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a c
 WHAT = {
     "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
                "and the settings it sets",
-    "accept-commands": "let the loop run the settings file's command lines as they are now, with nobody asked; read "
-                       "the old and the new lines first",
+    "accept-commands": "let the loop go by the settings file as it is now and run its command lines with nobody "
+                       "asked; read the old and the new lines first",
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
     "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
              "every resume and next item until you have changed the documents, approved them and re-pinned",

@@ -14,13 +14,13 @@ def facts():
         return json.load(handle)
 
 
-def settings_commands(settings, labels):
-    """Return the commands of these settings lines; `none` and a placeholder are no command."""
-    text = ""
-    if os.path.isfile(settings):
+def settings_commands(settings, labels, text=None):
+    """Return the commands of these settings lines; `none` and a placeholder are no command. `text`: the file's, as it
+    was read before; then no file is read."""
+    if text is None and os.path.isfile(settings):
         with open(settings, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
-    found = []
+    text, found = text or "", []
     for label in labels:
         value = "".join(re.findall(rf"(?m)^-[ \t]*{re.escape(label)}:(.*)$", text)[:1]).split("<!--")[0]
         inside = value.split("`")[1::2] if "`" in value else [value]

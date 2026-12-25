@@ -1,4 +1,5 @@
 test_figure
 test_lean_gate
 test_lean_setup_gone
+test_onboard_card
 test_skill_commands

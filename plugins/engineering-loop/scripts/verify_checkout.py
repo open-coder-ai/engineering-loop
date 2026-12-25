@@ -154,9 +154,9 @@ def refuse_escaping_links(target, links):
 
 
 def default_parent(repo):
-    """Return the folder a checkout goes in by default: the specs repo's .run/verify, which a session may use."""
+    """Return the default folder of a checkout: the specs repo's .run/verify; temp when that is in a project."""
     try:
-        specs = loop_paths.locate(repo)["specs"]
+        specs = loop_paths.records_place.outside_projects(loop_paths.locate(repo)["specs"])
     except loop_paths.NotSet:
         return tempfile.gettempdir()
     parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")

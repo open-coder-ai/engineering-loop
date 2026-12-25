@@ -68,10 +68,29 @@ not verified on a real install for this page.
 | Where | What |
 | --- | --- |
 | Your production repo | code and tests, on `loop/` branches, through a pull request; the gate refuses loop files in it |
-| A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
+| `.engineering-loop/` in the project | the notes of small runs, a git repository of its own that your project's git leaves out (one line in `.git/info/exclude`; no file of the project changes): points, run summaries, the project's settings file |
+| `<project>-specs` beside the project | the notes of the full path (`--full`): specs, plans, verify records, run summaries, the project's settings file, project folders |
 | `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files, the record of which folders are in folder mode and their snapshots, the verify checkouts' registry, and the close-review findings a person accepted |
 
-If you name no specs repo, the loop uses a local one at `~/.engineering-loop/specs`, which has no remote.
+Before the first run a card says all this for your project and asks once. The notes go elsewhere when:
+
+- you name a folder (`--specs <folder>`, or say it when the card asks);
+- the project has a `.engineering-loop` that the loop can't recognise as its own (nothing in it is read), its `.gitignore` would
+  put the folder into your commits, or it is your home folder: then `<project>-specs` beside it;
+- you take the full path (`--full`): it keeps its notes beside the project. If a small run set the project up, it stops
+  before anything is made and names the one command that gives it that folder, for when no small run is open. The notes
+  in the project stay there; from then on small runs use the new folder too;
+- you work on a larger project with several features (`idea-to-pr`): it needs a specs repo with a remote, outside the
+  project;
+- the project was set up before 0.4.4: it keeps the folder it has. Nothing is moved.
+
+Each clone and each copy of a project has its own notes; a linked worktree uses its main checkout's. A project you move
+or rename finds its notes again; where the loop can't tell a moved project from a copy, it asks you. **Archives, plain copies and Docker builds of the project folder take the notes along**:
+leave `.engineering-loop` out of them (`.dockerignore`, `--exclude`). `git clean -fdx` and `git stash` leave the
+folder alone. **`git clean -ffdx` deletes it, with the history of the notes**; a small run that is open then goes on: the
+loop puts back its settings and points, and builds again what it kept no copy of. While a small run is open, another
+folder for the notes is not taken: finish or drop the run first. Tools that walk the project without asking
+git may see it: Prettier does, so add `.engineering-loop` to `.prettierignore` if it reports the notes.
 
 ## Repository rulesets for the default and project branches
 

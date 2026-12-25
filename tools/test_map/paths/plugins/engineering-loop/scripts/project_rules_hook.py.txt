@@ -2,6 +2,7 @@ test_figure
 test_hook_failure_modes
 test_lean_end_say
 test_manifests
+test_onboard_card
 test_project_rules_hook
 test_rules_hook_shell
 test_skill_commands

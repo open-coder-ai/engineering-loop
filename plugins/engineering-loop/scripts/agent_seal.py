@@ -54,6 +54,7 @@ def ask(spec_dir, role, agent, prompt, inputs, **more):
     def change(record):
         record.setdefault("asked", {})[role] = asked
         record.get("returned", {}).pop(role, None)
+        record.get("uncounted", {}).pop(role, None)
 
     update(spec_dir, change)
 
@@ -161,13 +162,24 @@ def own_model(call, spec_dir):
         return False
 
 
+def uncounted(call, spec_dir):
+    """Keep why a reader's return does not count: it was not started with the words ordered. Its text is not kept."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    for role, asked in held(spec_dir).get("asked", {}).items():
+        if role in FIRST_ONLY and agent_identity.ours(tool.get("subagent_type"), asked["agent"], call.get("cwd")):
+            why = "what it reads was changed" if asked["prompt"] == digest(tool.get("prompt")) \
+                else "it was not started with exactly the printed prompt"
+            update(spec_dir, lambda record, role=role, why=why: record.setdefault("uncounted", {}).update({role: why}))
+    return ""
+
+
 def on_call(event, call, spec_dir):
     """The Agent hook's part: seal the return of a call that was asked for; return the words to show, or ''."""
     if event != "post":
         return ""
     role = role_of(call, spec_dir)
     if role is None:
-        return ""
+        return uncounted(call, spec_dir)
     transcript = run_log_reply.transcript_of(call)
     if run_log_background.launched_in_background(call):
         keep(spec_dir, role, "", transcript, background=True,  # where a later message to it would show

@@ -63,12 +63,13 @@ def trusted(repo):
     names. An origin address can be claimed, so another folder under it keeps only a filter worded as in the recorded
     folder's own config whose command names no file of this one. None is kept in a project not set up."""
     import loop_paths  # it imports this module
+    import records_place
     try:
         paths = loop_paths.locate(repo, owners=False)
         if not os.path.isfile(paths["settings"]):
             return ()
         saved, top = loop_paths.load()["projects"], paths["production"]
-        root = (saved.get(paths["key"]) or {}).get("root")
+        root = records_place.entry_of({"projects": saved}, paths["key"], top).get("root")
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         return ()
     shared = common(root) if root else None

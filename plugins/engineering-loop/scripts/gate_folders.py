@@ -7,6 +7,7 @@ import re
 import time
 
 import loop_paths
+import records_place
 from gate_base_clock import CLOCK
 from gate_braces import braces, sequence  # noqa: F401  (callers and tests read them here)
 
@@ -16,6 +17,8 @@ GLOB = re.compile(r"[*?[]|[@+!]\(")  # a glob, or an extglob (@(a|b), +(a), !(a)
 BUILT = re.compile(r"\$|`")
 MAGIC = re.compile(r"[*?[]")  # what glob itself reads as a glob
 GLOB_LIMIT = 1000
+APART, LONGEST = re.compile(r"[\s'\"=;|&()<>]"), 4096  # what ends a word before the folder's name, and its characters
+NEAR = set()  # records folders this call is near, by look
 LIST_SECONDS = 5  # the most one glob word may take to list, so that one word never takes the hook's time
 UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
 LOOP_FILE = re.compile(
@@ -59,7 +62,37 @@ def loop_file(name, projects=(), splits=(), features=()):
     return pattern is not None and pattern.fullmatch(plain) is not None
 
 
+def holders(text):
+    """Return the folders in front of each `.engineering-loop` a text names; the time grows with the text alone."""
+    found, at = set(), text.find(records_place.FOLDER)
+    while at >= 0:
+        found.add(APART.split(text[max(at - LONGEST, 0):at])[-1])
+        at = text.find(records_place.FOLDER, at + 1)
+    return found
+
+
+def look(folder, text=""):
+    """Take note of records in a project a call runs in or names, by their id: a moved one is saved by its old path."""
+    top = loop_paths.production_root(folder)
+    spots = [records_place.main_root(top)] if top else []
+    spots += [os.path.join(folder, os.path.expanduser(word)) for word in holders(text)]
+    held = {records_place.id_of(place): place for place in {
+        os.path.join(os.path.realpath(spot), records_place.FOLDER) for spot in spots}}
+    held.pop("", None)
+    if held:
+        try:
+            known = {entry.get("id") for entry in loop_paths.load()["projects"].values() if isinstance(entry, dict)}
+        except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+            known = set(held)  # links that cannot be read: a folder with an id counts as the loop's
+        NEAR.update(place for ident, place in held.items() if ident in known)
+
+
 def known_specs():
+    """Return every specs repo the person's settings and the environment name, as real paths, and those look found."""
+    return sorted({*saved_specs(), *NEAR})
+
+
+def saved_specs():
     """Return every specs repo the person's settings and the environment name, as real paths."""
     try:
         saved = loop_paths.load()

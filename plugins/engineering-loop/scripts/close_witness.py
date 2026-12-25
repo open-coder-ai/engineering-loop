@@ -14,7 +14,7 @@ import gate_records
 import loop_paths
 import person_step
 from loop_paths_records import sandbox_held
-from loop_md import read_text
+from person_step_lock import record_text
 
 KEY = "begun"
 AGENT, TASK = "close-security-reviewer-agent", "close"  # the run whose begin is noted
@@ -27,10 +27,11 @@ def path():
 
 def held():
     """Return the whole record ({} when none was written); raise ValueError or TypeError when it is unreadable."""
-    if not os.path.exists(path()):
-        return {}
     try:
-        record = json.loads(read_text(path()))
+        text = record_text(path())
+        if text is None:
+            return {}
+        record = json.loads(text)
     except (OSError, ValueError, RecursionError) as error:
         raise ValueError(f"{gate_records.ACCEPT_RECORD} in the loop's home cannot be read ({error})") from error
     if not isinstance(record, dict) or not isinstance(record.get(KEY, {}), dict):

@@ -45,6 +45,7 @@ class JudgeCoreRun:
         first = self.source is None
         self.start = self.start or cwd
         if first:
+            gate_folders.look(cwd, command)
             found += gate_step_env.clearing(command)
         if first and backstop(command):
             found.append(backstop(command))

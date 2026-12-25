@@ -6,4 +6,5 @@ test_gate_clock_globs
 test_gate_clock_places
 test_gate_folders
 test_gate_layout2
+test_gate_records_inside
 test_skill_commands

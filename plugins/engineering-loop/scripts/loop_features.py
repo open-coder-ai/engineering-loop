@@ -183,17 +183,18 @@ def drop(args):
     return 0
 
 
-def main(argv=None):
-    """Run a features command; exit 0 when done, 2 when it was refused or could not be done."""
+def main(argv=None, light=False):
+    """Run a features command; exit 0 when done, 2 when it was refused or could not be done. `light`: called by a small
+    run's own step, whose records may lie in the project; no command line says so."""
     console_replace()
     try:
-        return run(argv)
+        return run(argv, light)
     except (NotSet, Failed) as error:
         print(f"error: {shown(error)}", file=sys.stderr)
         return 2
 
 
-def run(argv=None):
+def run(argv=None, light=False):
     """Run a features command; a refusal is raised (NotSet or Failed), its text not yet escaped."""
     given = sys.argv[1:] if argv is None else list(argv)
     if given[:1] == ["migrate"]:
@@ -235,7 +236,7 @@ def run(argv=None):
     shp.add_argument("split")
     shp.set_defaults(run=ship)
     args = parser.parse_args(argv)
-    args.words = list(given)
+    args.words, args.light = list(given), light
     return args.run(args)
 
 

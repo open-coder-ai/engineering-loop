@@ -37,12 +37,11 @@ Not for a repo already set up (`status`, step 0.1, exits 0). No sub-agents. Read
   passed on the command line.
 
 **Never assumed**
-- With `--no-questions`, stop (step 0): the models and the specs location cannot be assumed.
+- With `--no-questions`, stop (step 0): the models cannot be assumed.
 - `onboard.py run` writes the four models the person named in step 1 (`--model-explore` and the rest); never pick a
   model for them.
-- A question dismissed or left unanswered is never read as a choice and never falls back to a local repository: ask it
-  once more in plain text, and if there is still no answer stop and print the one command that sets it
-  (`onboard.py run ... --remote github`).
+- A question dismissed or left unanswered is never read as a yes: ask it once more in plain text, and if there is still
+  no answer stop and print the one command that sets it up (`onboard.py run ...`).
 - Installing the hooks of step 5: ask once, never install without a clear yes.
 - Never search the disk for a folder. Never work round a failure by hand and never leave a half-made folder.
 
@@ -65,13 +64,12 @@ After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL
    of what is left to ask. That message includes the person's yes to run the detected test and lint commands
    once (never run before the yes). Everything else is written as a documented
    default, marked in the settings file as one the person may change (merge policy: stop at an open pull request,
-   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens, a local
-   specs repo). Ask only what that last line names (always the four models, never defaulted), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
+   conventional commit subjects, 80 agent runs, a cap of 5000000 tokens, the notes in `<project>-specs` beside the
+   project). Ask only what that last line names (always the four models, never defaulted), in one message; after the yes, pass `--try-commands` to `onboard.py run --first-run` (and to
    `detect`, to see the result). Item 2 is the full list.
-2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (as `status`'s
-   `remote:` line allows: with gh signed in, recommend **a private GitHub repo `<owner>/<project>-specs` made with gh**;
-   else a clone with an ssh remote; `--remote local`, no remote, only as the labelled offline choice, good for one direct
-   run: a project run needs a remote; a clone whose remote is a path or `file://` is no answer);
+2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it.
+   Before you ask, read `references/card.md`: it prints the card (`onboard.py card`), which you **show whole and as it is**, takes
+   the person's changes, and for `idea-to-pr` asks where the specs go. The other points of the message:
    whether to make the project's own private GitHub repo `<owner>/<project>` from the folder (the one `project remote:`
    line of `status` says what is possible; **recommended: yes when gh is signed in**; a folder that already has an
    origin keeps it, and that question is left out);
@@ -84,10 +82,9 @@ After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL
    `run` has no split and leaves it out).
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
-   `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
+   `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` or `--specs [folder]` only as answered (neither: the notes go beside the project). It makes, all or nothing:
    the build-output lines, the project's private GitHub repo and its push (with `--project-remote github`; a file
-   that looks like a secret stops it first), the specs repo as the sibling folder `<project>-specs` with its first
-   commit (pushed to its remote), the saved link, the identity check, a check that the remote can be read through the
+   that looks like a secret stops it first), the specs repo with its first commit (pushed to its remote when it has one), the saved link, the identity check, a check that the remote can be read through the
    loop's own git (it prints the one fix), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example their `user.name` and `user.email`), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the

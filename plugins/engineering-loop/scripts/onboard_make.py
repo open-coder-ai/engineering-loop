@@ -102,12 +102,12 @@ def default_branch(root):
     named = loop_paths.git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or ""
     if named.startswith("origin/"):
         return named[len("origin/"):]
-    try:
-        with open(os.path.join(root, ".git", "HEAD"), encoding="utf-8") as handle:
-            head = handle.read().strip()
-    except OSError:
-        return "main"
-    return head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else "main"
+    head = onboard_detect.text_of(root, os.path.join(".git", "HEAD")).strip()  # '' when there is none
+    on = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else "main"
+    if not loop_paths.FEATURE_BRANCH.match(on):  # a run's own is never the default
+        return on
+    there = (loop_paths.git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/ma*") or "").split()
+    return "master" if "master" in there and "main" not in there else "main"
 
 
 def git_init(plan, undo):
@@ -136,13 +136,10 @@ def specs_repo(plan, undo):
         if made:
             undo.remove_tree("the specs folder", made)
         plan["specs_made"] = True
-        code, _, error = loop_paths.run_git(path, "init", "-q")
-        if code != 0:
-            raise StepFailed(f"git init in the specs folder {path} failed: {error}")
     undo.restore_file("the specs repo's .gitignore", os.path.join(path, loop_paths.IGNORE))
+    undo.restore_exclude(path, plan["root"])
     undo.restore_file("the saved links", os.path.join(loop_paths.home(), "repos.json"))
-    home_made = first_missing_parent(loop_paths.home())
-    if home_made:
+    if home_made := first_missing_parent(loop_paths.home()):
         undo.remove_tree("the loop's own folder", home_made)
     code, said = quiet(loop_paths.main, "set", "--repo", plan["root"], "--specs", path, "--init", "--name",
                        plan["name"])

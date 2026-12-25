@@ -3,6 +3,9 @@ import gate_folders
 import gate_gitargs
 import gate_layout2
 import gate_records
+import gate_records_carried
+import gate_records_find
+import gate_records_inside
 import loop_paths
 import os
 from gate_base import COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, REDIRECTED, STATE_REFUSAL, spec_folder
@@ -49,6 +52,12 @@ class JudgeL2:
         found += gate_layout2.recursion_words(real, folder, "a command") if words else []
         found += gate_layout2.home_named(real, folder, "a command", data=data) if words else []
         specs = gate_folders.known_specs()
+        if real and program_name(real[0]) == "find":
+            wide, specs = gate_records_find.after_find(real, folder, specs)
+            found += wide
+        found += gate_records_carried.carried(real, folder, self.source or text) if real else []
+        found += gate_records_inside.taken(program_name(real[0]), real[1:], folder) if real else []
+        found += gate_records_carried.line_dropped(tokens, folder, self.source or text)
         found += gate_layout2.specs_git_named(real, text, folder, specs, "a command", data=data) if words else []
         found += gate_layout2.account_named(real, text, folder, "a command", data=data) if words else []
         found += gate_layout2.verify_refusal(real, folder, specs, "a command") if words else []
@@ -65,6 +74,10 @@ class JudgeL2:
             found += [gate_layout2.SPECS_GIT_NAMED.format(word=root, program="find", how="a command")] if root else []
         own = self.feature_session()
         return found + (gate_layout2.reach_findings(words, text, folder, own, "a command", data=data) if own else [])
+
+    def records_inside(self, word, args, target):
+        """Return the refusals of a git command that would take the records inside a project, or put a file there."""
+        return gate_records_inside.git_refusals(word, args, target) + gate_records_carried.moved_in(word, args, target)
 
     def protected_line(self, folder):
         """Say whether the line being judged is in, or names, a specs repo, the loop's home or the grant folder: its

@@ -40,7 +40,7 @@ LIBRARIES = (
     "lean_facts_lacks.py",
     "lean_facts_report.py", "lean_facts_run.py", "lean_facts_scan.py", "lean_facts_sheet.py", "lean_facts_shims.py", "lean_facts_tree.py",
     "lean_asked.py", "lean_kept.py", "lean_kinds.py",
-    "lean_limits.py", "lean_modules.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py",
+    "lean_limits.py", "lean_lost.py", "lean_lost_place.py", "lean_modules.py", "lean_moved.py", "lean_named.py", "lean_next.py", "lean_next_points.py",
     "lean_open.py",
     "lean_facts_broken.py", "lean_facts_collected.py", "lean_facts_printed.py", "lean_facts_runners.py",
     "lean_facts_reach.py", "lean_facts_same.py", "lean_facts_tests.py", "lean_facts_tests_lines.py", "lean_facts_weak.py",
@@ -117,6 +117,8 @@ LIBRARIES = (
     "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
     # H5b gate_records split
     "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
+    "gate_records_carried.py", "gate_records_find.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",
+    "records_place.py", "records_setup.py", "records_start.py",
     # H5b gate_base split
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split

@@ -1,7 +1,10 @@
 """The lock on the per-line grant folder (a stale lock is taken over by one waiter), and the wait for a held file."""
 import contextlib
+import json
 import os
 import time
+
+from loop_paths_files import NotSet
 
 LOCK_NAME = ".lock"  # in GRANT_DIR: held while a session's grants are deleted and one is written
 LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 100, 0.05, 30  # tries, seconds between them, seconds before a lock is stale
@@ -40,6 +43,27 @@ def read_text(path):
     """Return a file's UTF-8 text."""
     with open(path, encoding="utf-8") as handle:
         return handle.read()
+
+
+def record_text(path):
+    """Return the text of a record that is written back changed, or None when there is no such file, and for nothing
+    else: os.path.exists also answers no for a file Windows refuses for a moment, and the record would be written back
+    without what it held. A refusal is waited out (Held when it lasts); every other error raises."""
+    try:
+        return waiting(read_text, path)
+    except FileNotFoundError:
+        return None
+
+
+def names_held(path, writing):
+    """Return the names a record's list holds; one that cannot be read is empty, or NotSet before it is written back."""
+    try:
+        found = json.loads(record_text(path) or "[]")
+    except (OSError, ValueError) as error:
+        if writing:
+            raise NotSet(f"cannot read {path} ({error}); nothing was written") from error
+        found = []
+    return {item for item in found if isinstance(item, str)} if isinstance(found, list) else set()
 
 
 def stale(path):

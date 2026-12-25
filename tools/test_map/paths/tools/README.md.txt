@@ -31,6 +31,7 @@ test_gate_plain_work
 test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_project_wired
+test_gate_records_inside
 test_gate_review_round1
 test_gate_sed
 test_gate_trial_refusals
@@ -59,6 +60,8 @@ test_python_version
 test_quick_start
 test_readme_contracts
 test_readme_strangers_code
+test_records_edges
+test_records_walk
 test_retro_skill
 test_rules_hook_shell
 test_safe_git

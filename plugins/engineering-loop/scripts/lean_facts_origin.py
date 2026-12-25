@@ -4,6 +4,7 @@ import re
 
 import suite_clone
 import loop_paths
+import records_place
 from loop_md import is_build_output
 
 DEPENDENCIES = ("node_modules", ".venv", "venv", "vendor")  # installed, never committed: a copy links to them
@@ -87,6 +88,8 @@ def ignored(repo, built=False):
     found = []
     for name in filter(None, listed.stdout.split("\0") if listed.returncode == 0 else []):
         parts = name.rstrip("/").split("/")
+        if parts == [records_place.FOLDER] and records_place.held_here(loop_paths, repo):
+            continue  # the loop's own notes: no test needs them
         if set(parts) & (NOISE | set(DEPENDENCIES)) or parts[-1].endswith((".pyc", ".log")) \
                 or not built and is_build_output(name):
             continue

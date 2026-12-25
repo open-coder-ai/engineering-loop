@@ -1,0 +1,5 @@
+Changed as the person said; nothing was made yet.
+__NOTES__DO: show the person these changed lines, whole; the last one is the question:
+__CARD__
+DO: only on a yes to these lines: run NEXT. On no: stop; nothing was made.
+On a further change, run this line with it added: __AGAIN__

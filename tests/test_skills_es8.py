@@ -61,6 +61,11 @@ class OneMessage(unittest.TestCase):
         self.assertRegex(step2, r"which split this work belongs to, with `release-1` as the recommended answer")
         self.assertIn("never again", step2)
 
+    def test_a_folder_in_the_request_goes_on_the_card_and_is_saved_by_nothing_before_the_yes(self):
+        with open(os.path.join(SCRIPTS, "..", "skills", "run", "references", "flags.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertLess(text.index("--notes [folder]"), text.index("set --specs [folder]"))
+
     def test_idea_to_pr_does_not_ask_the_split_before_setup(self):
         text = skill("idea-to-pr")
         self.assertFalse(asks_split_before_setup(text))

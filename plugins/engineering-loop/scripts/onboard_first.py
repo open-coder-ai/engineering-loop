@@ -34,7 +34,13 @@ def detected(plan, args):
     With --short the test and lint commands run once, the yes to the setup message being the yes to run them."""
     if args.short:
         return onboard_short.detected(plan, args)
-    return onboard_detect.detect_and_say(plan["root"], plan["branch"], args.try_commands) if args.first_run else None
+    if not args.first_run:
+        return None
+    found = onboard_detect.detect_and_say(plan["root"], plan["branch"], args.try_commands)
+    if args.test_command:  # the person's own word: saved unrun, and the run is the first to run it
+        found["commands"]["unit"] = {"command": args.test_command, "source": "the person's answer", "state": "unrun",
+                                     "said": "not run by setup"}
+    return found
 
 
 def add(commands, run_parser, project):
@@ -61,7 +67,7 @@ def add(commands, run_parser, project):
     run_parser.add_argument("--short", action="store_true", help="the short setup: --model-write, "
                             "--model-review and --model-lead are needed; implies --first-run; runs the tests once")
     run_parser.add_argument("--no-models", action="store_true", help="with --short: ask for no model and write none")
-    run_parser.add_argument("--test-command", help="with --short: the command that runs the tests")
+    run_parser.add_argument("--test-command", help="the command that runs the tests")
     run_parser.add_argument("--save-failing", action="store_true", help="with --short: save the test command though "
                             "it fails today (the person saw the result and said so)")
     return det

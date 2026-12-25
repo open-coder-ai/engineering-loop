@@ -56,8 +56,10 @@ def say_end(plan, later, no_models, settings):
         print(f"The lint command `{lint['command']}` {how}; it is kept.\nDO: tell the person once.")
     if no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands  # here: its imports lead back to this module
-        commands = lean_commands.now(settings)
-        lean_commands.remember(plan["root"], commands)
+        with open(settings, encoding="utf-8") as handle:
+            text = handle.read()
+        commands = lean_commands.now(settings, text)
+        lean_commands.remember(plan["root"], settings, text)
         print(f"{lean_commands.TITLE}\n{lean_commands.listing(commands)}\nDO: show the person these lines, once.")
 
 
@@ -160,11 +162,11 @@ def detected(plan, args):
     return result
 
 
-def setup_command(root):
+def setup_command(root, hooks=True, ask=True):
     """Return the one setup command, with its defaults filled in; no model is asked and none written."""
     words = ["run", "--short", "--no-models", "--runs", "80", "--tokens",
-             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes"]
-    if not candidates(root):
+             str(onboard_detect.table()["first_run_tokens"]), "--git-hooks", "yes" if hooks else "no"]
+    if ask and not candidates(root):
         words += ["--test-command", "'[command]'"]
     return script_line("onboard.py", *words)
 

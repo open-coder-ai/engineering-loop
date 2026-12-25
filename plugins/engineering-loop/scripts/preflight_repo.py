@@ -101,7 +101,8 @@ def check_specs(ctx):
         return "fail", "the project folder is not inside a git repo; a person must put it in the specs repo"
     top, root = os.path.realpath(top), ctx["root"]
     if top == root or top.startswith(root + os.sep):
-        return "fail", f"the specs repo {top} is inside the production repo; a person must move it outside"
+        return "fail", (f"the specs repo {top} is inside the production repo; a project run needs one outside, with a "
+                        "remote: a person names it with `loop_paths.py set --specs <folder of its clone>`")
     remotes = (loop_paths.git(top, "remote") or "").split()
     if not remotes and no_gh(ctx):
         return "skipped", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"

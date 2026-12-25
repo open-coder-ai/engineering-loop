@@ -98,6 +98,7 @@ test_names_convention
 test_no_git
 test_onboard
 test_onboard_all_or_nothing
+test_onboard_changes
 test_onboard_es3
 test_onboard_first_run
 test_onboard_fix_2
@@ -122,6 +123,10 @@ test_project_unpark_layout2
 test_project_verify_folder
 test_project_verify_layout2
 test_record_lock
+test_records_edges
+test_records_owner
+test_records_place
+test_records_walk
 test_repin_gate_layout2
 test_run_in_worktree
 test_run_render

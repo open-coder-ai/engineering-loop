@@ -60,6 +60,8 @@ DENIED_ON_PURPOSE = {
     "gh pr create": "ship step 3 is skipped in project mode: only a person merges, the driver delivers",
     'python "<scripts>/check_settings.py" check': "run step 0 of a standalone run only: a project item is checked by the "
                                                   "project's own preflight and approval, so the skill skips it there",
+    'python "<scripts>/onboard.py" card --again --name value': "a standalone run tells its person three lines; an item "
+                                                              "session has no person to tell",
     'python "<scripts>/run_models.py" record value --model-explore value --model-write value --model-review value '
     '--model-lead value': "a standalone run records the person's models once at intake; an item session is launched "
                         "with them on flags",

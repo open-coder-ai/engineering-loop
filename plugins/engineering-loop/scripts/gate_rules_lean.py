@@ -74,6 +74,8 @@ def on_disk(repo, name):
     try:
         if os.path.islink(path):
             return os.readlink(path).encode("utf-8", "surrogateescape")
+        if os.path.isdir(path):  # a repository of its own; Windows calls opening it a lack of permission
+            return None
         with open(path, "rb") as handle:
             return handle.read(data("limits.json")["max_bytes"] + 1)
     except (FileNotFoundError, NotADirectoryError, IsADirectoryError):

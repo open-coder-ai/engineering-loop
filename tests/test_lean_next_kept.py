@@ -417,7 +417,7 @@ class NoSetup(Kept):
         self.git("rm", "-q", "-r", "tests")
         self.git("commit", "-q", "-m", "no test")
         out = self.step(self.first(), code=1)
-        self.assertIn("which command runs them?", out)
+        self.assertIn("Which one runs them?", out)
         said = self.shell(next_line(out).split(" && ")[0].replace("[command]", "touch ran-by-setup"))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "ran-by-setup")))
         self.assertIn("not run by setup", said)

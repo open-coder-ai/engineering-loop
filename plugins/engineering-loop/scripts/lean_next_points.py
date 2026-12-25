@@ -76,7 +76,7 @@ def on_points(ctx):
         return question
     lean_wish.accepted(ctx, held)
     write_atomic(show.at(ctx, "points.kept.md"), body)
-    lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body)})
+    lean_record.put(ctx.spec, "points", {**held, "sha256": show.digest(body), "text": body})
     return choose(ctx, held)
 
 

@@ -3,6 +3,8 @@ import json
 import os
 
 import loop_paths
+import records_setup
+import records_start
 from loop_md import clean_text as shown
 from loop_md import write_atomic
 from loop_paths import Failed, NotSet, git, run_git
@@ -54,8 +56,11 @@ def read_text(path):
 
 
 def prepare_paths(args):
-    """Return the paths for the repo, refusing a project folder still in layout 1."""
+    """Return the paths for the repo, refusing a project folder still in layout 1, and one inside the project on the
+    full path."""
     paths = loop_paths.locate(args.repo, args.specs)
+    if not args.light and args.command not in ("list", "show"):
+        records_setup.for_full(paths)
     if paths["layout"] == 1:
         raise NotSet(f"{paths['folder']} is laid out as layout 1 (a project/ or NNN-* folder, no {loop_paths.LAYOUT}); "
                      "run loop_features.py migrate first, which never guesses which layout is meant")
@@ -86,6 +91,8 @@ def prepare(paths):
         write_atomic(marker, loop_paths.LAYOUT_LINE + "\n")
     loop_paths.claim_folder(paths)
     loop_paths.keep_working_files_out(paths["specs"])
+    if why := records_start.begin(paths["production"])[1]:
+        raise NotSet(why)
     files = [marker, os.path.join(paths["folder"], loop_paths.CLAIM), os.path.join(paths["specs"], loop_paths.IGNORE)]
     new = [path for path in files if os.path.exists(path) and in_git(paths) and loop_paths.untracked_file(
         paths["specs"], path)]

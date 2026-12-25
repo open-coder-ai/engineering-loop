@@ -94,7 +94,7 @@ class Page(CodexWalk):
         self.repo = os.path.join(place.name, "try-loop")
         out = self.step(self.first(), code=1)
         self.assertIn("Not set up", out)
-        self.assertIn("try-loop-specs", out)
+        self.assertIn("`.engineering-loop/` in this project", out)
         out = self.shell(next_line(out))
         wish = re.search(r"\$engineering-loop:run (.+)", self.text).group(1)
         self.put(named(out, "points.md"), f"Request:\n{wish}\nP1: Make slugify join words with hyphens.\nFiles: slug.py, "
@@ -104,8 +104,8 @@ class Page(CodexWalk):
         end = self.finish(self.step(next_line(out)))
         self.assertIn("done, shown by", end)
         self.assertNotIn("github.com", end)
-        made = set(os.listdir(place.name))  # the folders the page has a person open to Codex's sandbox, and no other
-        self.assertEqual(made, {"try-loop", "try-loop-specs", ".engineering-loop"})
+        made = set(os.listdir(place.name))  # the folder the page has a person open to Codex's sandbox, and no other
+        self.assertEqual(made, {"try-loop", ".engineering-loop"})
 
     def test_the_guards_trial_command_is_refused_and_sends_nothing_if_it_is_not(self):
         line = re.search(r"(?m)^ +(git push .*)$", self.text).group(1)

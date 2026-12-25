@@ -115,12 +115,13 @@ class Offer(unittest.TestCase):
     """The step that offers a setup names every command it will run."""
 
     def test_both_commands_stand_in_the_question(self):
-        for files, said in (({**PYTHON, **WEB}, f"`{PY} -m pytest` and `cd web && npm test`, run once and saved"),
-                            (PYTHON, f"`{PY} -m pytest`, run once and saved"), ({}, "which command runs them?")):
+        for files, said in (({**PYTHON, **WEB}, f"`{PY} -m pytest` and `cd web && npm test`, run once when we"),
+                            (PYTHON, f"`{PY} -m pytest`, run once when we start and saved"),
+                            ({}, "Which one runs them?")):
             with self.subTest(said), tempfile.TemporaryDirectory() as root:
                 write(root, files)
                 subprocess.run(["git", "init", "-q", root], check=True)
-                plan = {"root": root, "specs": root}
+                plan = {"root": root, "specs": root, "why": "named", "is_repo": True}
                 with mock.patch("onboard.project", return_value=plan), \
                         mock.patch("onboard.platform_stop", return_value=""):
                     self.assertIn(said, lean_show.setup(root, "slug", [])[1])
@@ -164,7 +165,7 @@ class Short(unittest.TestCase):
         code, out, err = run_script("onboard.py", "run", "--short", "--no-models", "--runs", "80", "--tokens", "1000",
                                     "--git-hooks", "no", cwd=self.project, env=self.env)
         self.assertEqual(code, 0, out + err)
-        with open(os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
+        with open(os.path.join(self.project, ".engineering-loop", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
             return out, next(line for line in handle if line.startswith("- Unit tests:"))
 
     def test_both_suites_are_run_and_saved(self):

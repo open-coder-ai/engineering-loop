@@ -114,7 +114,7 @@ class Walks(Walking):
         self.assertNotIn("reader", self.record())
 
     def test_the_build_step_says_who_builds_in_one_line(self):
-        self.assertIn('DO: tell the person: "Small: the small model builds.', self.to_build())
+        self.assertEqual(self.to_build().count("\n  - Small: the small model builds."), 1)
 
     def test_a_large_task_has_one_reader_and_the_end(self):
         out = self.step(self.first())
@@ -400,7 +400,7 @@ class Walks(Walking):
         os.remove(os.path.join(self.project, "engineering-loop.md"))
         out = self.step(self.first(), code=1)
         self.assertIn("Not set up", out)
-        self.assertIn('"Set up the loop and start? (recommended) yes: I set up and start; no: I stop.', out)
+        self.assertEqual(out.count("Shall I set this up and start?"), 1)
         self.assertIn('on yes, "as you recommend" or the like: run NEXT', out)
         self.assertIn("Building without the loop is never one of the answers.", out)
         self.assertIn("onboard.py", next_line(out))
@@ -515,7 +515,7 @@ class Budget(unittest.TestCase):
 
     def test_the_setup_step_fits_with_its_command(self):
         plugin = "/home/pat/.claude/plugins/cache/open-coder-ai/engineering-loop/0.4.0/scripts/"
-        said = lean_show.text("setup", specs="/home/pat/specs", tests="`python3 -m unittest`, run once and saved")
+        said = lean_show.text("setup", card="", notes="")  # the card itself is held to its own length
         line = (f"python3 {plugin}onboard.py run --short --model-write '[model]' --model-review '[model]' "
                 "--model-lead '[model]' --runs 80 --tokens 10000000 --git-hooks yes && "
                 f"python3 {plugin}lean_step.py next export-csv")

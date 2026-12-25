@@ -182,6 +182,7 @@ class JudgeGitRules:
                 found += self.push_rules(args, self.worktree[0], options, text)
         if resolved:
             found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
+            found += self.records_inside(word, args, target)
         if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")
                          or gate_layout2.is_specs_repo(target, gate_folders.known_specs())):
             found += self.specs_rules(word, args, target)

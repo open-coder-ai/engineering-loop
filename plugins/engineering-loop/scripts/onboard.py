@@ -11,13 +11,13 @@ Usage: onboard.py status [--repo REPO]
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
 (the lines say what a run would make, and what the person must answer). Exit 2: stopped (this system cannot run the
 loop yet; one line says what to do). `run` makes, in order: git init of the project folder (only with --git-init), the
-build-output lines, the specs repo (a sibling folder `<project>-specs` unless --specs names one) with its first commit,
-the saved link, the identity check, the complete settings file and the git hooks (only with --git-hooks yes). Every
-step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
-Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
-recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
-choice (no remote: a project run later needs one; the offline choice, with no GitHub at all). The four models are
-mandatory and never assumed; --short (one message, one command) needs write, review and lead.
+build-output lines, the specs repo (`<project>-specs` beside the project; a small run's `.engineering-loop/` in it, kept
+out of its commits; or the folder --specs names) with its first commit, the saved link, the identity check, the settings
+file and the git hooks (only with --git-hooks yes). When a step fails, everything this run made is removed.
+Another place only when the person names it: `--specs FOLDER`, or `--remote github` (a private
+`<owner>/<project>-specs` made with gh and cloned beside the project). A project of several features needs one
+of the two: a remote. `card` prints what a run does and where things go, for the person to read before setup. The four
+models are mandatory and never assumed; --short (one message, one command) needs write, review and lead.
 `--project-remote github` also makes the private GitHub repository `<owner>/<project>` for the project folder (as
 origin; the first commit when the folder has none, then the push); an origin the folder already has is kept. The
 remote form is the one the loop's own git reads (https, else ssh), checked and named in the last line.
@@ -38,6 +38,7 @@ import sys
 import check_settings
 import loop_paths
 import loop_paths_notice
+import onboard_card
 import onboard_detect
 import onboard_doctor as doctor
 import onboard_first
@@ -47,6 +48,8 @@ import onboard_project as project_repo
 import onboard_short
 import onboard_remote as remote
 import onboard_resume
+import records_place
+import records_setup
 import onboard_status
 from loop_md import console_replace
 from onboard_undo import Undo
@@ -63,8 +66,9 @@ def platform_stop():
     return None
 
 
-def project(repo, specs=None, git_init=False):
-    """Return what setup would use, from the folder alone: nothing is made. Raises StepFailed on a refusal."""
+def project(repo, specs=None, git_init=False, remote=None, full=True):
+    """Return what setup would use, from the folder alone: nothing is made. Raises StepFailed on a refusal, and where
+    the full path (`full`) would have its records in the project."""
     root = os.path.realpath(repo)
     inside = loop_paths.production_root(root)
     if inside is not None:
@@ -72,24 +76,24 @@ def project(repo, specs=None, git_init=False):
     elif not git_init:
         raise make.StepFailed(f"{root} is not a git repository: run again with --git-init (git init is the "
                               "recommended answer; folder mode is the setup skill's, for a person who refuses git)")
+    if stop := records_setup.full_stop(loop_paths, inside) if full else "":
+        raise make.StepFailed(stop)
     key = loop_paths.project_key(root) if inside else root
     name = os.path.basename(key.rstrip("/\\")) or "project"
-    folder = specs or os.path.join(os.path.dirname(root), os.path.basename(root) + "-specs")
-    folder = os.path.realpath(os.path.expanduser(folder))
-    if folder == root or folder.startswith(root + os.sep):
-        raise make.StepFailed(f"the specs repo {folder} is inside the project folder: specs live outside it")
-    if os.path.exists(folder) and not os.path.isdir(os.path.join(folder, ".git")) and os.listdir(folder):
-        raise make.StepFailed(f"{folder} exists, is not empty and is not a git repository: choose another with "
-                              "--specs, or move it away")
+    folder, why = records_setup.chosen(root, specs, loop_paths, remote == "github", full)
+    if full and records_place.own_place(folder, records_place.main_root(root)):
+        raise make.StepFailed(f"the full path keeps its notes outside the project: {folder} is for small runs")
+    if problem := records_place.refused(folder, root) or records_setup.unfit(folder):
+        raise make.StepFailed(problem)
     chock = loop_paths.git(root, "ls-files", ".chock") if inside else ""
-    return {"root": root, "key": key, "name": name, "specs": folder, "is_repo": inside is not None,
+    return {"root": root, "key": key, "name": name, "specs": folder, "why": why, "is_repo": inside is not None,
             "origin": inside is not None and project_repo.has_origin(root),
             "guardrails": "repo: .chock present (run `chock status`)" if chock else "none (instructions only)"}
 
 
 def status(args):
     """Say whether setup is done; when not, what a run would make and what the person must answer."""
-    if (stop := platform_stop()):
+    if (stop := platform_stop() or records_setup.full_stop(loop_paths, loop_paths.production_root(args.repo))):
         print(f"onboard: stopped: {stop}", file=sys.stderr)
         return 2
     if (line := onboard_status.folder_mode(args.repo)):
@@ -127,14 +131,9 @@ def checked(args):
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
-    if args.first_run and not (args.specs or args.remote or loop_paths.configured(args.repo)):
-        args.remote = "local"  # the first-run default: a local specs repo, changeable later
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
-        raise make.StepFailed("say where the specs go (never defaulted: a project run needs a specs repo with a "
-                              "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
-                              "gh), --specs "
-                              "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
-    plan = project(args.repo, args.specs, args.git_init)
+        args.remote = "local"  # the default: a repository with no remote; --no-models: the small path's own line
+    plan = project(args.repo, args.specs, args.git_init, args.remote, not args.no_models)
     if (problem := remote.names_problem(plan["name"], args.remote, args.project_remote)):
         raise make.StepFailed(problem)
     plan["remote"], plan["github_owner"], plan["project_remote"] = args.remote, None, args.project_remote
@@ -154,6 +153,8 @@ def checked(args):
         return plan
     if os.path.exists(paths["settings"]):
         raise make.StepFailed(f"{paths['settings']} already exists: {check_settings.edit_hint()}")
+    if args.specs or not os.path.isdir(paths["specs"]):  # another folder was named, or the saved one is gone
+        return plan
     plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
 
@@ -236,8 +237,9 @@ def main(argv=None):
                     help="the person's answer on Chock guardrails")
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")
     det = onboard_first.add(commands, mk, project)
+    crd = onboard_card.add(commands, project)
     mk.set_defaults(run=run)
-    for sub in (shw, doc, mk, det):
+    for sub in (shw, doc, mk, det, crd):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names

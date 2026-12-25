@@ -54,7 +54,7 @@ class Onboard(unittest.TestCase):
         self.assertIn("ask together, once", out)
         self.assertIn("80 agent runs, a cap of 5000000 tokens)", out)  # what `run --first-run` writes
         self.assertNotIn("no token limit", out)
-        self.assertEqual(os.listdir(self.top).count("proj-specs"), 0)
+        self.assertEqual(os.listdir(self.project), [])
 
     def test_an_empty_folder_gets_a_repo_a_sibling_specs_repo_a_complete_settings_file_and_a_first_commit(self):
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
@@ -209,13 +209,12 @@ class Remote(Onboard):
         self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
         return bare
 
-    def test_no_answer_about_where_the_specs_go_makes_nothing_and_never_picks_a_local_repo(self):
-        code, _, err = run_script("onboard.py", "run", "--git-init", *MODELS, cwd=self.project, env=self.env)
-        self.assertEqual(code, 1)
-        self.assertIn("--remote github", err)
-        self.assertIn("never defaulted", err)
-        self.assertEqual(os.listdir(self.project), [])
-        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+    def test_no_answer_about_where_the_specs_go_puts_them_beside_the_project(self):
+        code, out, err = run_script("onboard.py", "run", "--git-init", *MODELS, cwd=self.project, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("specs remote: none", out)
+        self.assertTrue(os.path.isdir(os.path.join(self.top, "proj-specs", ".git")))
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".engineering-loop")))
 
     def test_remote_github_makes_the_repo_pushes_the_settings_and_says_so(self):
         bare = self.fake_gh()
@@ -238,7 +237,7 @@ class Remote(Onboard):
         self.fake_gh(signed_in=False)
         out = run_script("onboard.py", "status", cwd=self.project, env=self.env)[1]
         self.assertIn("gh is not signed in", out)
-        self.assertIn("single direct run", out)
+        self.assertIn("the notes stay on this machine", out)
 
     def test_a_clone_whose_remote_cannot_be_read_stops_with_the_one_fix_and_leaves_the_clone_alone(self):
         specs = os.path.join(self.top, "mine")

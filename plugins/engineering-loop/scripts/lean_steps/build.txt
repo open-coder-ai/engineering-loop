@@ -1,3 +1,5 @@
 __COUNT__ point(s) read.
-DO: tell the person: "__LINE__"
+DO: tell the person these lines; ask nothing:
+__CARD__
+  - __LINE__
 __ORDER__

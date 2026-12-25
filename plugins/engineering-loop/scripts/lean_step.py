@@ -5,6 +5,8 @@ import sys
 import lean_beside
 import lean_commands
 import lean_drop
+import lean_lost
+import lean_lost_place
 import lean_modules
 import lean_next
 import lean_open
@@ -14,8 +16,9 @@ import lean_show
 import lean_wish
 import loop_paths
 import model_choice
+import records_start
 from gate_base import CannotCheck
-from loop_md import console_replace
+from loop_md import console_replace, read_text
 
 NEW = "new-task"  # the name a refused call offers, so that its NEXT line runs as printed
 
@@ -37,6 +40,10 @@ def parser():
     step.add_argument("--no-questions", action="store_true", help="ask the person nothing")
     step.add_argument("--model-write", help="the model that builds")
     step.add_argument("--model-review", help="the model that reads")
+    step.add_argument("--notes", help="before setup, a change of the card: another folder for the loop's notes")
+    step.add_argument("--test-command", help="before setup, a change of the card: another test command, or none")
+    step.add_argument("--git-hooks", help="before setup, a change of the card: yes or no")
+    step.add_argument("--moved", action="store_true", help="the person says this project was moved here, not copied")
     step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
     return made
 
@@ -54,6 +61,11 @@ def given_flags(args):
         if value and not model_choice.VALUE.fullmatch(value):
             raise lean_open.Refused(f"{value!r} is not a model name")
     return given
+
+
+def wishes_of(args):
+    """Return what the person changes on the setup card."""
+    return {key: getattr(args, key) for key in ("notes", "test_command", "git_hooks") if getattr(args, key) is not None}
 
 
 def words_of(given):
@@ -82,23 +94,41 @@ def next_step(args):
     stopped = lean_open.setup_stop(repo)
     if stopped:
         return refusal(stopped, name or NEW)
-    given = given_flags(args)
+    given, wishes = given_flags(args), wishes_of(args)
+    if asked := records_start.doubt(repo, lambda *more: lean_open.q("next", name, *words_of(given), *more)):
+        if args.moved:
+            records_start.moved_here(repo)
+        elif not wishes:
+            return 1, asked
+        wishes = {} if set(wishes) == {"notes"} and not lean_setup.elsewhere(repo, wishes["notes"]) else wishes
+    back, lost = lean_lost.back(repo, name)
     if lean_setup.setup_needed(repo):
-        return lean_show.setup(repo, name, words_of(given))
+        return lean_show.setup(repo, name, words_of(given), wishes, lost)
+    if back:
+        print(back)
+    came, unfit = records_start.begin(repo)
+    if unfit:
+        return refusal(unfit, name)
+    if came:
+        print(came)
+    if set_up := lean_setup.changed_after(repo, wishes):
+        return refusal(set_up, name)
     nothing = lean_runs.before_next(repo, args)
     if nothing:
         return nothing
     paths = loop_paths.locate(repo)
+    spec = loop_paths.feature_dir(paths, name)
+    text = read_text(paths["settings"])  # read once: the step goes by this text, whatever becomes of the file
+    seen, changed = lean_commands.compare(repo, paths["settings"], name, text,
+                                          spec and lean_record.get(spec, "settings"))
+    if changed:  # before anything goes by a line of the file
+        return 1, changed
     ended = "" if args.wish else lean_beside.over(repo, name)  # a wish is answered on the run's branch
     if ended:
         return 0, ended
     beside = lean_beside.stopped(repo, name)  # before anything is made or switched
     if beside:
         return 1, beside
-    seen, changed = lean_commands.compare(repo, paths["settings"], name)
-    if changed:
-        return 1, changed
-    spec = loop_paths.feature_dir(paths, name)
     if args.wish and not (spec and lean_record.is_lean(spec)):
         return refusal(f"there is no run named {name} to give a new wish to", name)
     before = None
@@ -108,6 +138,7 @@ def next_step(args):
         stood = lean_beside.standing(repo)
         lean_open.open_run(repo, name, given)
         lean_beside.keep_cut(repo, name, stood)
+    lean_lost.keep_settings(loop_paths.feature_dir(paths, name), text)
     ctx = lean_open.load(repo)
     lean_open.ensure_request(ctx)
     if touched := lean_modules.changed(ctx):
@@ -116,8 +147,9 @@ def next_step(args):
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
-    if seen:  # remembered only once they are printed
-        lean_commands.remember(repo, lean_commands.now(paths["settings"]))
+    lean_commands.remember(repo, paths["settings"], text)  # only once they are printed
+    lean_lost_place.noted(repo)
+    if seen:
         said = f"{seen}\nDO: show the person these lines, once.\n{said}"
     return code, said
 
@@ -129,6 +161,9 @@ def status(args):
     half = lean_beside.unfinished(repo, lean_open.feature_of(repo) or NEW)
     if half and not lean_open.feature_of(repo):  # a rebase stands on no branch
         return 0, half
+    lost = lean_lost.gone(repo, lean_open.feature_of(repo))
+    if lost:
+        return 0, lost
     listed = lean_runs.status(args.repo)
     if listed:
         return 0, listed
@@ -148,7 +183,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         if args.command == "drop":
-            code, said = lean_drop.drop(args.repo, args.name)
+            lost = lean_lost.gone(lean_open.top(args.repo), args.name, folder=True)
+            code, said = (1, lost) if lost else lean_drop.drop(args.repo, args.name)
         else:
             code, said = status(args) if args.command == "status" else next_step(args)
     except (lean_open.Refused, model_choice.Refused) as why:

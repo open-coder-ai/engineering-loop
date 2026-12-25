@@ -1,4 +1,4 @@
-"""Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
+"""Say where a production repo's specs live: a folder of its own inside the project, or one outside."""
 import argparse
 import atexit
 import contextlib
@@ -25,6 +25,8 @@ import loop_md
 import loop_run_ended
 import loop_unasked
 import interpreter
+import records_place
+import records_setup
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
     NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
@@ -60,7 +62,7 @@ from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
     origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
     inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
-    DRY_RUN_RECORD, linked, read_links,
+    DRY_RUN_RECORD, linked, read_links, names_held, record_text,
 )
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -481,14 +483,10 @@ def trust_local(path):
     return path
 
 
-def local_remote_record():
-    """Return the set of real paths in the loop home's record of local remotes (empty when absent or unreadable)."""
-    try:
-        with open(os.path.join(home(), LOCAL_REMOTES), encoding="utf-8") as handle:
-            found = json.load(handle)
-    except (OSError, ValueError):
-        return set()
-    return {item for item in found if isinstance(item, str)} if isinstance(found, list) else set()
+def local_remote_record(writing=False):
+    """Return the set of real paths in the loop home's record of local remotes (empty when absent or unreadable; before
+    it is written back, `writing`, an unreadable one raises NotSet)."""
+    return names_held(os.path.join(home(), LOCAL_REMOTES), writing)
 
 
 def allow_local_remote(path):
@@ -499,7 +497,7 @@ def allow_local_remote(path):
     real = os.path.realpath(path)
     os.makedirs(home(), exist_ok=True)
     with exclusive(home(), "the local remote record"):
-        found = local_remote_record()
+        found = local_remote_record(writing=True)
         if real not in found:
             replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found | {real}), indent=1) + "\n")
     return path
@@ -511,7 +509,7 @@ def forget_local_remote(path):
     if real not in local_remote_record():
         return
     with exclusive(home(), "the local remote record"):
-        found = local_remote_record()
+        found = local_remote_record(writing=True)
         replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found - {real}), indent=1) + "\n")
 
 
@@ -1500,14 +1498,13 @@ def configured(repo):
         saved = load()
     except Unreadable:
         return True
-    key = project_key(root)
-    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
+    entry = records_place.entry_of(saved, project_key(root), root)
     path = next((value for value in (os.environ.get(ENV_SPECS), entry.get("specs"), saved.get("default"))
                  if value), None)
     if not path:
         return False
     path = os.path.realpath(os.path.expanduser(str(path)))
-    return not (path == root or path.startswith(root + os.sep))
+    return not records_place.inside(path, records_place.main_root(root))
 
 
 def claim_folder(paths):
@@ -1536,7 +1533,7 @@ def locate(repo, specs=None, owners=True):
     if root is None:  # a recorded folder-mode folder stands where the git repo does
         return folder_context.locate(sys.modules[__name__], repo, specs, owners)
     key, saved = project_key(root), load()
-    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
+    entry = records_place.entry_of(saved, key, root)
     choices = (
         (specs, "--specs"),
         (entry.get("specs") if entry.get("dry_run") else None, "this dry run's sandbox"),
@@ -1549,8 +1546,9 @@ def locate(repo, specs=None, owners=True):
         raise NoSpecs(Later(lambda: f"no specs repo is set for {key}; run: "
                                     f"{own_command('set --specs <folder of the specs repo>')}"))
     path = os.path.realpath(os.path.expanduser(path))
-    if path == root or path.startswith(root + os.sep):
-        raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
+    strange = "" if source == ENV_SPECS else records_place.stranger(path, root, saved["projects"])
+    if why := records_place.refused(path, root) or strange:
+        raise NotSet(why)
     if is_home_or_records(path):
         raise NotSet(f"the specs repo {path} is the loop's own folder or its driver records ({home()}); "
                      "choose another folder")
@@ -1558,7 +1556,7 @@ def locate(repo, specs=None, owners=True):
     folder = os.path.join(path, name)
     settings = os.path.join(folder, SETTINGS)
     for owner in (folder_claim(folder), folder_owner(settings)) if owners else ():
-        if owner and not same_repo(owner, key) and owner.rstrip("/") != root.rstrip("/"):
+        if owner and not same_repo(owner, key) and owner.rstrip("/") not in records_place.names_of(entry, root):
             raise NotSet(
                 f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "
                 + own_command("set --specs", interpreter.path_word(path), "--name <name>")
@@ -1638,11 +1636,9 @@ def identity(args):
 def folder_records():
     """Return the saved folder-mode records: {real folder path: {"state": real state path}}."""
     path = os.path.join(home(), FOLDER_MODE)
-    if not os.path.exists(path):
-        return {}
     try:
-        with open(path, encoding="utf-8") as handle:
-            saved = json.load(handle)
+        text = record_text(path)
+        saved = {} if text is None else json.loads(text)
     except (OSError, ValueError) as error:
         raise CannotCheck(f"cannot read the folder-mode record {path}: {error}") from error
     if not isinstance(saved, dict) or not all(isinstance(v, dict) and isinstance(v.get("state"), str)
@@ -1721,36 +1717,33 @@ def save(args):
     if root is None:
         return folder_context.set_specs(sys.modules[__name__], args)
     path = os.path.realpath(os.path.expanduser(args.specs))
-    if path == root or path.startswith(root + os.sep):
-        print("error: the specs repo must be outside the production repo", file=sys.stderr)
-        return 2
     if is_home_or_records(path):
         print(f"error: the specs repo cannot be the loop's own folder {home()} or its project-run records folder",
               file=sys.stderr)
         return 2
-    if args.init and not os.path.isdir(os.path.join(path, ".git")):
-        os.makedirs(path, exist_ok=True)
-        code, _, error = run_git(path, "init", "-q")
-        if code != 0:
-            print(f"error: git init in {path} failed: {error}", file=sys.stderr)
-            return 2
+    if why := records_setup.made_ready(sys.modules[__name__], path, root, args.init):
+        print(f"error: {why}", file=sys.stderr)
+        return 2
     if production_root(path) is None:
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
               file=sys.stderr)
         return 2
     try:
         saved = read_links(home())
-    except Unreadable:
+    except Unreadable as error:
+        if isinstance(error.__cause__, OSError):  # refused, not broken: nothing is put in its place
+            print(f"error: {error}", file=sys.stderr)
+            return 2
         links = os.path.join(home(), "repos.json")
         kept = f"{links}.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
         os.replace(links, kept)
         print(f"the saved links could not be read; moved them to {kept} and starting afresh", file=sys.stderr)
         saved = {"projects": {}}
     key = project_key(root)
-    earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
+    earlier = records_place.entry_of(saved, key, root)
     name = args.name or earlier.get("name") or os.path.basename(key)
-    saved["projects"] = {k: v for k, v in saved["projects"].items() if k == key or v.get("root") != root}
-    saved["projects"][key] = {"specs": path, "name": name, "root": root}
+    saved["projects"] = records_place.with_link(saved["projects"], key, root, path, name)
+    records_setup.git_leaves_out(path, root)
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)
@@ -1974,7 +1967,7 @@ def reserve(args):
         print("error: the slug takes lowercase letters, digits and hyphens, for example csv-export", file=sys.stderr)
         return 2
     try:
-        paths = resolve(args.repo, args.specs)
+        paths = records_setup.for_full(resolve(args.repo, args.specs))
         item = item_of(args, paths)
         token = uuid.uuid4().hex
         number, name = claim(paths, args.slug, token, item=item)
