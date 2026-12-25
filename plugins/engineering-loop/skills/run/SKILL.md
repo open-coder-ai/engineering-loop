@@ -18,7 +18,7 @@ For issue #n run Q next issue-n --issue n; don't read the issue yourself. Add on
 run loop_paths.py set --specs [folder].
 Do what each step says under DO, then run its NEXT line. Ask for no approval in between.
 Exit 1: refused; the text says why. 2: could not check, never a pass.
-A refusal saying `No person is needed`: type the command in the plain form it names and go on.
+A refusal saying `No person is needed`: do what it names instead and go on.
 Any other refusal by a hook of a helper or a command: stop, don't reword it, split it, or try another way.
 Tell the person the step and the hook's words.
 

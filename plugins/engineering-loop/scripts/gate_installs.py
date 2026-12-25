@@ -14,8 +14,9 @@ REFUSAL = ("install: {name} is named by neither the plan nor a manifest of this 
 
 LEAN_REFUSAL = ("install: {name} is named by neither the person's request, a manifest of this repository nor its test "
                 "or lint command, and installing it runs a stranger's code before anybody reads it. Do not install "
-                "it: tell the person which package and why; they install it themselves, or say its name as a new "
-                "wish (`lean_step.py next <name> --wish`).")
+                "it. No person is needed: a check that needs it is not run, the tool not being on this machine; go on "
+                "with the run and name the package in your last message (the person may install it, or ask for it "
+                "with `lean_step.py next <name> --wish`).")
 CHECKS = ("Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check")
 FETCHERS = ("npx", "bunx", "uvx", "pipx", "uv", "poetry", "pnpm", "yarn", "npm")  # each runs the tool named after it
 
