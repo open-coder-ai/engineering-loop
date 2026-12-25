@@ -13,6 +13,7 @@ test_lean_gate
 test_lean_repairs
 test_lean_ship
 test_lean_ship_checks
+test_lean_suite_once
 test_lean_suite_slow
 test_lean_supply_updates
 test_onboard_suites

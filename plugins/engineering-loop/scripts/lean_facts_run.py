@@ -74,8 +74,10 @@ class Copies:
 
     def side_by_side(self, sides):
         """Run every test command in several copies at once; `sides`: [(tree, what)]. Three only with four cores."""
-        with ThreadPoolExecutor(3 if (os.cpu_count() or 1) >= 4 else 2) as pool:
-            return list(pool.map(lambda side: self.suite(*side), sides))
+        size = 3 if (os.cpu_count() or 1) >= 4 else 2  # in batches: what comes after hears what did not end
+        with ThreadPoolExecutor(size) as pool:
+            return [done for at in range(0, len(sides), size)
+                    for done in pool.map(lambda side: self.suite(*side), sides[at:at + size])]
 
     def each_file(self, tree, files):
         """Return {file: the commands that run it alone}, or {} when one of them cannot be run so."""
