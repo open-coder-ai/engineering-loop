@@ -45,6 +45,7 @@ Version 0.4.4.
   add and does not start.
 - The builder is told to run only the tests near its change; the program runs them all.
 - `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.
+- A record in the loop's home that Windows refuses for a moment is waited for and never taken for an empty one.
 
 Version 0.4.3.
 
