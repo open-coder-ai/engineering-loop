@@ -1,3 +1,4 @@
 test_figure
+test_gate_fed_shell
 test_gate_fix4_nits
 test_skill_commands

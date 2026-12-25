@@ -1,0 +1,3 @@
+test_figure
+test_gate_fed_shell
+test_skill_commands

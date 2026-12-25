@@ -151,3 +151,39 @@ def positional(tokens, program_name):
         return None
     index, command = shell_arguments(tokens[1:])
     return name if command and index + 1 < len(tokens) - 1 else None
+
+
+SEARCHES = re.compile(r"(?<![\w.-])(?:grep|rg)(?![\w.-])")
+BESIDE = ("grep", "rg", "head", "tail", "wc", "cat", "ls", "echo")
+RUNS_OPTION = ("--pre", "-O", "--open-files-in-pager")  # an option of a search that starts a program
+
+
+def without_patterns(command):
+    """Return the line with the pattern of each plain text search taken out: what a search looks for changes nothing.
+
+    Only for a line that is nothing but searches and a few programs that print, joined by ; && || or a pipe, with no
+    substitution, redirection, assignment or second line. Any other line is returned as it is, and read whole."""
+    if not SEARCHES.search(command) or re.search(r"[$`<>\n\\(){}]", command):
+        return command
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split, lexer.commenters = True, ""
+        tokens = list(lexer)
+    except ValueError:
+        return command
+    said, words = [], []
+    for token in [*tokens, ";"]:
+        if token not in (";", "&&", "||", "|"):
+            if set(token) <= set(";&|"):
+                return command
+            words.append(token)
+            continue
+        start = 2 if words[:2] == ["git", "grep"] else 1 if words[:1] in (["grep"], ["rg"]) else 0
+        if words and not (start or words[0] in BESIDE) or any(word.startswith(RUNS_OPTION) for word in words):
+            return command
+        if start:
+            at = next((at for at in range(start, len(words)) if not words[at].startswith("-")), None)
+            words = words if at is None else words[:at] + words[at + 1:]
+        said += [shlex.join(words), token]
+        words = []
+    return " ".join(said)
