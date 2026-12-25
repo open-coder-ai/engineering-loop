@@ -53,9 +53,19 @@ def old_tests(copies, base, changed, now_tree, endless):
     return facts, broken
 
 
+def spelled(tree, path):
+    """Say whether a file is there under exactly this spelling: Windows and macOS find client.py as Client.py."""
+    folder = tree
+    for part in path.replace("\\", "/").split("/"):
+        if part not in ("", ".", "..") and part not in os.listdir(folder):
+            return False
+        folder = os.path.join(folder, part)
+    return True
+
+
 def reader(tree):
-    """Return a function giving a file's text in a copy, "" when it has none."""
+    """Return a function giving a file's text in a copy, "" when it has none under that name."""
     def read(path):
         where = os.path.join(tree, path)
-        return read_text(where) if os.path.isfile(where) else ""
+        return read_text(where) if os.path.isfile(where) and spelled(tree, path) else ""
     return read
