@@ -4,33 +4,39 @@ import os
 import lean_facts_lacks as lacks
 import lean_facts_near as near
 import lean_facts_old as old
+import lean_facts_once as once
 import lean_facts_origin as origin
 import lean_facts_collected as collected
 import lean_facts_tree as trees
 import lean_kinds as kinds
-from gate_base import git
 from loop_md import read_text
 
 
 def old_tests(copies, base, changed, now_tree, endless):
-    """Return (the facts' old_tests, the broken rows with their files), the two sides run at once."""
+    """Return (the facts' old_tests, the broken rows with their files), the two sides run at once.
+
+    A base kept from an earlier check does not run, and altered test files alone run their old text."""
     base_tree = copies.tree("base", base)
     settings, known = [], len(trees.COLLECTED)
     probe = copies.tree(f"old-{known}", copies.commit, lambda tree: settings.extend(
         trees.old_tests_copy(tree, base, changed, copies.commands)))
-    other = probe if endless or old.needs_own_run(changed, settings) else now_tree()  # no endless new test
-    texts = {path: (trees.bytes_at(base_tree, base, path) or b"").decode("utf-8", "replace")
-             for path in git(base_tree, "ls-files", "-z").split("\0") if path and trees.is_side(path)}
+    texts = once.texts_of(base_tree, base)
+    lone = None if endless else once.alone(copies, probe, changed, texts, settings, now_tree())
+    other = probe if endless or old.needs_own_run(changed, settings) and not lone else now_tree()  # no endless new test
     before, after = copies.side_by_side([(base_tree, "the old tests without the change"),
-                                         (other, "the old tests on the change")])
+                                         (other, "the old tests on the change" if other == probe else
+                                          "every test on the change")])
     trees.COLLECTED |= collected.files(before.runs, base_tree, changed)
     if len(trees.COLLECTED) > known:  # the old text of these is the one to run
         return old_tests(copies, base, changed, now_tree, endless)
+    if lone:
+        after = once.merged(copies, after, probe, lone) or copies.suite(probe, "the old tests on the change")
     state, why, broken, red_before = old.compare(before, after, texts)
     ended = all(run["end"] != "time" for run in [*before.runs, *after.runs])
     slow_before = any(run["end"] == "time" for run in before.runs)
-    if ended and red_before:  # two runs at once can clash (a port, a database): a red side is run again alone
+    if ended and red_before:  # two runs at once can clash (a port, a database): run alone again
         before = copies.suite(copies.tree("base-again", base), "the old tests without the change, alone")
+        copies.ran[(base_tree, ())] = before  # the one to keep for later checks
     if ended and (broken or state == "not-run"):
         again = copies.tree(f"old-again-{known}", copies.commit, lambda tree: trees.old_tests_copy(
             tree, base, changed, copies.commands))

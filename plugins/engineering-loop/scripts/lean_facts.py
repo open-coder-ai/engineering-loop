@@ -8,10 +8,12 @@ import time
 from types import SimpleNamespace
 
 import lean_asked
+import lean_facts_base as kept_base
 import lean_facts_near as near
 import lean_facts_new as new
 import lean_facts_lacks as lacks
 import lean_facts_old as old
+import lean_facts_once as once
 import lean_facts_origin as origin
 import lean_facts_own as own
 import lean_facts_points as points
@@ -40,7 +42,8 @@ TESTS = ("Unit tests", "Integration tests", "End-to-end tests")
 def take(ctx, said=None):
     """Return the facts of the working tree, writing no record; `said(text)` hears of each run that ended.
 
-    `ctx.earlier`: the run's last facts, which may say the suite did not end."""
+    `ctx.earlier`: the run's last facts, which may say the suite did not end. `ctx.base_runs`: the record's pointer to
+    the base's kept runs. `ctx.early`: a red test near the change may delay the whole suite."""
     listed, expected, request = points.read_points(ctx.run)
     if not listed:
         stop(f"{ctx.run}: points.md holds no point (P1: ...), so nothing can be said of the request")
@@ -69,6 +72,9 @@ def take(ctx, said=None):
         copies = Copies(ctx, commit, folder, lean_tests.Budget(ctx.settings), settings_commands(ctx.settings, TESTS),
                         shims, said)
         copies.late = near.known(copies, ctx.base, getattr(ctx, "earlier", None))
+        pointer = getattr(ctx, "base_runs", None)
+        copies.kept = kept_base.known(ctx.spec, ctx.base, copies.commands, pointer)
+        copies.early = getattr(ctx, "early", False)
         before = own.digest(ctx.spec, ctx.repo, shims)
         facts.update(tested(copies, ctx, changed, listed))
         facts["files"].update(collected.said(facts["files"]))
@@ -82,6 +88,9 @@ def take(ctx, said=None):
         facts["otherwise"] = [row for row in rows if row["how"] == "changed"]  # these are a second reader's
         if own.digest(ctx.spec, ctx.repo, shims) != before:
             stop("could not check: a test changed the loop's own files")
+        ran = copies.ran.get((copies.made.get("base"), ()))
+        if held := pointer if copies.kept else kept_base.keep(ctx.spec, ctx.base, copies.commands, ran):
+            facts["base_runs"] = held
         if facts["old_tests"]["changed"] or facts["otherwise"]:
             facts["signals"].append("old-test")
     finally:
@@ -148,7 +157,12 @@ def tested(copies, ctx, changed, listed):
     if names and copies.commands:
         evidence, silent = evidence_for(copies, ctx, changed, names, texts)
     rows = points.judged(listed, shown, evidence, silent)
-    if copies.commands:
+    early = copies.early and copies.commands and once.red_near(
+        copies, ctx.base, changed, now_tree, reader(now_tree()))
+    copies.early = bool(early)
+    if early:
+        found, broken = early
+    elif copies.commands:
         endless = evidence and any(run["end"] == "time" for run in evidence.now.runs)
         found, broken = old_tests(copies, ctx.base, changed, now_tree, endless)
     else:
@@ -171,6 +185,9 @@ def tested(copies, ctx, changed, listed):
             before, now = (old.Suite(new.runs_on(copies, tree)[0])
                            for tree in (copies.tree("base", ctx.base), now_tree()))
             missing = kinds.missing_package(before, now, reader(now_tree()), now_tree())
+    if early and (missing or not (kept or brought["red"])):  # no fix would answer it: the whole suite decides
+        copies.early = False
+        return tested(copies, ctx, changed, listed)
     for row in [*brought["red"], *brought["errors"]]:
         row.update({name: clean_text(value)[:300] for name, value in row.items()})
     found["broken"] = [clean_text(name)[:300] for name in kept]
@@ -181,7 +198,7 @@ def tested(copies, ctx, changed, listed):
     if found["state"] == "fail" and not found["broken"]:
         found["state"] = "not-run" if unended else "pass"  # every break was asked for; not every test ran
     found["reasons"], more = kinds.cleaned(found.pop("reasons", {}), missing, clean_text)
-    if copies.commands:
+    if copies.commands and not early:
         near.slow(copies, found, now_tree())
     return {"old_tests": found, "new_tests": brought, "points": rows, "lint": lint(copies, ctx), **lacked, **more}
 

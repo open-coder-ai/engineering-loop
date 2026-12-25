@@ -107,7 +107,7 @@ def cover(copies, tree, files, stopped):
     runs, whole = runs_on(copies, tree)
     if not files or whole and ended(runs):
         return
-    if not whole and not stopped and ended(copies.suite(tree, "every test on the change").runs):
+    if not whole and not stopped and not copies.early and ended(copies.suite(tree, "every test on the change").runs):
         return
     held = {result["file"] for run in runs_on(copies, tree)[0] if run["end"] != "time" for result in run["tests"]}
     for path in files:
@@ -149,7 +149,7 @@ def check(copies, changed, texts, trees_of, old, stopped):
     listed = known | set(suspects)  # red beside the others and green alone is not explained: the whole runs again
     red_before = {run["line"] for run in before if run["end"] == "fail"}
     errors = []
-    if any(unexplained(run, listed, red_before) for run in runs):
+    if not copies.early and any(unexplained(run, listed, red_before) for run in runs):
         whole = copies.suite(copies.tree("now-whole", copies.commit), "every test on the change, once more")
         judged = [run for run in whole.runs if run["end"] != "time"]
         if not ended(whole.runs):  # too slow to say it: a red of the first runs that names no test to run alone stands

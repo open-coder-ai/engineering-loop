@@ -26,6 +26,9 @@ class Copies:
         self.budget, self.commands, self.shims, self.said = budget, commands, shims, said
         self.log, self.made, self.ran = [], {}, {}
         self.late = {}  # {command: its run} of those that did not end without the change: not run whole again
+        self.hung = {}  # {command: its run} of those that did not end on the change only: not run whole again now
+        self.kept = None  # the base's runs of an earlier check
+        self.early = False  # a red test near the change may delay the whole suite
         self.lock = threading.Lock()
         self.build = lacks.Build(ctx.repo, ctx.settings)
 
@@ -61,13 +64,16 @@ class Copies:
     def suite(self, tree, what, commands=None):
         """Run the test commands in a copy (else these, which name single files), once."""
         key = (tree, tuple(commands or ()))
+        base = tree == self.made.get("base")
+        if key not in self.ran and base and not commands and self.kept:
+            self.ran[key] = old.Suite(self.kept)
         if key not in self.ran:
-            late = {} if commands else self.late
+            late = {} if commands else self.late if base else {**self.hung, **self.late}
             runs = [not_tried(late[command], command) if command in late else
                     self.run(tree, command, what, one=bool(commands)) for command in commands or self.commands]
             self.ran[key] = old.Suite(runs)
-            if not commands and tree == self.made.get("base"):
-                self.late.update({run["line"]: run for run in runs if run["end"] == "time"})
+            if not commands:  # a change that hangs where the base ends is not a suite that is too long
+                (self.late if base else self.hung).update({run["line"]: run for run in runs if run["end"] == "time"})
         return self.ran[key]
 
     def side_by_side(self, sides):

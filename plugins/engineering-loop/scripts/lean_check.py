@@ -15,8 +15,10 @@ import time
 import lean_facts_tree
 import lean_kept
 import lean_open
+import lean_show
 import lean_wish
 from gate_base import git
+from lean_client import table
 from loop_md import console_replace, read_text, write_atomic
 from process_start import start_time
 
@@ -171,6 +173,12 @@ def check(ctx):
     return facts, state, " ".join(dict.fromkeys(notes)), seconds, said
 
 
+def tries_left(ctx):
+    """Say whether a red test near the change can still go back to the builder: then the whole suite may wait."""
+    import lean_record
+    return not lean_show.repair(ctx) and (lean_record.get(ctx.spec, "tries") or 0) < table()["tries"]
+
+
 def take(ctx, wanted):
     """Take the facts and record them, unless the tree changed meanwhile."""
     import lean_facts
@@ -181,6 +189,8 @@ def take(ctx, wanted):
             handle.write(" ".join(str(text).split()) + "\n")
 
     ctx.earlier = lean_record.get(ctx.spec, "facts")
+    ctx.base_runs = lean_record.get(ctx.spec, "base_runs")
+    ctx.early = tries_left(ctx)
     facts = lean_facts.take(ctx, said=said)
     if key(ctx) != wanted:
         write_atomic(at(ctx, "json"), json.dumps({**job(ctx), "stale": True}))
@@ -197,6 +207,8 @@ def take(ctx, wanted):
     if wishes := lean_record.get(ctx.spec, "wishes"):  # every change of the points is said too
         facts["rewished"] = lean_wish.changes([wish["points"] for wish in wishes] + [held["points"]])
     lean_record.put(ctx.spec, "facts", {**facts, "checked": wanted})
+    if facts.get("base_runs"):
+        lean_record.put(ctx.spec, "base_runs", facts["base_runs"])
 
 
 def main(argv=None):
