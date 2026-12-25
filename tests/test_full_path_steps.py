@@ -29,8 +29,9 @@ class Step(RepoCase):
         self.assertEqual(found, code, out + err)
         return out + err
 
-    def agent(self, name, stage, reply, findings=None, task=None, prompt=""):
-        """Stand in for one Agent call: the hook before it, its reply, the hook after it; return what they said."""
+    def agent(self, name, stage, reply, findings=None, task=None, prompt="", work=None):
+        """Stand in for one Agent call: the hook before it, its work and reply, the hook after it; return what the hooks
+        said."""
         words = [f"spec={self.spec}", f"stage={stage}", f"agent={name}"] + [
             f"{key}={value}" for key, value in (("task", task), ("findings", findings)) if value]
         call = {"tool_name": "Agent", "cwd": self.repo, "tool_input": {
@@ -38,6 +39,8 @@ class Step(RepoCase):
             "subagent_type": f"engineering-loop:{name}"}}
         said = []
         for when, extra in (("pre", {}), ("post", {"tool_response": {"content": [{"type": "text", "text": reply}]}})):
+            if when == "post" and work:
+                work()
             code, out, err = run_script("run_log_hook.py", when, cwd=self.repo, stdin=json.dumps({**call, **extra}))
             self.assertEqual(code, 0, out + err)
             said.append(out)
@@ -138,15 +141,18 @@ class FixTask(Step):
             text = text.replace(f"### T{number:02d}: part {number}\n- Requirements: R1-R2",
                                 f"### T{number:02d}: part {number}\n- Requirements: {named}")
         write(self.spec, "plan.md", text)
-        review_plan(self.spec)
+        self.agent("plan-reviewer-agent", "plan", "ok, 0 findings", work=lambda: review_plan(self.spec))
 
-    def verified(self, second=FAILS, built="none", commit="a" * 40, sealed=True, ran=True):
-        """Have a verifier return a table whose R2 says `second`, and seal it as the lead does."""
+    def verified(self, second=FAILS, built="none", commit="a" * 40, ran=True):
+        """Have a verifier write a table whose R2 says `second`, and seal it as the lead does; else a table nobody
+        verified, sealed as far as that is possible."""
+        text = VERIFY.format(commit=commit, zeros="0" * 64, second=second, built=built)
         if ran:
-            self.agent("verifier-agent", "verify", "verify.md written")
-        write(self.spec, "verify.md", VERIFY.format(commit=commit, zeros="0" * 64, second=second, built=built))
-        if sealed:
+            self.agent("verifier-agent", "verify", "verify.md written", work=lambda: write(self.spec, "verify.md", text))
             self.script("verify_record.py", "seal", self.spec)
+        else:
+            write(self.spec, "verify.md", text)
+            run_script("verify_record.py", "seal", self.spec, cwd=self.repo)
 
     def check(self, code=0):
         """Run the plan stage's check."""
