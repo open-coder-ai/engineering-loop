@@ -22,6 +22,7 @@ PLAIN = [
 
 # Each of these is one step away from the shape, or a way a value could be run.
 NOT_PLAIN = [
+    'echo $(ls) | uniq - e.sh',
     'x=$(cat f); echo page.html#top; $x', "x=$(cat f); echo $'\\''; $x #'", 'cat ${y:=$(cat f)}; $y',
     'cat ${y:=$(cat f)}; env $y', 'cat ${y:=$(cat f)}; sed -n "$y" f',
     'echo $(cat f) | sh; cat <<E\n12345678901234$((1))\nE', 'x=$(cat f)\ncat <<E\n\tE\ntrue <<X\nE\n$x\nX',

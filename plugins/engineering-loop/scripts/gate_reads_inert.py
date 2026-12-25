@@ -224,7 +224,7 @@ class Reader:
                 raise Other
             if any(word.text.startswith("--") or word.text[:1] == "-" and "o" in word.text for word in args):
                 raise Other
-            if name == "uniq" and len([word for word in args if word.text[:1] != "-"]) > 1:
+            if name == "uniq" and len([word for word in args if word.text == "-" or word.text[:1] != "-"]) > 1:
                 raise Other
         elif name == "printf":  # a literal format of text only: no -v, no number (a shell may evaluate one)
             if not args or not args[0].known() or args[0].text.startswith("-") or \
