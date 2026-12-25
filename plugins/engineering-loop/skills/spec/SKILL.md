@@ -34,7 +34,7 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 4. **Size.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage spec`. It refuses a Size line that disagrees with the requirement table; fix the line or the table, and it prints what the class decides below. The class never skips the critic, the plan reviewer, the tests-first rule or the verifier.
 4a. **Critic.** Start `engineering-loop:spec-critic-agent` with spec.md, the repo (not your notes or the conversation),
    the path of `findings-format.md` and a RUN-LOG line with `findings=[spec-folder]/.run/handoff/findings-spec.md`
-   (the rules, Run log). Save its reply (Saving a reply, `run-log.md`), then `end` with the same `--findings-file`.
+   (the rules, Run log). Save its reply (Saving a reply, `run-log.md`); the save records its `end`.
    Later rounds: `findings-spec-round2.md`. A round with no blocking finding is the last: start no further critic round after it.
 5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
    test it that this repo can actually run; each finding points at a real line of the spec.
