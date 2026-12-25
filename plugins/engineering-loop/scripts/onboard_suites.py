@@ -12,19 +12,22 @@ from onboard_rules import facts
 # the words that say a line runs tests of this kind, whatever stands before them
 KINDS = {"node": r"npm|yarn|pnpm|npx|node|jest|vitest|mocha|bunx?|ava|turbo|lerna|nx",
          "python": r"pytest|unittest|tox|nox|python[\d.]*|poetry|uvx?|hatch|pdm", "go": r"go|gotestsum",
+         "ruby": r"rspec|rake|rails|ruby|bundle", "php": r"phpunit|pest|paratest|composer|artisan|php",
          "cargo": r"cargo", "dotnet": r"dotnet", "maven": r"mvnw?", "gradle": r"gradlew?"}
 WORDS = {kind: re.compile(rf"(?<![\w.-])(?:{words})(?![\w-])") for kind, words in KINDS.items()}
 AGGREGATES = {"make": "Makefile", "just": "justfile", "tox": "python", "nox": "python"}
 # one that goes through every package below it, so a folder's own suite is run from the top
-WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|(?<!\S)(?:-ws|-r|--recursive)\b"),
+WHOLE = {"node": re.compile(r"\b(?:jest|vitest|turbo|lerna|nx)\b|--workspaces|\s-ws\b|\bpnpm\b.*\s(?:-r|--recursive)\b"),
          "python": re.compile(r"\b(?:pytest|tox|nox)\b"), "cargo": re.compile(r"\[workspace\]")}
 PROGRAMS = {"tox": "tox.ini", "nox": "noxfile.py"}
 STARTED = {kind: re.compile(rf"(?<![\w./-])(?:{words})(?![\w-])") for kind, words in {
     "node": "npm|yarn|pnpm|npx|jest|vitest|mocha", "python": "pytest|unittest|tox|nox",
+    "ruby": "rspec|rake|rails", "php": "phpunit|pest|paratest|artisan",
     "go": r"go['\"]?,?\s+['\"]?test", "cargo": "cargo"}.items()}  # in the text of a program that starts tests
 ELSEWHERE = re.compile(r"(?:\bcd|--prefix|--cwd|--dir|--directory|(?<!\S)-C)[ =]+[\"']?(?:\./)?([\w.@/-]+)")
 NOT_OURS = re.compile(r"^(?:\..*|_.*|node_modules|vendor|third[_-]party|examples?|samples?|demos?|docs?|fixtures|"
                       r"test[_-]?data|templates?|dist|build|out|target|coverage|venv|env)$", re.I)
+READ = ("node", "python", "ruby", "php", "go", "cargo")  # kinds whose test files are known by their ending
 MOST = 3  # how many further suites a setup runs and an end names
 DEEP = 4  # how often one recipe leads to another
 
@@ -73,7 +76,7 @@ def recipe(root, folder, name):
     at = os.path.join(root, folder)
     text = next(filter(None, (onboard_detect.text_of(at, each) for each in ("Makefile", "makefile", "justfile",
                                                                             "Justfile"))), "")
-    found = re.search(rf"(?m)^@?{re.escape(name)}\b[^:=\n]*:(?!=)([^\n]*)((?:\n(?:[ \t][^\n]*)?)*)", text)
+    found = re.search(rf"(?m)^@?{re.escape(name)}(?![\w./-])[^:=\n]*:(?!=)([^\n]*)((?:\n(?:[ \t][^\n]*)?)*)", text)
     if not found:
         return []
     values = dict(re.findall(r"(?m)^(\w+)[ \t]*[:?]?=[ \t]*(.*)$", text))
@@ -135,7 +138,7 @@ def offered(root):
     found = [{**one, "folder": ""} for one in candidates(root) if one["group"] in KINDS]
     for folder in folders(root):
         for one in candidates(os.path.join(root, folder)):
-            if one["group"] in ("node", "python", "go", "cargo") and os.path.basename(one["source"]) in (
+            if one["group"] in READ and os.path.basename(one["source"]) in (
                     "package.json", "pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "go.mod", "Cargo.toml"):
                 found.append({"command": f"cd {folder} && {one['command']}", "source": f"{folder}/{one['source']}",
                               "group": one["group"], "folder": folder})
@@ -166,16 +169,16 @@ def left_out(root, commands, seen=()):
         kind, folder = one["group"], one["folder"]
         below = [name for name in seen if name.startswith(f"{folder}/" if folder else "") and kind_of(name) == kind]
         if not {(kind, folder), (kind, "*")} & held and not below \
-                and (kind not in ("node", "python", "go", "cargo") or holds_tests(root, folder, kind)):
+                and (kind not in READ or holds_tests(root, folder, kind)):
             found.append(one)
-            held.add((kind, folder))
+            held |= {(kind, folder)} | runs(root, one["command"])
     return found[:MOST]
 
 
 def kind_of(name):
     """Return the kind of a test file a run reported, by its ending; go names a folder."""
     end = os.path.splitext(name)[1]
-    return {".py": "python", ".rs": "cargo", ".go": "go", "": "go"}.get(end) or (
+    return {".py": "python", ".rs": "cargo", ".go": "go", "": "go", ".rb": "ruby", ".php": "php"}.get(end) or (
         "node" if re.fullmatch(r"\.[cm]?[jt]sx?", end) else "")
 
 

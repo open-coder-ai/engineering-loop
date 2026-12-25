@@ -46,6 +46,20 @@ class LeftOut(unittest.TestCase):
             {**PYTHON, **NODE, "tools/check.py": "run('pytest')\n"}, ["python3 tools/check.py"], ["npm test"]),
         "go beside python": ({**PYTHON, "go.mod": "module m\n", "a_test.go": ""}, ["tox"], ["go test ./..."]),
     }
+    CASES.update({
+        "rspec beside the web part": (
+            {"spec/spec_helper.rb": "", "spec/a_spec.rb": "", "Gemfile": "", "package.json": package("vitest run"),
+             "a.test.js": ""}, ["bundle exec rspec"], ["npm test"]),
+        "a folder no option of mocha's reaches": (
+            {"package.json": package("mocha -r ts-node/register"), "test/a.js": "", **WEB}, ["npm test"],
+            ["cd web && npm test"]),
+        "a target whose name begins like another": (
+            {**PYTHON, **NODE, "Makefile": "test-js:\n\tnpm test\n\ntest: lint\n\tpytest\n"}, ["make test"],
+            ["npm test"]),
+        "members of a workspace count once": (
+            {**PYTHON, "Cargo.toml": "[workspace]\nmembers = ['core']\n", "src/lib.rs": "",
+             "core/Cargo.toml": "[package]\n", "core/lib.rs": ""}, ["pytest"], ["cargo test"]),
+    })
     QUIET = {
         "both named": ({**PYTHON, **WEB}, ["pytest", "npm test --prefix web"]),
         "a target that needs both": (
