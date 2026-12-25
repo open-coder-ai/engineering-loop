@@ -9,9 +9,6 @@ try:
 except ModuleNotFoundError:
     tomllib = None
 
-DEFAULTS = {"npm": {"https://registry.npmjs.org/", "https://registry.yarnpkg.com/"},
-            "cargo": {"registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"},
-            "python": {"pypi", "https://pypi.org/simple", "https://files.pythonhosted.org"}}
 VERSION = re.compile(r"\d+(\.\d+)*([-+.]?[A-Za-z0-9][\w.+-]*)?\Z")
 MODULES = "node_modules/"
 NEEDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")

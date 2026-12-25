@@ -6,6 +6,9 @@ import re
 from guard_checks import lock_read
 from guard_checks.base import data
 
+# a package manager's own settings, which say where packages come from
+SETTINGS = re.compile(r"(?:^|/)(?:\.npmrc|\.yarnrc(?:\.ya?ml)?|\.pnpmfile\.c?js|\.cargo/config(?:\.toml)?|uv\.toml|"
+                      r"poetry\.toml|pip\.(?:conf|ini))$")
 SHORT = 4  # letters: below this, two honest names are often one letter apart
 
 
@@ -37,13 +40,14 @@ def highest(packages):
 
 
 def registries(old, name):
-    """Return the addresses a package of this name may come from: its own, its scope's, else the lock file's."""
+    """Return the addresses a package of this name may come from: its own, its scope's, else the lock file's. A file
+    that named none (the project's settings do) stays without."""
     held = [one for one in old.packages if one.sources]
     scope = name.split("/")[0] if name.startswith("@") else ""
     alike = [one for one in held if one.name.startswith(scope + "/" if scope else "") and (scope or one.name[0] != "@")]
     groups = ([one for one in held if one.name == name], alike, held)
     found = next((group for group in groups if group), [])
-    return frozenset().union(*(one.sources for one in found)) or lock_read.DEFAULTS[old.kind]
+    return frozenset().union(*(one.sources for one in found))
 
 
 def by_kind(sums):
@@ -95,8 +99,11 @@ def wrong(one, old, versions, names, known):
     return ""
 
 
-def doubt(file):
-    """Return (why this change is no plain update, or ""; the names of the packages it brings)."""
+def doubt(file, beside=()):
+    """Return (why this change is no plain update, or ""; the names of the packages it brings). `beside`: every path
+    of the change."""
+    if moved := next((path for path in beside if SETTINGS.search(path)), ""):
+        return f"{moved}, which can name another registry, changed with it", []
     if file.kind != "modified" or file.old is None or file.new is None:
         return "it is new, moved or not read", []
     old, new = (lock_read.read(os.path.basename(file.path), text) for text in (file.old, file.new))

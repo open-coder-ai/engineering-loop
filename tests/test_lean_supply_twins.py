@@ -116,6 +116,24 @@ class LockFileAlone(Twins):
         new["packages"]["node_modules/@me/a"] = packed("@me/a", "1.0.1")
         self.hostile(new, mixed)
 
+    def test_hostile_an_address_where_the_file_had_none(self):
+        bare = {"name": "x", "lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "^1.0.0"}},
+                                                               "node_modules/a": {"version": "1.0.0"}}}
+        for registry in (NPM, ELSEWHERE):
+            new = copy.deepcopy(bare)
+            new["packages"]["node_modules/a"] = packed("a", "1.0.1", registry)
+            self.hostile(new, bare)
+
+    def test_hostile_registry_settings_that_change_beside_it(self):
+        good = text(npm(a=packed("a", "1.0.1", dependencies={"b": "^1.0.0"})))
+        held = {"package.json": "{}\n", "package-lock.json": text(OLD)}
+        self.passes(held, {"package-lock.json": good, "src/a.js": "x\n", "config.toml": "x = 1\n"})
+        for name in (".npmrc", "web/.npmrc", ".yarnrc", ".yarnrc.yml", ".cargo/config.toml", ".cargo/config", "uv.toml", "pip.conf"):
+            with self.subTest(name):
+                self.refused(held, {"package-lock.json": good, name: f"registry={ELSEWHERE}\n"})
+        named = "".join(f"@me{at}:registry={ELSEWHERE}\n" for at in range(20))  # moved away: git calls it a rename
+        self.refused({**held, ".npmrc": named}, {"package-lock.json": good, "npmrc.txt": named, ".npmrc": None})
+
     def test_hostile_another_checksum_for_the_same_version(self):
         self.hostile(npm(a=packed("a", "1.0.0", mark="X", dependencies={"b": "^1.0.0"})))
 

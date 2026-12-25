@@ -46,7 +46,8 @@ def doubted(item, files, before):
     from the project's own registry, and for an action the project already uses by tag. `before`: gives workflows()."""
     file = files.get(item.file)
     if file and item.check == "supply-chain/lockfile-without-manifest":
-        why, fresh = lock_update.doubt(file)
+        beside = [path for one in files.values() for path in (one.path, one.old_path) if path]
+        why, fresh = lock_update.doubt(file, beside)
         return why, [f"{name} ({file.path})" for name in fresh]
     if file and file.new and item.check == "supply-chain/unpinned-action":
         named = [value for line, value, pinned in refs(file.new) if line == item.line and not pinned]
