@@ -111,7 +111,7 @@ def inputs(ctx, facts, role, rows, tests):
              for name, end in (("DIFF", ".diff"), ("FACTS", ".facts.json"))}
     paths["PROMPT"] = f"{lean_place.folder(ctx.spec)}/{role}.md"  # the one file the call names
     short = {"signals": facts.get("signals") or [], "files": facts.get("files") or {},
-             "packages": facts.get("packages") or [],
+             "packages": facts.get("packages") or [], "new_packages": facts.get("new_packages") or [],
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}
     values = {"DIFF": paths["DIFF"], "FACTS": paths["FACTS"], "REPO": ctx.repo.replace("\\", "/"),
               "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}

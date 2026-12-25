@@ -262,6 +262,20 @@ class Take(Run):
         self.returns(prompt, NONE)
         self.not_read("no reply")
 
+    def test_the_same_call_started_again_cannot_turn_an_unread_reply_into_a_clean_one(self):
+        _, prompt = self.order()
+        self.returns(prompt, "Looks fine to me.")
+        self.returns(prompt, NONE)
+        self.assertFalse(lean_reader.take(self.ctx)["read"])
+
+    def test_another_plugins_reader_with_the_very_prompt_seals_nothing(self):
+        _, prompt = self.order()
+        call = {"tool_name": "Agent", "cwd": self.repo, "tool_use_id": "u9", "tool_input": {
+            "subagent_type": "other-plugin:reader-agent", "prompt": prompt},
+            "tool_response": {"content": [{"type": "text", "text": NONE}]}}
+        run_script("run_log_hook.py", "post", stdin=json.dumps(call))
+        self.assertFalse(lean_reader.take(self.ctx)["read"])
+
     def test_the_same_call_again_changes_nothing_but_a_new_order_does(self):
         _, prompt = self.order()
         self.returns(prompt, GOOD)

@@ -18,6 +18,7 @@ import lean_facts_scan as scan
 import lean_facts_shims
 import lean_facts_tree as trees
 import lean_kinds as kinds
+import lean_new_packages
 import lean_tests
 import loop_paths
 from gate_base import git
@@ -73,13 +74,15 @@ def take(ctx, said=None):
     commit = trees.commit_of(ctx.repo, tree, ctx.base)
     changed = trees.changes(ctx.repo, ctx.base, commit)
     secrets, guard = scan.scans(ctx.repo, ctx.base, commit)
-    packages = scan.packages(ctx.repo, ctx.base, commit, request.split("\nFiles:")[0])
+    found = lean_new_packages.find(ctx.repo, ctx.base, commit)
+    packages = scan.packages(found, request.split("\nFiles:")[0])
+    new = [f"{name} ({path})" for path, name in found[0]]
     unsaid = lean_asked.not_named(scan.unsaid(sorted(changed), expected), lean_asked.request_words(ctx.run, request))
     facts = {"tree": tree, "base": ctx.base, "at": int(time.time()),
              "files": {"changed": sorted(changed), "unsaid": unsaid},
-             "secrets": secrets, "packages": packages, "guard": guard,
+             "secrets": secrets, "packages": packages, "new_packages": new, "guard": guard,
              "left_out": [clean_text(name)[:300] for name in trees.left_out(ctx.repo, ctx.run)],
-             "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, packages)}
+             "signals": scan.signals(ctx.repo, ctx.base, commit, ctx.settings, [*new, *packages])}
     folder = tempfile.mkdtemp(prefix="lean-facts-")
     try:
         shims = lean_facts_shims.write_shims(os.path.join(folder, "shims"))

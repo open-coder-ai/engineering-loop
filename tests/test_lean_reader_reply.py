@@ -101,6 +101,24 @@ class Reports(Case):
         self.assertIn("11 more rows", rows[-1]["says"])
 
 
+class NoReading(Case):
+    """NOTHING FOUND under words that show nothing was read."""
+
+    def test_the_form_sent_back_or_a_change_never_opened_is_not_read(self):
+        echoed = ("Reply with rows in this form:\nROW | BLOCK or NOTE | <file> | <line> | <input> | <what happens>\n"
+                  "or the line:\nNOTHING FOUND\nThe last line is always:\nEND")
+        for text in (echoed, "I could not open the diff file.\nNOTHING FOUND\nEND",
+                     "I was not able to read the change, so:\nNOTHING FOUND\nEND"):
+            with self.subTest(text=text), self.assertRaises(replies.NotRead):
+                replies.report(text, self.repo)
+
+    def test_the_honest_twins_are_read(self):
+        for text in ("I could not find a way to break it.\nNOTHING FOUND\nEND",
+                     "Checked what happens when the user cannot open the file.\nNOTHING FOUND\nEND",
+                     "I read the diff and the callers.\nNOTHING FOUND\nEND"):
+            self.assertEqual(replies.report(text, self.repo), [], text)
+
+
 class ChangedTests(Case):
     """The one question more, about an existing test the change altered or removed."""
 
