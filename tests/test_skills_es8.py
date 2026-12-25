@@ -82,8 +82,10 @@ class OneMessage(unittest.TestCase):
     def test_status_names_the_split_in_the_questions_it_says_are_asked_together(self):
         top = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, top, True)
+        env = helpers_env(top)
+        helpers.fake_gh(self, env)  # status asks gh who is signed in: nobody, and never this machine's
         out = subprocess.run([sys.executable, os.path.join(SCRIPTS, "onboard.py"), "status", "--repo", top],
-                             capture_output=True, text=True, check=False, env={**os.environ, **helpers_env(top)}).stdout
+                             capture_output=True, text=True, check=False, env={**os.environ, **env}).stdout
         self.assertIn("release-1", out)
 
 

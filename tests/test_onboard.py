@@ -33,6 +33,7 @@ class Onboard(unittest.TestCase):
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.top, "loop-home"), "GIT_CONFIG_GLOBAL": config,
                     "HOME": os.path.join(self.top, "home"), "USERPROFILE": os.path.join(self.top, "home"),
                     "ENGINEERING_LOOP_MARKETPLACE_URL": file_url(os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json"))}  # the doctor reads no network in a test
+        helpers.fake_gh(self, self.env)  # a gh with nobody signed in; a test that needs more puts its own first
         self.project = os.path.join(self.top, "proj")
         os.mkdir(self.project)
 

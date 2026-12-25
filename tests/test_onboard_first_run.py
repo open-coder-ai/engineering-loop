@@ -90,6 +90,7 @@ class FirstRun(unittest.TestCase):
                     "HOME": os.path.join(self.top, "home"), "USERPROFILE": os.path.join(self.top, "home"),
                     "ENGINEERING_LOOP_MARKETPLACE_URL": helpers.file_url(
                         os.path.join(SCRIPTS, "..", ".claude-plugin", "plugin.json"))}
+        helpers.fake_gh(self, self.env)  # a gh with nobody signed in, never this machine's
         self.project = os.path.join(self.top, "proj")
         os.mkdir(self.project)
         subprocess.run(["git", "-C", self.project, "init", "-q"], check=True, env={**os.environ, **self.env})
