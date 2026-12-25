@@ -96,6 +96,11 @@ class WrittenTextThatNamesTheVariable(PluginBase):
 
     NAMED = "${{CLAUDE_PLUGIN_ROOT}}/scripts/gate_trust.py"
 
+    def setUp(self):
+        """Name a fixed spec folder: a made-up temporary name may hold letters (qx, __) the gate reads as code."""
+        super().setUp()
+        self.spec = os.path.join(os.path.abspath(os.sep), "work", "specs", "feat")
+
     def test_text_the_shell_leaves_as_written_is_no_target(self):
         for command in (f"python3 - <<'EOF'\nopen('{{spec}}/hooks.json', 'w').write('{self.NAMED}')\nEOF",
                         "python3 - <<'EOF'\nimport json\njson.dump({{'command': 'python3 " + self.NAMED
