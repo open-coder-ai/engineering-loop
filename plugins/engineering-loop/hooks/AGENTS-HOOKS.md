@@ -69,9 +69,9 @@ Notes on what each source does not settle:
 ## What the program tells the person itself
 
 A small run leaves the lines the person should read before the work (its branch, its tests, where its notes lie, who
-builds) in the loop's home. The gate's hook hands them out once, at the session's next call it lets through, as
-`systemMessage`: a field for the person, not for the model. A refusal or a question goes out alone, and a helper's call
-hands out nothing. The lines count as shown only where the client is known to show them; everywhere else the run's last
+builds) in the loop's home. The next hook of the session hands them out once, the gate's or the one that records a
+helper's start, as `systemMessage`: a field for the person, not for the model. A refusal or a question goes out alone,
+and a helper's own call hands out nothing. The lines count as shown only where the client is known to show them; everywhere else the run's last
 message holds what the lead did not write to the person.
 
 - Claude Code in a terminal: the message (code.claude.com/docs/en/hooks, "Warning message shown to the user", read 2026-12-25). Counts as shown.

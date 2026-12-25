@@ -79,12 +79,14 @@ def builder_lines(facts, choice):
 
 
 def row_words(rows, limit=300):
-    """Return reader rows as words: where, when the row names a line there is, and what it says."""
+    """Return reader rows as words: where, when the row names a line there is, for which input, and what happens."""
     out = []
     for row in rows:
         says = str(row.get("says"))
         file, line = row.get("file"), "" if "no such line" in says else f":{row.get('line')}"
-        out.append(safe((f"{file}{line} " if file else "") + REMARK.sub("", says), limit))
+        given = " ".join(str(row.get("input") or "").replace("`", "").split())
+        given = f"with `{given}`: " if given and "no concrete input" not in says else ""
+        out.append(safe((f"{file}{line} " if file else "") + given + REMARK.sub("", says), limit))
     return out
 
 

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import lean_end_data as data
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, run_script, write
 from lean_end_case import LeanCase
 from lean_walk import POINTS, REQUEST, LeanWalk, named, next_line
 
@@ -73,9 +73,63 @@ class Told(Walked):
         self.build(out)
         out = self.finish(self.step(next_line(out)))
         self.assertEqual(len(self.shown), 1, self.shown)
-        for words in ("Engineering loop:\n- ", BRANCH, "- Tests: new ones", "- My notes: ", "- A small task: "):
-            self.assertIn(words, self.shown[0])
+        self.assertRegex(self.shown[0], r"\AEngineering loop:\n- Branch: .*\n- Tests: new ones .*\n- My notes: \S+\n"
+                                        r"- A small task: a helper .* builds it\.\n- To change this: edit `\S+`, or start .*\n\[build\] coder started .*\Z")
+        self.assertEqual(self.shown[0].count("engineering-loop.md"), 1)
         self.assertNotIn(UNTOLD, out)
+
+    def start(self, out, refused=False):
+        """Start the helper a step orders, as far as its first hook; return what the hook printed."""
+        prompt = out[out.index("RUN-LOG: "):].split("\nNEXT: ")[0]
+        tool = {"subagent_type": "engineering-loop:coder-agent", "prompt": prompt, **({} if refused else {"model": "haiku"})}
+        code, said, err = run_script("run_log_hook.py", "pre", env=self.env, cwd=self.repo, stdin=json.dumps(
+            {"session_id": SESSION, "cwd": self.repo, "tool_name": "Agent", "tool_use_id": "b1", "tool_input": tool}))
+        self.assertEqual(code, 2 if refused else 0, said + err)
+        return said
+
+    def order(self):
+        """Walk to the build with a commit the branch does not hold; return the build step. Nothing was shown yet."""
+        self.git("checkout", "-q", "-b", "loop/first")
+        write(self.repo, "first.py", "x = 1\n")
+        self.commit("first run's work")
+        out = self.step(self.first())
+        self.assertIn("Your 1 commit on loop/first is not in it.", out)
+        self.assertNotIn("DO: tell the person", out)
+        self.points(out)
+        self.gate("ls")
+        out = self.step(next_line(out))
+        self.assertNotIn("tell the person", out)
+        self.assertEqual(self.shown, [])
+        return out
+
+    WHOLE = (r"\AEngineering loop:\n- Your 1 commit on loop/first is not in this run's branch loop/slug\.\n- Branch: .*\n"
+             r"- Tests: .*\n- My notes: .*\n- .*builds it.*\n- To change this: .*")
+
+    def test_a_helpers_start_brings_the_whole_block_before_its_own_line(self):
+        out = self.order()
+        said = json.loads(self.start(out))["systemMessage"]
+        self.assertRegex(said, self.WHOLE + r"\n\[build\] coder started \(model haiku\)\Z")
+        self.assertEqual(self.gate("ls"), "")  # once
+        self.build(out)
+        self.assertNotIn(UNTOLD, self.finish(self.step(next_line(out))))
+
+    def test_a_build_by_the_session_itself_begins_with_the_whole_block(self):
+        self.entry({"type": "text", "text": "x"}, message={"model": "claude-haiku-5-5", "content": []})
+        out = self.order()
+        self.assertIn("build it yourself", out)
+        edit = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": os.path.join(self.repo, "slug.py"), "content": "x = 1\n"}}
+        said = json.loads(self.hook("loop_gate.py", edit, "hook"))["systemMessage"]
+        self.assertRegex(said, self.WHOLE + r"\Z")
+        self.assertIn("this session builds it itself", said)
+
+    def test_a_refused_start_leaves_them_and_any_other_helper_brings_them(self):
+        out = self.order()
+        self.assertEqual(self.start(out, refused=True), "")
+        code, said, err = run_script("run_log_hook.py", "pre", env=self.env, cwd=self.repo, stdin=json.dumps(
+            {"session_id": SESSION, "cwd": self.repo, "tool_name": "Agent", "tool_input": {"prompt": "Look around."}}))
+        self.assertEqual(code, 0, err)
+        self.assertRegex(json.loads(said)["systemMessage"], self.WHOLE + r"\Z")
 
     def test_where_the_client_may_hide_it_the_end_holds_it_and_nothing_is_said_to_be_told(self):
         for client in ("claude-desktop", "claude-vscode", "remote", "sdk-cli", ""):
@@ -90,7 +144,7 @@ class Told(Walked):
                     message = case.finish(case.step(next_line(out))).split("as it is:\n\n")[1]
                     self.assertTrue(message.startswith(UNTOLD), message)
                     self.assertIn(BRANCH, message)
-                    self.assertNotRegex(message, "To change|To choose|builds it")  # over by then
+                    self.assertNotRegex(message, "To change|builds it")  # over by then
                     self.assertEqual(len(case.shown), 1)
                     self.assertEqual(case.says(message.split("\nNEXT:")[0]), "")
                 finally:
@@ -100,10 +154,10 @@ class Told(Walked):
         self.env["CLAUDE_CODE_ENTRYPOINT"] = "remote"
         out = self.to_build()
         lines = [row[4:] for row in out.splitlines() if row.startswith("  - ")]
-        self.assertEqual(len(lines), 4, out)
+        self.assertEqual(len(lines), 5, out)
         self.build(out)
         self.say("Before I start: " + " / ".join(
-            line.replace("`", "**").split(" To change")[0] for line in reversed(lines)))
+            line.replace("`", "**") for line in reversed(lines[:4])))
         self.assertNotIn(UNTOLD, self.finish(self.step(next_line(out))))
 
     def test_a_command_a_helper_and_words_from_before_do_not_count_as_said(self):
@@ -122,15 +176,6 @@ class Told(Walked):
             if "engineering-loop.md" in line:
                 self.assertIn(os.path.basename(self.project) + "/engineering-loop.md`", line)
         self.assertNotIn("`engineering-loop.md`", self.shown[0])
-
-    def test_a_commit_the_branch_was_cut_without_is_told(self):
-        self.git("checkout", "-q", "-b", "loop/first")
-        write(self.repo, "first.py", "x = 1\n")
-        self.commit("first run's work")
-        out = self.step(self.first())
-        self.gate("ls")
-        self.assertIn("- Your 1 commit on loop/first is not in this run's branch loop/slug.", self.shown[0])
-        self.points(out)
 
     def test_a_helpers_call_and_a_refused_one_hand_nothing_out(self):
         self.to_build()
@@ -239,6 +284,11 @@ class Words(LeanCase):
         with open(os.path.join(self.ctx.run, "reader-notes.md"), encoding="utf-8") as handle:
             self.assertIn(long, handle.read())
         self.assertIn(long, "\n".join(lean_end_who.reader_lines(self.record["reader"])))  # the pull request holds it
+
+    def test_a_note_says_for_which_input_what_happens(self):
+        rows = [{"level": "NOTE", "file": "a.py", "line": 3, "says": 'returns "a"', "input": "`' a '`"},
+                {"level": "NOTE", "file": "b.py", "line": 4, "says": "odd (no concrete input)", "input": "n/a"}]
+        self.assertEqual(lean_end_who.row_words(rows), ["a.py:3 with `' a '`: returns \"a\"", "b.py:4 odd"])
 
     def test_who_built_is_said_as_it_was_seen(self):
         for who, ran, want in (("self", False, "- Built in this session itself, by no helper."), ("self", True, "- Built in this"),

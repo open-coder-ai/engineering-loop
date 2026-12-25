@@ -61,7 +61,7 @@ class Block(unittest.TestCase):
         self.assertIn("Nobody but the author read this change.", "\n".join(self.lines(data.DONE)))
         self.assertIn("found nothing to fix", read())
         row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
-        self.assertIn("still open:\n  - export.py:3 an empty date crashes", read([row]))
+        self.assertIn("still open:\n  - export.py:3 with `''`: an empty date crashes", read([row]))
         self.assertRegex(read([dict(row, level="NOTE")]), r"found nothing that stops it\. Its notes:\n  - \S+:\d+ ")
         self.assertIn("Nobody but the author read this change: no reply was seen", read(state="not-read",
                                                                                     why="no reply was seen"))
@@ -91,7 +91,7 @@ class Block(unittest.TestCase):
         self.assertNotIn("found nothing to fix", "\n".join(said))
         self.assertEqual(lean_end.refused(line, data.DONE), [])
         two = "\n".join(self.lines(data.DONE, reader={**held, "repaired": [row, dict(row, line=9)]}))
-        self.assertIn("  - export.py:3 an empty date crashes\n  - export.py:9 ", two)
+        self.assertIn("  - export.py:3 with `''`: an empty date crashes\n  - export.py:9 ", two)
         self.assertIn("found 2 things to fix; they were repaired and the tests ran again:", two)
         later = self.lines(data.DONE, reader={**held, "state": "earlier", "looks": 0})
         self.assertIn("- " + line, later)

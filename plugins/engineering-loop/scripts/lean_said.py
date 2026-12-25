@@ -1,5 +1,6 @@
 """What the program tells the person by itself, without the session's model: a step leaves lines in the loop's home for
-its session, and the gate's hook hands them out once, at the session's next call, as the message a client shows.
+its session, and the hook of the session's next call hands them out once, as the message a client shows: the gate's, or
+the one that records a helper's start.
 
 A line counts as shown only where the client is known to show it: Claude Code in a terminal. Its desktop app, its
 remote sessions and `claude -p` run the hook too, and the person may see nothing of it; there the last message holds it.
@@ -88,21 +89,23 @@ def after_card(root, name):
     return f"{root}\n{name}" in held
 
 
-def hand_out(payload):
-    """Print the waiting lines as the hook's own message, once; called where the gate has nothing else to answer.
+def hand_out(payload, own=""):
+    """Print the waiting lines as the hook's own message, once, with what the hook says itself (`own`) after them;
+    return whether it printed. Called where the call goes through and the hook has no verdict to give.
 
     A helper's call is passed by: its messages are not the person's. Whoever takes the file away first hands it out."""
     of = payload.get("session_id")
     if not of or not isinstance(of, str) or payload.get("agent_id"):
-        return
+        return False
     waiting = place(of, "waiting")
     if not os.path.isfile(waiting):
-        return
+        return False
     taken = f"{waiting}.{os.getpid()}"
     os.replace(waiting, taken)
     found = lines(taken)
     if found:
-        print(json.dumps({"systemMessage": "\n".join([TITLE, *(f"- {line}" for line in found)])}))
+        print(json.dumps({"systemMessage": "\n".join([TITLE, *(f"- {line}" for line in found), *filter(None, [own])])}))
         if os.environ.get(CLIENT) == TERMINAL:
             add(place(of, "shown"), found)
     os.remove(taken)
+    return bool(found)

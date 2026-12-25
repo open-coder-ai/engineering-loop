@@ -3,7 +3,6 @@ import lean_kept
 import lean_limits
 import lean_points
 import lean_show as show
-import lean_told
 import lean_wish
 from loop_md import clean_text, write_atomic
 
@@ -13,8 +12,7 @@ def choose(ctx, held):
     import lean_builder
     import lean_record
     who = lean_builder.session_model(ctx)
-    choice = lean_builder.choose(held["points"], held["files"], held["touches"], ctx.settings, ctx.flags, who,
-                                 opened=lean_told.settings(ctx))
+    choice = lean_builder.choose(held["points"], held["files"], held["touches"], ctx.settings, ctx.flags, who)
     lean_record.put(ctx.spec, "choice", choice)
     lean_record.put(ctx.spec, "tries", 0)
     lean_record.put(ctx.spec, "step", "build")

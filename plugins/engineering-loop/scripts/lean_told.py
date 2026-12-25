@@ -22,18 +22,22 @@ def transcript():
     return lean_builder.transcript_of(os.environ)
 
 
-def owe(ctx, lines, now=""):
-    """Note lines the person is to be told and leave them for the gate's hook; one noted before is not noted again.
-    `now`: a line that is only of use before the work, so that the last message never holds it."""
+def owe(ctx, lines, now=(), wait=False):
+    """Note lines the person is to be told; one noted before is not noted again. They are left for the next hook at
+    once, with those an earlier step noted to `wait` before them: one block. `now`: lines that are only of use before
+    the work, so that the last message never holds them."""
     import lean_record
-    rows, path = list(record(ctx, "told", [])), transcript()
+    rows, path = [dict(row) for row in record(ctx, "told", [])], transcript()
     known = {row["line"] for row in rows}
     at = os.path.getsize(path) if path and os.path.isfile(path) else 0
-    new = [line for line in dict.fromkeys(filter(None, [*lines, now])) if line not in known]
-    if new:
-        lean_record.put(ctx.spec, "told", rows + [
-            {"line": line, "at": at, "in": path, "of": lean_said.session(), "now": line == now} for line in new])
-        lean_said.leave(new)
+    rows += [{"line": line, "at": at, "in": path, "of": "", "now": line in now, "waits": True}
+             for line in dict.fromkeys([*lines, *now]) if line not in known]
+    due = [] if wait else [row for row in rows if row.get("waits")]
+    for row in due:
+        row.update(waits=False, of=lean_said.session())
+    if rows != record(ctx, "told", []):
+        lean_record.put(ctx.spec, "told", rows)
+    lean_said.leave([row["line"] for row in due])
 
 
 def messages(path, start):
@@ -67,13 +71,13 @@ def words(text):
 
 
 def kept(line):
-    """Return a line without how to change what it says: of use before the work, and not after."""
-    return re.split(r" To (?:change|choose) ", line)[0]
+    """Return a line without how to change what it says: that is said once, for all of them."""
+    return line.split(" To change ")[0]
 
 
 def passed_on(line, said):
-    """Say whether one of the messages holds enough of a line; how to change it may be left out."""
-    wanted = set(words(kept(line)))
+    """Say whether one of the messages holds enough of a line."""
+    wanted = set(words(line))
     return any(len(wanted & set(words(one))) >= ENOUGH * len(wanted) for one in said)
 
 
@@ -92,5 +96,5 @@ def unsaid(ctx):
     for row in [row for row in record(ctx, "told", []) if not row.get("now")]:
         said = messages(path, row["at"] if row.get("in") == path else 0) if path else []
         if not lean_said.shown(row.get("of"), row["line"]) and not passed_on(row["line"], said):
-            out.append(kept(row["line"]))
+            out.append(row["line"])
     return out

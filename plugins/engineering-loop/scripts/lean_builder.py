@@ -14,7 +14,6 @@ from loop_md import clean_text, read_text, write_atomic
 from onboard_rules import settings_commands
 
 AGENT = "coder-agent"
-CHANGE = " To choose the model yourself: `--model-write <name>`, or the Models line of __WHERE__."
 
 
 def shown_path(*parts):
@@ -113,23 +112,21 @@ def not_small(points, files, touches):
     return f"it changes {count} files" if count > most["files"] else ""
 
 
-def choose(points, files, touches, settings, flags, session_model, client_name=None, opened=None):
-    """Return {small, model, who, why}: who builds, on which model, and the line the person reads (`opened`: the
-    settings file they open, where the run reads a copy)."""
+def choose(points, files, touches, settings, flags, session_model, client_name=None):
+    """Return {small, model, who, why}: who builds, on which model, and the line the person reads."""
     reason = not_small(points, files, touches)
     small = not reason
     named = named_model(settings, flags)
     model = named or default_model("small" if small else "middle", client_name)
     who = "self" if not model or same_model(model, session_model) else "helper"
     size = "A small task" if small else f"Not a small task ({reason})"
-    where = f"`{shown_path(opened or settings)}`" if opened or settings else "the settings file"
     if named:
         why = f"You named {named}: " + ("this session runs it and builds." if who == "self" else "it builds.")
     elif who == "self":
         why = f"{size}: this session builds it itself."
     else:
         why = f"{size}: a helper on the model {model} builds it."
-    return {"small": small, "model": model, "who": who, "why": why + CHANGE.replace("__WHERE__", where)}
+    return {"small": small, "model": model, "who": who, "why": why}
 
 
 def run_lines(ctx, label, key):

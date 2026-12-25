@@ -225,8 +225,14 @@ class LeanWalk(RepoCase):
         self.put(named(out, "points.md"), POINTS.format(request=request, touches=touches))
 
     def build(self, out, folder=None, code=CODE, shown="P1: tests/test_slug.py::test_words\n"):
-        """Do the builder's work: code, test and shown.md."""
+        """Do the builder's work: code, test and shown.md. A helper the step orders is started as the client does it,
+        seen by the plugin's hook."""
         folder = folder or self.repo
+        if ordered := re.search(r"coder-agent, model (\S+),", out):
+            prompt = out[out.index("RUN-LOG: "):].split("\nNEXT: ")[0]
+            self.hook("run_log_hook.py", {"tool_name": "Agent", "tool_use_id": f"b{len(self.wrote)}", "tool_input": {
+                "subagent_type": "engineering-loop:coder-agent", "model": ordered[1], "prompt": prompt}}, "pre",
+                      folder=folder)
         write(folder, "slug.py", code)
         write(folder, "tests/test_slug.py", TEST)
         self.put(named(out, "shown.md"), shown)
