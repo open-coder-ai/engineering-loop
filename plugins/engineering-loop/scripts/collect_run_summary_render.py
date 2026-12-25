@@ -4,7 +4,7 @@ import re
 
 from collect_run_summary_findings import FINDING_ROW
 from loop_git_text import numstat_rows
-from loop_md import read_text, shown
+from loop_md import read, read_text, shown
 
 UNKNOWN = "unknown"
 TABLE_ROW = re.compile(r"^\|")
@@ -140,13 +140,48 @@ def replace_table(lines, header, rows):
     return lines[:start] + rows + lines[end:]
 
 
+def review_lines(spec_dir, head):
+    """Return (the summary's lines on the reviewers' blocking rows, how many are open or unreadable)."""
+    import open_findings  # here: it imports collect_run_summary, which imports this module
+    try:
+        left, taken, broken = open_findings.split_rows(spec_dir, head)
+    except (OSError, ValueError, TypeError, KeyError, SystemExit):
+        return ["- Open blocking findings: unknown (the findings could not be read)"], 1
+    lines = []
+    if left or broken:
+        lines.append("- Open blocking findings (not fixed and not accepted by a person):")
+        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in left]
+        lines += [f"  - {why}" for why in broken]
+    if taken:
+        lines.append("- Blocking findings a person accepted:")
+        lines += [f"  - {ident} {file}: {shown(row)[:200]}" for ident, row, file in taken]
+    return lines, len(left) + len(broken)
+
+
+def head_of(repo):
+    """Return the full commit id the repository is at, or None when git cannot say."""
+    try:
+        done = read(repo, "rev-parse", "HEAD")
+    except SystemExit:
+        return None
+    found = done.stdout.decode("utf-8", "replace").strip()
+    return found if done.returncode == 0 and HASH.match(found) else None
+
+
 def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
     """Return the text with the task rows, refusal table, Duplicate findings, Tests and Verify lines rendered."""
     lines = text.splitlines()
     lines = replace_table(lines, "| Task |", task_rows(events, repo))
     lines = replace_table(lines, "| Policy |", refusal_rows(events))
     out, dupes, inside = [], False, False
+    findings_block = False
     for line in lines:
+        if line.startswith(("- Open blocking findings", "- Blocking findings a person accepted")):
+            findings_block = True
+            continue
+        if findings_block and line.startswith("  - "):
+            continue
+        findings_block = False
         if line.startswith("- Duplicate findings"):
             dupes, inside = True, True
             out.extend(duplicate_lines(spec_dir, events, open_files))
@@ -159,7 +194,10 @@ def render_rest(text, events, spec_dir, repo, open_agents=(), open_files=()):
             out.append(line)
     verdict = (f"- Verify: {UNKNOWN} (a verifier run has no end)" if "verifier-agent" in open_agents
                else verdict_line(spec_dir))
-    out.extend([tests_line(events), verdict])
+    said, open_count = review_lines(spec_dir, head_of(repo))
+    if open_count and verdict.startswith("- Verify: pass"):
+        verdict = verdict.replace("- Verify: pass", f"- Verify: not passed ({open_count} open blocking finding(s))", 1)
+    out.extend([tests_line(events), verdict, *said])
     if not dupes:
         out.extend(duplicate_lines(spec_dir, events, open_files))
     return "\n".join(out) + "\n"

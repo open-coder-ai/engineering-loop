@@ -313,6 +313,7 @@ class Run:
                              ("reviewer-agent", ("--blocking", "1")), ("security-reviewer-agent", ("--blocking", "0"))):
             self.agent("build", agent, *extra, task="T02")
         self.record("fix-round", "--stage", "build", "--task", "T02")
+        self.agent("build", "reviewer-agent", "--blocking", "0", task="T02")  # sees the fix: the row is closed
         self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
                     "--rounds", "1")
         self.record("task", "--task", "T02", "--path", "full", "--declared", declared, "--actual", actual,
@@ -421,7 +422,7 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("budget: pass (12 of 80 agent runs", run.used)
+        self.assertIn("budget: pass (13 of 80 agent runs", run.used)
 
 
 class WrongMoves(RepoCase):

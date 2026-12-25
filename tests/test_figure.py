@@ -258,6 +258,7 @@ LIBRARIES = (
     "verify_checkout_ignored.py", "verify_record_command.py", "verify_record_runners.py",  # libraries of the verify checkout and record; no command
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
     "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
+    "open_findings.py",  # library of the gate, the run summary and close_review.py: the reviewers' open rows; not drawn
 )
 
 
