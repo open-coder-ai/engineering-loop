@@ -97,6 +97,17 @@ def filled(text):
     return VARIABLE_USE.sub(fill, text)
 
 
+def without_own_folder(text):
+    """Return the text with this plugin's own folder blanked, so that a word of that path (copy, move, link) is not
+    read as a call that writes. Only the pattern search reads this; the words are taken from the text as it stands."""
+    named = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
+    roots = {PLUGIN_ROOT, named if named and os.path.realpath(named) == PLUGIN_ROOT else PLUGIN_ROOT}
+    forms = {form for root in roots for form in (root, root.replace("\\", "/"))}
+    for root in sorted(forms, key=len, reverse=True):
+        text = re.sub(re.escape(root) + r"(?![\w.-])", "PLUGIN", text)
+    return text
+
+
 def written_words(text):
     """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
@@ -105,7 +116,8 @@ def written_words(text):
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
     ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
     """
-    if not any(pattern.search(text) for pattern in WRITES):
+    plain = without_own_folder(text)
+    if not any(pattern.search(plain) for pattern in WRITES):
         return []
     text = filled(without_plugin_scripts(text))
     found, pending = [], [text]
