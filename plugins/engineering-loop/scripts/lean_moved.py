@@ -22,12 +22,13 @@ def on_origin(repo, branch):
     """Return the commit origin's branch of this name is at, fetched, or "" when there is none or it cannot be asked."""
     if not git(repo, "remote").strip():
         return ""
-    ctx = SimpleNamespace(repo=repo)
-    asked = ask.process(ctx, ["git", "-C", repo, "ls-remote", "origin", f"refs/heads/{branch}"])
-    tip = asked.stdout.split("\t")[0].strip() if asked.returncode == 0 else ""
-    if tip and ask.process(ctx, ["git", "-C", repo, "fetch", "-q", "origin", f"refs/heads/{branch}"]).returncode:
+    ctx, named = SimpleNamespace(repo=repo), f"refs/heads/{branch}"
+    try:
+        asked = ask.process(ctx, ["git", "-C", repo, "ls-remote", "origin", named])
+        tip = asked.stdout.split("\t")[0].strip() if asked.returncode == 0 else ""
+        return "" if tip and ask.process(ctx, ["git", "-C", repo, "fetch", "-q", "origin", named]).returncode else tip
+    except ask.CannotAsk:
         return ""
-    return tip
 
 
 def made(spec):
@@ -66,9 +67,10 @@ def lost_commit(ctx):
     return "" if not commit or is_in(ctx.repo, commit, "HEAD") else commit
 
 
-def in_default(ctx):
-    """Say whether the default branch already holds the run's commits."""
-    return not ask.unchanged(ctx) and is_in(ctx.repo, "HEAD", ref_of(ctx.repo, ctx.default))
+def in_default(ctx, facts):
+    """Say whether the default branch already holds the commits of the run's change."""
+    changed = (facts.get("files") or {}).get("changed")
+    return bool(changed) and not ask.unchanged(ctx) and is_in(ctx.repo, "HEAD", ref_of(ctx.repo, ctx.default))
 
 
 def apart(ctx):

@@ -2,7 +2,7 @@
 import unittest
 
 from helpers import write
-from lean_walk import LeanWalk, commands, next_line
+from lean_walk import LeanWalk, commands, named, next_line
 import test_lean_words
 
 GONE, APART = "this run's branch loop/slug is gone", "went different ways"
@@ -131,6 +131,22 @@ class Merged(Person):
         self.merged("--no-ff", "-m", "m")
         said = self.step(self.first())
         self.stopped_for_the_person(said, IN_MAIN)
+
+    def test_a_run_with_no_change_claims_no_commits_in_main(self):
+        out = self.step(self.first())
+        self.points(out)
+        out = self.step(next_line(out))
+        self.main_moves()
+        self.git("merge", "-q", "main")
+        for _ in range(6):
+            self.assertNotIn(IN_MAIN, out)
+            if next_line(out).startswith("nothing"):
+                return
+            if shown := named(out, "shown.md"):
+                self.put(shown, "P1: not done: it was a question\n")
+                out = self.step(next_line(out))
+            else:
+                out = self.follow(out)
 
     def test_a_default_branch_that_only_moved_is_merged_in_as_before(self):
         self.to_push()
