@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 
+import project_run_job
 import suite_clone
 import verify_box
 
@@ -66,13 +67,12 @@ def passes(ctx, command, env, tree, seconds):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     launched = box_argv(ctx, argv, tree)
     try:
-        process = subprocess.Popen(launched, cwd=tree, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                   encoding="utf-8", errors="replace", env=env, **flags)
+        process = project_run_job.start_in_job(launched, project_run.join_job, cwd=tree, stdin=subprocess.DEVNULL,
+                                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                               encoding="utf-8", errors="replace", env=env, **flags)
     except OSError as error:
         ctx["suite_cause"] = {"command": command, "what": f"could not start ({error.strerror})", "tail": []}
         return False
-    project_run.join_job(process)
     try:
         printed, said = project_run.communicate(process, seconds)
     except subprocess.TimeoutExpired:

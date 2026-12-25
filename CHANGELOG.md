@@ -9,6 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.1.
+
+- First setup and first runs fit more projects: a watching jest script runs once, PHPUnit is found, a first Maven test
+  counts, slow or missing tests are said as they are, bracketed test folders run by name.
+- The install lines for a terminal come first in the READMEs and quick starts. Install, update and remove are each in a
+  box of their own, so copying a box never installs the plugin and removes it again.
+- A dry run asks GitHub nothing: `gh pr create`, `gh pr edit`, `gh pr merge` and an API write are refused as a dry run
+  before anything is looked up.
+- On Windows, a test suite's program joins its job before it runs, so a child it starts at once is stopped with it.
+
 Version 0.4.0.
 
 `/engineering-loop:run` now takes one request to a pull request without stopping for you in between. A model builds;

@@ -2,9 +2,11 @@
 import json
 import os
 import re
+import signal
 import subprocess
 
 import loop_paths
+import project_run_job
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "detect_commands.json")
 MARK_DEFAULT = "default: written by setup, change it any time"
@@ -42,18 +44,38 @@ def holds(root, rule):
     return rule["file"] if os.path.exists(os.path.join(root, rule["file"])) else None
 
 
+def ended(command, root, seconds, env):
+    """Run a command line; when the time runs out end what it started too (a watcher stays otherwise), and raise."""
+    with project_run_job.start_in_job(command, project_run_job.join_job, shell=True, cwd=root, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                      stdin=subprocess.DEVNULL, env=env, start_new_session=os.name != "nt") as started:
+        try:
+            out, err = started.communicate(timeout=seconds)
+        finally:
+            if started.poll() is None:
+                if os.name != "nt":
+                    os.killpg(started.pid, signal.SIGKILL)
+                started.kill()
+            project_run_job.end_job(started)  # Windows: what the shell started goes with it
+    return subprocess.CompletedProcess(command, started.returncode, out, err)
+
+
+def telling(lines):
+    """Return the five lines that say why: Gradle's last lines never do, its reason stands under a heading."""
+    at = next((number for number, line in enumerate(lines) if line.startswith("* What went wrong:")), None)
+    return lines[-5:] if at is None else lines[at:at + 5]
+
+
 def run_once(command, root, seconds, tail=None, env=None):
     """Run a command once in the repo; return (passed, one line saying how it ended). tail takes its last lines."""
     try:
-        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=seconds, stdin=subprocess.DEVNULL, check=False,
-                              env=None if env is None else {**os.environ, **env})
+        done = ended(command, root, seconds, None if env is None else {**os.environ, **env})
     except subprocess.TimeoutExpired:
         return False, f"did not finish in {seconds} seconds"
     except OSError as error:
         return False, f"could not start: {error}"
     if tail is not None:
-        tail += [line[:160] for line in (done.stdout + done.stderr).strip().splitlines()[-5:]]
+        tail += [line[:160] for line in telling((done.stdout + done.stderr).strip().splitlines())]
     if done.returncode == 0:
         return True, "passed"
     last = ((done.stderr or done.stdout).strip().splitlines() or [""])[-1][:120]

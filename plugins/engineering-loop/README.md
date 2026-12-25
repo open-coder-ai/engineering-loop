@@ -21,9 +21,28 @@ checks the others:
 Install, then start in your project's folder (the whole story, with what you are asked and each Allow prompt, is in the
 [quick start](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/quick-start.md)):
 
+In a terminal:
+
+    claude plugin marketplace add open-coder-ai/engineering-loop
+    claude plugin install engineering-loop@engineering-loop
+
+Or, in Claude Code's message box, not in the terminal:
+
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
+
+Then, in Claude Code, in your project's folder:
+
     /engineering-loop:run make slugify join words with hyphens
+
+To update, in a terminal, then restart Claude Code:
+
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+
+To remove, in a terminal:
+
+    claude plugin uninstall engineering-loop@engineering-loop
 
 The first start sets itself up and asks one message of questions (its `onboard.py doctor` command lists what the machine
 needs, each line a pass or the one fix). A project starts with its own command:
@@ -693,8 +712,24 @@ are in [Other agents](https://github.com/open-coder-ai/engineering-loop/blob/mai
 ## Install
 Claude Code (the other agents: see the table above):
 
+In a terminal:
+
+    claude plugin marketplace add open-coder-ai/engineering-loop
+    claude plugin install engineering-loop@engineering-loop
+
+Or, in Claude Code's message box, not in the terminal:
+
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
+
+To update, in a terminal, then restart Claude Code:
+
+    claude plugin marketplace update engineering-loop
+    claude plugin update engineering-loop@engineering-loop
+
+To remove, in a terminal:
+
+    claude plugin uninstall engineering-loop@engineering-loop
 
 Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later and the repo's own toolchain. Chock is optional.
 

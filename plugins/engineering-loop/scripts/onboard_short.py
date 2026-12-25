@@ -1,5 +1,6 @@
 """The short setup (`onboard.py run --short`): the one command a lean run offers, the test command it finds and runs."""
 import glob
+import json
 import os
 import re
 import shutil
@@ -10,7 +11,11 @@ import onboard_doctor
 import onboard_make
 from onboard_rules import facts, script_line
 
-CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1"}  # setup's own run leaves no __pycache__ in the person's project
+# setup's own run leaves no __pycache__ in the person's project, and runs the tests as a run does (no watching)
+CLEAN_RUN = {"PYTHONDONTWRITEBYTECODE": "1", "CI": "1"}
+NO_TESTS = "none"  # the person's answer for a project that has no tests yet
+PLACE = "[command]"  # where the person's command goes in the offered line
+WATCH = re.compile(r"(?<![\w-])--(watchAll|watch)(?![\w=-])(?!\s+false)")
 NO_IDENTITY = ('git does not know your name and email yet. Run: git config --global user.name "Your Name" and '
                'git config --global user.email "you@example.com"')
 SIGN_IN = "Before the pull request: sign in with `gh auth login`."
@@ -76,8 +81,23 @@ def candidates(root):
         source = None if rule["group"] in seen else matches(root, rule)
         if source:
             seen.add(rule["group"])
-            found.append({"command": rule["command"].replace("{py}", python_word()), "source": source})
+            command = rule["command"].replace("{py}", python_word())
+            if rule["group"] == "node":
+                command += unwatched(root, command)
+            found.append({"command": command, "source": source})
     return found
+
+
+def unwatched(root, command):
+    """Return the words that make a package.json test script that watches the files run once and end, else ""."""
+    try:
+        script = str(json.loads(onboard_detect.text_of(root, "package.json"))["scripts"]["test"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+    found = WATCH.search(script)
+    if not found or "jest" not in script:
+        return ""
+    return f"{' --' if command.startswith('npm ') else ''} --{found.group(1)}=false"
 
 
 def detected(plan, args):
@@ -89,6 +109,9 @@ def detected(plan, args):
     root = plan["root"]
     found = candidates(root)
     chosen = args.test_command or (found[0]["command"] if found else None)
+    if chosen == PLACE:
+        raise ValueError(f"`{PLACE}` marks where the person's command goes and is no command: run this command again "
+                         f"with their words there, or with {NO_TESTS} when the project has no tests yet")
     if not chosen:
         raise ValueError("no test command was found: ask the person which command runs the tests, then run this "
                          "command again with --test-command '<command>'")
@@ -102,6 +125,9 @@ def detected(plan, args):
         if label == "install":
             one.update(state="unrun", said="not run here: it changes this machine")
             continue
+        if label == "unit" and chosen == NO_TESTS:
+            one.update(state="unrun", said="the project has no tests yet: nothing is run")
+            continue
         if label == "unit" and source is None:
             one.update(state="unrun", said="not run by setup: run it yourself once and show the person the result")
             print(f"onboard: `{one['command']}` {one['said']}")
@@ -111,6 +137,11 @@ def detected(plan, args):
         print(f"onboard: ran `{one['command']}` once: {said}")
         print("".join(f"    {line}\n" for line in tail), end="")
     if commands["unit"]["state"] == "failed":
+        said = commands["unit"]["said"]
+        if not args.save_failing and said.startswith("did not finish"):
+            raise ValueError(f"the test command `{chosen}` {said}, which says nothing of whether the tests pass. Tell "
+                             "the person; when it is the right command, run this command again with --save-failing to "
+                             "save it (a run gives each command 900 s, or the settings line `Command time limit`)")
         if not args.save_failing:
             raise ValueError(f"the test command `{chosen}` {commands['unit']['said']}. Show the person that; then run "
                              "this command again with --test-command '<one that works>' (saved, not run by "

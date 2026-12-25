@@ -1,3 +1,4 @@
 test_figure
 test_lean_facts_copies
+test_onboard_wild
 test_skill_commands

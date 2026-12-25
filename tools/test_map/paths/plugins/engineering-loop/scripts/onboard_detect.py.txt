@@ -2,4 +2,5 @@ test_figure
 test_first_use
 test_git_routing
 test_onboard_first_run
+test_onboard_wild
 test_skill_commands

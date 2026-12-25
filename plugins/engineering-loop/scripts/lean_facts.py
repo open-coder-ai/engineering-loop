@@ -138,8 +138,8 @@ def evidence_for(copies, ctx, changed, names, texts):
         _, now = copies.side_by_side([(copies.tree("base", ctx.base), "every test without the change"),
                                       (now_tree, "every test on the change")])
     side = sorted(path for path, kind in changed.items() if kind != "D" and trees.is_side(path))
-    green = bool(narrowed) or all(run["end"] == "pass" for run in copies.suite(
-        copies.tree("base", ctx.base), "every test without the change").runs)
+    green = bool(narrowed) or all(run["end"] == "pass" or run.get("empty") for run in copies.suite(
+        copies.tree("base", ctx.base), "every test without the change").runs)  # no test yet: nothing was red
     found = points.Evidence(now, Before(copies, ctx.base, side, narrowed), *texts,
                             scan.added_lines(ctx.repo, ctx.base, copies.commit, changed),
                             [path for path, kind in changed.items() if kind == "A"], green)
