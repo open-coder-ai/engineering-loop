@@ -20,6 +20,7 @@ import lean_facts_tree as trees
 import lean_kinds as kinds
 import lean_tests
 import loop_paths
+import onboard_suites
 from gate_base import git
 from lean_facts_run import RED_BEFORE, Before, Copies, lint
 from loop_md import clean_text, console_replace, read_text, stop
@@ -158,6 +159,10 @@ def tested(copies, ctx, changed, listed):
     else:
         found, broken = {"state": "not-run", "why": silent, "broken": [], "red_before": [], "changed": [],
                          "settings": [], "files": [], "missing": 0}, []
+    if copies.commands:
+        base_tree = copies.tree("base", ctx.base)
+        seen = {one["file"] for run in new.runs_on(copies, base_tree)[0] for one in run["tests"]}
+        found["unrun"] = [one["command"] for one in onboard_suites.left_out(base_tree, copies.commands, seen)]
     kept, found["changed"] = old.excused(broken, touched, texts, evidence)
     missing = found.pop("package", None)
     brought = {"count": 0, "red": [], "errors": []}

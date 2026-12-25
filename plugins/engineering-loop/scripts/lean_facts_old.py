@@ -77,7 +77,8 @@ def compare(base, after, texts):
     red_before = sorted({label(base, key) for key, status in before.items()
                          if status == "fail" and key[2] not in ("", "(exit code)")}
                         | {name for run in base.runs if not run["read"] and run["end"] != "pass"
-                           for name in printed.red_names(run)})
+                           for name in printed.red_names(run)}
+                        | {name or f"`{run['line']}`" for run in base.runs for name in run["loads"]})
     if any(run["end"] == "time" for run in after.runs):
         why = next(f"`{run['line']}`: {run['why']}" for run in after.runs if run["end"] == "time")
         now = after.statuses()

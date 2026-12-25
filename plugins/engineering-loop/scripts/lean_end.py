@@ -81,12 +81,13 @@ def changed_lines(facts):
     return out
 
 
-def passed(rows):
-    """Return that the old tests pass, leaving out those the change removed or rewrote."""
+def passed(rows, unrun=()):
+    """Return that the old tests pass, leaving out those the change removed or rewrote; `unrun`: suites not run."""
     removed = sum(row.get("how") == "removed" for row in rows)
     said = [f"{n} {'was' if n == 1 else 'were'} {how}" for n, how in ((removed, "removed"),
             (len(rows) - removed, "changed")) if n]
-    return fill("old_pass_but", what=" and ".join(said)) if rows else fill("old_pass")
+    return fill("old_pass_but", what=" and ".join(said)) if rows else fill(
+        "old_pass_ran" if unrun else "old_pass")
 
 
 def old_lines(facts):
@@ -96,9 +97,11 @@ def old_lines(facts):
     if old.get("broken"):
         out = [fill("old_broke", names=listed(old["broken"]))] + ([fill("old_cut", why=why)] if why else [])
     elif state == "pass":
-        out = [passed(changed_tests(facts))]
+        out = [passed(changed_tests(facts), old.get("unrun"))]
     else:
         out = [fill("old_fail" if state == "fail" else "old_norun", why=why)]
+    if old.get("unrun"):
+        out.append(fill("old_unrun", names=listed([f"`{name}`" for name in old["unrun"]])))
     if old.get("red_before"):
         said = "red_in_copy" if old.get("missing") else "red_before"
         out.append(fill(said, names=listed(old["red_before"]), n=old.get("missing")))

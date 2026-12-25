@@ -26,6 +26,8 @@
   "no_reason": "no reason given",
   "old_pass": "- Old tests: every one that passed before still passes.",
   "old_pass_but": "- Old tests: every other one that passed before still passes; __WHAT__ (named above).",
+  "old_pass_ran": "- Old tests: every one that was run and passed before still passes.",
+  "old_unrun": "- Tests not run: __NAMES__, which engineering-loop.md does not name.",
   "old_broke": "- Old tests broken by this change: __NAMES__.",
   "old_cut": "- Old tests: not run to the end. __WHY__",
   "old_fail": "- Old tests: they fail. __WHY__",
