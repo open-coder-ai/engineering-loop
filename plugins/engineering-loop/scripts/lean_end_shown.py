@@ -2,7 +2,7 @@
 import re
 
 import lean_points
-from lean_end_facts import fill, safe, sentence
+from lean_end_facts import fill, marked, safe, sentence
 from lean_end_title import FAULT
 
 POINT = 120  # characters of a point's words
@@ -61,13 +61,13 @@ def note(facts, point):
 def named(text):
     """Return a point's words as they stand before a colon: without the sentence's own last stop."""
     said = safe(text, POINT)
-    return said if said.endswith("...") else said.rstrip(" .:;,") or said
+    return marked(said if said.endswith("...") else said.rstrip(" .:;,") or said)
 
 
 def assumed(facts):
     """Return what the builder says at its end that it settled by itself, a line each."""
     import lean_end_claims
-    return [fill("assumed_line", text=sentence(one, 240)) for one in (facts.get("assumed") or [])[:MOST]
+    return [fill("assumed_line", text=marked(sentence(one, 240))) for one in (facts.get("assumed") or [])[:MOST]
             if not lean_end_claims.refused(one, facts, [])]  # one that says more than was checked is left out
 
 

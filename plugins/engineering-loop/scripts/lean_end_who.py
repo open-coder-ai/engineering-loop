@@ -4,7 +4,7 @@ import os
 import re
 
 from gate_base import CannotCheck
-from lean_end_facts import fill, safe, words
+from lean_end_facts import cut, fill, marked, one_line, safe, words
 from loop_md import write_atomic
 
 ROWS = 3  # reader rows named in one sentence
@@ -84,19 +84,19 @@ def row_words(rows, limit=300):
     for row in rows:
         says = str(row.get("says"))
         file, line = row.get("file"), "" if "no such line" in says else f":{row.get('line')}"
-        given = " ".join(str(row.get("input") or "").replace("`", "").split())
+        given = one_line(str(row.get("input") or "").replace("`", ""))
         given = f"with `{given}`: " if given and "no concrete input" not in says else ""
-        out.append(safe((f"{file}{line} " if file else "") + given + REMARK.sub("", says), limit))
+        out.append(marked(safe((f"{file}{line} " if file else "") + given + REMARK.sub("", says), limit)))
     return out
 
 
 def row_lines(rows, whole=""):
-    """Return reader rows a line each. With `whole`, a file that holds them, one of more than two lines names it."""
+    """Return reader rows a line each. With `whole`, a file that holds them, one of more than two lines gives its first
+    sentence and names the file."""
     said = row_words(rows, 700)
     if whole:
         said = [one if len(one) <= NOTE else fill(
-            "row_whole", place=safe(row.get("file") or "one more"), file=f"`{whole}`")
-                for one, row in zip(said, rows)]
+            "row_whole", first=cut(re.match(r".*?[.!?](?=\s|\Z)|.*", one)[0], NOTE), file=f"`{whole}`") for one in said]
     return "".join(f"\n  - {one}" for one in said)
 
 

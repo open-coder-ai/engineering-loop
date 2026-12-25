@@ -16,6 +16,7 @@ Version 0.4.5.
   elsewhere, where a client may hide them, the last message opens with what was not said.
 - The last message: one commit is "the commit"; each note of the second reader is whole, or the file that holds it is
   named; who built is said as it was seen; and a choice the builder made by itself is named ("Assumed: ...").
+- Spaces your request quotes (`"  a  "`) stay as they are in the last message and in the pull request.
 - A commit's subject is made of words of your request that make sense alone, else of the run's name.
 - The card before the first run no longer promises a builder where the session builds a small task itself.
 - On Windows a small name such as `tmp` in a command is no longer taken for the system's `TMP`.

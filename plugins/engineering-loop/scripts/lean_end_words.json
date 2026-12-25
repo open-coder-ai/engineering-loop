@@ -89,7 +89,7 @@
   "read_fixed": "- The reader found 1 thing to fix; it was repaired and the tests ran again:__ROWS__",
   "read_fixed_many": "- The reader found __N__ things to fix; they were repaired and the tests ran again:__ROWS__",
   "read_notes": "- One more reader read the change and found nothing that stops it. Its notes:__ROWS__",
-  "row_whole": "__PLACE__: whole in __FILE__",
+  "row_whole": "__FIRST__ (whole in __FILE__)",
   "person_merges": "A person reviews and merges this.",
   "closes": "Closes #__N__",
   "no_facts": "Could not check: the run holds no checked result yet, so nothing is said to be done.",

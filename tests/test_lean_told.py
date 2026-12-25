@@ -267,6 +267,18 @@ class Words(LeanCase):
         points = [{**data.point(1), "text": 'Make "Hello World" give "hello_world".'}]
         self.assertIn('give "hello_world": done, shown by', self.last(points=points))
 
+    def test_the_spaces_a_request_quotes_stay_in_every_text(self):
+        for asked, want in (
+                ('Make "  Hello World  " give "hello-world"', 'Make `"  Hello World  "` give "hello-world"'),
+                ('Give "" for "   ".', 'Give "" for `"   "`'), ('Turn "a  b" into "a b"', 'Turn `"a  b"` into "a b"'),
+                ('Keep `" x "` and "y"', 'Keep `" x "` and "y"'), ("Join the\n  words\tnow", "Join the words now")):
+            with self.subTest(asked):
+                points = [{**data.point(1), "text": asked}]
+                self.assertIn(f"- P1 {want}: done, shown by", self.last(points=points))
+                self.assertIn(f"- P1 {want}: **done, shown by**", lean_end.body(self.ctx))
+        row = {"level": "NOTE", "file": "a.py", "line": 1, "says": 'gives "  x"', "input": '"   "'}
+        self.assertEqual(lean_end_who.row_words([row]), ['a.py:1 with `"   "`: gives `"  x"`'])
+
     def test_the_readers_notes_are_whole_or_the_file_that_holds_them_is_named(self):
         long = "word " * 80 + "end"
         rows = [{"level": "NOTE", "file": "a.py", "line": 1, "says": "one " * 40 + "end", "input": ""},
@@ -278,9 +290,14 @@ class Words(LeanCase):
         self.assertIn("  - c.py:6 note 6", said)
         for words in ("no such line", " more\n", "..."):
             self.assertNotIn(words, said)
+        self.assertNotIn("whole in", said)
         rows.append({"level": "NOTE", "file": "d.py", "line": 7, "says": long, "input": ""})
         said = self.last()
-        self.assertRegex(said, r"  - d\.py: whole in `\S+/reader-notes\.md`")
+        self.assertRegex(said, r"  - d\.py:7 (word )+word\.\.\. \(whole in `\S+/reader-notes\.md`\)")
+        rows[-1]["says"] = "The first sentence. " + long
+        self.assertRegex(self.last(), r"  - d\.py:7 The first sentence\. \(whole in `\S+/reader-notes\.md`\)")
+        rows[-1]["says"] = long
+        self.last()
         with open(os.path.join(self.ctx.run, "reader-notes.md"), encoding="utf-8") as handle:
             self.assertIn(long, handle.read())
         self.assertIn(long, "\n".join(lean_end_who.reader_lines(self.record["reader"])))  # the pull request holds it
@@ -301,6 +318,24 @@ class Words(LeanCase):
         line = onboard_card.table()["helpers"]
         self.assertIn("myself", line)
         self.assertIn("second reader", line)
+
+
+class Quoted(LeanWalk):
+    """The request's own spaces, from points.md to the pull request."""
+
+    def test_they_reach_the_last_message_and_the_pull_request(self):
+        out = self.step(self.first())
+        asked = 'slugify("  Hello World  ") returns "hello-world" and "   " returns "".'
+        self.put(named(out, "points.md"), POINTS.format(request=asked, touches="none").replace(
+            "slugify joins the words with a hyphen", asked))
+        out = self.step(next_line(out))
+        self.build(out)
+        want = 'slugify(`"  Hello World  "`) returns "hello-world" and `"   "` returns ""'
+        said = self.finish(self.step(next_line(out))).split("as it is:\n\n")[1].split("\nNEXT:")[0]
+        self.assertIn(want, said)
+        self.assertEqual(self.says(said), "")
+        with open(os.path.join(self.spec(), ".run", "pr-body.md"), encoding="utf-8") as handle:
+            self.assertIn(want, handle.read())
 
 
 class Titled(LeanCase):

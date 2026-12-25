@@ -32,9 +32,23 @@ def scrub(text):
     return MACHINE.sub(lambda found: last_name(found.group(0)), text)
 
 
+def one_line(text):
+    """Return the text on one line; its spaces stay, for a request may quote them."""
+    return re.sub(r"[^\S ]+", " ", re.sub(r"\s*[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]\s*", " ", str(text))).strip()
+
+
+def marked(text):
+    """Return the text with every quotation whose spaces a page would swallow (at an end, or two in a row) in code
+    marks; what stands in code marks stays."""
+    def mark(found):
+        said = found.group(0)
+        return f"`{said}`" if said[0] != "`" and re.search(r'\A" | "\Z|  ', said) else said
+    return re.sub(r'`[^`]*`|"[^"`]*"', mark, text)
+
+
 def cut(text, limit):
     """Return the text on one line, cut at a word with "..." when it is longer than the limit."""
-    text = " ".join(str(text).split())
+    text = one_line(text)
     if len(text) <= limit:
         return text
     kept = text[:limit + 1].rsplit(" ", 1)[0] if " " in text[:limit + 1] else text[:limit]
