@@ -1,7 +1,7 @@
 # Getting started
 
-Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
-`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux.
+Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
+Strict mode needs Linux.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |
@@ -74,8 +74,8 @@ A direct run needs no intake and no approval; `--full` takes the full path. The 
 | | Direct run: `/engineering-loop:run <request or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` |
 | --- | --- | --- |
 | Spec with its independent critic agent | With `--full` | Yes, for each item |
-| The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the run step accepts an item |
-| Verify against the exact commit | Yes | Yes, for each item |
+| The loop's gate (tests locked, spec first, verified before merge) | With `--full`. Without: nothing is published unless the program's checks are of this exact tree | Yes, and again on a fresh checkout when the run step accepts an item |
+| Verify against the exact commit | With `--full` | Yes, for each item |
 | A person merges | Yes, the pull request | Yes, the one final pull request |
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
@@ -93,9 +93,10 @@ In your project's folder, with nothing set up first:
 /engineering-loop:run #42
 ```
 
-1. **One line: who builds.** A small, clear task goes to the small model, the rest to the middle one.
+1. **One line: who builds.** In Claude Code a small, clear task goes to the small model, the rest to the middle one.
 2. **It builds.** No brief to approve.
 3. **A program checks.** The old tests as they stood before; a new test red without the change and green with it.
+   A second model reads the change against your request, unless it only adds documents or new tests.
 4. **The end.** Each sentence of your request as *done, shown by* a test, *not shown* or *not done*.
 5. **A pull request** on a `loop/<name>` branch. The loop watches CI. You merge.
 

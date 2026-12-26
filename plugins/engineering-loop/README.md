@@ -6,12 +6,13 @@ Ask a coding agent for a change, let a program check what was built, and merge o
 
     /engineering-loop:run make slugify join words with hyphens
 
-Nothing stops for an approval. A small, clear task goes to the small model, the rest to the middle one; the end says
+No brief to approve. It asks once to set up, and later only when something needs your word. In Claude Code a small,
+clear task goes to the small model, the rest to the middle one (a session that already runs that model builds
+itself); the end says
 what is shown by a test and what is not.
 
 For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request.
-Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
-Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
+Built for Claude Code; the same skills and agent files are packaged for twelve more agents: Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI and OpenCode (see
 "Supported agents" for what has and has not been tested). Which agents get the gate's pre-action hook, and what
 checks the others:
 [Getting started](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md#which-agents-get-a-hook).
@@ -76,10 +77,13 @@ It shows that an agent can follow the skills end to end in your tool and that th
 It shows nothing about GitHub (pull requests, CI, branch protection, preflight's question to GitHub about required checks) or
 about a real project's size.
 
+**The full path (`--full`).** A run without it is shorter: one builder, a program's checks and, unless it only adds
+documents or new tests, one reader.
+
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
 sub-agents, each in its own fresh session, so no session checks its own work.
 
-There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill: it takes the
+There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill with `--full`: it takes the
 orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build: at most 2 verify cycles, so a fail returns to plan at most once. Each stage
 is an **inner loop**, run by that stage's own skill: start the stage's agents, check what they return yourself,
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
@@ -115,7 +119,7 @@ What the figure does not draw:
 | Step | Command | Agents started | Output |
 | --- | --- | --- | --- |
 | Setup (once per repo) | `/engineering-loop:setup` | none | where the specs go, the settings file, guardrails found or offered once |
-| A direct run, with no intake | `/engineering-loop:run [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
+| A direct run, with no intake | `/engineering-loop:run --full [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
 | Ship, for a direct run | `/engineering-loop:ship` | implementer agent for CI fixes, then a fresh verifier agent; the close security reviewer agent once, after the last push | an open, verified pull request, with the close review's findings listed in its body; a person merges it (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
 | A folder with no git (folder mode, best-effort) | `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and asks which folder holds the loop's state files and runs `loop_paths.py set --folder [folder] --specs-folder [specs folder]` (the flag is required); then each script's folder form | the same agents | the scripts find a change when a snapshot is compared, and refuse no change to your own files when it is written (in the `--specs-folder` it names, the session hook does refuse a write to the loop's own state files there and a delete of the folder holding them, as in git mode; every guard that needs git is absent); ship writes a handoff folder for a person to read and apply. Setup only records the choice and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. Single-feature runs only: project mode has no folder form yet |
@@ -140,7 +144,7 @@ The loop writes to two places and never mixes them.
   in neither repo.
 - The loop commits to the specs repo directly on its default branch as it goes, and pushes. The production repo is
   only ever changed through a pull request.
-- The pull request links to its spec folder; a spec, plan or settings file found in the production repo is refused.
+- On the full path the pull request links to its spec folder; a spec, plan or settings file found in the production repo is refused.
 
 ## Layout
 Each stage is one skill folder holding its own inner loop: the stage's instructions for the orchestrator agent, and
@@ -148,7 +152,8 @@ the agents that stage starts.
 
 ```
 skills/
-  run/      SKILL.md                      the outer loop: runs the stages in order
+  run/      SKILL.md                      one request to a pull request; --full runs the stages in order
+            agents/ coder-agent.md  reader-agent.md
   rules/    SKILL.md  *.md  templates/  checks/ the core rules every stage loads, section files read on demand
             (models, check-packs, merge-policy, project-mode, guardrails, gate-layers, run-log, findings-format,
             evidence; references/ gate-*.md, read after a refusal), file
@@ -196,7 +201,7 @@ the result and does its own check: both, not one instead of the other.
 | `loop_git.py` | read-only look at one git work tree for the verifier, in place of `git -C`: `status <folder>`, `diff-stat <folder> <base> <head>`, `diff <folder> <base> <head>`. It takes only a work tree's top folder and two plain commit names, runs git by argument list with `core.fsmonitor` and `diff.external` off and `--no-ext-diff --no-textconv`, and has no other subcommand | verify |
 | `loop_gate.py` | the loop's own five rules (see "Rules the loop enforces itself"); with an `item.json` the base is the item's project branch, and `check pr --base` or `check merge --base` refuses any other base | before every commit, pull request and merge; also a hook in Claude Code |
 | `check_settings.py` | `check [--repo REPO] [--specs SPECS] [--file FILE]` checks the project's settings file for every line a run needs (Production repo, Default branch, Merge policy, Models with all four groups named, Commit subjects, Budget per run), prints the template's own line for each one missing or wrong, and exits 0 (all there), 1 (a line missing or wrong) or 2 (no file or no specs repo); `template` prints the settings template for a session that cannot read the plugin's folder. It reads, never writes: a run does not change its own settings file | setup (after it writes the file), run step 0 of a standalone run |
-| `onboard.py` | first-run setup in one step, run by the setup skill: `status` checks the platform first (exit 2 with one line naming WSL where this system cannot run the loop), then says whether setup is done (exit 0) or needed (exit 1); `run --model-explore M --model-write M --model-review M --model-lead M (--remote github\|local \| --specs CLONE) [--git-init] [--runs N] [--tokens N] [--chock repo\|agent\|both\|none] [--git-hooks yes\|no]` makes the build-output lines, the specs repo (sibling folder `<project>-specs`; where it goes is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh, `--remote local` has no remote) with its first commit, pushed to its remote after a check that the remote can be read, the saved link, the identity check, the complete settings file and the git hooks, all or nothing: a failed step removes everything the run made. The four models are mandatory, never assumed; an existing settings file is never overwritten. `onboard_make.py` and `onboard_undo.py` are its steps and undo stack | setup |
+| `onboard.py` | first-run setup in one step, run by the setup skill: `status` checks the platform first (exit 2 with one line naming WSL where this system cannot run the loop), then says whether setup is done (exit 0) or needed (exit 1); `run --model-explore M --model-write M --model-review M --model-lead M (--remote github\|local \| --specs CLONE) [--git-init] [--runs N] [--tokens N] [--chock repo\|agent\|both\|none] [--git-hooks yes\|no]` makes the build-output lines, the specs repo (sibling folder `<project>-specs` unless `--specs` or `--remote` says another; `--remote github` makes a private `<owner>/<project>-specs` with gh, `--remote local` has no remote) with its first commit, pushed to its remote after a check that the remote can be read, the saved link, the identity check, the complete settings file and the git hooks, all or nothing: a failed step removes everything the run made. The four models are mandatory, never assumed; an existing settings file is never overwritten. `onboard_make.py` and `onboard_undo.py` are its steps and undo stack | setup |
 | `run_in_checkout.py` | `[--log FILE] <checkout> <command...>` runs one command in a checkout `verify_checkout.py prepare` recorded (marker and record both), only when the command is, or starts with, one the project's preflight allows without a prompt (the run step passes that list to each item session as `ENGINEERING_LOOP_ALLOWED`; with none, outside an item session, only when it is one the settings file names; with neither it refuses), by argument list with no shell, with `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and the session's `GIT_*` variables unset and `suite_clone.py`'s environment (credentials dropped, git's credential helpers reset); the checkout's own `.venv/bin/python` (or `.venv\Scripts\python.exe`), written as that relative path, stands for an allowed `python` or `python3` command, and an install step must itself be an allowed command. A command that names `build/scratch` runs in that scratch copy, on its own paths (`run_in_scratch.py` puts the commit's other files beside the changed one, and refuses a link out of it). It gives the command 900 s (`project_run.COMMAND_SECONDS`): past that it ends the command's whole process group (its own session; TERM, then KILL after 5 s) and exits 2 (cannot check). Otherwise it ends whatever the command left in its group and exits with the command's code. On Linux with Landlock ABI 4 or later it runs the command in the verify box (`verify_box.py`; `python3 run_in_checkout.py <checkout> <command...>`), which stops: network to anything outside the machine (a private network namespace whose loopback works; where the kernel refuses that, every IP socket is refused, loopback too), writes outside the checkout, the temp folder and `/dev`, reads of the home folder except the tool caches `verify_box.json` lists (and, read-only, the files git's global config names), new unix sockets and datagram socketpairs (the launcher's `--allow-unix-sockets` allows them, but this helper refuses that flag until a preflight line a person approved can carry it), and signals to processes outside the box (ABI 6 or later). It prints one line on stderr that names what it does not stop. Elsewhere (macOS, Windows, an older or refusing kernel) the command runs without the box and one line says so: `verify box: not available (<reason>); the command ran without it`. Measured limits (Linux 6.18, ABI 7, one root user; non-root, older ABIs, aarch64, macOS and Windows are unmeasured): the command can read `/proc/<pid>/cmdline` and `status` of the user's other processes and the git config files above; below ABI 6 it can signal the user's other processes; a command the kernel cannot run exits 2 with the unboxed reason, except a script with a CRLF `#!` line, a file with a NUL byte or a binary format other than ELF, which exit 127; whatever the command leaves running, even out of its process group (a build tool's daemon), is ended when it returns, and a daemon already running outside the box (your own gradle) can hold a cache lock the boxed run cannot reach, so it fails; the checkout may lie in a hidden folder of the home folder that is not a listed secret; a git file named by a path part with `token`, `credential` or `secret` below the home folder is left unreadable, so git can stop on it, and a command that needs a unix listener (Python's `forkserver` pools, `multiprocessing` managers, `dmypy`, `tmux`, a redis unix socket) fails in this helper for now. It is no sandbox against a command that is allowed to write the checkout and run: it limits what the command reaches, not what it does there. In strict mode it is allowed only by its verify skill-folder path, and `cd` and `env` stay denied With `--log FILE` (a file under the spec folder's `.run/handoff`, outside the checkout and never a link) the command's output and error stream go to that file and only its last 40 lines are printed, whatever the exit; `run_in_worktree.py` takes the same option. | verify, in an item session |
 | `suite_clone.py` | not run on its own: the one helper the run step, `tip` and the preflight use wherever the approved test commands run (check 6, an item's tip, the project branch). `checkout` copies the production clone with `--no-hardlinks` and checks out one commit, refusing a HEAD that is not it; `cut` first checks that the git folder and the common git folder git resolves lie inside the clone, then points `origin` at a path that cannot exist and removes `FETCH_HEAD`, `ORIG_HEAD` and the reflogs, every git call of both running without any inherited `GIT_*` variable (`verify_checkout.py prepare` cuts its checkout the same way); `environment` drops credentials by rule and `OLDPWD`, sets `PWD` to the clone and drops every variable that chooses another repository, worktree or config file (`LOCATIONS`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_IMPLICIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_REPLACE_REF_BASE`, `GIT_NO_REPLACE_OBJECTS`, `GIT_PREFIX`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`) and resets git's credential helpers after the operator's own `GIT_CONFIG_*` entries, which stay with `GIT_AUTHOR_*` and `GIT_COMMITTER_*`. It is no sandbox | the run step, `tip`, preflight check 6 |
 | `verify_checkout.py` | `prepare` makes a fresh checkout of the exact stamped commit in a new `engineering-loop-verify-<random>` folder (in the specs repo's git-ignored `.run/verify` (the system temp dir when no specs repo is set), or in the existing parent folder `--into` names, never in the repo), without the original's staged, unstaged or untracked files. `status` fails when setup or tests changed a tracked file or left an untracked file that is not build output (a `.pyc` counts only in `__pycache__/` beside its tracked `.py`, or beside an untracked `.py` that is itself build output, such as a scratch copy under `build/`), and lists the build output it allowed. `prepare` refuses submodules and symbolic links that leave the checkout, runs git with no `GIT_*` variable, and records each checkout (real path, token, source repo) in `~/.engineering-loop/verify-checkouts.json`. `clean` removes only a recorded checkout named like that whose marker token matches, never the source repo or a folder holding it or inside it, `/`, your home, the loop folder, the current folder or an ancestor of them, never a symbolic link; a failed run keeps it as evidence. At a project run's end the run step removes each checkout of the run's repo that no `verify.md` or `.run/progress.md` names, and names any it could not remove; when one of those files, or an item folder or `.run` folder that may hold one, cannot be read it removes none and names every one. Limits: it reads only files named exactly `verify.md` directly in an item folder and `progress.md` in that folder's `.run`; it reads no hidden item folder and nothing deeper, so a checkout named only there is removed. The original checkout is never touched | verify |
@@ -283,8 +288,8 @@ Not tested: the packs have never been used in a run. How often the security sign
 unmeasured; two such cases are unit-tested, no more. There are no language-specific rule packs.
 
 ## Rules the loop enforces itself
-Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
-on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the gate,
+Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. A run without `--full` has no spec, tests lock or verify record; the program's facts on
+the exact tree stand in their place. The five apply on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the gate,
 when python runs it, still refuses on every branch a PowerShell call (unread), a push to the default branch and a
 push that forces or deletes; with no python, the hook refuses only on a loop branch (`docs/gate-layers.md`).
 
@@ -372,9 +377,8 @@ stand in for the gate. The gate's entry:
   worktree, whose `.git` is a file, is read only through git.)
 
 ### Windows
-Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
-`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux. The notes below
-on them stay, for now unsupported.
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
+Strict mode needs Linux.
 
 On 2026-12-23 one real run on native Windows reached its pull request, on the full path.
 
@@ -482,15 +486,14 @@ Every agent file declares its tools, so a missing tool, not an instruction, is t
 
 | Agent | Tools |
 | --- | --- |
-| explorer, spec critic, plan challenger, backlog challenger, design reviewer, runs-on reviewer | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
+| explorer, spec critic, plan challenger, backlog challenger, design reviewer, runs-on reviewer, reader | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
 | reviewer, security reviewer, close security reviewer | `Read, Grep, Glob, Bash` (they run tests; no `Edit` or `Write`) |
 | plan reviewer | `Read, Grep, Glob, Write` |
 | planner | `Read, Grep, Glob, Write, Edit` |
 | verifier | `Read, Grep, Glob, Bash, Write` |
-| test author, implementer, builder | `Read, Grep, Glob, Bash, Edit, Write` |
+| test author, implementer, builder, coder | `Read, Grep, Glob, Bash, Edit, Write` |
 
-`Bash` is not a sandbox: an agent that has it can still write files and use the network. It is withheld from the
-eight agents that never need to run anything.
+`Bash` is not a sandbox: an agent that has it can still write files and use the network. It is withheld from the nine agents that never need to run anything.
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -512,6 +515,8 @@ Copilot (`chock init . --agents claude cursor copilot`); the loop's own gate hoo
 With no Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
 
 ## What it keeps from the work loop
+On the full path:
+
 - Maker and checker are never the same session; agents pass files, not conversation.
 - Tests first; the gate refuses the agent's change to the locked tests that it reads (limits: `docs/gate-layers.md`).
 - The orchestrator agent never accepts a report: it runs the tests and reads the diff itself.
@@ -522,7 +527,7 @@ With no Chock the loop still runs on its own rules. See `docs/chock-integration.
 ## What it drops
 Regulated-environment stages and guardrails: attestation, bank checks, standards repos, tiers, the crew and cell
 hand-over, estimates as commitments, Jira, Artifactory, a second human approver, and the "cannot execute" limits.
-Here every test is really run and CI is watched and fixed. The pull request is left open and verified for you; only a
+Here the test commands in your settings are really run and CI is watched and fixed. The pull request is left open and verified for you; only a
 person merges into the default branch.
 
 ## Settings
@@ -537,10 +542,11 @@ refused the folder and must be given its own with `loop_paths.py set --specs <fo
 agent runs and a cap of 5000000 tokens (edit the line to change either; `none` sets no limit). When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
 `Models` there is the model each group of agents is started with. It is `unset` until you name a model for each of
-four groups at intake (no default), and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+four groups at intake (no default), and a flag on run overrides it for one run. A run without `--full` needs none of this. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
 
 ### Models
-The plugin dictates no model, and the choice is mandatory: you name a model for each of four groups (explore, write,
+A run without `--full` picks the model itself, and you may name one. On the full path and in projects the choice is
+mandatory: you name a model for each of four groups (explore, write,
 review and lead). Intake asks once; the answers go in the settings file's `Models` line or on a flag of
 `/engineering-loop:run`, and a run does not start until all four are named (there is no default, and `inherit` is not an
 answer). A value is whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id);
@@ -701,7 +707,7 @@ Known gaps in the ten untested agents:
 - **Script paths.** The skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the run skill and the rules
   skill tell other tools what it stands for.
 - **The second reader** is counted in Claude Code. The code for a helper's answer in Codex and Copilot is checked by unit
-  tests; Codex's hook file does not register it yet, so there the end says that nobody but the author read the change.
+  tests; it is registered for Codex and not seen in a real Codex run.
 - **Antigravity and Goose are built, not read in place.** Antigravity reads only a root `plugin.json` in its own
   format and does not load Claude Code plugins, and that file would be picked up by Copilot ahead of the Claude Code
   manifest. Goose discovers a local plugin only as a folder under `~/.agents/plugins/`. So the repo carries no files

@@ -40,8 +40,8 @@ round and a `non-blocking:` row is only listed. The run step's scan at merge is 
 
 | Part | Where | What it is |
 | --- | --- | --- |
-| Skills | `plugins/engineering-loop/skills/<name>/SKILL.md` | One per stage (setup, run, spec, plan, build, verify, ship, retro), plus idea-to-pr, project-lead, import-spec, dry-run, quick and rules. The `rules` skill holds the core rules and section files read on demand |
-| Agents | `skills/<stage>/agents/*.md` | Fifteen agent files. `plugin.json` lists them so Claude Code registers them as sub-agents; elsewhere the orchestrator starts a fresh session with the agent's file |
+| Skills | `plugins/engineering-loop/skills/<name>/SKILL.md` | One per stage (setup, run, spec, plan, build, verify, ship, retro), plus idea-to-pr, project-lead, import-spec, dry-run and rules. The `rules` skill holds the core rules and section files read on demand |
+| Agents | `skills/<stage>/agents/*.md` | 17 agent files. `plugin.json` lists them so Claude Code registers them as sub-agents; elsewhere the orchestrator starts a fresh session with the agent's file |
 | Scripts | `plugins/engineering-loop/scripts/*.py` | Python, standard library only. They do the exact checks and the repeated sequences; the orchestrator still reads their output and checks for itself |
 | Hook | `plugins/engineering-loop/hooks/claude-hooks.json` | Runs `loop_gate.py hook` before Bash, PowerShell, Monitor, Write, Edit, MultiEdit and NotebookEdit tool calls, and a code host's MCP write tools, in Claude Code. A second entry, `project_rules_hook.py`, asks about the repository's own written rules before a Bash, Write, Edit or MultiEdit call; it says nothing on any doubt and never refuses for the gate. The file tools are refused only on paths that guard the loop: its state files, the specs repo's settings, a known repo's git config, hooks and `.claude` settings, the plugin's own files, and another feature's checkout |
 | Check packs | `skills/rules/checks/` | One file of checks per area, chosen by `select_checks.py` from `scripts/check_areas.json` |

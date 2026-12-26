@@ -8,7 +8,7 @@ A plugin for coding agents. A model builds; a program runs the tests and writes 
 
 ## Quick start
 
-Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried them yet. In a terminal:
+Today it runs in Claude Code. Packages for twelve other agents are included, but nobody has tried them yet. In a terminal:
 
     claude plugin marketplace add open-coder-ai/engineering-loop
     claude plugin install engineering-loop@engineering-loop
@@ -31,7 +31,7 @@ To remove, in a terminal:
 
     claude plugin uninstall engineering-loop@engineering-loop
 
-You need Claude Code on Linux or Windows via WSL, `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and a project with tests and an `origin` on GitHub. The first time, it asks you once to set up.
+You need Claude Code on Linux or Windows via WSL, `git` with your name and email, the GitHub CLI signed in (`gh auth login`), Python 3.9 or later, and, for a pull request and proof, a project with an `origin` on GitHub and tests. The first time, it asks you once to set up.
 
 > **Is it a stranger's code?** Take care before you use this plugin on it. Code you don't know can hold text and files made to trick tools and AI agents, not only people. The loop works in the project: it runs the project's tests and commands with your rights. Its guard stops many dangerous commands, not all of them.
 > - Know where the code comes from and what it is, before you start.
@@ -42,15 +42,15 @@ You need Claude Code on Linux or Windows via WSL, `git` with your name and email
 
 <picture><source media="(max-width: 600px)" srcset="docs/assets/small-task.svg"><img src="docs/assets/small-task-wide.svg" width="100%" alt="What happens. One small task. Three steps. 1, You: You ask. In your own words. No brief to approve. 2, Agents: It builds and checks. Old tests, new tests, files and secrets. 3, You: You merge. One pull request. The merge is yours."></picture>
 
-1. **You ask.** In your own words. It says who will build: a small model for a small, clear task, a middle one for the rest. No brief to approve. [Who builds, and why](docs/who-builds.md).
-2. **It builds and checks.** A program runs your old tests as they stood before the change, and checks that a new test would fail without the change and pass with it.
+1. **You ask.** In your own words. It says who will build: in Claude Code a small model for a small, clear task and a middle one for the rest, or your session itself when it already runs that model. No brief to approve. [Who builds, and why](docs/who-builds.md).
+2. **It builds and checks.** A program runs your old tests as they stood before the change, and checks that a new test would fail without the change and pass with it. A second model reads the change against your request, unless it only adds documents or new tests; its open finding stops the pull request until it is fixed or you accept it.
 3. **You merge.** The end says of each sentence of your request: *done, shown by* a test, *not shown* or *not done*. The pull request is on a `loop/<name>` branch, and the loop watches CI.
 
 ## While it runs
 
 - Say "not this, but that" to change your wish, or "forget it" to drop the run; dropping saves its uncommitted files as a patch. Say "no commit", "no push" or "no pull request" in plain English and it keeps to that.
 - Files you had begun stay out of the commit unless your request names them.
-- It runs your test and lint commands without asking. You see them the first time, and a change to them waits for your Allow.
+- It runs your test and lint commands without asking. You see them the first time, and a change to the settings file waits for your Allow.
 - A project with no tests gets no proof: every point says *not shown*.
 
 ## Your repository's rules
@@ -63,7 +63,7 @@ It does not know what you meant, a passing test shows that case only, and it is 
 
 ## What it leaves behind
 
-- A branch and a pull request in your project.
+- A branch and a pull request in your project. The pull request quotes your request.
 - Its notes in `.engineering-loop/` in your project, which git leaves out of every commit (the full path's: `<project>-specs` beside it), and git hooks in your clone only if you said yes.
 
 ## Bigger work
@@ -85,6 +85,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. Native Windows has not had a real run of this version yet. Cost and time of this version are not measured yet. [Details](docs/quick-start.md). Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work. Cost and time of this version are not measured yet. [Details](docs/quick-start.md). Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)
