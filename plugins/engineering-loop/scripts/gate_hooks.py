@@ -152,10 +152,32 @@ on_project_branch() {
   return 1
 }
 if [ ! -f "$GATE" ]; then
-  echo "engineering-loop: $GATE is missing (the plugin moved or was updated)" >&2
-  echo "engineering-loop: run loop_gate.py git-hooks install again from the plugin's current folder" >&2
-  if on_loop_branch || on_project_branch; then exit 1; fi
-  exit 0
+  # an update moves the plugin: look for its present place, in the same cache and in this account's
+  AT=$(printf '%s' "$GATE" | tr '\\\\' '/')
+  ROOT=${AT%/scripts/*}
+  CONFIG=$(printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | tr '\\\\' '/')
+  BESIDE=/nonexistent
+  case "$ROOT" in */plugins/cache/*/*/*) BESIDE=${ROOT%/*};; esac
+  FOUND=
+  for C in "$BESIDE"/*/scripts/loop_gate.py "$CONFIG"/plugins/cache/*/engineering-loop/*/scripts/loop_gate.py; do
+    [ -f "$C" ] && [ ! -e "${C%/scripts/*}/.orphaned_at" ] || continue
+    if [ -z "$FOUND" ] || [ "$C" -nt "$FOUND" ]; then FOUND=$C; fi
+  done
+  SEEN=$AT
+  while [ ! -e "$SEEN" ]; do case "$SEEN" in */*) SEEN=${SEEN%/*};; *) break;; esac; done
+  if [ -n "$FOUND" ]; then
+    GATE=$FOUND
+  elif [ -e "$AT" ] || [ -e "$ROOT/.claude-plugin/plugin.json" ] || { [ -d "$SEEN" ] && [ ! -x "$SEEN" ]; }; then
+    echo "engineering-loop: $GATE cannot be run: the plugin is there, its guard is not" >&2
+    echo "engineering-loop: run loop_gate.py git-hooks install again from the plugin's current folder" >&2
+    if on_loop_branch || on_project_branch; then exit 1; fi
+    exit 0
+  else
+    case "$0" in *commit-msg) grep -qF "__MARK__" "${0%commit-msg}pre-commit" 2>&1 && exit 0;; esac
+    echo "engineering-loop: the guard is gone (plugin removed or moved), so nothing was checked; to remove the" \\
+      "loop's hooks, delete pre-commit, commit-msg, pre-merge-commit and pre-push in ${0%/*}" >&2
+    exit 0
+  fi
 fi
 for PY in python3 python py; do
   ARG=

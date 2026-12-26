@@ -38,10 +38,16 @@ class GitHookWithMissingGate(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.folder, True)
+        # a plugin that is there: a guard missing from it is not a guard that is gone (test_remove_hook_gone)
+        self.scripts = os.path.join(self.folder, "plugin", "scripts")
+        os.makedirs(self.scripts)
+        os.mkdir(os.path.join(self.folder, "plugin", ".claude-plugin"))
+        with open(os.path.join(self.folder, "plugin", ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
 
     def stub(self, name):
         """Write a gate script that exits 0, and return its path."""
-        path = os.path.join(self.folder, name)
+        path = os.path.join(self.scripts, name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("import sys\nsys.exit(0)\n")
         return path
@@ -57,14 +63,14 @@ class GitHookWithMissingGate(unittest.TestCase):
     def test_a_missing_gate_refuses_on_a_loop_or_project_branch(self):
         for branch in ("loop/001-x", "loop/csv-export", "project/big"):
             with self.subTest(branch=branch):
-                code, err = self.run_hook(make_repo(self.folder, branch), os.path.join(self.folder, "gone", "g.py"))
+                code, err = self.run_hook(make_repo(self.folder, branch), os.path.join(self.scripts, "g.py"))
                 self.assertEqual(code, 1, err)
                 self.assertIn("git-hooks install", err)
 
     def test_a_missing_gate_lets_every_other_branch_through_and_still_says_so(self):
         for branch in ("main", "feature/x", "loops/x", "projects/x"):
             with self.subTest(branch=branch):
-                code, err = self.run_hook(make_repo(self.folder, branch), os.path.join(self.folder, "gone", "g.py"))
+                code, err = self.run_hook(make_repo(self.folder, branch), os.path.join(self.scripts, "g.py"))
                 self.assertEqual(code, 0, err)
                 self.assertIn("git-hooks install", err)
 
