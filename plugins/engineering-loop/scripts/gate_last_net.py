@@ -88,6 +88,55 @@ def cut_after(seconds):
         signal.signal(signal.SIGALRM, before)
 
 
+def cut_in():
+    """Return the seconds until the signal stops the judging, None when none is set."""
+    return (signal.getitimer(signal.ITIMER_REAL)[0] or None) if CUTS else None
+
+
+@contextlib.contextmanager
+def own_cut(seconds):
+    """Raise Cut in the block after these seconds; the signal that stops the judging waits and is set again after."""
+    if not CUTS or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    began, live = time.monotonic(), [True]
+    left, again = signal.getitimer(signal.ITIMER_REAL)
+    before = signal.getsignal(signal.SIGALRM)
+
+    def stop(*_):
+        if live[0]:
+            raise Cut
+
+    try:
+        signal.signal(signal.SIGALRM, stop)
+        signal.setitimer(signal.ITIMER_REAL, seconds, 1)
+        yield
+    finally:
+        try:
+            live[0] = False
+        finally:  # a signal that came in just before does not keep the hook's own from being set again
+            live[0] = False
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before or signal.SIG_DFL)
+            if left:
+                signal.setitimer(signal.ITIMER_REAL, max(left - (time.monotonic() - began), 0.001), again)
+
+
+@contextlib.contextmanager
+def own_limit(seconds):
+    """Give a block these seconds and no more, on a clock of its own: when they are over, only the block ends. The
+    hook's clock, its deadlines and its signal are afterwards what they were."""
+    held, kept = dict(CLOCK), list(loop_paths.DEADLINE)
+    CLOCK.update(deadline=time.monotonic() + seconds, expired=False, late=None)
+    loop_paths.DEADLINE[:] = [CLOCK["deadline"]]
+    try:
+        with own_cut(seconds + 1):  # for one long search that looks at no clock
+            yield
+    finally:
+        CLOCK.update(held)
+        loop_paths.DEADLINE[:] = kept
+
+
 def answered(judging):
     """Run the hook's judging and write what it answered. After LAST_NET_SECONDS write the answer it has, else a
     refusal, and end the process: whoever writes first, holding the lock, is the only one who writes."""

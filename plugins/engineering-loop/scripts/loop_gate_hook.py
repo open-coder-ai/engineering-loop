@@ -5,6 +5,7 @@ import gate_mcp_lean
 import gate_agents
 import gate_bootstrap
 import gate_confread
+import gate_elsewhere_later
 import gate_has_project
 import gate_last_net
 import gate_lines
@@ -64,9 +65,8 @@ def still_asked(payload, tool, command, repo):
 
 
 def judge(command, cwd):
-    """Return the loop's findings for a shell command, read as typed, with its values written out, and with its
-    substitutions as single words (gate_values.judged)."""
-    return gate_values.judged(command, cwd, judge_typed)
+    """Return the loop's findings for a command: as typed, with values written out, with substitutions as one word."""
+    return gate_values.judged(command, cwd, gate_elsewhere_later.noting(judge_typed))
 
 
 def judge_typed(command, cwd):
@@ -228,6 +228,7 @@ def hook_event_judged(payload=None):
                 timed_out = True
             if not (unjudged or reason) and not guarded and tool in (None, "Bash", "Monitor"):
                 reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for
+            reason = reason or ("" if unjudged else gate_elsewhere_later.answer(command))  # only adds to a pass
             if not (unjudged or reason) and facts:  # the bootstrap push goes to the prompt, after every refusal
                 reason = bootstrap_answer(facts)
     except gate_has_project.AddOnMissing as error:
@@ -241,8 +242,7 @@ def hook_event_judged(payload=None):
 
 
 def refuse(reason, repo, payload, ids):
-    """Print a refusal, then count it under its rule ids for the call's session (gate_hooks.mark_hook_seen): the ids
-    only, never the command, so the record says which rule refused and how often, not what was run."""
+    """Print a refusal, then count it for the session under its rule ids only (gate_hooks), never with the command."""
     deny(reason)
     try:
         mark_hook_seen(repo, payload.get("session_id"), denied=ids)

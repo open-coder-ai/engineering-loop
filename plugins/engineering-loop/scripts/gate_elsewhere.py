@@ -8,11 +8,9 @@ import os
 import interpreter
 import loop_paths
 import records_place
-from gate_base import BRANCH, OutOfTime, git, head_branch
+from gate_base import BRANCH, check_clock, git, head_branch
 from gate_elsewhere_runs import FAILURES, Runs, lines
-from gate_gitrefs import (
-    HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands, reaches_default, subtree_push,
-)
+from gate_gitrefs import HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands
 from gate_gitrepo import dry_run_sandbox, known
 from gate_shell import git_folder, option_pairs
 from gate_unlinked import UNLINKED_REFUSAL, link_step
@@ -29,7 +27,7 @@ CARRIED = ("git push sends {branch}, which holds commits of the run {run} made i
 UNTOLD = ("git push sends {branch}, a name the loop gives to its runs, and the gate can't tell whether that run was "
           "made on this machine: {why}. Push it from the project where the run was made, or a person pushes it in "
           "their own terminal.")
-EVERY = {"all", "branches", "mirror"}
+EVERY, ENOUGH = {"all", "branches", "mirror"}, 5  # ENOUGH: the refusals one push gets
 
 
 def moved_to(word, args, where):
@@ -48,6 +46,7 @@ def globbed(source, destination, refs):
     before, _, after = source.partition("*")
     found = []
     for ref in refs:
+        check_clock()
         name = next((name for name in (ref, HEADS.sub("", ref)) if len(name) >= len(before) + len(after)
                      and name.startswith(before) and name.endswith(after)), None)
         if name is None:
@@ -130,32 +129,6 @@ def carried_found(where, sources, runs=None):
         return []
 
 
-def asked_too(judge, word, args, folder, target, options, text):
-    """Return what this look adds to the gate's own judgement of a git command, which was made before and found nothing:
-    [] or refusals, never a pass. A push is asked about where git sends it from, also when that is another folder than
-    the one the command acts on; so is the push a `git subtree push` ends in, onto a loop branch or the default one."""
-    try:
-        if word in ("checkout", "switch") and not known(target):
-            here = os.path.realpath(target)
-            judge.moved[here] = moved_to(word, args, target) or judge.moved.get(here)
-        split = subtree_push(word, args)
-        if split and not (BRANCH.match(HEADS.sub("", split[1].partition(":")[2]))
-                          or reaches_default(split, None, target, options)):
-            return []  # a history split off for another branch is the person's own
-        found = judge.push_rules(split, target, options, text) if split else []
-        for place in pushed_places(folder, target, options) if split or word == "push" else ():
-            if not known(place):
-                at = judge.moved.get(os.path.realpath(place))
-                found += push_found(split or args, options, place, judge.start, at)
-            elif os.path.realpath(place) != os.path.realpath(target):
-                found += judge.push_rules(split or args, place, options, text)
-        return found
-    except OutOfTime:
-        raise
-    except (Exception, SystemExit):  # noqa: BLE001 - whatever goes wrong here, the judgement made before stands
-        return []
-
-
 def push_found(args, options, where, start, at=None):
     """Return the refusals for a push in a repo without a link: a run's branch belongs to the project it was made in;
     a loop branch nobody here knows is judged as a git call typed in that repo is. What can't be read refuses a loop
@@ -170,6 +143,9 @@ def push_found(args, options, where, start, at=None):
     except FAILURES as error:
         why = clean_text(str(error) or type(error).__name__)
     for source, destination in pairs:
+        if len(found) >= ENOUGH:
+            break  # the line is refused; a list of every branch helps nobody
+        check_clock()
         said, names = "", [name for name in dict.fromkeys((destination, source)) if BRANCH.match(name)]
         try:
             lost = copied(where) if names and lost is None else lost

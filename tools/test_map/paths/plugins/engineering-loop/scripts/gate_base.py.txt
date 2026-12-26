@@ -10,6 +10,7 @@ test_gate_trial_refusals
 test_git_routing
 test_guard_checks_more
 test_lean_gate
+test_push_elsewhere
 test_run_ended
 test_secret_refusals
 test_select_tests

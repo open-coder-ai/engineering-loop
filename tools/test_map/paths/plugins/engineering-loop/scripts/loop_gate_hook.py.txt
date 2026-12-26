@@ -88,6 +88,7 @@ test_project_step_record
 test_project_trust
 test_project_trust_site
 test_project_unpark
+test_push_elsewhere
 test_readme_contracts
 test_run_trace
 test_select_tests

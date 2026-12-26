@@ -3,7 +3,7 @@ import gate_lean_taken
 import gate_address
 import gate_commands
 import gate_config
-import gate_elsewhere
+import gate_elsewhere_later
 import gate_folders
 import gate_layout2
 import gate_options
@@ -181,8 +181,8 @@ class JudgeGitRules:
                 # the folder is the worktree this command adds: it does not exist yet, so judge the push as one of the
                 # repo it was added to (a push of main from a worktree lands on the remote's main all the same)
                 found += self.push_rules(args, self.worktree[0], options, text)
-        if resolved and not found:  # a second question beside the judgement above: it only ever adds a refusal
-            found += gate_elsewhere.asked_too(self, word, args, folder, target, options, text)
+        if resolved:  # for a second question, asked only when the whole line is judged and passes
+            gate_elsewhere_later.note(self, word, args, folder, target, options, text)
         if resolved:
             found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
             found += self.records_inside(word, args, target)

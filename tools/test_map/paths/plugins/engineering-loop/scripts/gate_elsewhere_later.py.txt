@@ -1,0 +1,3 @@
+test_figure
+test_push_elsewhere
+test_skill_commands

@@ -1,9 +1,13 @@
 """A push of a run's branch typed for another copy of the project is judged like one from the project itself, and a
 person's own branches there are pushed as ever."""
+import contextlib
+import io
+import json
 import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -12,8 +16,12 @@ from lean_walk import LeanWalk
 from test_lean_lost import Swept
 
 sys.path.insert(0, SCRIPTS)
-import gate_elsewhere  # noqa: E402
+import gate_elsewhere_later as later  # noqa: E402
+import gate_last_net as last_net  # noqa: E402
 import loop_gate  # noqa: E402
+import loop_gate_hook  # noqa: E402
+import loop_paths  # noqa: E402
+from gate_base import check_clock  # noqa: E402
 from gate_judge_git_push import JudgeGitPush  # noqa: E402
 
 WORDS = "Push it from there"
@@ -57,6 +65,30 @@ class Places(Swept):
             with self.subTest(refused=line.replace(self.side, "SIDE")):
                 self.assertIn(words or '"deny"', self.said(line, folder))
 
+    def hooked(self, line, folder):
+        """Return the hook's answer to a line, asked in this process."""
+        loop_gate.known.cache_clear()
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": line}, "cwd": folder}
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch.object(loop_gate_hook, "stdin_text", lambda: json.dumps(payload)):
+            loop_gate_hook.hook()
+        return out.getvalue()
+
+    def alone(self, line, folder):
+        """Return its answer without the question about another copy."""
+        with mock.patch.object(later, "answer", lambda *_: ""):
+            return self.hooked(line, folder)
+
+    def sent_back(self, lines):
+        """Check that each line is refused with the place the push belongs to, or word for word as it is without that
+        question, where another rule of the gate refuses such a line anyway."""
+        for line in lines:
+            with self.subTest(sent_back=line.replace(self.side, "SIDE")):
+                said = self.said(line)
+                self.assertIn('"deny"', said)
+                if WORDS not in said:
+                    self.assertEqual(self.alone(line, self.repo), said)
+
     def passes(self, lines, folder=None):
         """Check that no line is refused."""
         for line in lines:
@@ -94,12 +126,12 @@ class Small(Places):
                 f"git -C {there} send-pack {self.url} loop/slug"]
 
     def test_clone(self):
-        self.refused(self.forms(self.clone()), WORDS)
+        self.sent_back(self.forms(self.clone()))
 
     def test_copy(self):
         there = os.path.join(self.side, "copy")
         shutil.copytree(self.repo, there, symlinks=True)
-        self.refused(self.forms(there), WORDS)
+        self.sent_back(self.forms(there))
 
     def test_other_ways_to_have_the_project_twice(self):
         local = self.clone("local", source=self.repo)
@@ -110,24 +142,25 @@ class Small(Places):
         gone = os.path.join(self.side, "gone")
         shutil.copytree(self.clone("two"), gone)
         self.git("remote", "remove", "origin", repo=gone)
-        self.refused([f"git -C {local} push {self.url} loop/slug",
+        self.sent_back([
+                      f"git -C {local} push {self.url} loop/slug",
                       f"git -C {tree} push origin HEAD:loop/slug",
                       f"git -C {tree} push origin loop/slug",
                       f"git --git-dir={self.side}/main/.git/worktrees/tree push origin loop/slug",
                       f"git -C {bare} push {self.url} loop/slug",
                       f"git --git-dir={bare} push {self.url} loop/slug",
-                      f"git -C {gone} push {self.url} loop/slug"], WORDS)
+                      f"git -C {gone} push {self.url} loop/slug"])
 
     def test_made_or_switched_in_the_same_line(self):
         there, new = self.clone(branch="main"), os.path.join(self.side, "new")
-        self.refused([f"cd {there} && git checkout -q loop/slug && git push origin HEAD",
-                      f"cd {there} && git switch loop/slug && git push",
-                      f"git clone -q {self.repo} {new} && git -C {new} push {self.url} loop/slug",
-                      f"git clone -q {self.repo} {new} && cd {new} && git push {self.url} HEAD:loop/slug"], WORDS)
+        self.sent_back([f"cd {there} && git checkout -q loop/slug && git push origin HEAD",
+                        f"cd {there} && git switch loop/slug && git push",
+                        f"git clone -q {self.repo} {new} && git -C {new} push {self.url} loop/slug",
+                        f"git clone -q {self.repo} {new} && cd {new} && git push {self.url} HEAD:loop/slug"])
 
     def test_it_only_ever_adds_to_the_gates_own_judgement(self):
-        """A push of the project is judged first as ever, in the same place and with the same words; the question about
-        another copy comes after it, and takes nothing away."""
+        """The question about another copy is asked only of a line the whole judgement lets pass: a refusal is the same,
+        word for word, and the push rules are asked in the same place and with the same words."""
         there, tool = self.clone(branch="main"), os.path.join(self.side, "tool")
         self.git("init", "-q", "-b", "main", tool, repo=self.side)
         self.git("branch", "mine", "loop/slug")
@@ -145,20 +178,81 @@ class Small(Places):
                 f"git -C {inner} push origin loop/slug", f"cd {inner} && git push", f"git -C {there} push",
                 "git push origin 'refs/tags/*:refs/heads/loop/*'", "git push --all origin",
                 f"git --git-dir={there}/.git --work-tree={self.repo} push origin loop/slug")
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(JudgeGitPush, "push_rules", noted):
+        with mock.patch.object(JudgeGitPush, "push_rules", noted):
             for line in (head + end for head in heads for end in ends):
                 with self.subTest(line=line.replace(self.side, "SIDE").replace(self.repo, "REPO")):
-                    with mock.patch.object(gate_elsewhere, "asked_too", lambda *_: []):
-                        alone, first = self.judged(line), list(asked)
+                    alone = self.alone(line, self.repo)
+                    first = list(asked)
                     asked.clear()
-                    self.assertLessEqual(set(alone), set(self.judged(line)))
-                    self.assertEqual(first, [one for one in asked if one in first])
+                    whole = self.hooked(line, self.repo)
+                    self.assertEqual(first, asked[:len(first)])
+                    if alone:
+                        self.assertEqual((alone, first), (whole, asked))
                     asked.clear()
 
-    def judged(self, line):
-        """Return the gate's findings for a line, asked in this process."""
-        loop_gate.known.cache_clear()
-        return loop_gate.judge(line, self.repo)
+    def ended(self, ending, folders, word):
+        """Check that a question that ends like this leaves every answer, and the hook's own clock, as they were."""
+        there, seen, real = self.clone(branch="main"), [], later.answer
+
+        def watched(command):
+            before = dict(last_net.CLOCK), list(loop_paths.DEADLINE), last_net.cut_in()
+            said = real(command)
+            seen.append((said, before, (dict(last_net.CLOCK), list(loop_paths.DEADLINE), last_net.cut_in())))
+            return said
+        lines = ("git push origin loop/slug; git -C REPO push origin loop/slug", "git push; git -C REPO push --all origin",
+                 "git -C REPO push origin main; git -C THERE push origin loop/slug",
+                 "git -C THERE push origin loop/slug; git -C REPO push origin mine:loop/slug",
+                 "git -C THERE push origin loop/slug", "git push origin mine")
+        for folder in (there, self.side)[:folders]:
+            for line in (one.replace("REPO", self.repo).replace("THERE", there) for one in lines):
+                with self.subTest(word, line=line.replace(self.side, "SIDE").replace(self.repo, "REPO")):
+                    alone = self.alone(line, folder)
+                    with mock.patch.object(later, "push_found", ending), mock.patch.object(later, "answer", watched):
+                        self.assertEqual(alone, self.hooked(line, folder))
+        self.assertTrue(seen, "the question was never asked")
+        for said, (clock, deadline, cut), (clock_after, deadline_after, cut_after) in seen:
+            self.assertEqual(("", clock, deadline), (said, clock_after, deadline_after))
+            self.assertEqual(cut is None, cut_after is None)
+            self.assertTrue(cut is None or 0 < cut_after <= cut)
+
+    def test_a_question_that_runs_out_of_time_changes_no_answer(self):
+        def spent(*_):
+            last_net.CLOCK["deadline"] = 0
+            last_net.CLOCK["late"] = "git, 1 s"
+            loop_paths.DEADLINE.append(0)
+            check_clock()
+        self.ended(spent, 2, "the clock")
+        shutil.rmtree(os.path.join(self.side, "clone"))
+        with mock.patch.object(last_net, "CUTS", False):
+            self.ended(spent, 2, "the clock, where no signal can stop it")
+
+    @unittest.skipUnless(last_net.CUTS, "no signal stops a search here")
+    def test_a_question_that_looks_at_no_clock_is_stopped_alone(self):
+        def endless(*_):
+            while True:
+                pass
+        with mock.patch.object(later, "SECONDS", 0.2):
+            self.ended(endless, 1, "the signal")
+
+    def test_a_question_that_fails_changes_no_answer(self):
+        def failing(*_):
+            raise SystemExit(2)
+        self.ended(failing, 1, "a failure")
+
+    def test_there_is_no_question_when_the_hooks_time_is_nearly_over(self):
+        with mock.patch.object(later, "time_to_ask", lambda: 0):
+            self.assertEqual("", self.hooked(f"git -C {self.clone()} push origin loop/slug", self.side))
+
+    def test_many_branches_and_many_pushes_end_in_time(self):
+        there = self.clone(branch="main")
+        tip = self.git("rev-parse", "main", repo=there).strip()
+        with open(os.path.join(there, ".git", "packed-refs"), "a", encoding="utf-8") as handle:
+            handle.write("".join(f"{tip} refs/heads/loop/zz{number:05}\n" for number in range(5000)))
+        began = time.monotonic()
+        said = self.hooked("; ".join([f"git -C {there} push --all origin"] * 12), self.side)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertNotIn("did not finish", said)
+        self.assertLess(len(said), 20_000)
 
     def test_what_a_person_makes_in_one_line(self):
         there, new, repo = self.clone(branch="main"), os.path.join(self.side, "new"), self.repo
@@ -400,7 +494,7 @@ class Beside(Places):
     def test_every_copy(self):
         there, local = self.clone(), self.clone("local", source=self.repo)
         self.refused([f"git -C {there} push -u origin loop/slug", f"cd {there} && git push"])
-        self.refused([f"git -C {local} push {self.url} loop/slug"], WORDS)
+        self.sent_back([f"git -C {local} push {self.url} loop/slug"])
 
     def test_a_run_of_the_full_path(self):
         """The folder of a feature is enough: no record of a small run is asked for."""
@@ -409,8 +503,8 @@ class Beside(Places):
         write(os.path.join(self.project, "001-first"), "split.md", "kind: single\n")
         local = self.clone("local", "main", source=self.repo)
         self.git("branch", "loop/large", repo=local)
-        self.refused([f"git -C {local} push {self.url} loop/large"], WORDS)
-        self.refused([f"git push {self.url} loop/large"], WORDS, folder=local)
+        self.sent_back([f"git -C {local} push {self.url} loop/large"])
+        self.refused([f"git push {self.url} loop/large"], folder=local)
         self.git("remote", "set-url", "origin", self.url, repo=local)
         self.git("config", "remote.pushDefault", "origin", repo=local)
         self.refused(["git push origin main:loop/large"], folder=local)  # linked by its origin: known, as ever
