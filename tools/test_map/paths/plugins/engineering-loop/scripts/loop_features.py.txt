@@ -15,10 +15,14 @@ test_loop_paths_nits_b
 test_no_git
 test_person_step
 test_project_step_layout2
+test_records_accept
 test_records_edges
 test_records_full
+test_records_history
+test_records_old_notes
 test_records_owner
 test_records_place
+test_records_small
 test_records_steps
 test_safe_git_honest
 test_skill_commands

@@ -6,6 +6,7 @@ import check_settings
 import loop_paths
 import onboard_detect
 import onboard_remote as remote
+import records_setup
 
 
 def folder_mode(repo):
@@ -38,6 +39,8 @@ def needed(plan):
     print(f"project: {plan['name']}")
     print(f"git: {'repository' if plan['is_repo'] else 'not a repository (ask once: git init, recommended)'}")
     print(f"specs repo: {plan['specs']} ({'exists' if os.path.isdir(plan['specs']) else 'a new local repository'})")
+    if plan["is_repo"] and (old := records_setup.old_notes(plan["root"], loop_paths)):
+        print(old)
     login = remote.owner()
     print("remote: none, the notes stay on this machine. A project of several features needs one: " + (
         f"--remote github, a private {login}/{plan['name']}-specs made with gh" if login else

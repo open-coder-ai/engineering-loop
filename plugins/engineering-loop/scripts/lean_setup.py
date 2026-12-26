@@ -7,6 +7,7 @@ import lean_open
 import loop_paths
 import onboard_short
 import records_place
+import records_setup
 from gate_base import CannotCheck, git
 from loop_md import stop
 
@@ -87,6 +88,8 @@ def setup_offer(repo, name, wishes):
         if wrong:
             return [], "", "", wrong
         plan, lines = onboard_changes.card_lines(repo, name, onboard.project, wishes)
+        if plan["is_repo"] and (old := records_setup.old_notes(plan["root"], loop_paths)):
+            lines = [*lines, "", old]
     except (onboard_short.onboard_make.StepFailed, loop_paths.NotSet) as error:
         raise lean_open.Refused(f"setup cannot start: {error}") from error
     unnamed = onboard_short.NO_IDENTITY if onboard_short.no_identity(plan["root"], plan["specs"]) else ""

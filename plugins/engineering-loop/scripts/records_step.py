@@ -9,20 +9,55 @@ import records_place
 import records_witness as witness
 from loop_md import stop
 from records_witness_files import moved
+from records_witness_store import NotNow, Unvouched
 
 
 SAID = []  # the words of this process: a hook has another place to say them
+UNCHECKED = "An earlier full run's notes can't be checked; this small run goes on without that check. {why}"
+ONCE = "unchecked-said.tmp"  # in the small run's `.run/`, not kept in the copy: the words were said
+
+
+def say(words):
+    """Print words, and keep them for a hook."""
+    SAID.append(words)
+    print(words, file=sys.stderr)
+
+
+def small_run(path):
+    """Return the folder of the small run a path belongs to, else None."""
+    folder = os.path.abspath(path)
+    if os.path.basename(folder) == "run-log.jsonl":
+        folder = os.path.dirname(folder)
+    if os.path.basename(folder) == ".run":
+        folder = os.path.dirname(folder)
+    import lean_record  # here: it loads the runs' own modules
+    return folder if lean_record.is_lean(folder) else None
+
+
+def unchecked(folder, why):
+    """Say once for a small run that the notes around it could not be checked."""
+    marker = os.path.join(folder, ".run", ONCE)
+    if not os.path.lexists(marker):
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with open(marker, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(UNCHECKED.format(why=why) + "\n")
+        say(UNCHECKED.format(why=why))
 
 
 def said(call, path, *args, **more):
-    """Make a call of the witness and print its words; stop with its reason when it can't vouch for the records."""
+    """Make a call of the witness and print its words; stop with its reason when it can't vouch for the records. A small
+    run is not stopped by what the copy holds of full ones: it is said once, and False is returned."""
     try:
         words = call(loop_paths.home(), path, *args, **more)
     except (loop_paths.NotSet, OSError) as error:
-        stop(str(error))
+        folder = small_run(path) if isinstance(error, Unvouched) and not isinstance(error, NotNow) else None
+        if folder is None or os.path.islink(path):
+            stop(str(error))
+        unchecked(folder, error)
+        return False
     if words:
-        SAID.append(words)
-        print(words, file=sys.stderr)
+        say(words)
+    return True
 
 
 def settled(path):
@@ -62,36 +97,37 @@ def write(path, text, step, was=None):
 
 def remove(path, step):
     """Take a record, or a folder of them, away for good."""
-    if witness.begun(loop_paths.home(), path):
-        return said(witness.remove, path, step)
-    return loop_paths.rmtree(path)
+    if not (witness.begun(loop_paths.home(), path) and said(witness.remove, path, step)):
+        loop_paths.rmtree(path)
 
 
 def log_append(path, line):
     """Add a line to a run log. A small run in a project that never had a full one has no copy."""
-    if witness.begun(loop_paths.home(), path):
-        return said(witness.append, path, line, "the run log")
-    with open(path, "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
-        return handle.write(line)
+    if not (witness.begun(loop_paths.home(), path) and said(witness.append, path, line, "the run log")):
+        with open(path, "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
+            handle.write(line)
 
 
 def log_write(path, text, was=None):
     """Write a run log anew: a repair, an amended line, the kept log."""
-    if witness.begun(loop_paths.home(), path):
-        return said(witness.write, path, text, "the run log", was=was)
-    return loop_paths.write_atomic(path, text)
+    if not (witness.begun(loop_paths.home(), path) and said(witness.write, path, text, "the run log", was=was)):
+        loop_paths.write_atomic(path, text)
 
 
 def rename(path, new, step, act):
     """Have a folder of records moved by act()."""
-    if witness.begun(loop_paths.home(), path):
-        return said(witness.rename, path, new, step, act)
-    return act()
+    if not (witness.begun(loop_paths.home(), path) and said(witness.rename, path, new, step, act)):
+        act()
 
 
 def own(path):
     """Say whether the loop's home keeps a copy of the records a path belongs to."""
     return witness.place_of(loop_paths.home(), path) is not None
+
+
+def records_of(path):
+    """Return the records folder a path lies in, for a command that names it."""
+    return witness.place_of(loop_paths.home(), path).top.replace("\\", "/")
 
 
 def raw(path):

@@ -13,6 +13,7 @@ import records_step
 from collect_run_summary_lock import hold
 from collect_run_summary_usage import fill_late_tokens
 from loop_md import read_text, stop
+from records_witness_store import ACCEPT
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
@@ -108,7 +109,16 @@ def mend_cut_line(spec_dir):
     args = type("Args", (), {"spec_dir": spec_dir})
     with contextlib.redirect_stdout(io.StringIO()):
         if repair(args) != 0:
-            stop(f"{path} ends in a cut line and another line is bad too; a person edits the file, then run 'repair'")
+            then = "" if records_step.own(path) else ", then run 'repair'"
+            stop(f"{path} ends in a cut line and another line is bad too; {way_on(path)}{then}")
+
+
+def way_on(path):
+    """Say how a log with a bad line that is not a cut last one is mended: an edit of a log the loop's home keeps a copy
+    of is put back, so there the person's step drops the line."""
+    if not records_step.own(path):
+        return "a person edits the file"
+    return f"a person runs: {ACCEPT.format()} --repo \"{records_step.records_of(path)}\""
 
 
 def add_event(spec_dir, kind, values):
@@ -165,7 +175,7 @@ def load(spec_dir):
             continue
         event = parse_event(line)
         if event is None:
-            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            hint = "; a cut last line is dropped by 'repair'" if number == last else f"; {way_on(log_path(spec_dir))}"
             stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
     return fill_late_tokens(events)
@@ -200,7 +210,7 @@ def repair_locked(args):
     last = full[-1][0] if full else 0
     if bad and bad != [last]:
         print(f"repair: REFUSED, line {bad[0]} of {path} is not an event and is not the last line; only a cut last "
-              "line is dropped. Nothing changed; a person edits the file")
+              f"line is dropped. Nothing changed; {way_on(path)}")
         return 1
     kept = [line.rstrip(b"\r") for number, line in full if number not in bad]
     text = b"".join(line + b"\n" for line in kept)

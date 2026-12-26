@@ -137,7 +137,9 @@ test_project_trust
 test_project_trust_site
 test_project_unpark
 test_readme_contracts
+test_records_accept
 test_records_believed
+test_records_history
 test_records_place
 test_records_steps
 test_records_sweeps

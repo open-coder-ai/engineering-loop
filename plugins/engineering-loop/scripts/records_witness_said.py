@@ -10,7 +10,7 @@ from interpreter import path_word
 from loop_md import clean_text
 from records_looked import fold
 from records_witness_files import TRUSTED, kind
-from records_witness_store import blob_id
+from records_witness_store import ACCEPT, blob_id
 
 MOST = 5  # names a line lists
 BACK = "The loop's notes in {top} were not as the loop left them, and were put back: {names}."
@@ -19,10 +19,10 @@ LISTED = 4  # lines of changed settings that are said
 SET = "The loop's settings ({names}) were changed since the last step: {lines}{more}. They count from now on."
 
 UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot say that these are the loop's: {names}. "
-           "Nothing was changed. A person looks at them and takes them away; what they approved is then asked again")
+           "Nothing was changed. A person reads them and then runs: " + ACCEPT + ' --repo "{top}"')
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
-         "from a backup?). Nothing was changed. A person puts the newer home back, or takes {path} away and these "
-         "with it, so that they are made again: {names}")
+         "from a backup?): {names}. Nothing was changed. A person puts the newer home back, or reads them and then "
+         "runs: " + ACCEPT + ' --repo "{top}"')
 NOTE = ". If no home was ever put back, a person deletes {hint} and runs the step again: the home's copy then counts"
 
 

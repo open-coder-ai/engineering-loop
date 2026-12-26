@@ -1,5 +1,7 @@
 test_figure
+test_records_accept
 test_records_believed
+test_records_names
 test_records_sweeps
 test_records_witness
 test_skill_commands

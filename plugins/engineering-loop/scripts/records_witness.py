@@ -50,7 +50,7 @@ class Turn:
             self.save(new)
             self.held = self.store.listed()
         if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]) and self.differing():
-            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk)))
+            raise Unvouched(OLDER.format(top=place.top, names=", ".join(trusted(self.disk)))
                             + NOTE.format(hint=self.hint))
         self.was, self.now, self.history = past.look(self.store, self.refs, place.top, made)
 

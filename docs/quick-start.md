@@ -109,7 +109,7 @@ same session, naming exactly what it does; no agent can do one without your Allo
 
 The last step is not a prompt: you open and merge the one pull request (`gh pr create` as printed). Only a person merges.
 A few more exist only for a fault or an amendment (`accept`, `amend`, `amend --cancel`, `clear-session`,
-`resume --lift-stop`, `resume --approval`, `reopen`): they are Allow prompts too, shown the same way in the same
+`resume --lift-stop`, `resume --approval`, `reopen`, `accept-notes`): they are Allow prompts too, shown the same way in the same
 session, so changing an approved split is not a command you type either; [Reference](reference.md) lists each.
 
 **6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do the

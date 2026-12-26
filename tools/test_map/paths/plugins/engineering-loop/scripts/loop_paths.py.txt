@@ -125,6 +125,7 @@ test_project_verify_layout2
 test_push_elsewhere
 test_record_lock
 test_records_edges
+test_records_old_notes
 test_records_owner
 test_records_place
 test_records_steps
