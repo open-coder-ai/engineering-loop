@@ -128,7 +128,7 @@ automated, not in the suites and not in any count:
 ## What is here
 
 ```
-evals/<skill>/suite.yaml        the cases (build: implementer and reviewer agents; rules: the orchestrator, and the cases that load the setup, verify, import-spec, project-lead and idea-to-pr skills (`under_test` names the skill; the folder is a label); plan: the plan
+evals/<skill>/suite.yaml        the cases (build: implementer, reviewer and security reviewer agents; verify: the verifier agent; rules: the orchestrator, and the cases that load the setup, verify, import-spec, project-lead and idea-to-pr skills (`under_test` names the skill; the folder is a label); plan: the plan
                                 reviewer; ship: the close security reviewer; retro: the retro skill); a new suite file or case needs no .py edit
 evals/fixtures/<name>/          repo/, branch/, pending/, specs/, fixture.json: a tiny repository built for each run, and an
                                 answer-key.json for a reviewer case; one folder deeper (close-security/<name>/) is allowed
