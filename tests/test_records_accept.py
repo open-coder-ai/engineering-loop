@@ -154,6 +154,20 @@ class Accept(Steps):
         self.assertEqual(code, 0, out)
         self.assertNotIn("put back", out)
 
+    def test_a_home_that_cannot_be_written_is_said_in_words(self):
+        rmtree(self.copies)
+        write(self.home, "witness", "a file stands where the folder goes\n")
+        self.git("checkout", "-q", "-b", "loop/top")
+        for words in (("loop_features.py", "list"), ("check_tests_locked.py", "verify-lock", self.top),
+                      ("loop_gate.py", "check", "commit"),
+                      ("collect_run_summary.py", "record", self.top, "stage", "--stage", "ship")):
+            code, out = self.loop(*words)
+            self.assertEqual(code, 2, (words, out))
+            self.assertIn("can't be written", out, words)
+            self.assertIn("Make that folder writable", out, words)
+            self.assertNotIn("Traceback", out, words)
+            self.assertNotIn(STEP, out, words)
+
     @person_only
     def test_a_person_at_their_own_terminal_needs_no_prompt(self):
         self.lose()

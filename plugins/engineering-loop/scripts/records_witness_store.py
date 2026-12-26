@@ -32,6 +32,10 @@ class Unvouched(NotSet):
     """The loop's home cannot say that these records are the ones the loop left."""
 
 
+class NotNow(Unvouched):
+    """The copy is in use or the home can't be written: it says nothing about the records."""
+
+
 def blob_id(data):
     """Return the name git gives a file's contents."""
     return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
@@ -77,12 +81,12 @@ class Store:
             os.makedirs(self.folder, mode=0o700, exist_ok=True)
             descriptor = os.open(path, os.O_RDWR | os.O_CREAT | OPEN_SAFELY, 0o600)
         except OSError as error:
-            raise Unvouched(HOME.format(path=os.path.dirname(os.path.dirname(self.folder)),
-                                        why=error.strerror)) from error
+            raise NotNow(HOME.format(path=os.path.dirname(os.path.dirname(self.folder)),
+                                     why=error.strerror)) from error
         try:
             while not lock_taken(descriptor):
                 if time.monotonic() > until:
-                    raise Unvouched(BUSY.format(path=self.folder))
+                    raise NotNow(BUSY.format(path=self.folder))
                 time.sleep(PAUSE)
             yield self
         finally:
