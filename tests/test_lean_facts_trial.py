@@ -27,7 +27,8 @@ class NamedValue(unittest.TestCase):
     def test_a_named_value_gets_no_remark(self):
         for request in ("add a setting MAX_TRIES = 5", "Add max tries, 5 by default"):
             with self.subTest(request):
-                self.assertEqual(self.why(request), "")
+                self.assertEqual(self.why(request), "a test of new code: before the change it failed only because "
+                                                    "`MAX_TRIES` was not there")
 
     def test_a_value_the_request_does_not_name_is_said(self):
         for request in ("add a retry setting", "add a setting MAX_TRIES", "allow 5 attempts"):

@@ -1,0 +1,5 @@
+No result was seen to be wrong before the change and right after it for these points: their tests failed only because
+a name of the change was not there yet, or they check little:
+__POINTS__
+For each, follow what the point asks through the code and the test. Does the change do it, and
+would the test fail if it did not? Where one of the two is no, that is a BLOCK row, with an input that shows it.

@@ -9,6 +9,7 @@ import re
 
 import agent_seal
 import lean_client
+import lean_facts_new_name as new_name
 import lean_place
 import lean_reader_inputs as written
 import lean_reader_reply as replies
@@ -21,6 +22,8 @@ from run_log_notice import blocks
 FIRST, LOOK, AGENT = "reader", "reader-look", "reader-agent"
 SIGNALS = ("public", "data", "security")
 OLD_TEST = "old-test"  # FACTS: an existing test was altered or removed, and a point is said to ask for it
+AFTER = "the code changed after the look"
+USUAL = ("the change holds more than a readme or the like, docs/ pages and new tests", AFTER)  # no reason of its own
 DOCS = re.compile(r"(?i)(^|/)(readme|changelog|contributing|license|notice)(\.[a-z]+)?$"
                   r"|^docs/.*\.(md|rst|txt|png|svg)$")
 TESTS = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+$|(_test|\.test|\.spec)\.[A-Za-z0-9]+$")
@@ -63,6 +66,8 @@ def wanted(points, facts, settings, flags):
         return "the settings file says Independent check: always"
     if OLD_TEST in (facts.get("signals") or []):
         return "an existing test was changed to fit a point of the request"
+    if weakly := new_name.why(facts):
+        return weakly
     if facts.get("new_packages"):  # named by the request or not: a stranger's code all the same
         return "the change adds a new package"
     if quiet(changed, (facts.get("old_tests") or {}).get("changed") or [], facts["files"].get("tests") or ()):
@@ -71,7 +76,7 @@ def wanted(points, facts, settings, flags):
     signals = [name for name in SIGNALS if name in declared or name in (facts.get("signals") or [])]
     if signals:
         return " and ".join(lean_client.TOUCHES.get(one, f"it touches {one}") for one in signals)
-    return "the change holds more than a readme or the like, docs/ pages and new tests"
+    return USUAL[0]
 
 
 def model(ctx):

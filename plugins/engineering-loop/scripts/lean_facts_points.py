@@ -3,6 +3,7 @@ import os
 
 import lean_facts_cut as cutting
 import lean_facts_hollow as hollow
+import lean_facts_new_name as new_name
 import lean_facts_red as red
 import lean_kinds as kinds
 from lean_facts_sheet import listed, read_points, read_shown, read_touched  # noqa: F401  (read here)
@@ -26,6 +27,7 @@ class Evidence:
         self.stopped = {}  # file -> why its named run says nothing
         self.changed, self.side, self.only = set(), None, False  # set by the taker; `asks`: the point names a test
         self.asks, self.notes, self.said = False, {}, ""
+        self.absent = {}  # test -> the name that was missing, when nothing else was wrong without the change
         self.unread = None  # set by the taker: judges the tests of the commands that name no test
 
     def found(self, suite, name):
@@ -129,6 +131,9 @@ class Evidence:
             missing, why, _ = self.judge(fresh[0]["err"])
             if len({tuple(result["path"]) for result in results}) > 1 and len(fresh) < len(results):
                 self.notes[name] = f"{len(results)} tests have this title, {len(fresh)} of them red without the change"
+            absent = [new_name.only(one["err"], self.names, self.added) for one in fresh]
+            if missing and all(absent):
+                self.absent[name] = absent[0]
             return "" if missing else f"{name}: red without the change, but {why}"
         if failed or own and all(ident(result) in own for result in results):
             return f"{name}: {UNCHANGED}"
@@ -168,7 +173,7 @@ class Evidence:
         for _ in range(CUTS):
             files, alone = cutting.without(file, files, err, lost, chain)
             if alone:  # the error stands in this test's own lines
-                return ""
+                return self.lacks(name, err, wanted)
             suite = self.before.without(file, files) if files else None
             if suite and (results := self.found(suite, name)):
                 return self.seen_red(name, results, own)
@@ -178,6 +183,11 @@ class Evidence:
             lost += self.judge(err)[2]
         if not wanted or not red.uses(body, source, wanted):
             return f"{name}: its file did not load without the change, and the test does not use what was missing"
+        return self.lacks(name, err, wanted)
+
+    def lacks(self, name, err, wanted):
+        """Note that a test could not even load without the change; return "": it shows its point."""
+        self.absent[name] = new_name.only(err, self.names, self.added) or (f"`{wanted[0]}`" if wanted else "a name")
         return ""
 
 
@@ -217,12 +227,17 @@ def named(row, names, evidence):
     if not showing or len(showing) + len(guards) < len(reasons):
         row["why"] = "; ".join(filter(None, reasons.values()))
         return
-    notes = list(dict.fromkeys(filter(None, map(evidence.notes.get, showing))))
+    absent = [evidence.absent.get(name) for name in showing]
+    notes = [new_name.SAID.format(absent[0])] if all(absent) else []
+    notes += dict.fromkeys(filter(None, map(evidence.notes.get, showing)))
     little = list(map(evidence.little, showing))  # said when every showing test has some
     notes += little[:1] if all(little) else []
+    row.update({"little": True} if all(little) else {})
     notes += [f"also passes without the change: {', '.join(guards)}"] if guards else []
     files = evidence.unread.files if evidence.unread else {}
     row.update(state="shown", tests=list(dict.fromkeys(files.get(name, name) for name in showing)),
                why="; ".join(notes))
     if all(name in files for name in showing):
         row["by"] = "file"
+    elif all(absent):
+        row["by"] = new_name.NEW_CODE

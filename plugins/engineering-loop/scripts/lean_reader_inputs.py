@@ -4,6 +4,7 @@ import os
 import re
 
 import agent_seal
+import lean_facts_new_name as new_name
 import lean_place
 import loop_git
 import loop_git_text
@@ -85,6 +86,13 @@ def question(ctx, tests, rows):
                            f"{one['test']} (no point is said to ask for it)" for one in tests)})
 
 
+def new_code(facts, rows):
+    """Return the prompt's part on the points no test surely shows; "" for none, and at a look at rows."""
+    found = [] if rows else new_name.unsure(facts)
+    said = "\n".join(f"{one['id']}: {one['text']} ({', '.join(one['tests'])})" for one in found)
+    return "\n" + filled("lean_reader_new.txt", {"POINTS": said}) if said else ""
+
+
 def within(text):
     """Return (the diff without the files too big for the reader, [their names with the size left out])."""
     chunks = re.split(r"(?m)^(?=diff --git )", text)
@@ -126,7 +134,7 @@ def inputs(ctx, facts, role, rows, tests):
              "packages": facts.get("packages") or [], "new_packages": facts.get("new_packages") or [],
              "tests_altered_by_the_change": (facts.get("old_tests") or {}).get("changed") or []}
     values = {"DIFF": paths["DIFF"], "FACTS": paths["FACTS"], "REPO": ctx.repo.replace("\\", "/"),
-              "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows)}
+              "ROWS": numbered(rows or []), "TESTS": question(ctx, tests, rows) + new_code(facts, rows)}
     diff, left = within(diff_of(ctx.repo, ctx.base, facts.get("tree")))
     values["LEFT"] = omitted(left)
     values["REQUEST"] = paths.get("REQUEST", "")
