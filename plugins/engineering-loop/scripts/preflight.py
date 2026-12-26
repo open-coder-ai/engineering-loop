@@ -114,6 +114,7 @@ def main(argv=None):
     try:
         ctx = build_context(args, words)
         ctx["repo_only"], ctx["draft"] = mode == "repo", mode == "draft"
+        loop_paths.going_out({"production": ctx["root"], "folder_mode": ctx["folder_mode"]}, ctx["pre"])
         found = run_checks(ctx)
         for line in folder_context.report(ctx, report_rules, token_rights, separation_lines):
             print(line)

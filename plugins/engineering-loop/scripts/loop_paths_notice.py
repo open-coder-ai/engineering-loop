@@ -1,4 +1,5 @@
-"""The loop's one-line notices (git settings not passed, no file lock) and the stop for no folder calls."""
+"""The loop's one-line notices (git settings not passed, no file lock, what the next version takes out) and the stop
+for no folder calls."""
 import hashlib
 import os
 import sys
@@ -6,8 +7,10 @@ import tempfile
 import time
 import re
 
+import interpreter
 import loop_paths_below as below
 from loop_paths_files import NotSet
+from loop_paths_say import script
 
 REPORTED = set()  # the names of the account's settings reported as not passed, once for the process
 # the dropped settings worth a notice: they can change where a credential goes or which address a remote means
@@ -19,6 +22,21 @@ NOT_PASSED = ("loop: the account's git setting {name} is not passed to git in th
               "passed by the name of a built-in one or as `gh auth git-credential`; url.*, http.* and the rest are not "
               "passed): use ssh or a built-in helper for the specs repo's remote.")
 
+SESSION = "CLAUDE_CODE_SESSION_ID"
+# what the next version takes out, each with what to do before it
+GOING_OUT = {
+    "layout": ("For the person: the loop's records of this project have the first record layout (`project/` or "
+               "`001-name` folders), which the next version of the Engineering loop no longer reads. What to do: let "
+               "what has begun finish with this version, then run `{migrate}`: it shows what would move, and moves it "
+               "only with --apply."),
+    "folder": ("For the person: this project is used without git (folder mode), which the next version of the "
+               "Engineering loop no longer does. What to do: let what has begun finish with this version, then run "
+               "`git init` in the folder, commit its files and set the loop up again."),
+    "strict": ("For the person: this project's sessions run in strict mode (`Permissions: strict` in preflight.md), "
+               "which the next version of the Engineering loop no longer has. What to do: let what has begun finish "
+               "with this version; where nothing has begun, write `Permissions: auto` there and approve it again."),
+}
+
 
 def notice_stamp(*key):
     """Return the stamp file that says the notice for this key was printed lately (best effort)."""
@@ -26,13 +44,13 @@ def notice_stamp(*key):
     return os.path.join(tempfile.gettempdir(), f"engineering-loop-notice-{seen[:24]}")
 
 
-def printed_lately(*key):
-    """Say whether the notice for this key was printed in the last NOTICE_HOURS, and mark it printed if it was not.
+def printed_lately(*key, hours=NOTICE_HOURS):
+    """Say whether the notice for this key was printed in the last `hours`, and mark it printed if it was not.
     Each script and hook is its own process, so once per process is once per call: the stamp makes it once per run.
     Best effort: with no stamp the notice prints again, which is the safe side."""
     stamp = notice_stamp(*key)
     try:
-        if time.time() - os.stat(stamp).st_mtime < NOTICE_HOURS * 3600:
+        if time.time() - os.stat(stamp).st_mtime < hours * 3600:
             return True
     except OSError:
         pass
@@ -54,6 +72,37 @@ def report_dropped(top, dropped, remote):
     if not printed_lately("dropped", os.path.realpath(top), *sorted(names)):
         for name in names:
             print(NOT_PASSED.format(name=name), file=sys.stderr)
+
+
+def going_out(paths, preflight=None, out=None):
+    """Say in one line, once a session, each way this project uses that the next version takes out. `preflight` is the
+    text of preflight.md, where one is run. An item session is told nothing: no person reads it."""
+    ways = ["folder"] if paths.get("folder_mode") else ["layout"] if paths.get("layout") == 1 else []
+    if preflight:
+        from project_run_text import field  # here: it imports loop_paths, which imports this module
+        ways += ["strict"] if (field(preflight, "Permissions") or "").strip("[]` ").lower() == "strict" else []
+    if not ways:
+        return
+    import gate_unread  # here: a project that uses none of them does not need it
+    if gate_unread.item_session():
+        return
+    session, top = os.environ.get(SESSION, ""), os.path.realpath(paths["production"])
+    for way in ways:
+        if not printed_lately("going out", way, top, session, hours=float("inf") if session else NOTICE_HOURS):
+            migrate = interpreter.script_command(script("loop_migrate.py"), "--repo", interpreter.path_word(top))
+            print(GOING_OUT[way].format(migrate=migrate), file=out or sys.stderr)
+
+
+def going_out_at(locate, args):
+    """Do so before the commands of loop_paths.py a run or a stage begins with; what is wrong with the project is said
+    by the command itself."""
+    if args.command not in ("show", "folder-check", "reserve"):
+        return
+    try:
+        paths = locate(args.folder if args.command == "folder-check" else args.repo, owners=False)
+    except (NotSet, OSError, ValueError):
+        return
+    going_out(paths)
 
 
 def need_dir_fd():

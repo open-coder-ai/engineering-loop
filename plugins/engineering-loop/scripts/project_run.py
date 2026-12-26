@@ -91,9 +91,8 @@ from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
     STREAK_WORDS, approval_hold, lift_streak, stop_requested, streak_stop, unpark_accepts)
-from project_run_amend import (
-    AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings, cancel_texts, changed_names,
-    files_changed, read_exact, shown_name)
+from project_run_amend import (AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings,
+                               cancel_texts, changed_names, files_changed, read_exact, shown_name)
 from project_run_record import (
     ABSENT, ITEM_LOCKS, LOCK_NAME, RECORD, TEST_CHANGE, approved_of, keep_changed, lock_folder, lock_path, spec_lock,
     split_folder, synced, tracked)
@@ -2227,6 +2226,7 @@ def prepare(args):
         if not backlog:
             raise Refused("backlog.md has no items")
     ctx["backlog"] = backlog
+    loop_paths.going_out(ctx, read(os.path.join(ctx["project_dir"], "preflight.md")))
     return ctx, backlog
 
 

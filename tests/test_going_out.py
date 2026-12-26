@@ -1,5 +1,5 @@
-"""A project that uses a way the next version takes out (folder mode, strict mode, the first record layout) is told so in
-one line, once a session, at the start of a run or stage; every other project is told nothing."""
+"""A project that uses a way the next version takes out (folder mode, strict mode, the first record layout) is told so
+in one line, once a session, at the start of a run or stage; every other project is told nothing."""
 import hashlib
 import json
 import os
@@ -124,6 +124,10 @@ class Folder(Told):
         self.one_line(err, FOLDER)
         self.assertIn("git init", told(err)[0])
         self.assertIn("no anchor given", err.splitlines()[-1])
+        subprocess.run(["git", "init", "-q", folder], check=True)  # what the line says to do
+        code, out, err = run_script(*check, env={**home, **self.session()})
+        self.assertEqual((code, out, told(err)), (2, "", []))
+        self.assertIn("folder mode is not set for", err)
 
 
 class Strict(StepLayout2, Told):

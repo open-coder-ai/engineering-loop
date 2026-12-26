@@ -190,6 +190,7 @@ def open_run(repo, name, given):
     import lean_record
     there = lean_kept.before(repo)  # before anything is made
     paths = loop_paths.locate(repo)
+    loop_paths.going_out(paths)
     check_settings_lines(paths["settings"])
     spec = loop_paths.feature_dir(paths, name)
     refuse_other_run(spec, name)
