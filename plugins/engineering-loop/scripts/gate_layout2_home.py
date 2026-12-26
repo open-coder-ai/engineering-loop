@@ -4,6 +4,7 @@ import re
 
 import person_step
 
+from gate_heredoc import write_hint
 from gate_heredoc_data import without_data_heredocs
 from gate_layout2_base import BUILT
 
@@ -87,6 +88,7 @@ def home_override(command, how="a command"):
     """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
     unsets it, or builds its name (export $E=, ENGINEERING_LOOP_${X}HOME=, eval, declare, printf -v, env), or sets HOME
     or USERPROFILE in a command that mentions a person's step script."""
+    hint = write_hint(command)
     command, prose = without_data_heredocs(command), without_messages(without_data_heredocs(command, python=True))
     own = os.path.realpath(person_step.home())
     found = []
@@ -101,5 +103,5 @@ def home_override(command, how="a command"):
     if found or HOME_UNSET.search(command) or COMPUTED_NAME.search(command) \
             or LOOP_NAME.search(bare) and NAME_VERBS.search(bare) and not (HOME_ASSIGN.search(command) and not found) \
             or HOME_VARIABLE.search(command) and STEP_SCRIPT.search(command):
-        return [HOME_REFUSAL.format(how=how)]
+        return [HOME_REFUSAL.format(how=how) + hint]
     return []

@@ -172,6 +172,14 @@ def found_heredocs(text, marks=None):
     return found
 
 
+WRITE_HINT = " To write a file that holds such text, use the Write tool."
+
+
+def write_hint(command):
+    """Return WRITE_HINT for a command that puts a here-document into a file, else ''."""
+    return WRITE_HINT if "<<" in command and re.search(r"(?<![<>&\d])>>?[ \t]*[\w./~-]+|\btee\b", command) else ""
+
+
 # a line that only puts a here-document with a quoted end word into a Markdown note, after a cd or mkdir at most
 NOTE_OPEN = re.compile(
     r"""(?:(?:cd|mkdir)[ \t][^;&|<>'"`$\\(){}]*&&[ \t]*)?cat[ \t]*"""

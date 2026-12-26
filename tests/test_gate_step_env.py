@@ -11,6 +11,8 @@ from helpers import SCRIPTS
 from test_gate_bootstrap import Case
 
 sys.path.insert(0, SCRIPTS)
+import gate_gitconfig  # noqa: E402
+import gate_layout2  # noqa: E402
 import gate_step_env  # noqa: E402
 from helpers import person_only  # noqa: E402
 
@@ -44,6 +46,21 @@ class NotesAreNoCommand(unittest.TestCase):
                         "cat > n.md <<'EOF'" + body + "\nGIT_EXTERNAL_DIFF=sh git diff n.md"):
             with self.subTest(command=command):
                 self.assertTrue(gate_step_env.clearing(command), command)
+
+
+class ARefusedWriteNamesThePlainWay(unittest.TestCase):
+    """Where a line that writes a file is refused for the file's text, the refusal names the Write tool."""
+
+    HOME = "with mock.patch.dict(os.environ, {\"ENGINEERING_LOOP_HOME\": home}):\n    env = dict(os.environ)\nEOF"
+    KEY = "\"\"\"Run git with `. ` hooks off: see `core.hooksPath`.\"\"\"\nEOF\npython3 -m py_compile x.py"
+
+    def test_the_words_name_the_write_tool(self):
+        for command in ("mkdir -p tests && cat > tests/test_x.py <<'EOF'\n" + self.HOME,
+                        "cat > x.sh <<'EOF' && sh x.sh\n" + self.HOME):
+            with self.subTest(command=command):
+                self.assertIn("use the Write tool", " ".join(gate_layout2.home_override(command)))
+        self.assertIn("use the Write tool", gate_gitconfig.backstop("cat > x.py <<'EOF'\n" + self.KEY))
+        self.assertNotIn("Write tool", " ".join(gate_layout2.home_override("export ENGINEERING_LOOP_HOME=/x")))
 
 
 class EnvOptionsAreRead(Case):

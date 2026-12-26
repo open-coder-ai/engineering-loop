@@ -4,6 +4,7 @@ import re
 from gate_base import EVAL_WORD
 from gate_gitconfig_runtime import IFS_WORD
 from gate_gitconfig_text import known_values, plain_text
+from gate_heredoc import write_hint
 from gate_shell import run_time_bindings, shell_words
 
 
@@ -88,7 +89,7 @@ def backstop(source):
     if how:  # code built at run time, and a protected key or a config write anywhere in the line: refuse the line
         what = key.group(0) if key else ("git config" if config_write_in(text) else "")
         if what:
-            return DYNAMIC_REFUSAL.format(how=how, what=what)
+            return DYNAMIC_REFUSAL.format(how=how, what=what) + write_hint(source)
     if not key:
         return ""
     for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
