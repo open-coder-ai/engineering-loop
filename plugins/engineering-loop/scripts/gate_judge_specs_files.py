@@ -36,6 +36,8 @@ class JudgeSpecsFiles:
                     names = gate_has_project.load("gate_project_names")
                     found += names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
+            if gate_records.in_store(path, home):
+                found.append(gate_records.STORE_REFUSAL.format(name=token, how=how))
             runs = self.state_runs(where)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
                 found += gate_layout2.grant_refusal(place, how)

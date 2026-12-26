@@ -56,11 +56,11 @@ def written(paths, folder, how, start):
     return next((said(path, how, folder, start) for path in reached if folded(path) in held), [])
 
 
-def said(name, how, *folders):
+def said(name, how, *folders, text=REFUSAL):
     """Return the refusal that names one of the files, where one of the folders is in a repository the loop judges."""
     from gate_gitrepo import known  # here: both import what imports this module
     from gate_trust import roots_of
-    return [REFUSAL.format(name=name, how=how)] if any(
+    return [text.format(name=name, how=how)] if any(
         known(root) for folder in dict.fromkeys(folders) if folder for root in roots_of(folder)) else []
 
 

@@ -46,6 +46,17 @@ from gate_records_where import (  # noqa: F401
 )
 
 
+STORE = "witness"  # the sealed store of each project, in the loop's home
+STORE_REFUSAL = ("loop settings: {name} lies in the loop's sealed store, which only the plugin's own scripts write; no "
+                 "command writes, moves or removes it ({how}).")
+
+
+def in_store(path, home):
+    """Say whether a resolved path is the sealed store's folder in the loop's home, or lies in it."""
+    store = os.path.normcase(os.path.realpath(os.path.join(home, STORE)))
+    return (os.path.normcase(path).rstrip(os.sep) + os.sep).startswith(store + os.sep)
+
+
 def home_record(path, home):
     """Return the name of the driver's record a resolved path is, in the loop's home, else None."""
     run = os.path.normcase(os.path.realpath(os.path.join(home, "project-run")))

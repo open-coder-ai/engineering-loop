@@ -7,7 +7,9 @@ import shlex
 
 import gate_folders
 import gate_person_settings as settings
+import gate_records
 import gate_trust
+import loop_paths
 from gate_once import once
 
 KEEPS_CONTENT = ("chmod", "chown", "chgrp", "chattr", "setfacl", "cd", "pushd", "export", "declare", "local")
@@ -201,6 +203,16 @@ def found_on(source, folder):
     return ""
 
 
+def stored_at(program, args, folder):
+    """Return the word by which a program not known to only read names the sealed store, else ''. A copy, a move, a
+    removal and code are judged by the paths they write, git by the loop home's own rule."""
+    if program in ("git", "cd", "pushd") or program in TRANSFERS or gate_trust.language(program) \
+            or gate_trust.reads_only(program, args):
+        return ""
+    home = loop_paths.home()
+    return next((word for word in written_words(program, args) if gate_records.in_store(place(word, folder), home)), "")
+
+
 def writes_at(program, args, folder):
     """Return the settings file, or their folder, that a command writes, else ''."""
     if program == "git":
@@ -235,6 +247,9 @@ def refusal(program, args, folder, start):
             gone = settings.folder_refusal(program, args, folder, start) if program != "scp" else []
             last = named_file(args[-1], folder) if args else ""
             return gone or (settings.said(last, program, folder, start) if last else [])
+    stored = stored_at(program, args, folder)
+    if stored:
+        return settings.said(stored, program, folder, start, text=gate_records.STORE_REFUSAL)
     name = writes_at(program, args, folder)
     return settings.said(name, program, folder, start) if name else []
 
