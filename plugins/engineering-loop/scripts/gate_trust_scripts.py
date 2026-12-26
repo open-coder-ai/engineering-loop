@@ -112,10 +112,11 @@ def without_own_folder(text):
 SHELLS = r"""\b(?:(?:ba|da|a|z|k|c|tc|mk|pdk|lk|ya|rba|rk|rz|pw|s|r|o)?sh\b|fish\b(?=[ \t'",]+-))"""
 QX = r"""\bqx\s*[{(\[<]|(?<![\w/\\.-])qx\s*[^\w\s]|%x[^\w\s]"""
 # "env" at the end of a folder's name (my_env, venv) is no code: it counts as a word of its own or a call that sets one
-ENV = r"(?<![\w-])g?env\b|(?:get|put|set|unset|clear|del|print|dot|dir)env\b|\$_env\b"
+# a folder whose name ends in env (my_env, venv), written before a slash in a path, is no code: it is blanked
+ENV_FOLDER = re.compile(r"(?<=[/\\])[\w.-]*[A-Za-z0-9_]env(?=[/\\])")
 DUNDER = r"""(?<!\w)__\w+__(?!\w)|(?<![\w/\\])__|['"](?![A-Za-z]:\\)[^'"/\n]*__['"]"""  # whole, or a quoted piece
 FILLS_LATER = re.compile(SHELLS + "|" + QX + "|" + DUNDER + r"""|\b(?:perl|ruby|node|deno|bun)|"""
-                         r"""expandvars|environ|getenv|""" + ENV + r"""|system|subprocess|popen"""
+                         r"""expandvars|environ|getenv|env\b|system|subprocess|popen"""
                          r"""|exec|eval|spawn|shell|envsubst"""
                          r"""|runpy|import_module|importlib|startfile|posix|pty\b|multiprocessing"""
                          r"""|source\b|child_process|template|substitute|chmod|\$\(|`|\$'"""
@@ -195,7 +196,7 @@ def shell_filled(text):
     """Return the text with the plugin's variables filled where something fills them: everywhere, unless nothing but
     the shell could and the shell leaves that place as written. A text that only names a variable there is data."""
     fill = trust().filled
-    spans = None if FILLS_LATER.search(text) else literal_spans(text)
+    spans = None if FILLS_LATER.search(ENV_FOLDER.sub("F", text)) else literal_spans(text)
     if spans is None:
         return fill(text)
     out, last = [], 0

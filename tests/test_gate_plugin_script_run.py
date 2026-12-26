@@ -133,6 +133,7 @@ class WrittenTextThatNamesTheVariable(PluginBase):
                      "x = 'sh -c ls'", "x = '/opt/x/sh'", "x = 'run.sh'", "x = '/opt/x/ba' + 'sh'",
                      "x = ['fish', '-c']", "x = 'env ls'", "x = '/opt/x/env'", "x = 'printenv'", "x = 'genv -i ls'",
                      "x = 'direnv exec . ls'", "x = '$_ENV[a]'", "x = '/work/.env'",
+                     "x = get_env('a')", "x = load_env('a')", "x = from_env('a')", "x = 'aenv'", "x = 'my_env'",
                      "x = 'fish -c ls'", *(f"x = '{shell} -c ls'" for shell in (
                          "bash", "dash", "ash", "zsh", "ksh", "mksh", "csh", "tcsh", "pwsh", "rbash", "ssh"))):
             self.assertTrue(self.refused(self.written(line)), line)
