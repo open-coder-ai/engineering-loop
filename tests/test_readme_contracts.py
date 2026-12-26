@@ -103,22 +103,23 @@ class CarbonReview3(unittest.TestCase):
 
 
 class PlatformSupport(unittest.TestCase):
-    """Owner decision 2026-12-01: Linux is supported, macOS is untested, and Windows is not supported yet."""
+    """Linux is supported, macOS is untested, and on Windows real work is done in WSL."""
 
-    def test_each_page_that_states_platform_support_says_windows_is_for_small_tasks_only(self):
+    WINDOWS = ("The loop's tests pass on native Windows; a person's real run there is still missing. "
+               "For now use WSL for real work.")
+
+    def test_each_page_that_states_platform_support_says_to_use_wsl_on_windows(self):
         for name in ("docs/overview.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
                      "docs/installation.md", "docs/getting-started.md"):
             text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
             self.assertNotRegex(text, r"Linux (and|or) macOS", name)
-            self.assertRegex(text, r"Native Windows has not had a real run of this version yet; projects and "
-                                   r"`--full` are not[^.]*test suite is not reliably green[^.]*"
-                                   r"strict mode needs Linux", name)
+            self.assertIn(self.WINDOWS, text, name)
+            self.assertRegex(text, r"[Ss]trict mode needs Linux", name)
 
     def test_the_one_screen_readme_points_windows_users_at_wsl(self):
         text = re.sub(r"\s+", " ", read(os.path.join(ROOT, "README.md")))
-        self.assertIn("Linux and Windows via WSL are supported; macOS is untested. Native Windows has not had a real run "
-                      "of this version yet.", text)
+        self.assertIn(f"Linux and Windows via WSL are supported; macOS is untested. {self.WINDOWS}", text)
         self.assertNotRegex(text, r"Linux (and|or) macOS")
 
 
