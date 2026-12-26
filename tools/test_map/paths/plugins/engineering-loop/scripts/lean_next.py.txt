@@ -1,4 +1,5 @@
 test_figure
+test_lean_end_always
 test_listing_budget
 test_safe_git
 test_skill_commands

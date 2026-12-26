@@ -9,6 +9,23 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.6.
+
+The last version with changes: after it, only security mends. The comparison in the README was measured on
+0.4.4.
+
+- The end of a small run gives the checked result first and whole, also when `gh` is not installed, not signed in, does
+  not know the project's host, fails or is silent, and when the push or the pull request line is refused. Then one
+  sentence says what happened to the pull request. A finding of the second reader that is still open is said before the
+  commit and at the end, with how you accept it.
+- A project whose only remote is not named `origin` is read like one with no remote.
+- The tests no longer get your keys: names ending in `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD` or `_CREDENTIALS`, and
+  `AWS_ACCESS_KEY_ID`. A `- Tests keep: NAME` line in `engineering-loop.md` gives one back.
+- `loop_gate.py git-hooks remove` takes the loop's own git hooks out; a person runs it.
+- A Python test named with dots (`file::Class.test_a`) is found.
+- The docs say what a small run and the full path do, and that the guard begins after setup; `idea-to-pr` is marked
+  experimental. The setup card says CI repairs are three more rounds.
+
 Version 0.4.5.
 
 - What a small run says before the work now reaches you: its branch, its tests, where its notes lie, who builds, and

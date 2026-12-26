@@ -236,7 +236,7 @@ Not seen: code in a script file, a web link a person follows.
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
 - **A person's step taken without the person.** `check_backlog.py approve`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
-  `project_step.py reopen`, `loop_gate.py accept-config`,
+  `project_step.py reopen`, `loop_gate.py accept-config`, `loop_gate.py git-hooks remove`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
@@ -1151,9 +1151,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
 ### gh writes
 
-- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; a folder it
-  knows nothing of is left alone, so the plugin installed account-wide takes no pull request or issue write from an
-  agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
+- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; and, once one
+  project on the computer is set up, other projects there too), because no agent reviews, comments on, closes or
+  reopens a pull request, it refuses exactly
   these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
   with `event=APPROVE`) is refused in every folder:
   - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none; `--approve=<value>` is
@@ -1180,8 +1180,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
     `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
     GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
-    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; a folder it knows nothing of is left
-    alone), refuses any but `createPullRequest`, a fragment spread at the root
+    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; and, once one project is set up, other projects
+    too), refuses any but `createPullRequest`, a fragment spread at the root
     included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
     root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
     request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given
@@ -1274,8 +1274,8 @@ publish behind `npm run` or `make`.
   `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so;
   on a loop or project branch it then refuses the commit, and off one it lets the commit through. The hook names the
   gate script by an absolute path, and a plugin update or move that changes that path makes it missing: the hook then
-  says to run `git-hooks install` again, refuses on a `loop/*` or `project/*` branch (hook version 4) and lets other
-  branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
+  says to run `git-hooks install` again and how to delete the loop's hooks (hook version 6), refuses on a `loop/*` or
+  `project/*` branch (since version 4) and lets other branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
   fails open there until it is installed again (`git-hooks status` says so). `--no-verify`, deleting them and setting another hooks
   path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.

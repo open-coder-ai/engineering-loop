@@ -34,7 +34,8 @@ LIBRARIES = (
     "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_facts.py", "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
     "lean_end_say.py", "lean_end_title.py", "lean_points_text.py",
-    "lean_end_who.py", "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
+    "lean_end_where.py", "lean_end_who.py",
+    "lean_facts.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
     "lean_facts_new.py", "lean_new_packages.py", "lean_new_readers.py",
     "lean_facts_old.py", "lean_facts_origin.py", "lean_facts_own.py", "lean_facts_points.py", "lean_facts_red.py",
     "lean_facts_lacks.py",
@@ -246,7 +247,7 @@ LIBRARIES = (
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
-    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
+    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_hooks_remove.py","gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # the modules loop_gate.py was split into (W3-54): read by it, no CLI
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI

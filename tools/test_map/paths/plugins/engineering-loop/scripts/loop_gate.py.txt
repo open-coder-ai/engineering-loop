@@ -137,7 +137,9 @@ test_project_trust
 test_project_trust_site
 test_project_unpark
 test_readme_contracts
+test_readme_guard
 test_records_place
+test_remove_git_hooks
 test_repin_gate_layout2
 test_rules_hook_shell
 test_run_log_hook

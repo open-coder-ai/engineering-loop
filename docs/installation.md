@@ -4,11 +4,11 @@
 
 | Need | Detail |
 | --- | --- |
-| An agent | Claude Code is the one the loop is built for and has been run in. Ten more are packaged and not yet tried; see [Compatibility](compatibility.md) |
+| An agent | Claude Code is the one the loop is built for and has been run in. Twelve more are packaged and not yet tried; see [Compatibility](compatibility.md) |
 | `git` | Any recent version |
 | GitHub CLI (`gh`) | Signed in. Setup tests it with a real call to your repo |
 | Python | 3.9 or later, as the plugin README states. The scripts use the standard library only; nothing is installed with `pip`. The live runs used Python 3.14.3 |
-| An operating system | Linux. macOS is untested. Native Windows has not had a real run of this version yet; projects and `--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux |
+| An operating system | Linux. macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work. Strict mode needs Linux |
 | Your project's own toolchain | Whatever runs its tests |
 
 Chock is optional. See [Chock integration](chock-integration.md).
@@ -24,7 +24,7 @@ The commands then appear as `/engineering-loop:setup`, `:run`, `:idea-to-pr`, `:
 
 ## Another agent
 
-Each of the other ten agents installs from its own command, or from a folder built on your machine. The table is in
+Each of the other twelve agents installs from its own command, or from a folder built on your machine. The table is in
 [`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md) under "Supported agents". None of them
 has been installed. For Codex there is a page of steps: [Try the loop in Codex](try-in-codex.md). The project's run step starts its item sessions with a headless command that is known for Claude Code
 only (`plugins/engineering-loop/scripts/headless.json` holds one entry, `claude`); for another agent you would pass

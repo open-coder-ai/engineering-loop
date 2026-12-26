@@ -37,7 +37,7 @@ def another_folder(repo, name):
         add = f"add {folder} {shlex.quote(f'loop/{name}')}"
     else:
         default = lean_open.default_branch(loop_paths.locate(repo)["settings"])
-        start = f"origin/{default}" if git(repo, "remote").strip() else default
+        start = f"origin/{default}" if lean_open.has_origin(repo) else default
         add = f"add --detach {folder} {shlex.quote(start)}"
     return f"git worktree {add} && cd {folder} && {lean_open.q('next', name)}"
 
@@ -164,7 +164,7 @@ def unfinished(repo, name):
 def default_ref(repo):
     """Return (the default branch, the ref a new run is cut from), the remote's fetched when there is one."""
     default = lean_open.default_branch(loop_paths.locate(repo)["settings"])
-    if not git(repo, "remote").strip():
+    if not lean_open.has_origin(repo):
         return default, default
     git(repo, "fetch", "-q", "origin", default, check=False)
     return default, f"origin/{default}"
@@ -187,7 +187,7 @@ def filled(repo, name):
     _, start = default_ref(repo)
     refs = [f"refs/heads/{branch}"] if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}",
                                            check=False) is not None else []
-    if git(repo, "remote").strip() and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
+    if lean_open.has_origin(repo) and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
         git(repo, "fetch", "-q", "origin", f"refs/heads/{branch}")
         refs.append("FETCH_HEAD")
     for ref in refs:
@@ -224,7 +224,7 @@ def keep_cut(repo, name, stood):
                     f"{'is' if count == 1 else 'are'} not in it." for count, place in found if count)
     if lines:
         base = clean_text(default)
-        how = (f"bring that work into origin's {base} first (merge it, push it)" if git(repo, "remote").strip()
+        how = (f"bring that work into origin's {base} first (merge it, push it)" if lean_open.has_origin(repo)
                else f"merge that work into {base} first")
         lines += (f"\nDO: tell the person that first. If the request builds on them, ask the person: they {how}, or "
                   "the run goes on without it.")

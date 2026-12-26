@@ -1,17 +1,19 @@
 """The end of a lean run, written from its facts: the end block, the pull request's text and the last words."""
 import re
 
+
 import lean_end_claims
 import lean_end_shown
 import lean_end_title
+import lean_end_where
 import lean_kinds as kinds
 import lean_limits
 import lean_told
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, commits, joined, notes_file, reader_lines, seen
-from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines, lint_red,
-                            lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed, safe,
-                            sentence, slow_line, timed_out, words)
+from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines,
+                            lint_red, lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed,
+                            safe, sentence, slow_line, timed_out, words)
 
 POINT, NAMES, ROWS = 120, 3, 3  # a point's words, names listed in a row, reader rows spelled out
 BROKEN = 10  # broken old tests named
@@ -207,7 +209,7 @@ def where(ctx, facts, ci):
     """Return where the work lies and what the checks said."""
     import lean_end_git
     if no_pull_request(facts):
-        dirty = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
+        dirty = lean_end_where.stands(ctx, facts)
         opened = held(ctx, "pr", {})
         if number := opened.get("number"):
             return [fill("no_pr_open", url=opened.get("url") or f"#{number}", branch=ctx.branch, uncommitted=dirty)]
@@ -216,14 +218,21 @@ def where(ctx, facts, ci):
     if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
         return [limited]
     if not lean_end_git.remote(ctx):
-        return [fill("no_remote", branch=ctx.branch, commits=commits(ctx))]
+        return [fill("no_remote", branch=ctx.branch, commits=commits(ctx), state=lean_end_where.stands(ctx, facts))]
+    if not lean_end_git.origin(ctx):
+        return [fill("no_origin", branch=ctx.branch, commits=commits(ctx), state=lean_end_where.stands(ctx, facts))]
     pull = held(ctx, "pr") or {}
     if not pull.get("number") and (live := lean_end_git.barred(ctx.spec, facts, held(ctx, "reader"))):
-        return [fill("no_pr_reader", rows=joined(live), branch=ctx.branch)]
+        said = fill("no_pr_reader", rows=joined(live), branch=ctx.branch, state=lean_end_where.stands(ctx, facts))
+        return [said + lean_end_where.accepting(ctx, facts)]
+    if lines := lean_end_where.refused_lines(ctx, facts, pull, title):
+        return lines
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
     reported = listed(pull.get("reported") or [])
     ci = "passed_but" if ci == "passed" and reported else ci
+    if named and ci == "unread":
+        return [*out, fill("checks_unread", why=pull.get("unread"))]
     return out + ([fill("ci_" + ci, names=reported)] if named and "ci_" + str(ci) in words() else [])
 
 

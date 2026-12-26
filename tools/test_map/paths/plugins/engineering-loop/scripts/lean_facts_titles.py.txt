@@ -1,3 +1,4 @@
 test_figure
+test_lean_dotted
 test_lean_named
 test_skill_commands

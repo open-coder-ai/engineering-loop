@@ -24,7 +24,7 @@ HELPERS = {
     "lean_drop.py", "lean_end.py", "lean_end_claims.py", "lean_end_facts.py",
     "lean_end_shown.py", "lean_facts_alone.py", "lean_facts_cut.py", "lean_facts_titles.py", "lean_facts_whole.py",
     "lean_end_git.py", "lean_end_held.py", "lean_end_read.py",
-    "lean_end_say.py", "lean_end_title.py", "lean_end_who.py", "lean_facts.py",
+    "lean_end_say.py", "lean_end_title.py", "lean_end_where.py", "lean_end_who.py", "lean_facts.py",
     "lean_modules.py", "lean_facts_hollow.py", "lean_facts_named.py", "lean_facts_near.py",
     "lean_facts_new.py", "lean_facts_old.py", "lean_facts_origin.py", "lean_new_packages.py", "lean_new_readers.py",
     "lean_facts_lacks.py",
@@ -199,7 +199,7 @@ HELPERS = {
     # R1 project_guard (#485)
     "project_guard_blocks.py",
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
-    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
+    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_hooks_remove.py","gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
     "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py", "loop_unasked.py",
     "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_reads_uses.py",

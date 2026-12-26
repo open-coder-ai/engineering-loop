@@ -6,10 +6,12 @@ The detail behind the [README](../README.md): the stages, the figures, folder mo
 
     /engineering-loop:run make slugify join words with hyphens
 
-A small, clear task is built without stopping: you ask in your own words, a small model builds it, a program checks
-the old tests as they stood before and that a new test would fail without the change, and the end says of each sentence
-of your request *done, shown by* a test, *not shown* or *not done*. A larger task gets the middle model. You merge one
-pull request. [Who builds](who-builds.md) and [what it does not do](limits.md).
+A small, clear task is built without stopping: you ask in your own words, in Claude Code a small model builds it (or
+your session, when it already runs that model), a program checks the old tests as they stood before and that a new test
+would fail without the change, and the end says of each sentence of your request *done, shown by* a test, *not shown* or
+*not done*. A larger task gets the middle model. A second model reads the change against your request, unless it only
+adds documents or new tests. You merge one pull request. [Who builds](who-builds.md) and [what it does not
+do](limits.md).
 
 ## Bigger work
 
@@ -25,10 +27,10 @@ check every item before it joins one project branch. You review and merge one pu
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
 loop. No release will be made until the first real project has run on the agent-led loop.
 
-Its test suite runs on Linux. Its live runs with Claude Code (17, listed in [docs/runs.json](runs.json)) were witnessed
-on Windows, on WSL Ubuntu and on Linux, but the whole test suite is not reliably green on native Windows and strict
-mode needs Linux. Native Windows is supported for small tasks only (the small path); projects and `--full` are not (see
-[Compatibility](compatibility.md)). macOS is untested, and ten other agents are packaged but not tested.
+Its test suite runs on Linux. Its live runs with Claude Code (28, listed in [docs/runs.json](runs.json)) were witnessed
+on Windows, on WSL Ubuntu and on Linux, and strict
+mode needs Linux. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work. (See
+[Compatibility](compatibility.md).) macOS is untested, and twelve other agents are packaged but not tested.
 
 It is for developers who already use a coding agent and want it to take a feature or a small project to a pull request
 they review and merge themselves. Its limits are listed in [SECURITY.md](../SECURITY.md) and
@@ -43,7 +45,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
-| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
+| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` (experimental) | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
 | 2 | Requirements | human and agent | same session | none | `brief.md`: goals, users, what is not done; feasibility tests in `preflight.md` |
 | 3 | Design, only when the product has screens | human and agent | same session | none | `design.md` and one static mock per screen in `design/`, which you open in a browser |
 | 4 | Stack and where it runs | human and agent | same session | none | `decisions.md`, each choice with its reason, and its `## Runs on` section |
@@ -66,7 +68,7 @@ What the figure does not draw:
 | Step | Command | Agents started | Output |
 | --- | --- | --- | --- |
 | Setup (once per repo) | `/engineering-loop:setup` | none | where the specs go, the settings file, guardrails found or offered once |
-| A direct run, with no intake | `/engineering-loop:run [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
+| A direct run, with no intake | `/engineering-loop:run --full [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
 | Ship, for a direct run | `/engineering-loop:ship` | implementer agent for CI fixes, then a fresh verifier agent; the close security reviewer agent once, after the last push | an open, verified pull request, with the close review's findings listed in its body; a person merges it (see "Merge policy" in the plugin README) |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
 | A folder with no git (folder mode, best-effort) | `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and asks which folder holds the loop's state files and runs `loop_paths.py set --folder [folder] --specs-folder [specs folder]` (the flag is required); then each script's folder form | the same agents | the scripts find a change when a snapshot is compared, and refuse no change to your own files when it is written (in the `--specs-folder` it names, the session hook does refuse a write to the loop's own state files there and a delete of the folder holding them, as in git mode; every guard that needs git is absent); ship writes a handoff folder for a person to read and apply. Setup only records the choice and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. The scripted project driver has a folder form too: see [Folder mode: what is and is not guarded](#folder-mode-what-is-and-is-not-guarded) |
@@ -127,29 +129,28 @@ push it.
 locked, no loop files in your repo, no code without a spec, verified before merge, no secret-named files), and the
 run step checks each item against git, the verify record, the approval and the locked tests before it accepts it. The
 gate is a guard against mistakes, not a boundary, and today it is wired for Claude Code only; the limits are in the
-docs. For a single feature there is a smaller form: `/engineering-loop:run` takes an idea or an issue through
+docs. For a single feature there is a smaller form: `/engineering-loop:run --full` takes an idea or an issue through
 **spec → plan → build → verify → ship** to a verified pull request that a person merges.
 
 The loop is the lifecycle; tools plug into it. [Chock](https://github.com/open-coder-ai/chock) is the first: it
 supplies the guardrails that every stage runs under.
 
 This repo is the plugin and its own marketplace, for every supported agent: Claude Code (built and validated), and
-ten more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity:
-packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills and agent
-definitions.
+twelve more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI
+and OpenCode: packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills
+and agent definitions.
 
 Try it first, without touching any repo of yours: `/engineering-loop:dry-run` runs the whole loop on a built-in
 use case in a local sandbox, pushes nothing to a git host and opens no pull request.
 
 For a single feature, with no intake, in any project:
 
-    /engineering-loop:setup                      once per repo; asks where the specs go
     /engineering-loop:run add CSV export to the reports page
     /engineering-loop:run #42
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project), `quick` (one small task on a shorter path) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project), `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |
@@ -171,9 +172,8 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
-`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux (see
-[Compatibility](compatibility.md)).
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still
+missing. For now use WSL for real work. Strict mode needs Linux (see [Compatibility](compatibility.md)).
 
 ## Two ways to start
 

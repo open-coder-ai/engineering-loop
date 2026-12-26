@@ -22,7 +22,8 @@ def box_argv(ctx, argv, tree):
     say so once per run on stderr and return argv as it was."""
     ready, reason = verify_box.available()
     if ready:
-        return [sys.executable, verify_box.__file__, "--checkout", tree, "--", *argv]
+        keep = [word for name in ctx.get("keep", ()) for word in ("--keep", name)]
+        return [sys.executable, verify_box.__file__, "--checkout", tree, *keep, "--", *argv]
     unboxed(ctx, reason)
     return argv
 

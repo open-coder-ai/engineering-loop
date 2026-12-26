@@ -1,2 +1,3 @@
+test_tests_keys
 test_verify_box
 test_verify_box_gaps

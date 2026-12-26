@@ -196,8 +196,8 @@ def ship(ctx):
     import lean_ship
     try:
         said, next_line = lean_ship.ship(ctx)
-    except lean_ship.CannotShip as why:
-        return show.step("cannot-ship", show.again_line(ctx), 2, why=why)
+    except lean_ship.CannotShip as error:
+        return lean_ship.lean_end_where.cannot_ship(ctx, str(error))
     said = said if next_line else show.told(ctx, said)  # the run is over
     over = "nothing: the run is over; say the words above to the person, and claim nothing else of the work."
     return 0, f"{said}\nNEXT: {next_line or over}"

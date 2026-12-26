@@ -24,6 +24,7 @@ test_project_lead
 test_project_repin_layout2
 test_project_step_person_hold
 test_quick_start
+test_remove_git_hooks
 test_run_trace
 test_skill_commands
 test_skill_layout

@@ -19,7 +19,8 @@ from unittest import mock
 def hermetic_environment():
     """Give this process its own HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL (an empty file) and GIT_CONFIG_NOSYSTEM, and
     drop every other git setting from its environment, so the person's own git config (signing, helpers, aliases) can
-    never change a test's result. Every test imports this module, so every test process runs under it."""
+    never change a test's result. Every test imports this module, so every test process runs under it. The machine's
+    keys (by how their names end) go too: what the loop says about keys depends only on those a test sets itself."""
     root = tempfile.mkdtemp(prefix="el-test-home-")
     atexit.register(shutil.rmtree, root, True)
     config = os.path.join(root, ".gitconfig")
@@ -30,6 +31,9 @@ def hermetic_environment():
     for name in ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM", "GIT_DIR",
                  "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL"):
         os.environ.pop(name, None)
+    for name in [name for name in os.environ if name.upper() == "AWS_ACCESS_KEY_ID"
+                 or name.upper().endswith(("_KEY", "_SECRET", "_PASSWORD", "_CREDENTIALS"))]:
+        del os.environ[name]
     if "RUSTUP_HOME" not in os.environ:  # rustup looks for its toolchain under the account's home, not this one
         if os.name == "nt":  # USERPROFILE may already be a test runner's own folder here
             account = os.path.join(os.environ.get("SystemDrive", "C:") + os.sep, "Users",

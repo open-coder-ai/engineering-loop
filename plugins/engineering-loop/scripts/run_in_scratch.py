@@ -8,6 +8,7 @@ import shlex
 import shutil
 
 import loop_paths
+import suite_clone
 from loop_md import is_build_output, stop
 from onboard_rules import settings_commands
 
@@ -86,18 +87,29 @@ def files_of(checkout, tracked):
     return [name for name in found if not is_build_output(name)]
 
 
-def project_commands(entry):
-    """Return the commands, each as its words, that the settings file of the production repo a checkout's record entry
-    names holds; [] when it has none. A dry run's sandbox is linked for this one read."""
+def settings_path(entry):
+    """Return the settings file of the production repo a checkout's record entry names, or "". A dry run's sandbox is
+    linked for this one read."""
     links, loop_paths.SANDBOX_LINKS = loop_paths.SANDBOX_LINKS, True
     try:
-        settings = loop_paths.resolve(entry["repo"])["settings"]
+        return loop_paths.resolve(entry["repo"])["settings"]
     except (loop_paths.NotSet, KeyError, TypeError):
-        return []
+        return ""
     finally:
         loop_paths.SANDBOX_LINKS = links
+
+
+def keys_kept(entry):
+    """Return the keys the settings file of a checkout's production repo gives the tests."""
+    return suite_clone.kept(settings_path(entry))
+
+
+def project_commands(entry):
+    """Return the commands, each as its words, that the settings file of the production repo a checkout's record entry
+    names holds; [] when it has none."""
+    settings = settings_path(entry)
     found = []
-    for command in settings_commands(settings, LABELS):
+    for command in settings_commands(settings, LABELS) if settings else []:
         try:
             found.append(shlex.split(command))
         except ValueError:

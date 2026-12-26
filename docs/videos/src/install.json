@@ -7,7 +7,7 @@
    "eyebrow": "Engineering Loop",
    "text": "Install and set up",
    "gold": "set up",
-   "sub": "Two lines, one check, one command.",
+   "sub": "For a project, the bigger work.",
    "seconds": 3.5
   },
   {
@@ -43,7 +43,7 @@
   },
   {
    "kind": "terminal",
-   "head": "One command makes both repos",
+   "head": "A project: one command, both repos",
    "title": "demo account, local remotes",
    "lines": [
     {

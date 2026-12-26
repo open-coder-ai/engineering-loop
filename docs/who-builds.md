@@ -14,7 +14,7 @@ other than Claude Code, your session's own model builds.
 ## Why
 
 We took 6 real tasks from our own repositories on which a small model had said "done" and was wrong, and checked each
-result against tests the builder did not see. They were run on 2026-12-23 and 2026-12-24.
+result against tests the builder did not see. They were run on 2026-12-23 and 2026-12-24. Our own runs, not published.
 
 | Who did the work | Fully right, of 6 | US dollars a task |
 |---|---|---|
@@ -33,8 +33,8 @@ Read this with care.
 - These runs compared models and ways of checking before this version was built. **This version's own cost and time are
   not measured.**
 
-On two small, clear tasks the small model was right too, at 0.010 against 0.097 dollars and 0.104 against 0.352 for the
-middle one.
+On two small, clear tasks the small model was right too. It cost 0.010 dollars against the middle model's 0.097 on
+one, and 0.104 against 0.352 on the other. Our own runs, not published.
 
 So more helpers did not make a small model's work right; the right builder did. For hard tasks the middle model is
 **not** as good as the large one. It is cheaper.

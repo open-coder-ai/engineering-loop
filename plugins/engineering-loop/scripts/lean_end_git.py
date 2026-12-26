@@ -8,6 +8,7 @@ import interpreter
 import lean_points
 import loop_paths
 import loop_run_ended
+from lean_end_facts import safe
 from lean_end_who import open_rows, row_words
 from loop_md import read_text
 
@@ -23,6 +24,10 @@ class CannotAsk(Exception):
     """git or gh did not answer: what it would say is unknown, never taken as no."""
 
 
+class GhFailed(CannotAsk):
+    """gh is not there or did not answer; the words say which, for the person."""
+
+
 def process(ctx, argv, seconds=120):
     """Run a program in the production repo and return the finished process."""
     argv, env = loop_paths.harden(argv, ctx.repo, None)
@@ -32,6 +37,31 @@ def process(ctx, argv, seconds=120):
                                         check=False, timeout=seconds)
     except (OSError, subprocess.SubprocessError) as error:
         raise CannotAsk(f"{argv[0]} did not run ({type(error).__name__})") from error
+
+
+def gh(ctx, argv):
+    """Run a gh command; GhFailed with the reason when it cannot be started or does not answer."""
+    try:
+        return process(ctx, ["gh", *argv], 60)
+    except CannotAsk as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            raise GhFailed("gh is not installed") from error
+        if isinstance(error.__cause__, subprocess.TimeoutExpired):
+            raise GhFailed("gh did not answer within 60 s") from error
+        raise GhFailed("gh could not be started") from error
+
+
+def refusal(done):
+    """Return why a gh command that ran gave no usable answer."""
+    said = (done.stderr or "").strip()
+    if done.returncode == 4 or "gh auth login" in said:  # 4 is gh's code for "sign in first"
+        return "gh is not signed in"
+    if "known GitHub host" in said:
+        return "gh knows no GitHub host among this project's remotes"
+    if not done.returncode:
+        return "gh's answer could not be read"
+    first = safe(said.split("\n", 1)[0], 120).rstrip(".")
+    return f"gh answered with an error ({first})" if first else f"gh stopped with exit code {done.returncode}"
 
 
 def git(ctx, *args):
@@ -45,6 +75,11 @@ def git(ctx, *args):
 def remote(ctx):
     """Say whether the production repo has a remote."""
     return bool(git(ctx, "remote").strip())
+
+
+def origin(ctx):
+    """Say whether the production repo has a remote named origin, the only one the run pushes to."""
+    return "origin" in git(ctx, "remote").split()
 
 
 def head(ctx):
@@ -80,14 +115,19 @@ def behind(ctx):
     return int(done.stdout.strip() or 0) if done.returncode == 0 else 0
 
 
-def pushed(ctx):
-    """Say whether origin holds HEAD on the run's branch."""
+def holds(ctx):
+    """Say whether origin holds HEAD on the run's branch, or None when origin cannot be asked."""
     done = process(ctx, ["git", "-C", ctx.repo, "rev-parse", "-q", "--verify", f"origin/{ctx.branch}"])
     if done.returncode == 0:
         return done.stdout.strip() == head(ctx)
     # a single-branch clone (a shallow one is) tracks no other branch: ask origin itself
     asked = process(ctx, ["git", "-C", ctx.repo, "ls-remote", "origin", f"refs/heads/{ctx.branch}"])
-    return asked.returncode == 0 and asked.stdout.split("\t")[0] == head(ctx)
+    return None if asked.returncode else asked.stdout.split("\t")[0] == head(ctx)
+
+
+def pushed(ctx):
+    """Say whether origin is known to hold HEAD on the run's branch."""
+    return holds(ctx) is True
 
 
 def listed(done):
@@ -111,11 +151,11 @@ def barred(spec, facts, reader):
 
 def pulls(ctx):
     """Return this repository's pull requests for the branch in every state (number, url, body, state)."""
-    done = process(ctx, ["gh", "pr", "list", "--head", ctx.branch, "--state", "all", "--json",
-                         "number,url,body,isCrossRepository,state"], 60)
+    done = gh(ctx, ["pr", "list", "--head", ctx.branch, "--state", "all", "--json",
+                    "number,url,body,isCrossRepository,state"])
     found = listed(done)
     if done.returncode or found is None:
-        raise CannotAsk("gh could not list the pull requests")
+        raise GhFailed(refusal(done))
     return [row for row in found if not row.get("isCrossRepository")]
 
 
@@ -183,12 +223,12 @@ def checks(ctx, number):
     """Return (state, names) of the pull request's checks: passed (and the names of those skipped), failed, pending,
     none, skipped (every one) or partly (these passed, and each is a bot's or reads no code, though a workflow of the
     project is due)."""
-    done = process(ctx, ["gh", "pr", "checks", str(number), "--json", "name,bucket,workflow"], 60)
+    done = gh(ctx, ["pr", "checks", str(number), "--json", "name,bucket,workflow"])
     found = listed(done)
     if found is None:
         if "no checks reported" in done.stderr:
             return "none", []
-        raise CannotAsk("gh could not read the checks")
+        raise GhFailed(refusal(done))
     buckets, names = {row.get("bucket") for row in found}, [str(row.get("name") or "a check") for row in found]
     if buckets & {"fail", "cancel"}:
         return "failed", names

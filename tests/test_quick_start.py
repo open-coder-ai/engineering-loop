@@ -206,7 +206,8 @@ class WhatTheTextClaims(unittest.TestCase):
         with open(os.path.join(SCRIPTS, "onboard_doctor.py"), encoding="utf-8") as handle:
             self.assertIn("gh auth login", handle.read())
         self.assertRegex(re.sub(r"\s+", " ", read(LONG)),
-                         r"`--full` are not supported on native Windows yet[^.]*tests still fail there now and then")
+                         r"The loop's tests pass on native Windows; a person's real run there is still missing\. "
+                         r"For now use WSL for real work\.")
 
     def test_the_no_stop_claims_match_the_rules_the_run_reads(self):
         rules = read("plugins/engineering-loop/skills/rules/references/autonomy.md")
@@ -266,12 +267,12 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertEqual(self.TEXT.count("A plugin for coding agents. A model builds"), 1)
         self.assertNotIn("A plugin for Claude Code", self.TEXT)
         start = section(self.TEXT, "Quick start")
-        self.assertIn("Today it runs in Claude Code. Packages for ten other agents are included, but nobody has tried "
+        self.assertIn("Today it runs in Claude Code. Packages for twelve other agents are included, but nobody has tried "
                       "them yet. In a terminal:", start)
         self.assertIn("In Claude Code's message box, not in the terminal:", start)
         self.assertIn("Then, in Claude Code, in your project's folder:", start)
         self.assertIn("You need Claude Code on Linux", start)
-        self.assertEqual(self.TEXT.count("ten other agents"), 1)
+        self.assertEqual(self.TEXT.count("twelve other agents"), 1)
 
     def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
         for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):

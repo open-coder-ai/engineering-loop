@@ -44,7 +44,7 @@ def unmade(ctx, facts, names, ordered):
     if tries >= TRIES:
         after = f"nothing until the person has answered; after that: {following}"
         return fill("step_unmade_stop", unrun=unrun_words(facts)), after
-    return fill("step_unmade", line=said.split("DO: ", 1)[1]), following
+    return fill("step_unmade", line=said.split("\nDO: ", 1)[1]), following
 
 
 def keep_own(ctx):
@@ -75,7 +75,7 @@ def settled(ctx, facts, following):
     """Return the step for a pull request a person merged or closed, or None while the run may go on."""
     import lean_record  # here: the record loads the gate's own modules
     held = lean_end.held(ctx, "pr") or {}
-    if not (held.get("published") or held.get("number")) or not ask.remote(ctx):
+    if not (held.get("published") or held.get("number")) or not ask.origin(ctx):
         return None
     found = ask.pulls(ctx)
     if ask.open_pull(ctx, found):

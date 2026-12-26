@@ -34,7 +34,7 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 ### A person's step at the app's permission prompt
 
 These commands are a person's: `check_backlog.py approve`, `lean_record.py accept-row` (accept a reader's blocking row), `lean_commands.py accept-commands`, `project_run.py accept`, `amend` (also `amend --cancel`), `unpark`,
-`clear-session`, `resume --lift-stop` and `resume --approval`, `project_step.py reopen` and `project_step.py resume --lift-stop`, `loop_features.py ship`, `loop_gate.py accept-config`,
+`clear-session`, `resume --lift-stop` and `resume --approval`, `project_step.py reopen` and `project_step.py resume --lift-stop`, `loop_features.py ship`, `loop_gate.py accept-config`, `loop_gate.py git-hooks remove`,
 `close_review.py accept-finding`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add`, `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed) and `preflight_accept.py accept-check` (accept one failed preflight check 7, 8 or 11 of an approved split, with a name and a reason; it holds until the approval changes), and `preflight_accept.py accept-settings` (accept the agent settings a repository commits, for exactly that content). In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
@@ -48,7 +48,7 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 ### Fewer permission prompts
 
 What you are asked depends on Claude Code's [permission mode](https://code.claude.com/docs/en/permission-modes), which
-stays your choice. In auto mode a run asks for little beyond the setup message and changed test commands. In manual
+stays your choice. In auto mode a run asks for little beyond the setup message and a changed settings file. In manual
 mode (`default`) each step asks. How often, for this version, is not measured. The loop never edits your settings.
 
 ### `project_step.py`: the project's steps
@@ -141,6 +141,7 @@ starts one real headless session unless no agent tool is on `PATH`.
 | --- | --- |
 | `git-hooks install [--repo <clone>]` | Install the optional git hooks (pre-commit, commit-msg, pre-merge-commit, pre-push) in a production clone |
 | `git-hooks status` | Installed, not installed, or a foreign hook present |
+| `git-hooks remove` | A person's step: remove the loop's own unchanged hooks; others are left and named |
 | `check commit \| pr \| merge \| push [--base <branch>]` | Run the gate's rules now. The skills call this for you. `check snapshot --folder <folder> --anchor <hash>` is the folder-mode form |
 | `accept-config` | A person's step: record the repo's protected git settings as they are now |
 
@@ -206,11 +207,17 @@ an agent can still commit a secret shape they do not match.
 ## Settings
 
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
-`Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (setup's first run writes 80 agent runs and a cap of 5000000 tokens; edit the line to change either, `none` for no limit)
-and `Models` (`unset` until the person names a model for each of four groups). `Build` is a command the loop runs in a
+`Merge policy` (`pr-only` by default), `Sensitive paths`, `Tests keep` (below), `Budget per run` (setup's first run writes 80 agent runs and a cap of 5000000 tokens; edit the line to change either, `none` for no limit)
+and `Models` (for the full path and projects: `unset` until the person names a model for each of four groups). `Build` is a command the loop runs in a
 clean copy when a test there needs build output git ignores; setup writes the line when it finds such a command. The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
+
+The tests do not get your keys: names ending in `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD` or `_CREDENTIALS`, and
+`AWS_ACCESS_KEY_ID`. Settings such as a CA bundle, a proxy, a region or a profile stay. The verify box also removes the
+wider list in `scripts/verify_box.json`. The loop says the names it took away, never a value. Where a test
+needs one, add `- Tests keep: NAME, NAME`. Git's and GitHub's credentials and names ending in `_TOKEN` or `_PAT` are
+never given. `DATABASE_URL` is given: many honest tests need it, so a password in it reaches them.
 
 ## Your repository's rules
 

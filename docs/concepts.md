@@ -6,9 +6,9 @@ The words these pages use, each with the file that makes it true.
 
 | Term | Meaning |
 | --- | --- |
-| Run | What `/engineering-loop:run <request>` does: one command, `lean_step.py next`, prints each step, and nothing stops for an approval |
+| Run | What `/engineering-loop:run <request>` does: one command, `lean_step.py next`, prints each step, with no brief to approve; it asks once to set up, and later only when something needs your word |
 | Points | Every sentence of your request, word for word, in `points.md`; a sentence in no point is said and asked for |
-| Who builds | A small task (at most 3 points and 5 files; nothing others build on, no stored data, security or packages) goes to the small model, the rest to the middle one |
+| Who builds | A small task (at most 3 points and 5 files; nothing others build on, no stored data, security or packages) goes to the small model, the rest to the middle one (in Claude Code; a session that already runs that model, and any other agent, builds itself) |
 | Facts | What a program finds in a clean copy: the old tests as they stood before, new tests red without the change and green with it, files nobody named, secrets, new packages |
 | End block | Each point as *done, shown by* a test, *not shown* or *not done*, written from the facts into the pull request |
 | Full path | Spec, plan, build, verify, ship with more agents and a brief you approve; `--full`. The next table describes it |
@@ -21,7 +21,7 @@ The words these pages use, each with the file that makes it true.
 | Stage | One of spec, plan, build, verify, ship. Each is a skill folder (`plugins/engineering-loop/skills/<stage>/SKILL.md`). A skill is instructions for the orchestrator, not an agent |
 | Outer loop | The `run` skill on the full path: the stages in order, and back to plan then build when a requirement fails verification: at most 2 verify cycles, so a fail returns to plan at most once |
 | Inner loop | A stage's own cycle: start its agents, check what they return, send fixes back (at most two rounds in spec and plan, three per task in build), commit |
-| Sub-agent | One of nineteen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: seven have no shell or write tools. The list is in the plugin README |
+| Sub-agent | One of 17 agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: seven have no shell or write tools. The list is in the plugin README |
 | Task | A unit of the plan. It carries a sizing block of facts; on the full path, small tasks use a builder and a reviewer, full tasks a test author, an implementer and a reviewer |
 
 ## Records and repos
@@ -39,7 +39,8 @@ The words these pages use, each with the file that makes it true.
 
 `loop_gate.py` refuses a commit, pull request or merge on a `loop/` branch that breaks one of five rules: tests
 stay locked, loop files never enter the production repo, no code without a spec, verified before merge, and no
-secret-named files. It runs in three layers:
+secret-named files. A run without `--full` has no spec, tests lock or verify record: the program's facts on the
+exact tree stand in their place. It runs in three layers:
 
 1. As a hook in Claude Code. It reads the text of a Bash command before it runs, so it is a guard against
    mistakes, not a boundary. When python runs the gate, a PowerShell tool call on any branch of a production repo the

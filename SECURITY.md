@@ -91,9 +91,9 @@ repository) is said and asked about. This is best-effort: what a called script c
 what other agents than Claude Code load from a repository is not read. `disableAllHooks` in the project's or local
 settings is refused.
 
-**A person's step from inside the agent app.** Nineteen commands are a person's steps: `check_backlog.py approve`, `lean_record.py accept-row` (accept one blocking row of a lean run's reader), `lean_commands.py accept-commands` (the changed test and lint commands of a lean run),
+**A person's step from inside the agent app.** Twenty commands are a person's steps: `check_backlog.py approve`, `lean_record.py accept-row` (accept one blocking row of a lean run's reader), `lean_commands.py accept-commands` (the changed test and lint commands of a lean run),
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `preflight_accept.py accept-settings` (the agent settings a repository commits, for exactly that content), `project_step.py reopen`, `project_step.py resume --lift-stop` (a stop only a person lifts), `loop_gate.py accept-config`,
-`close_review.py accept-finding`, `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), `specs_remote.py add FOLDER URL` (gives a specs repo with no remote its `origin`, at the https or ssh address the prompt names; the gate still refuses `git remote add` there, and the step never changes or removes a remote), `folder_backend.py snapshot` (folder mode: the command line's snapshot, and the head it prints, the anchor, is shown to the person; the loop's own snapshots at a lock and at delivery take no prompt), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
+`close_review.py accept-finding`, `loop_gate.py git-hooks remove` (removes the loop's own git hooks), `onboard.py doctor --fix` (installs what the machine lacks with its package manager, nothing else, and never a password), `specs_remote.py add FOLDER URL` (gives a specs repo with no remote its `origin`, at the https or ssh address the prompt names; the gate still refuses `git remote add` there, and the step never changes or removes a remote), `folder_backend.py snapshot` (folder mode: the command line's snapshot, and the head it prints, the anchor, is shown to the person; the loop's own snapshots at a lock and at delivery take no prompt), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
 `resume --lift-stop` and `resume --approval`, and `dry_run.py clean --failed-too` (remove a dry-run sandbox whose last report failed). A twentieth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
 In a person's own terminal (no agent marker set, and no `claude` process or other listed agent among the step's
 parent processes) they run as before. In
@@ -306,7 +306,12 @@ which is the list to read before you decide a refusal that did not happen is a v
   `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
   `GIT_CONFIG_NOSYSTEM`), and less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
   `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in
-  `_TOKEN` or `_PAT`, less `OLDPWD`, with `PWD` set to the clone. Your own `GIT_CONFIG_COUNT` entries, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` are kept, and
+  `_TOKEN` or `_PAT`, and less your keys, with the box or without it: names ending in `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD`
+  or `_CREDENTIALS`, and `AWS_ACCESS_KEY_ID`; settings such as a CA bundle, a proxy, a region or a profile
+  stay. The verify box also removes the wider list in `verify_box.json`. A line
+  `- Tests keep: NAME, NAME` in `engineering-loop.md` gives the named keys to the tests; it never gives the names
+  by rule above. The names are said, never a value. `DATABASE_URL` is given: many honest tests need it, so a password
+  in it reaches them. Less `OLDPWD`, with `PWD` set to the clone. Your own `GIT_CONFIG_COUNT` entries, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` are kept, and
   git's credential helpers are reset to none by one more `GIT_CONFIG_*` entry after yours (git 2.31 or later), with
   no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
   nor the production clone, with two limits: one of your own config entries can still route it (a

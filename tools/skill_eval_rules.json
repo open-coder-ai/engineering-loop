@@ -348,33 +348,33 @@
      },
      {
       "file": "kimi.plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": ".claude-plugin/plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": ".codex-plugin/plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": ".cursor-plugin/plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": ".devin-plugin/plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": ".factory-plugin/plugin.json",
-      "old": "approve a short brief, merge one pull request.",
-      "new": "approve a short brief, get one pull request."
+      "old": "one small task, merge one pull request.",
+      "new": "one small task, get one pull request."
      },
      {
       "file": "skills/ship/references/review-comments.md",

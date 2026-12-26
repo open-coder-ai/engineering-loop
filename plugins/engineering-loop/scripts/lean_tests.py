@@ -38,6 +38,7 @@ class Budget:
     def __init__(self, settings, clock=time.monotonic):
         found = LIMIT_LINE.search(read_text(settings)) if os.path.isfile(settings) else None
         self.clock, self.each = clock, int(found.group(1)) if found else LIMIT
+        self.keep = suite_clone.kept(settings)
         self.ends = clock() + ALL
 
     def seconds(self, named=False):
@@ -98,9 +99,9 @@ def process(argv, cwd, env, seconds):
         return code, out.read(MAX_OUTPUT).decode("utf-8", errors="replace")
 
 
-def environment(tree, shims, report_file, origin):
+def environment(tree, shims, report_file, origin, keep=()):
     """Return the environment of a command in a clean copy, with the reporters switched on."""
-    env = suite_clone.environment(tree=tree)
+    env = suite_clone.environment(tree=tree, keep=keep)
     paths = [shims, env.get("PYTHONPATH", "")]
     env.update({"LEAN_REPORT": report_file, "LEAN_TREE": tree,
                 "LEAN_ORIGIN": os.path.realpath(origin), "LEAN_OUTSIDE": report_file + ".outside",
@@ -185,7 +186,7 @@ def run(command, tree, shims, budget, tests=True, named=False, origin=""):
     with tempfile.TemporaryDirectory(prefix="lean-report-") as folder:
         report_file = os.path.join(folder, "report.jsonl").replace("\\", "/")
         json_file = os.path.join(folder, "report.json").replace("\\", "/")
-        env = environment(tree, shims, report_file, origin or tree)
+        env = environment(tree, shims, report_file, origin or tree, budget.keep)
         text = recipe(command, tree)
         if "--test-reporter" not in text:
             url = pathlib.Path(shims, "lean_node.mjs").as_uri()

@@ -11,4 +11,5 @@ test_project_item_driver_layout2
 test_skill_commands
 test_specs_routing
 test_suite_clone
+test_tests_keys
 test_verify_checkouts_p5c

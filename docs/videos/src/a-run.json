@@ -2,7 +2,7 @@
  "_": "The scenes of a-run.mp4 and .svg; tools/make_videos.mjs records them (node tools/make_videos.mjs a-run). One idea: a run, stage by stage, and what can stop it. Wording follows plugins/engineering-loop/skills/rules/SKILL.md (Autonomy, Hard stops) and the run, ship skills. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen.",
  "name": "a-run",
  "scenes": [
-  {"kind": "title", "eyebrow": "Engineering Loop", "text": "A run, stage by stage", "gold": "stage by stage","sub": "Seven stages. It goes on by itself.", "seconds": 3.5},
+  {"kind": "title", "eyebrow": "Engineering Loop", "text": "A run, stage by stage", "gold": "stage by stage","sub": "The full path. It goes on by itself.", "seconds": 3.5},
   {"kind": "step", "head": "First, build it",
    "flow": [{"text": "Spec", "fill": "spec"}, {"text": "Plan", "fill": "plan"},
             {"text": "Tests", "fill": "build"}, {"text": "Code", "fill": "build"}], "seconds": 5.5},

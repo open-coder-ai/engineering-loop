@@ -10,7 +10,7 @@ You type one idea, answer its questions at the start (one setup message, then th
 
 Add the plugin in Claude Code with two lines, then check that the machine is ready.
 
-<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. One command makes both repos. Ready. Start with one idea."></picture>
+<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. A project: one command, both repos. Ready. Start with one idea."></picture>
 
 [Download this video (mp4)](videos/install.mp4?raw=true)
 
@@ -24,7 +24,7 @@ Describe an idea, answer the intake and approve the split folder.
 
 ## A run
 
-See what happens stage by stage while the agents build, and what can stop them.
+A run on the full path (`--full`). See what happens stage by stage while the agents build, and what can stop them.
 
 <picture><source media="(max-width: 600px)" srcset="videos/a-run-narrow.svg"><img src="videos/a-run.svg" width="100%" alt="A run, stage by stage. First, build it. Then, check it and send it. Then it goes on by itself. Every choice is listed for you. What stops it. One pull request comes back. You merge it."></picture>
 
@@ -32,7 +32,7 @@ See what happens stage by stage while the agents build, and what can stop them.
 
 ## Check and merge
 
-A check of the result (shown here from the separate session-verdict plugin; this plugin's own end check is `project_step.py finish`), and you open and merge the one pull request.
+A check of the result (shown here from the separate session-verdict plugin; a project's own end check is `project_step.py finish`; a run without `--full` writes its checked result into the pull request), and you open and merge the one pull request.
 
 <picture><source media="(max-width: 600px)" srcset="videos/check-and-merge-narrow.svg"><img src="videos/check-and-merge.svg" width="100%" alt="Check and merge. One pull request comes back. A separate plugin can check it was done. Done. You merge."></picture>
 

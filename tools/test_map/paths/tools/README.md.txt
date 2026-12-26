@@ -59,6 +59,7 @@ test_project_run
 test_python_version
 test_quick_start
 test_readme_contracts
+test_readme_guard
 test_readme_strangers_code
 test_records_edges
 test_records_walk

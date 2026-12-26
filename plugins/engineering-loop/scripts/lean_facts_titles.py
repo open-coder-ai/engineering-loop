@@ -9,13 +9,37 @@ STARTS = re.compile(r"[\s`]*(?:[^,:]*\.\w+|[^\s,:]+/[^\s,:]+)::")  # `file.ext::
 PLAIN = (".py", ".rs")  # their tests are named by a word: a comma after one starts the next name
 WORDS = (".py", ".rs", ".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx", ".mts", ".cts")
 BESIDE = (*WORDS, ".rb", ".php")  # their results name the test's own file
+UNITTEST = re.compile(r"^(\w+) \(((?:\w+\.)*\w+)\)$")  # `test_a (tests.test_m.Case.test_a)`
+DOTTED = re.compile(r"^((?:\w+\.)+\w+)(\[.*\])?$", re.DOTALL)  # `Case.test_a[1.5]`
 FILLED = re.compile(r"%[sdifjo]|\$\{[^{}]*\}|\$[A-Za-z_][\w.]*|#\{[^{}]*\}")  # what a title takes from a row of cases
 
 
 def parts(name):
     """Return (file, chain) of a test named as file::name."""
+    file, chain, _ = read_name(name)
+    return file, chain
+
+
+def read_name(name):
+    """Return (file, chain, whole) of a test's name; `whole`: its module is written, so no group is left out."""
     file, _, rest = name.partition("::")
-    return file.removeprefix("./"), [WRAPPED.sub(r"\2", part) for part in rest.split("::")] if rest else []
+    file = file.removeprefix("./")
+    chain = [WRAPPED.sub(r"\2", part) for part in rest.split("::")] if rest else []
+    if file.endswith(".py") and len(chain) == 1:
+        return (file, *dotted(file, chain[0]))
+    return file, chain, False
+
+
+def dotted(file, said):
+    """Return (chain, whole) of a Python test written with dots, as unittest and pytest print one."""
+    if printed_as := UNITTEST.match(said):
+        method, where = printed_as.groups()  # before 3.11 the method is not repeated in the brackets
+        said = where if where.split(".")[-1] == method else f"{where}.{method}"
+    if not (found := DOTTED.match(said)):
+        return [said], False  # a dot inside [parameters] alone is part of them
+    words, module = found[1].split("."), file.removesuffix(".py").split("/")
+    cut = next((n for n in range(min(len(module), len(words) - 1), 0, -1) if words[:n] == module[-n:]), 0)
+    return [*words[cut:-1], words[-1] + (found[2] or "")], cut > 0
 
 
 def split(value):
@@ -38,13 +62,16 @@ def plain(words):
 
 def ran_as(result, file):
     """Return the names a runner gave a test, as the points write them."""
-    ran = [*result["path"], result["name"]]
+    path = result["path"]
+    if file.endswith(".py"):  # unittest names a class inside a class with a dot
+        path = [part for one in path for part in one.split(".")]
+    ran = [*path, result["name"]]
     return [part for one in ran for part in one.split("/")] if file.endswith(".go") else ran
 
 
 def matches(name, result):
     """Say whether a runner's result is the test a point names: by its title, alone or after its groups' titles."""
-    file, chain = parts(name)
+    file, chain, whole = read_name(name)
     if not chain:
         return False
     where = result["file"]
@@ -58,7 +85,15 @@ def matches(name, result):
     if file.endswith((".py", ".php")) and "[" not in chain[-1]:
         ran = [*ran[:-1], re.sub(r"\[.*\]$", "", ran[-1])]
     wanted = [piece.replace(" ", "_") for part in chain for piece in part.split("/")] if file.endswith(".go") else chain
-    return any(plain(ran[at:]) == plain(wanted) for at in range(len(ran)))
+    return any(plain(ran[at:]) == plain(wanted) for at in range(1 if whole else len(ran)))
+
+
+def several(name, results):
+    """Say whether a name written with dots fits more than one test; the rows of one test are one."""
+    written = name.partition("::")[2]
+    if "::" in written or parts(name)[1] == [WRAPPED.sub(r"\2", written)]:
+        return False
+    return len({(one["file"], *one["path"], re.sub(r"\[.*", "", one["name"])) for one in results}) > 1
 
 
 def fits(name, result):
