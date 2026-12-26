@@ -3,10 +3,11 @@ looks first, and what it writes is in the copy of the loop's home before it is i
 import json
 import os
 import re
+import subprocess
 import unittest
 
 import records_known
-from helpers import run_script, write
+from helpers import SH, bashed, run_script, write
 from lean_walk import LeanWalk
 
 
@@ -32,14 +33,14 @@ class Steps(LeanWalk):
         write(self.repo, "tests/test_one.py", "import unittest\n")
         self.commit("a test")
 
-    def script(self, name, *words):
+    def loop(self, name, *words):
         """Run a script of the loop in the project; return (exit code, what it printed)."""
         code, out, err = run_script(name, *words, env=self.env, cwd=self.repo)
         return code, out + err
 
     def lock(self, name="tests/test_one.py", task="T01"):
         """Lock a test as a pin, which needs no red run."""
-        return self.script("check_tests_locked.py", "lock", self.top, "--task", task, "--also", name, "--pin", name)
+        return self.loop("check_tests_locked.py", "lock", self.top, "--task", task, "--also", name, "--pin", name)
 
     def held(self):
         with open(os.path.join(self.top, "tests-lock.json"), encoding="utf-8") as handle:
@@ -54,18 +55,18 @@ class Locks(Steps):
         true = self.held()
         text = re.sub(r"[0-9a-f]{64}", "0" * 64, json.dumps(true))
         write(self.top, "tests-lock.json", text)
-        code, out = self.script("check_tests_locked.py", "verify-lock", self.top)
+        code, out = self.loop("check_tests_locked.py", "verify-lock", self.top)
         self.assertEqual(code, 0, out)
         self.assertIn("were put back: ", out)
         self.assertIn("tests-lock.json (changed)", out)
         self.assertEqual(true, self.held())
-        self.assertNotIn("put back", self.script("check_tests_locked.py", "verify-lock", self.top)[1])
+        self.assertNotIn("put back", self.loop("check_tests_locked.py", "verify-lock", self.top)[1])
 
     def test_a_lock_that_is_gone_still_holds_its_tests(self):
         self.assertEqual(self.lock()[0], 0)
         os.remove(os.path.join(self.top, "tests-lock.json"))
         write(self.repo, "tests/test_one.py", "import unittest  # weaker\n")
-        code, out = self.script("check_tests_locked.py", "verify-lock", self.top)
+        code, out = self.loop("check_tests_locked.py", "verify-lock", self.top)
         self.assertEqual(code, 1, out)
         self.assertIn("tests/test_one.py", out)
 
@@ -81,10 +82,98 @@ class Locks(Steps):
         self.assertEqual(self.lock()[0], 0)
         copies = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "witness")
         os.rename(copies, copies + "-away")
-        code, out = self.script("check_tests_locked.py", "verify-lock", self.top)
+        code, out = self.loop("check_tests_locked.py", "verify-lock", self.top)
         self.assertEqual(code, 2, out)
         self.assertIn("holds no copy of the notes", out)
         self.assertNotIn("Traceback", out)
+
+
+class Logs(Steps):
+    """The run log, and what is read from it."""
+
+    def record(self, *words):
+        return self.loop("collect_run_summary.py", "record", self.top, *words)
+
+    def log(self):
+        with open(os.path.join(self.top, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def full(self):
+        """Make the feature a full run's: a spec, a lock and two events."""
+        write(self.top, "spec.md", "# Spec top\n")
+        self.assertEqual(self.lock()[0], 0)
+        for words in (("lead", "--model", "opus"), ("stage", "--stage", "ship")):
+            code, out = self.record(*words)
+            self.assertEqual(code, 0, out)
+
+    def test_a_changed_log_is_put_back_before_it_is_counted_and_added_to(self):
+        self.full()
+        for lay in ("{\"kind\": \"lead\", \"model\": \"other\"}\n", ""):
+            with self.subTest(lay=lay):
+                before = self.log()
+                write(self.top, ".run/run-log.jsonl", lay)
+                code, out = self.record("stage", "--stage", "ship")
+                self.assertEqual(code, 0, out)
+                self.assertIn("run-log.jsonl (changed)", out)
+                self.assertEqual(before, self.log()[:-1])
+
+    def test_a_deleted_run_folder_brings_its_log_back(self):
+        self.full()
+        before = self.log()
+        self.assertEqual(self.loose(f"rm -r '{self.top}/.run'"), 0)
+        code, out = self.loop("collect_run_summary.py", "budget", self.top, "--runs", "80")
+        self.assertIn("run-log.jsonl (gone)", out)
+        self.assertEqual(before, self.log())
+
+    def loose(self, line):
+        """Run a line past the gate, as a script or a person's own terminal does."""
+        return subprocess.run([SH, "-c", line], cwd=self.repo, check=False).returncode
+
+    def test_a_small_run_starts_no_copy_and_its_log_stops_no_full_one(self):
+        code, out = self.record("lead", "--model", "opus")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "witness")))
+        small, self.top = self.top, os.path.join(self.project, "single", "full")
+        write(self.top, "feature.md", "# Feature: full\n")
+        code, out = self.lock()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.exists(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "witness")))
+        self.top = small
+        write(self.top, ".run/run-log.jsonl", "")
+        self.assertIn("run-log.jsonl (changed)", self.record("lead", "--model", "opus")[1])
+        self.assertEqual(2, len(self.log()))
+
+    def test_the_agent_hook_says_what_was_put_back(self):
+        self.full()
+        write(self.top, ".run/run-log.jsonl", "{\"kind\": \"swept\"}\n")
+        call = {"tool_name": "Agent", "tool_use_id": "toolu_1", "tool_input": {
+            "subagent_type": "engineering-loop:planner-agent", "description": "plan", "model": "opus",
+            "prompt": f"Do your job.\nRUN-LOG: spec={bashed(self.top)} stage=plan agent=planner-agent"}}
+        said = self.hook("run_log_hook.py", call, "pre")
+        self.assertIn("started", said)
+        self.assertIn("run-log.jsonl (changed)", said)
+        self.assertEqual(["lead", "stage", "start"], [event["kind"] for event in self.log()])
+
+    def test_a_kept_log_is_the_program_s_and_the_run_folder_goes_for_good(self):
+        self.full()
+        code, out = self.loop("keep_run_log.py", self.top)
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.top, "run-log.jsonl"), encoding="utf-8") as handle:
+            kept = handle.read()
+        write(self.top, "run-log.jsonl", "")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "an empty log", repo=self.specs)
+        code, out = self.loop("keep_run_log.py", self.top, "--remove-run")
+        self.assertIn("run-log.jsonl (changed)", out)
+        self.assertNotEqual(code, 0, out)  # the true log is not the one that was committed
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "the kept log", repo=self.specs)
+        code, out = self.loop("keep_run_log.py", self.top, "--remove-run")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.top, "run-log.jsonl"), encoding="utf-8") as handle:
+            self.assertEqual(kept, handle.read())
+        self.assertNotIn("put back", self.loop("check_tests_locked.py", "verify-lock", self.top)[1])
+        self.assertFalse(os.path.exists(os.path.join(self.top, ".run")))
 
 
 class Reservations(Steps):
@@ -94,11 +183,11 @@ class Reservations(Steps):
         home = self.env["ENGINEERING_LOOP_HOME"]
         beside = self.repo + "-specs"
         self.assertFalse(os.path.exists(beside))
-        code, out = self.script("loop_paths.py", "set", "--init", "--specs", beside)
+        code, out = self.loop("loop_paths.py", "set", "--init", "--specs", beside)
         self.addCleanup(os.rename, beside, os.path.join(home, "beside"))
         self.assertEqual(code, 0, out)
         for words in (("split", "add", "--single"), ("add", "--name", "slug-words", "--split", "single")):
-            code, out = self.script("loop_features.py", *words)
+            code, out = self.loop("loop_features.py", *words)
             self.assertEqual(code, 0, out)
         self.top = re.search(r"feature folder: (.+)", out).group(1).strip()
         self.assertTrue(os.path.realpath(self.top).startswith(os.path.realpath(beside)))
@@ -112,7 +201,7 @@ class Approvals(Steps):
     def test_an_approval_that_was_not_written_by_the_loop_is_none(self):
         self.assertEqual(self.lock()[0], 0)
         write(self.top, "approval.json", json.dumps({"feature": "top", "files": {}, "split_content": "0" * 64}))
-        code, out = self.script("check_backlog.py", "verify-approval", self.top)
+        code, out = self.loop("check_backlog.py", "verify-approval", self.top)
         self.assertEqual(code, 1, out)
         self.assertIn("approval.json (not written by the loop)", out)
         self.assertIn("has not been approved", out)

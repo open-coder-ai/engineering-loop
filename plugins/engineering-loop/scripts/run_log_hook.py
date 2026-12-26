@@ -219,6 +219,7 @@ def main(argv=None, stdin=None):
                           "feature.md, and no number in its name); not recorded")
         args = arguments(call, fields)
         import agent_seal
+        import records_step
         args.own_model = event == ["pre"] and args.model == "inherit" and agent_seal.own_model(call, args.spec_dir)
         text, code = pre(args) if event == ["pre"] else post(call, args)
         if code == 0:
@@ -232,7 +233,7 @@ def main(argv=None, stdin=None):
             except Exception as error:  # noqa: BLE001  the start is recorded: say only that the lead note failed
                 traceback.print_exc(file=sys.stderr)
                 text += f"; the lead note failed ({type(error).__name__}: {error})"
-        return notice("; ".join([f"{label} {text}", *closed]), code)
+        return notice("; ".join([f"{label} {text}", *closed, *records_step.SAID]), code)
     except BaseException as error:  # noqa: BLE001  fail open: a hook that breaks must never stop the agent call
         traceback.print_exc(file=sys.stderr)
         what = ("this call was let through, not recorded" if event == ["pre"]

@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 
+import records_step
 from loop_md import console_replace
 from verify_record_base import (  # noqa: F401  (re-exported: other code reads these names here)
     BRANCH_NAME, TAIL, TEXT_FORM, TEXT_MARK, STAMP_LINE, READ_AS_WRITTEN, CannotCheck, CannotJudge, TooManyRows,
@@ -106,6 +107,7 @@ def main(argv=None):
     if args.command in ("stamp-folder", "check-folder"):
         import verify_folder
         return verify_folder.run(args)
+    records_step.before(args.spec_dir)
     try:
         if args.command == "seal":
             refused = unsealed(args.spec_dir)
@@ -113,6 +115,7 @@ def main(argv=None):
                 print(f"REFUSED: {refused[0]}")
                 return 1
             print(seal(args.spec_dir))
+            records_step.after(args.spec_dir, "seal")
             return 0
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))

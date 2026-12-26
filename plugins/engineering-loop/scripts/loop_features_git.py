@@ -76,7 +76,7 @@ def prepare_paths(args):
 def noted(args, paths):
     """Have the loop's home know of the files a step of the full path has written in the records."""
     if not args.light:
-        records_step.after(paths["specs"], args.command)
+        records_step.after(paths["specs"], args.command, start=True)
 
 
 def carried(paths, folder, target):

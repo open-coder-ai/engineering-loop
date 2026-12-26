@@ -10,6 +10,9 @@ import records_witness as witness
 from loop_md import stop
 
 
+SAID = []  # the words of this process: a hook has another place to say them
+
+
 def said(call, path, *args, **more):
     """Make a call of the witness and print its words; stop with its reason when it can't vouch for the records."""
     try:
@@ -17,6 +20,7 @@ def said(call, path, *args, **more):
     except witness.Unvouched as error:
         stop(str(error))
     if words:
+        SAID.append(words)
         print(words, file=sys.stderr)
 
 
@@ -32,9 +36,10 @@ def before_in(repo):
         before(os.path.join(records_place.main_root(root), records_place.FOLDER))
 
 
-def after(path, step):
-    """Take what people and agents wrote."""
-    said(witness.seen, path, step)
+def after(path, step, start=False):
+    """Take what people and agents wrote; `start`: begin a copy where there is none, as a full run does."""
+    if start or witness.begun(loop_paths.home(), path):
+        said(witness.seen, path, step)
 
 
 def write(path, text, step, was=None):
@@ -42,19 +47,33 @@ def write(path, text, step, was=None):
     said(witness.write, path, text, step, was=was)
 
 
-def append(path, line, step):
-    """Add a line to a program record."""
-    said(witness.append, path, line, step)
-
-
 def remove(path, step):
     """Take a record, or a folder of them, away for good."""
-    said(witness.remove, path, step)
+    if witness.begun(loop_paths.home(), path):
+        return said(witness.remove, path, step)
+    return loop_paths.rmtree(path)
+
+
+def log_append(path, line):
+    """Add a line to a run log. A small run in a project that never had a full one has no copy."""
+    if witness.begun(loop_paths.home(), path):
+        return said(witness.append, path, line, "the run log")
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
+        return handle.write(line)
+
+
+def log_write(path, text, was=None):
+    """Write a run log anew: a repair, an amended line, the kept log."""
+    if witness.begun(loop_paths.home(), path):
+        return said(witness.write, path, text, "the run log", was=was)
+    return loop_paths.write_atomic(path, text)
 
 
 def rename(path, new, step, act):
     """Have a folder of records moved by act()."""
-    said(witness.rename, path, new, step, act)
+    if witness.begun(loop_paths.home(), path):
+        return said(witness.rename, path, new, step, act)
+    return act()
 
 
 def own(path):

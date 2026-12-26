@@ -20,6 +20,7 @@ import gate_records
 import interpreter
 import loop_paths
 import person_step
+import records_step
 from person_step_lock import record_text
 from collect_run_summary_findings import round_family
 from collect_run_summary_log import load, log_path
@@ -219,6 +220,7 @@ def main(argv=None):
     person.add_argument("--row", required=True, help="the open row's id, as check prints")
     person.add_argument("--reason", default="", help="why a person accepts it; accept-finding refuses without")
     args = parser.parse_args(argv)
+    records_step.before(args.spec_dir)
     return check(args) if args.command == "check" else accept(args, argv)
 
 

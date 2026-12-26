@@ -47,6 +47,7 @@ test_project_run_layout2
 test_project_step
 test_project_verify_folder
 test_project_verify_layout2
+test_records_steps
 test_repeat_new_tests
 test_review3_checks
 test_seal_correction

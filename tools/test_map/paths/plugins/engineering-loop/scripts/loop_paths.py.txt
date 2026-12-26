@@ -126,6 +126,7 @@ test_record_lock
 test_records_edges
 test_records_owner
 test_records_place
+test_records_steps
 test_records_walk
 test_repin_gate_layout2
 test_run_in_worktree

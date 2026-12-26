@@ -8,7 +8,7 @@ import tempfile
 
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 import loop_git
-import loop_paths
+import records_step
 from loop_md import console_replace, stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
@@ -84,6 +84,9 @@ def projected(spec_dir):
 def keep(spec_dir):
     """Write [spec-folder]/run-log.jsonl from .run/run-log.jsonl, all or nothing, and return the record count."""
     rows = projected(spec_dir)
+    if records_step.own(spec_dir):
+        records_step.log_write(os.path.join(spec_dir, "run-log.jsonl"), "".join(rows))
+        return len(rows)
     temporary = None
     try:
         handle, temporary = tempfile.mkstemp(dir=spec_dir, prefix=".tmp-keep-")
@@ -129,7 +132,7 @@ def remove_run(spec_dir):
         if held != "".join(projected(spec_dir)):
             stop("the kept run-log.jsonl does not hold every row of .run/run-log.jsonl (rows were added after it was "
                  "kept, or it was written by hand); .run/ was not removed. Run keep_run_log.py again and commit it")
-    loop_paths.rmtree(run)
+    records_step.remove(run, "the end of the run")
     return run
 
 
@@ -146,6 +149,7 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.remove_run and (args.folder or args.anchor or args.base):
         parser.error("--remove-run stands alone")
+    records_step.before(args.spec_dir)
     if args.remove_run:
         remove_run(args.spec_dir)
         print(f"removed: {os.path.join(args.spec_dir, '.run')}")

@@ -3,6 +3,7 @@ import json
 import os
 import re
 
+import records_step
 from collect_run_summary_budget import HOOK_LOCK_WAIT, LOCK_BUSY, budget_lock, budget_state  # noqa: F401
 from collect_run_summary_findings import (
     file_lines,
@@ -122,7 +123,8 @@ def amend(args):
             print(f"end: REFUSED, no recorded return of {where(args)} to amend")
             return 1
         mine[-1]["wrong_report"] = True
-        write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
+        text = "".join(json.dumps(event, sort_keys=True) + "\n" for event in events)
+        records_step.log_write(log_path(args.spec_dir), text)
     print(f"end: {where(args)}: its latest return is now a wrong report")
     return 0
 

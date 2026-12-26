@@ -46,6 +46,7 @@ test_project_review_at_merge
 test_project_step
 test_project_unpark
 test_record_placeholders
+test_records_steps
 test_repin_gate_layout2
 test_seal_correction
 test_skill_commands

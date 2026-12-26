@@ -8,9 +8,10 @@ import re
 import threading
 
 import loop_paths
+import records_step
 from collect_run_summary_lock import hold
 from collect_run_summary_usage import fill_late_tokens
-from loop_md import read_text, stop, write_atomic
+from loop_md import read_text, stop
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
@@ -121,8 +122,7 @@ def add_event(spec_dir, kind, values):
     with log_lock(spec_dir):
         if kind != "repair":
             mend_cut_line(spec_dir)
-        with open(log_path(spec_dir), "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
-            handle.write(json.dumps(event, sort_keys=True) + "\n")
+        records_step.log_append(log_path(spec_dir), json.dumps(event, sort_keys=True) + "\n")
     return event
 
 
@@ -206,7 +206,7 @@ def repair_locked(args):
     if not bad and data == text:
         print("repair: the run log is whole; nothing to repair")
         return 0
-    write_atomic(path, text.decode("utf-8"))
+    records_step.log_write(path, text.decode("utf-8"))
     if not bad:
         print(f"repair: the last line of {path} had no line end; added it; kept {len(kept)} event(s)")
         return 0
@@ -220,4 +220,5 @@ def repair_locked(args):
 
 def load_or_empty(spec_dir):
     """Return the run log's events, or none when there is no log yet."""
+    records_step.before(spec_dir)
     return load(spec_dir) if os.path.exists(log_path(spec_dir)) else []

@@ -11,7 +11,7 @@ import os
 import loop_paths
 import records_witness_past as past
 from loop_md import clean_text
-from records_witness_files import TRUSTED, bytes_of, kind, on_disk, place_of, put_file
+from records_witness_files import LOG, RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file
 from records_witness_store import ASIDE, HINT, RECORDS, Unvouched, blob_id
 
 MOST = 5  # names a line lists
@@ -39,6 +39,19 @@ def trusted(disk):
     return sorted(name for name in disk if name.split("/")[-1] in TRUSTED)
 
 
+def unknown(disk):
+    """Return the records there that keep a first copy from being made: all that a step would believe, but the log of a
+    small run, which has no spec and goes by the loop's home alone."""
+    return [name for name in trusted(disk) if name.split("/")[-1] != LOG
+            or not name.endswith(f"{RUN}/{LOG}") or f"{name[:-len(RUN) - len(LOG) - 1]}spec.md" in disk]
+
+
+def begun(home, path):
+    """Say whether a copy of the records a path belongs to was ever made: it is there, or the records name it."""
+    place = place_of(home, path)
+    return bool(place) and (place.store.there() or os.path.lexists(os.path.join(place.top, ".git", HINT)))
+
+
 class Turn:
     """One look at the records, with the copy held for it."""
 
@@ -58,8 +71,8 @@ class Turn:
         """Return the copy's refs; a copy that is not there is made only where there is nothing to believe."""
         refs = self.store.refs() if self.store.there() else {}
         if RECORDS not in refs:
-            if trusted(self.disk):
-                raise Unvouched(UNKNOWN.format(top=self.place.top, names=", ".join(trusted(self.disk))))
+            if there := unknown(self.disk):
+                raise Unvouched(UNKNOWN.format(top=self.place.top, names=", ".join(there)))
             if not self.store.there():
                 self.store.make()
         return refs
@@ -132,7 +145,7 @@ def looked(home, path, step="", edit=None):
     place = place_of(home, path)
     if place is None:
         return None
-    if not step and not place.store.there() and not trusted(on_disk(place.top)):
+    if not step and not place.store.there() and not unknown(on_disk(place.top)):
         return ""  # nothing there to believe yet: a look leaves no trace
     with place.store.turn():
         turn = Turn(place, step or "a look")

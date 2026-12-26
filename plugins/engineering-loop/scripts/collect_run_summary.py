@@ -1,7 +1,9 @@
 """Record what happened in a run, and collect it into run-summary.md."""
 import argparse
+import os
 import sys
 
+import records_step
 from loop_md import console_replace
 from collect_run_summary_agent import begin, end, save_evidence, save_findings
 from collect_run_summary_budget import budget, budget_lock, commit_id, positive, whole  # noqa: F401
@@ -161,7 +163,12 @@ def main(argv=None):
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
     prg.set_defaults(run=progress)
     args = parser.parse_args(argv)
-    return args.run(args)
+    place = os.path.abspath(getattr(args, "spec_dir", None) or args.file)
+    records_step.before(place)
+    try:
+        return args.run(args)
+    finally:
+        records_step.after(place, args.command)
 
 
 if __name__ == "__main__":
