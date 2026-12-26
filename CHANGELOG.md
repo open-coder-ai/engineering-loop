@@ -9,6 +9,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.6.
+
+- A push of a loop's branch from another copy of the project is judged like one from the project itself.
+
 Version 0.4.5.
 
 - What a small run says before the work now reaches you: its branch, its tests, where its notes lie, who builds, and
