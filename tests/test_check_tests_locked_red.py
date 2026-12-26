@@ -145,6 +145,18 @@ class LockNeedsRedRecords(RepoCase):
         os.remove(os.path.join(self.spec, ".run", "run-log.jsonl"))
         self.assertEqual(self.lock()[0], 0)
 
+    def test_a_full_path_run_whose_log_is_gone_is_refused_in_true_words(self):
+        os.remove(os.path.join(self.spec, ".run", "run-log.jsonl"))
+        write(self.spec, ".run/progress.md", "# Progress\n- Stage: build\n")
+        code, out, _ = self.lock("--pin", "tests/test_pin.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("have no red record", out)
+        self.assertIn("no run log, though progress.md shows a run of the full path", out)
+        self.assertEqual(self.locked(), [])
+        self.record_all_red()  # the remedy the refusal names makes the log again
+        code, out, err = self.lock("--pin", "tests/test_pin.py")
+        self.assertEqual(code, 0, out + err)
+
 
 if __name__ == "__main__":
     unittest.main()

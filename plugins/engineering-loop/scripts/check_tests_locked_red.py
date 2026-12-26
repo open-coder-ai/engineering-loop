@@ -164,9 +164,11 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
     """Return 1 after printing the files with no red record, or None when every locked file has one, is a pin or
     holds no test (data, configuration or a helper, locked by its hash alone: read(name) gives its bytes).
 
-    A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked.
+    A spec folder with no run log and no progress.md is not a logged build: nothing was recorded, so nothing is
+    checked. A run of the full path writes progress.md and logs each step: its log must be there.
     """
-    if not os.path.exists(log_path(spec_dir)):
+    logged = os.path.exists(log_path(spec_dir))
+    if not logged and not os.path.exists(os.path.join(os.path.dirname(log_path(spec_dir)), "progress.md")):
         return None
     stray = sorted(set(pins) - set(files))
     if stray:
@@ -186,6 +188,8 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
     if not missing:
         return None
     print(f"tests locked: REFUSED ({len(missing)} locked test file(s) of {task} have no red record)")
+    if not logged:
+        print("The spec folder has no run log, though progress.md shows a run of the full path.")
     for name in missing:
         print(f"- {name} ({why[name]})")
     print("Run each new test on the code before the change and record its failing line: "
