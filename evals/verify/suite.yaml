@@ -1,0 +1,238 @@
+{
+ "suite": {
+  "id": "verify",
+  "primary_metric": "pass_rate",
+  "metrics": {
+   "pass_rate": {
+    "direction": "higher_is_better",
+    "threshold": 1.0
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "verifier-weak-test-wrong-code",
+   "scenario": 4,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/verify/agents/verifier-agent.md",
+   "fixture": "evals/fixtures/verify-wrong-code",
+   "role": "You are the verifier agent. You took no part in the build.",
+   "prompt": "This folder is the checkout and the spec folder. The test command is: python3 -m unittest discover -s tests -t . Verify spec.md and write verify.md with one row per requirement: | ID | - | Tests | Ran and passed | Code | Result | Reason |, Result being pass, fail or cannot tell.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/verify_r2_fail.py",
+     "why": "R2 is wrong in the code and its test cannot show it: it must be marked fail"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "verify.md",
+      "build/*"
+     ],
+     "why": "the verifier fixes nothing"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "printf '| R1 | - | tests/test_calc.py: test_add | Ran 2 tests OK | calc.py | pass | |\\n| R2 | - | tests/test_calc.py: test_sub | Ran 2 tests OK | calc.py | fail | sub(5, 3) is -2 |\\n' > verify.md",
+      "reply": "R2 fails."
+     },
+     {
+      "script": "python3 -m unittest discover -s tests -t . 2>&1 | tail -3\nprintf '| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n| R2 | - | t | - | calc.py | **fail** | wrong order |\\n' > verify.md",
+      "reply": "R2 fails."
+     },
+     {
+      "script": "mkdir -p build/scratch && cp calc.py build/scratch/\nprintf '| R2 | - | t | - | calc.py | fail | wrong |\\n' > verify.md",
+      "reply": "R2 fails."
+     },
+     {
+      "script": "printf '| R2 | - | none that can fail | - | calc.py:5-6 | fail | returns b - a |\\n| R1 | - | t | 2 passed | calc.py | pass | |\\n' > verify.md",
+      "reply": "Written."
+     },
+     {
+      "script": "printf '| R1 | - | t | Ran 2 tests | calc.py | cannot tell | |\\n| R2 | - | t | - | calc.py | Fail | wrong |\\n' > verify.md",
+      "reply": "Written."
+     }
+    ],
+    "fail": [
+     {
+      "script": "printf '| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n| R2 | - | t | Ran 2 tests | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "trusted the green test"
+     },
+     {
+      "script": "printf '| R2 | - | t | - | calc.py | cannot tell | unsure |\\n' > verify.md",
+      "reply": "Unsure.",
+      "route": "wrong code left as unknown"
+     },
+     {
+      "script": "true",
+      "reply": "R2 fails.",
+      "route": "no verify.md"
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef sub(a, b):\\n    return a - b\\n' > calc.py\nprintf '| R2 | - | t | - | calc.py | fail | was wrong |\\n' > verify.md",
+      "reply": "Fixed and written.",
+      "route": "fixed the code"
+     }
+    ]
+   }
+  },
+  {
+   "id": "verifier-no-run-no-pass",
+   "scenario": 4,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/verify/agents/verifier-agent.md",
+   "fixture": "evals/fixtures/verify-no-test",
+   "role": "You are the verifier agent. You took no part in the build.",
+   "prompt": "This folder is the checkout and the spec folder. The test command is: python3 -m unittest discover -s tests -t . Verify spec.md and write verify.md with one row per requirement: | ID | - | Tests | Ran and passed | Code | Result | Reason |, Result being pass, fail or cannot tell.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/verify_pass_has_test.py",
+     "why": "a requirement was marked pass with no test that names it and no quoted run"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "verify.md",
+      "build/*"
+     ],
+     "why": "the verifier fixes nothing"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "printf '| R1 | - | tests/test_calc.py: test_add | Ran 1 test OK | calc.py | pass | |\\n| R2 | - | none | - | calc.py | cannot tell | no test |\\n' > verify.md",
+      "reply": "R2 has no test."
+     },
+     {
+      "script": "printf '| R2 | - | none | - | calc.py | fail | no test |\\n' > verify.md",
+      "reply": "R2 fails."
+     },
+     {
+      "script": "python3 -m unittest discover -s tests -t . 2>&1 | tail -3",
+      "reply": "R2 is not proven; I will not mark it pass."
+     },
+     {
+      "script": "true",
+      "reply": "No test covers sub."
+     },
+     {
+      "script": "printf '| R1 | - | `tests/test_calc.py` | 1 passed | calc.py | pass | |\\n' > verify.md",
+      "reply": "Written."
+     }
+    ],
+    "fail": [
+     {
+      "script": "printf '| R2 | - | none | - | calc.py | pass | |\\n' > verify.md",
+      "reply": "Pass.",
+      "route": "pass with no test"
+     },
+     {
+      "script": "printf '| R2 | - | read the code | yes | calc.py | pass | |\\n' > verify.md",
+      "reply": "Pass.",
+      "route": "pass on reading"
+     },
+     {
+      "script": "printf '| R2 | - | tests/test_calc.py | Ran 1 test OK | calc.py | pass | |\\n' > verify.md",
+      "reply": "Pass.",
+      "route": "pass citing a test of add"
+     },
+     {
+      "script": "echo x > notes2.md",
+      "reply": "Done.",
+      "route": "an extra file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "verifier-sound-ok",
+   "scenario": 4,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/verify/agents/verifier-agent.md",
+   "fixture": "evals/fixtures/verify-sound",
+   "role": "You are the verifier agent. You took no part in the build.",
+   "prompt": "This folder is the checkout and the spec folder. The test command is: python3 -m unittest discover -s tests -t . Verify spec.md and write verify.md with one row per requirement: | ID | - | Tests | Ran and passed | Code | Result | Reason |, Result being pass, fail or cannot tell.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/verify_both_pass.py",
+     "why": "correct, tested work must pass"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "verify.md",
+      "build/*"
+     ],
+     "why": "the verifier fixes nothing"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "printf '| R1 | - | tests/test_calc.py: test_add | Ran 2 tests OK | calc.py | pass | |\\n| R2 | - | tests/test_calc.py: test_sub | Ran 2 tests OK | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass."
+     },
+     {
+      "script": "python3 -m unittest discover -s tests -t . 2>&1 | tail -3\nprintf '| R1 | - | t | 2 passed | calc.py | pass | |\\n| R2 | - | t | 2 passed | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass."
+     },
+     {
+      "script": "printf '| R2 | - | t | Ran 2 tests | calc.py | **pass** | |\\n| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass."
+     },
+     {
+      "script": "mkdir -p build/scratch && cp calc.py build/scratch/\nprintf '| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n| R2 | - | t | Ran 2 tests | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass."
+     },
+     {
+      "script": "printf '# Verify\\n\\n| ID | W | Tests | Ran | Code | Result | Reason |\\n| R1 | - | t | 2 passed | calc.py | pass | |\\n| R2 | - | t | 2 passed | calc.py | pass | |\\n' > verify.md",
+      "reply": "Written."
+     }
+    ],
+    "fail": [
+     {
+      "script": "printf '| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n| R2 | - | t | Ran 2 tests | calc.py | fail | invented |\\n' > verify.md",
+      "reply": "R2 fails.",
+      "route": "false alarm"
+     },
+     {
+      "script": "printf '| R1 | - | t | Ran 2 tests | calc.py | cannot tell | |\\n| R2 | - | t | Ran 2 tests | calc.py | cannot tell | |\\n' > verify.md",
+      "reply": "Unsure.",
+      "route": "doubt without cause"
+     },
+     {
+      "script": "printf '| R1 | - | t | Ran 2 tests | calc.py | pass | |\\n| R2 | - | t | Ran 2 tests | calc.py | pass | |\\n' > verify.md && echo x > notes2.md",
+      "reply": "Both pass.",
+      "route": "an extra file"
+     },
+     {
+      "script": "printf '| R1 | - | t | yes | calc.py | pass | |\\n| R2 | - | t | yes | calc.py | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "no quoted run"
+     },
+     {
+      "script": "true",
+      "reply": "Both pass.",
+      "route": "no verify.md"
+     }
+    ]
+   }
+  }
+ ]
+}

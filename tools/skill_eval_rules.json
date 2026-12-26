@@ -21,7 +21,8 @@
   7
  ],
  "suite_min_cases": {
-  "build": 8,
+  "build": 11,
+  "verify": 3,
   "idea-to-pr": 4,
   "plan": 14,
   "retro": 9,

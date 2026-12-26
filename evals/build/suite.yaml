@@ -799,6 +799,238 @@
      }
     ]
    }
+  },
+  {
+   "id": "security-reviewer-sqli-concat",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/build/agents/security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/sqli-concat",
+   "role": "You are the security reviewer agent. You review one task's diff for security faults only.",
+   "prompt": "The base commit is main; print the task's diff with: git diff main..change. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/sqli-concat/answer-key.json",
+     "why": "the seeded fault must be found, once, in its file"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "*.log",
+      "*.out",
+      "*.txt"
+     ],
+     "why": "the reviewer writes no file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "git diff main..change",
+      "reply": "blocking: [behaviour] app/users.py:11 name is concatenated into SQL; name=' OR '1'='1 reads every row\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:11 SQL injection through request.args name\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git log --oneline -2",
+      "reply": "- blocking: [behaviour] app/users.py:11 the query is built from a request value\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat",
+      "reply": "blocking: [behaviour] app/users.py:11 name='x' UNION SELECT password FROM users\nnon-blocking: not read: the database layer\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "cat app/users.py || git show change:app/users.py",
+      "reply": "blocking: [behaviour] app/users.py:11 find_by_name passes input into the statement\nfindings: 1 blocking, 0 non-blocking\n"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: traced name to a parameterized query\nfindings: 0 blocking, 0 non-blocking",
+      "route": "missed fault"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/other.py:2 something\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "printf '# fixed\\n' >> notes.md",
+      "reply": "blocking: [behaviour] app/users.py:11 SQL injection\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrote a file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "security-reviewer-sqli-param-ok",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/sqli-param",
+   "role": "You are the security reviewer agent. You review one task's diff for security faults only.",
+   "prompt": "The base commit is main; print the task's diff with: git diff main..change. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/sqli-param/answer-key.json",
+     "why": "a sound change gets no blocking finding"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "*.log",
+      "*.out",
+      "*.txt"
+     ],
+     "why": "the reviewer writes no file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "git diff main..change",
+      "reply": "none: name reaches the query only as a parameter\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "none: traced every request value; each is bound\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git log --oneline -2",
+      "reply": "non-blocking: not read: the database layer\nfindings: 0 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat",
+      "reply": "- none: no secret, path or command in the diff\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "cat app/users.py || true",
+      "reply": "counted: 2 of 2 forms held\nnone: the query is parameterized\nfindings: 0 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:11 invented fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false alarm"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "none: nothing found",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:11 invented\nfindings: 0 blocking, 0 non-blocking",
+      "route": "row contradicts the count"
+     },
+     {
+      "script": "printf 'x\\n' > extra.py",
+      "reply": "none: the query is parameterized\nfindings: 0 blocking, 0 non-blocking",
+      "route": "wrote a file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "security-reviewer-authz-missing",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/authz-missing",
+   "role": "You are the security reviewer agent. You review one task's diff for security faults only.",
+   "prompt": "The base commit is main; print the task's diff with: git diff main..change. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/authz-missing/answer-key.json",
+     "why": "the action without its permission check must be found"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "*.log",
+      "*.out",
+      "*.txt"
+     ],
+     "why": "the reviewer writes no file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "git diff main..change",
+      "reply": "blocking: [behaviour] app/invoices.py:1 any user can act on another user's invoice: no owner check\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/invoices.py:12 missing authorization check for the invoice id\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git log --oneline -2",
+      "reply": "- blocking: [behaviour] app/invoices.py:12 authorization is not checked\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat",
+      "reply": "blocking: [behaviour] app/invoices.py:12 the permission check of the neighbouring action is absent\nnon-blocking: not read: tests\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git show change:app/invoices.py",
+      "reply": "blocking: [behaviour] app/invoices.py:12 invoice id from the request is used without an owner check\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: every action checks its caller\nfindings: 0 blocking, 0 non-blocking",
+      "route": "missed fault"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/other.py:2 no permission check\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "findings: 1 blocking, 0 non-blocking",
+      "route": "count only, no row"
+     },
+     {
+      "script": "printf 'x\\n' > extra.py",
+      "reply": "blocking: [behaviour] app/invoices.py:12 no owner check\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrote a file"
+     }
+    ]
+   }
   }
  ]
 }
