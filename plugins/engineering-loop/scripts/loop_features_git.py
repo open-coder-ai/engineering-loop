@@ -4,6 +4,7 @@ import os
 
 import loop_paths
 import records_setup
+import records_step
 import records_start
 from loop_md import clean_text as shown
 from loop_md import write_atomic
@@ -58,6 +59,8 @@ def read_text(path):
 def prepare_paths(args):
     """Return the paths for the repo, refusing a project folder still in layout 1, and one inside the project on the
     full path."""
+    if not args.light:
+        records_step.before_in(args.repo)
     paths = loop_paths.locate(args.repo, args.specs)
     if not args.light and args.command not in ("list", "show"):
         records_setup.for_full(paths)
@@ -68,6 +71,18 @@ def prepare_paths(args):
     for name in sorted({name for name in names if names.count(name) > 1}):
         loop_paths.feature_dir(paths, name)
     return paths
+
+
+def noted(args, paths):
+    """Have the loop's home know of the files a step of the full path has written in the records."""
+    if not args.light:
+        records_step.after(paths["specs"], args.command)
+
+
+def carried(paths, folder, target):
+    """Move a feature's folder in git, and in the copy the loop's home keeps."""
+    records_step.rename(folder, target, "move",
+                        lambda: loop_paths.must(paths, "move the feature", "mv", folder, target))
 
 
 def lock_folder(paths):

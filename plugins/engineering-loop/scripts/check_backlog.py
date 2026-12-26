@@ -11,7 +11,7 @@ import stat
 import sys
 
 import loop_paths
-import lean_record, person_step  # noqa: E401
+import lean_record, person_step, records_step  # noqa: E401
 from loop_md import MAX_BYTES, console_replace, read_text_or_stop as read_text, stop, write_atomic
 from check_backlog_scope import (
     Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature,
@@ -431,7 +431,7 @@ def approve_split(path, who, names):
             write_record(os.path.join(features[name], APPROVAL), {
                 "feature": name, "files": seen[name][0], "split_content": content, "by": who.strip(), "at": stamp()})
             print(f"approved: feature {name}: {APPROVAL} written ({len(seen[name][0])} file(s) hashed)")
-        os.replace(staged, os.path.join(folder, APPROVAL))
+        records_step.put(staged, os.path.join(folder, APPROVAL), "approve")
     except BaseException:
         if os.path.exists(staged):
             os.remove(staged)
@@ -527,9 +527,7 @@ def approve(path, who, words=None, names=None):
     if len(content.encode("utf-8")) > MAX_BYTES:  # verify-approval reads the record whole: never write one it refuses
         stop(f"cannot approve {on_text.shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
              f"({len(files)} files), more than verify-approval reads; {MOVE_OUT}")
-    if not os.path.exists(target):
-        open(target, "a", encoding="utf-8").close()
-    write_atomic(target, content)
+    write_record(target, record)
     print(f"approved: {APPROVAL} written in {folder} ({len(record['files'])} file(s) hashed)")
     write_atomic(settings, text)
     print(f"settings: {len(lines)} line(s) written in {settings}, nothing committed")
@@ -706,6 +704,7 @@ def main(argv=None):
     approving.add_argument("--features", help="with a split: the features approved in this step, a,b,c (no other is)")
     commands.add_parser("verify-approval", help="refuse a changed folder").add_argument("project", help=where)
     args = parser.parse_args(argv)
+    records_step.before(args.project)
     if args.command == "check":
         return run_check(args.project)[0]
     if args.command == "approve":

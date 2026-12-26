@@ -6,6 +6,7 @@ import re
 
 import loop_paths
 import process_ancestry
+import records_step
 from loop_md import read_text, write_atomic
 
 on_text = gate_has_project.Part("check_backlog_text")
@@ -155,6 +156,8 @@ def settings_text(settings, lines):
 
 def write_record(target, record):
     """Write an approval record: the file is made first, then replaced whole."""
+    if records_step.own(target) and os.path.basename(target) == loop_paths.APPROVAL_FILE:
+        return records_step.write(target, json.dumps(record, indent=2) + "\n", "approve")
     if not os.path.exists(target):
         open(target, "a", encoding="utf-8").close()
     write_atomic(target, json.dumps(record, indent=2) + "\n")

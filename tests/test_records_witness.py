@@ -239,6 +239,24 @@ class Writes(Witnessed):
         self.assertTrue(os.path.isfile(self.path(LOCK)))
 
 
+    def test_a_folder_the_program_moves_takes_its_records_along(self):
+        self.noted("the lock")
+        new = os.path.join(self.project, "release-1", "top")
+        os.makedirs(os.path.dirname(new))
+        witness.rename(self.home, self.path(TOP), new, "move", lambda: os.rename(self.path(TOP), new))
+        self.assertEqual("", self.held())
+        self.assertFalse(os.path.lexists(self.path(TOP)))
+        write(new, "tests-lock.json", "swept")
+        self.back("release-1/top/tests-lock.json (changed)")
+
+    def test_a_marker_of_the_layout_is_taken_when_new_and_put_back_when_changed(self):
+        write(self.project, ".layout", "specs-layout: 2\n")
+        self.assertEqual("", self.seen())
+        write(self.project, ".layout", "specs-layout: 1\n")
+        self.back(".layout (changed)")
+        self.assertEqual("specs-layout: 2\n", self.text(".layout"))
+
+
 class Outside(Witnessed):
     """Records that lie elsewhere are written as before, and no copy is kept."""
 
@@ -367,6 +385,19 @@ class Stores(Witnessed):
         self.noted("the lock")
         self.assertEqual("", self.seen())
         self.assertFalse(os.path.exists(mark))
+
+
+class Look(RepoCase):
+    """Records with nothing in them that a step believes."""
+
+    def test_a_look_leaves_no_trace(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        specs, _ = records_known.make(self)
+        records_known.known(home.name, self.repo, os.path.basename(self.repo))
+        self.assertEqual("", witness.held(home.name, specs))
+        self.assertEqual(["repos.json"], os.listdir(home.name))
+        self.assertFalse(os.path.exists(os.path.join(specs, ".git", stores.HINT)))
 
 
 class Moved(Witnessed):

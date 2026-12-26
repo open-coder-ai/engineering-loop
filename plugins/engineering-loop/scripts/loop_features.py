@@ -6,11 +6,13 @@ import sys
 
 import loop_paths
 from loop_features_git import (
+    carried,
     conflict,
     fetch,
     has_upstream,
     in_git,
     lock_folder,
+    noted,
     prepare,
     prepare_paths,
     push,
@@ -76,6 +78,7 @@ def split_add(args):
             push(paths, f"split {name}", lost)
     finally:
         loop_paths.unlock(lock)
+    noted(args, paths)
     print(f"split: {shown(name)}")
     print(f"split folder: {shown(folder)}")
     print(f"kind: {kind}")
@@ -88,6 +91,7 @@ def add(args):
     for note in recover(paths):
         print(note)
     split, folder = reserve(paths, args.name, args.split)
+    noted(args, paths)
     print(f"feature: {shown(args.name)}")
     print(f"split: {shown(split)}")
     print(f"feature folder: {shown(folder)}")
@@ -136,7 +140,7 @@ def move(args):
             raise Failed(f"{args.name} cannot move: {refusal}")
         target = os.path.join(splits[args.to], args.name)
         if in_git(paths):
-            loop_paths.must(paths, "move the feature", "mv", folder, target)
+            carried(paths, folder, target)
             subject = loop_paths.subject("moved", project=paths["project"], name=shown(args.name), source=shown(source),
                                          target=shown(args.to))
             loop_paths.must(paths, "commit the move", "commit", "-q", "-m", subject, "--", folder, target)
@@ -146,6 +150,7 @@ def move(args):
             os.rename(folder, target)
     finally:
         loop_paths.unlock(lock)
+    noted(args, paths)
     print(f"moved: {shown(args.name)} from {shown(source)} to {shown(args.to)}")
     print(f"feature folder: {shown(target)}")
     print("its approval no longer matches the new split: a person approves it again")
@@ -179,6 +184,7 @@ def drop(args):
             push(paths, f"the drop of {args.name}")
     finally:
         loop_paths.unlock(lock)
+    noted(args, paths)
     print(f"dropped: {shown(split)}/{shown(args.name)} (the folder and the name stay reserved)")
     return 0
 

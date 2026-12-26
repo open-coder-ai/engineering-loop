@@ -4,6 +4,7 @@ import gate_has_project
 import sys
 
 import loop_paths
+import records_step
 from loop_md import console_replace
 from check_tests_locked_parse import (  # noqa: F401
     APPROVERS, CHANGE_FIELDS, CODE_WRITERS, DROP_FIELDS, InvalidLock, LOCK, PROJECT, REPAIR_NAME, SHA256, approver,
@@ -82,6 +83,7 @@ def main(argv=None):
                                           "--folder; best-effort, hashes of the bytes on disk (replaces --repo)")
     ver.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head); required")
     args = parser.parse_args(argv)
+    records_step.before(getattr(args, "spec_dir", None) or getattr(args, "project_dir", None) or args.manifest)
     if getattr(args, "folder", None):
         return loop_paths.run_folder(args.run, args)
     return args.run(args)

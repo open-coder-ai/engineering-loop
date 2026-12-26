@@ -10,6 +10,7 @@ import sys
 
 import agent_seal
 import interpreter
+import records_step
 from check_tests_locked_parse import item_of, load_lock, locked_files, project_dir_of
 from loop_md import console_replace, stop, write_atomic
 
@@ -26,6 +27,7 @@ def locked(spec_dir):
 
 def ask(spec_dir, task, repo, files, agent="reviewer-agent", model="[the review model]", raw=False):
     """Write the inputs, note the call and print it; return 0, or 1 when no locked file of these changed."""
+    records_step.before(spec_dir)
     known = locked(spec_dir)
     now = agent_seal.hashes(repo, files, raw)
     changes = {name: (known[name], now[name]) for name in files if name in known and now.get(name) not in

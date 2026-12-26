@@ -12,7 +12,8 @@ from person_step_lock import waiting
 from records_witness_store import Store, Unvouched
 
 TRUSTED = ("tests-lock.json", "approval.json", "status.json", "run-log.jsonl")  # what a step believes
-PROGRAM = (*TRUSTED, "status.md", "item.json", loop_paths.RESERVATION, loop_paths.CLAIM, loop_paths.LAYOUT)
+PROGRAM = (*TRUSTED, "status.md", "item.json")
+FIXED = (loop_paths.RESERVATION, loop_paths.CLAIM, loop_paths.LAYOUT)  # written once, by either path; never changed
 WRITTEN = (".md", ".json", ".jsonl")  # what people and agents write there
 RUN, LOG = ".run", "run-log.jsonl"
 BARRED = "{path} is {what}, so the loop's notes are not written there; a person removes it, then runs the step again"
@@ -46,12 +47,14 @@ def place_of(home, path):
 
 
 def kind(name):
-    """Return 'program', 'written' or '' (not kept) for a path in the records."""
+    """Return 'program', 'fixed', 'written' or '' (not kept) for a path in the records."""
     parts = name.split("/")
     if RUN in parts[:-1]:
         return "program" if parts[-2:] == [RUN, LOG] else ""
     if parts[-1] in PROGRAM:
         return "program"
+    if parts[-1] in FIXED:
+        return "fixed"
     return "written" if parts[-1].endswith(WRITTEN) or parts[-1] == loop_paths.IGNORE else ""
 
 

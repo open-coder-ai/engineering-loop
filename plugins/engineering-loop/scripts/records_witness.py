@@ -34,6 +34,11 @@ def words(place, back, history):
     return BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
 
 
+def trusted(disk):
+    """Return the records there that a step would believe."""
+    return sorted(name for name in disk if name.split("/")[-1] in TRUSTED)
+
+
 class Turn:
     """One look at the records, with the copy held for it."""
 
@@ -45,20 +50,16 @@ class Turn:
         self.hint = os.path.join(place.top, ".git", HINT)
         noted = (bytes_of(self.hint) or b"").decode("ascii", "replace").strip()
         if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]):
-            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(self.trusted())))
+            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk))))
         self.held = self.store.listed() if RECORDS in self.refs else {}
         self.was, self.now, self.history = past.look(self.store, self.refs, place.top, made)
-
-    def trusted(self):
-        """Return the records there that a step would believe."""
-        return sorted(name for name in self.disk if name.split("/")[-1] in TRUSTED)
 
     def opened(self):
         """Return the copy's refs; a copy that is not there is made only where there is nothing to believe."""
         refs = self.store.refs() if self.store.there() else {}
         if RECORDS not in refs:
-            if self.trusted():
-                raise Unvouched(UNKNOWN.format(top=self.place.top, names=", ".join(self.trusted())))
+            if trusted(self.disk):
+                raise Unvouched(UNKNOWN.format(top=self.place.top, names=", ".join(trusted(self.disk))))
             if not self.store.there():
                 self.store.make()
         return refs
@@ -79,13 +80,13 @@ class Turn:
         """Return {name: why} of every record that is not as the loop left it."""
         why = {}
         for name in {*self.held, *self.disk}:
-            ours, data = kind(name) == "program", self.disk.get(name)
+            data = self.disk.get(name)
             if name not in self.held:
-                if ours:
+                if kind(name) == "program":
                     why[name] = "not written by the loop"
             elif name not in self.disk:
                 why[name] = "gone"
-            elif data is None or ours and blob_id(data) != self.held[name]:
+            elif data is None or kind(name) != "written" and blob_id(data) != self.held[name]:
                 why[name] = "changed"
         return why
 
@@ -94,7 +95,7 @@ class Turn:
         if RECORDS not in self.refs:
             return {}
         why = self.differing()
-        away = self.dropped([name for name, one in why.items() if one == "gone" and kind(name) == "written"])
+        away = self.dropped([name for name, one in why.items() if one == "gone" and kind(name) != "program"])
         why = {name: one for name, one in why.items() if name not in away}
         if away:
             self.save({name: None for name in away})
@@ -113,7 +114,7 @@ class Turn:
         """Put what people and agents wrote into the copy, and on the first look all that is there."""
         first = RECORDS not in self.refs
         new = {name: data for name, data in self.disk.items() if data is not None
-               and (first or kind(name) == "written") and blob_id(data) != self.held.get(name)}
+               and (first or kind(name) != "program") and blob_id(data) != self.held.get(name)}
         if new or first:
             self.save(new)
 
@@ -131,6 +132,8 @@ def looked(home, path, step="", edit=None):
     place = place_of(home, path)
     if place is None:
         return None
+    if not step and not place.store.there() and not trusted(on_disk(place.top)):
+        return ""  # nothing there to believe yet: a look leaves no trace
     with place.store.turn():
         turn = Turn(place, step or "a look")
         first, back = RECORDS not in turn.refs, turn.put_back()
@@ -162,7 +165,7 @@ def write(home, path, text, step, was=None):
         """Refuse a text that was built on a record that is not the one there now."""
         if name in back:
             raise Unvouched(SWEPT.format(name=name))
-        if was is not None and (turn.disk.get(name) or b"") != was.encode("utf-8"):
+        if was is not None and (turn.disk.get(name) or b"") != was.encode("utf-8", "surrogateescape"):
             raise Unvouched(TWICE.format(name=name))
         data = text.encode("utf-8")
         return {} if turn.disk.get(name) == data else {name: data}
@@ -178,6 +181,22 @@ def append(home, path, line, step):
     if said is None:
         with open(path, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(line)
+    return said or ""
+
+
+def rename(home, path, new, step, act):
+    """Have a folder of records moved by act(), which the copy knows of first."""
+    def edit(turn, name, _):
+        """Give what lies in the folder its new names."""
+        there = {one: data for one, data in turn.disk.items() if one.startswith(name + "/") and data is not None}
+        aim = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(new)), os.path.basename(new)),
+                              os.path.realpath(turn.place.top)).replace(os.sep, "/")
+        turn.save({**dict.fromkeys(there), **{aim + one[len(name):]: data for one, data in there.items()}})
+        act()
+        return {}
+    said = looked(home, path, step, edit)
+    if said is None:
+        act()
     return said or ""
 
 

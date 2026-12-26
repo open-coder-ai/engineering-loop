@@ -3,6 +3,7 @@ import os
 import re
 
 import loop_paths
+import records_step
 from loop_features_git import (
     has_upstream,
     in_git,
@@ -115,7 +116,7 @@ def clear_untracked(paths):
         claim = os.path.join(folder, loop_paths.RESERVATION)
         if names == sorted([loop_paths.RESERVATION, loop_paths.FEATURE_FILE]) and loop_paths.untracked_file(
                 paths["specs"], claim):
-            loop_paths.rmtree(folder, ignore_errors=True)
+            records_step.remove(folder, "recover")
             notes.append(f"removed {shown(split)}/{shown(name)}: a crash left it uncommitted")
     return notes
 

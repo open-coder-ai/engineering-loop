@@ -3,7 +3,8 @@ import contextlib
 import json
 import os
 import loop_paths
-from loop_md import read_text, stop, write_atomic
+import records_step
+from loop_md import read_text, stop
 from check_tests_locked_parse import (
     ITEM, InvalidLock, approver, item_of, load_lock, lock_path, locked_files, parse_lock, project_dir_of,
     spec_names, split_of,
@@ -81,7 +82,7 @@ def save_project_lock(project_dir, project):
     except InvalidLock:
         stop("the project lock would not be a tests lock: a correction does not chain")
     os.makedirs(project_dir, exist_ok=True)
-    write_atomic(lock_path(project_dir), json.dumps(project, indent=2, sort_keys=True) + "\n")
+    records_step.write(lock_path(project_dir), json.dumps(project, indent=2, sort_keys=True) + "\n", "project lock")
 
 
 @contextlib.contextmanager

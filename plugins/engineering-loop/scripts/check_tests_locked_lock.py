@@ -5,6 +5,7 @@ import os
 import re
 import loop_paths
 import person_step
+import records_step
 from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_atomic
 from check_tests_locked_approved import drop_entries, unsealed_change
 from check_tests_locked_files import HistoryUnreadable, handed_over, present, refuse_build_output
@@ -141,7 +142,7 @@ def lock(args):
               f"the shell is an agent's ({person_step.signal_phrase(signal)}); a person runs lock in their own "
               "terminal, or name the reviewing agent)")
         return 1
-    data = load_lock(args.spec_dir)
+    was, data = records_step.raw(lock_path(args.spec_dir)), load_lock(args.spec_dir)
     if args.drop and not args.folder and unborn_index(args.repo) == set():
         stop("--drop has nothing to check against: the repo has no commit and nothing staged")
     if args.folder and args.commit:
@@ -185,7 +186,7 @@ def lock(args):
     except InvalidLock:
         stop("the lock would not be a tests lock: a file's hash is not a sha256")
     os.makedirs(args.spec_dir, exist_ok=True)
-    write_atomic(lock_path(args.spec_dir), json.dumps(data, indent=2, sort_keys=True) + "\n")
+    records_step.write(lock_path(args.spec_dir), json.dumps(data, indent=2, sort_keys=True) + "\n", "lock", was)
     changed = f", {len(moved)} changed with approval" if moved else ""
     dropped = f", {len(args.drop)} dropped" if args.drop else ""
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
