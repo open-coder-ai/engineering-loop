@@ -236,7 +236,7 @@ Not seen: code in a script file, a web link a person follows.
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
 - **A person's step taken without the person.** `check_backlog.py approve`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
-  `project_step.py reopen`, `loop_gate.py accept-config`,
+  `project_step.py reopen`, `loop_gate.py accept-config`, `loop_gate.py git-hooks remove`, `onboard.py remove`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
@@ -1273,10 +1273,11 @@ publish behind `npm run` or `make`.
   and pushed, by any program. A hook runs the gate with the first of `python3` and `python` that starts (a name on
   `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so;
   on a loop or project branch it then refuses the commit, and off one it lets the commit through. The hook names the
-  gate script by an absolute path, and a plugin update or move that changes that path makes it missing: the hook then
-  says to run `git-hooks install` again, refuses on a `loop/*` or `project/*` branch (hook version 4) and lets other
-  branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
-  fails open there until it is installed again (`git-hooks status` says so). `--no-verify`, deleting them and setting another hooks
+  gate script by an absolute path. When that file is not there, the hook first looks for the plugin's present place
+  (another version in the same plugin cache, then the account's) and runs that. Where the plugin is there and its gate
+  is not, it says to run `git-hooks install` again and refuses on a `loop/*` or `project/*` branch. Where the plugin is
+  gone (removed or moved), it says so in one line and lets every branch through (hook version 6): nothing is checked
+  then. A hook of an older version keeps its own answer until it is installed again (`git-hooks status` says so). `--no-verify`, deleting them and setting another hooks
   path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.
 - Code the gate does not read, listed so it is not mistaken for covered: a write to `.husky/`, `.githooks/` or

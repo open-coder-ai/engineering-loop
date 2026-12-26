@@ -14,6 +14,8 @@ pushed, by any program, so they are the local enforcement; recommend them. They 
   refuses to replace a hook it did not write and says which file: tell the person, who chains it themselves. Do not
   delete or edit it.
 - They are silent off a `loop/` branch and where the loop knows no specs repo for the clone, except that `commit-msg`
-  refuses a message with a model co-author trailer or an agent-session link on any branch. The plugin moving to
-  another folder leaves them pointing at the old path; they say so and let the commit through, and the person runs
-  install again.
+  refuses a message with a model co-author trailer or an agent-session link on any branch. When the plugin moves to
+  another version they find it there. Where it is gone they say so in one line and let git go on; where it is there
+  without its gate they refuse on a `loop/` branch, and the person runs install again.
+- Taking the loop out is the person's step: `onboard.py remove` (hooks, exclude line, saved link; `--notes` for the
+  notes folder) or `loop_gate.py git-hooks remove` (the hooks alone). Run it only when they ask; the app asks them.
