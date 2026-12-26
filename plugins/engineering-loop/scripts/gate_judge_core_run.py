@@ -59,6 +59,8 @@ class JudgeCoreRun:
             found.append(f"{UNREADABLE} (eval defines a function, so the words after it may not be what they read as).")
         if first:
             self.visited = {cwd, *(folder for _, folder, _ in [*listing, *moves])}
+        self.seen.append((command, [tokens for tokens, _, _ in [*listing, *moves]]))
+        self.places.update(dict.fromkeys(folder for _, folder, _ in [*listing, *moves]))
         reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input
         for tokens, folder, text in moves:  # the words of a cd, judged from the folder it runs in
             found += self.layout2_words(tokens, folder, text)

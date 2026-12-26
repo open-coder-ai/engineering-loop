@@ -4,6 +4,7 @@ import os
 import re
 from gate_base import CannotCheck, UNREADABLE
 from gate_gitrepo import dry_run_sandbox, known
+from gate_gitrepo_known import on_named_branch, reaches, saved_repos
 from gate_rules import check
 
 
@@ -11,20 +12,28 @@ class JudgeCoreRoots:
     """The known repos, the lost folder and the verdict of the loop gate's judge."""
 
     def known_roots(self, folder):
-        """Return the production repos the loop knows that a command here might name: this one, the session's, saved."""
-        if folder not in self.roots:
-            try:
-                saved = [entry.get("root") for entry in loop_paths.load()["projects"].values()
-                         if isinstance(entry, dict)]
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                saved = []
+        """Return the known production repos a command here might act on: this one, the session's, and, when the line
+        reaches from here into a linked one (reached), every saved one."""
+        asked = folder, self.reached(folder)
+        if asked not in self.roots:
             found = []
+            saved = [root for root, _ in saved_repos()] if asked[1] else []
             for place in (folder, self.start, os.environ.get("CLAUDE_PROJECT_DIR"), *saved):
                 root = loop_paths.production_root(place) if place and os.path.isdir(place) else None
                 if root and root not in found and known(root):
                     found.append(root)
-            self.roots[folder] = found
-        return self.roots[folder]
+            self.roots[asked] = found
+        return self.roots[asked]
+
+    def reached(self, folder):
+        """Say whether a command in a folder the loop does not know may be the loop's all the same: on a branch named
+        loop/* or project/*, run in a known folder, or naming a linked repo from outside."""
+        asked = folder, len(self.seen)
+        if asked not in self.reach:
+            folders = dict.fromkeys([folder, *(place for place in (self.start,) if place), *self.places])
+            self.reach[asked] = on_named_branch(folder) or any(known(place) for place in folders) \
+                or reaches(self.seen, folders, saved_repos())
+        return self.reach[asked]
 
     def guarded(self, folder):
         """Say whether the loop knows this folder, or any production repo a command here might name."""

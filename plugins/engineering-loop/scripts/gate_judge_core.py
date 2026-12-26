@@ -24,6 +24,7 @@ class JudgeCore(JudgeCoreRun, JudgeCoreHidden, JudgeCoreRoots, JudgeCoreSimple, 
         self.lost = False
         self.start = None
         self.roots, self.swept = {}, {}
+        self.seen, self.places, self.reach = [], {}, {}  # each text run, its folders; what reached() answered
         self.switched, self.worktree, self.started = {}, None, set()
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False

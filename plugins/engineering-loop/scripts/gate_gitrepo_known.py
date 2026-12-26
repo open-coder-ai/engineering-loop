@@ -1,6 +1,7 @@
 """Say whether the loop knows a folder as a repo, and where a dry run or a folder-mode project holds one."""
 import functools
 import gate_unread
+import glob
 import interpreter
 import json
 import loop_paths
@@ -9,6 +10,7 @@ import re
 import subprocess
 import unicodedata
 import gate_trust
+from gate_base import head_branch, tick
 
 
 @functools.lru_cache(maxsize=None)
@@ -103,6 +105,80 @@ def machine_linked():
         return bool(saved["projects"] or saved.get("default") or loop_paths.folder_records() or recorded_sandboxes())
     except (loop_paths.Unreadable, loop_paths.CannotCheck, OSError, ValueError):
         return True
+
+
+SPLIT = re.compile(r"""[\s'"=;&|()<>,]+""")
+REPO_OPTIONS = ("-C", "-R", "--repo", "--prefix", "--cwd", "--dir", "--directory", "--manifest-path", "--project",
+                "--repository", "--git-dir", "--work-tree")
+REPO_VARIABLES = ("GH_REPO", "GIT_DIR", "GIT_WORK_TREE")
+BUILT_VALUE = re.compile(r"[$`*?\[]|\{[^{}\s]*(?:,|\.\.)?[^{}\s]*\}")
+ASSIGNED = re.compile(rf"""\b(?:{"|".join(REPO_VARIABLES)})=["']?[^\s;&|"']*[$`]""")
+
+
+def saved_repos():
+    """Return (top folder, project key) of each repo the loop's home links."""
+    try:
+        return [(os.path.realpath(entry["root"]), key) for key, entry in loop_paths.load()["projects"].items()
+                if isinstance(entry, dict) and isinstance(entry.get("root"), str) and entry["root"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def on_named_branch(folder):
+    """Say whether the folder's checkout is on a loop/ or project/ branch, the names the loop gives its own."""
+    try:
+        return head_branch(folder).startswith(("loop/", "project/"))
+    except Exception:  # noqa: BLE001 - no git or no repo here: the other checks of reached() answer
+        return False
+
+
+def target_built(words):
+    """Say whether a command names the folder or repo it acts on by a value the gate cannot read."""
+    for at, word in enumerate(words):
+        flag, joined, value = word.partition("=")
+        if flag not in REPO_OPTIONS:
+            flag, joined, value = (word[:2], True, word[2:]) if word[:2] in ("-C", "-R") else (word, "", "")
+        if flag in REPO_OPTIONS:
+            value = value if joined and value else words[at + 1] if at + 1 < len(words) else ""
+            if BUILT_VALUE.search(value):
+                return True
+    return words[:1] in (["cd"], ["pushd"]) and any(BUILT_VALUE.search(word) for word in words[1:])
+
+
+def reaches(seen, folders, saved):
+    """Say whether a command line, run in a repo the loop does not know, names or may act on a linked one.
+
+    seen holds (text, its commands' words) of the line and of each script it runs; folders, every folder a command of
+    them runs in. A word that is a path into a linked repo, its OWNER/NAME, or a target the gate cannot read counts.
+    """
+    text = "\n".join([*(one for one, _ in seen), *(os.environ.get(name, "") for name in REPO_VARIABLES)])
+    commands = [words for _, listed in seen for words in listed]
+    if ASSIGNED.search(text) or any(target_built(words) for words in commands):
+        return True
+    plain = "\n".join([text, *(" ".join(words) for words in commands)]).lower()
+    for _, key in saved:
+        parts = key.lower().split("/")
+        if not os.path.isabs(key) and len(parts) > 2 and re.search(
+                rf"(?<![\w.-]){re.escape('/'.join(parts[-2:]))}(?![\w-])", plain):
+            return True
+    swept = "-exec" in plain  # find runs a command in each folder under the one it names
+    pieces = dict.fromkeys(piece for source in (text, *(word for words in commands for word in words))
+                           for piece in SPLIT.split(source) if piece)
+    for piece in pieces:
+        tick()
+        for word in (piece, piece[2:]) if piece.startswith("-") else (piece,):
+            path = os.path.expandvars(os.path.expanduser(word))
+            for folder in folders:
+                try:
+                    full = os.path.join(folder, path)
+                    for place in (glob.glob(full) if any(mark in word for mark in "*?[") else []) or [full]:
+                        real = os.path.realpath(place)
+                        if any(loop_paths.inside(real, root) or swept and loop_paths.inside(root, real)
+                               for root, _ in saved):
+                            return True
+                except (OSError, ValueError):
+                    continue
+    return False
 
 
 def dry_run_sandbox(folder):
