@@ -2,7 +2,10 @@
 what a person or an agent wrote only when it is gone, and the records' history only goes forward."""
 import json
 import os
+import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -93,18 +96,24 @@ class Records(Witnessed):
 
     def test_an_approval_the_loop_did_not_write_is_taken_away_and_kept_aside(self):
         write(self.project, f"{TOP}/approval.json", "{\"by\": \"nobody\"}\n")
-        self.back("approval.json (not written by the loop)")
+        said = self.back("approval.json (not written by the loop)")
         self.assertFalse(os.path.lexists(self.path(f"{TOP}/approval.json")))
-        self.assertIn(b"nobody", self.store().aside(f"{os.path.basename(self.project)}/{TOP}/approval.json"))
+        self.assertIn("nobody", self.found(said, f"{TOP}/approval.json"))
+
+    def found(self, said, name):
+        """Return the text of a file in the folder the words name."""
+        folder = re.search(r"What lay there is kept as files in (.+)\.$", said).group(1)
+        with open(os.path.join(folder, os.path.basename(self.project), *name.split("/")), encoding="utf-8") as handle:
+            return handle.read()
 
     def test_the_words_say_where_the_found_version_lies_and_only_when_there_is_one(self):
         os.remove(self.path(LOG))
         self.assertNotIn("is kept", self.back("run-log.jsonl (gone)"))
-        write(self.project, LOCK, "found\n")
-        said = self.back("tests-lock.json (changed)")
-        self.assertIn(f"What lay there is kept in {self.store().path}, git branch aside.", said)
-        name = f"aside:{os.path.basename(self.project)}/{LOCK}"
-        self.assertEqual("found", self.git("--git-dir", self.store().path, "show", name))
+        said = []
+        for text in ("found\n", "found again\n"):  # within one second: each keeps a folder of its own
+            write(self.project, LOCK, text)
+            said.append(self.back("tests-lock.json (changed)"))
+        self.assertEqual(["found\n", "found again\n"], [self.found(one, LOCK) for one in said])
 
     def test_words_nobody_could_hear_wait_for_the_next_look(self):
         write(self.project, LOCK, "found\n")
@@ -160,6 +169,26 @@ class Records(Witnessed):
         os.remove(self.path(f"{TOP}/.run/reply.md"))
         self.assertEqual("", self.held())
         self.assertTrue(os.path.isfile(self.path(f"{TOP}/.run/verify/copy/approval.json")))
+
+    def test_working_files_come_back_only_with_a_run_folder_that_is_gone(self):
+        for name in ("review.json", "handoff/T01/findings.md", "log.lock"):
+            write(self.project, f"{TOP}/.run/{name}", name + "\n")
+        self.assertEqual("", self.seen())
+        os.rename(self.path(f"{TOP}/.run/review.json"), self.path(f"{TOP}/.run/review.prev.json"))
+        self.assertEqual("", self.held() + self.seen())  # the run moved it
+        rmtree(self.path(f"{TOP}/.run"))
+        self.back(".run/run-log.jsonl (gone)", ".run/review.prev.json (gone)")
+        self.assertEqual("handoff/T01/findings.md\n", self.text(f"{TOP}/.run/handoff/T01/findings.md"))
+        self.assertEqual({"handoff", "review.prev.json", "run-log.jsonl"}, set(os.listdir(self.path(f"{TOP}/.run"))))
+
+    def test_a_small_runs_working_files_and_a_checkouts_are_not_kept(self):
+        write(self.project, "single/small/.run/points.md", "P1\n")
+        write(self.project, f"{TOP}/.run/copy/.git/HEAD", "ref: refs/heads/main\n")
+        write(self.project, f"{TOP}/.run/copy/a.md", "x\n")
+        self.seen()
+        for name in ("single/small/.run", f"{TOP}/.run/copy"):
+            rmtree(self.path(name))
+        self.assertEqual("", self.held())
 
     def test_names_with_quotes_and_letters_of_other_scripts(self):
         name = f"{TOP}/notes \u00fc \u4e2d.md" if os.name == "nt" else f"{TOP}/notes \"\u00fc\" \u4e2d \\.md"
@@ -315,9 +344,13 @@ class History(Witnessed):
         self.held()
         self.git("commit", "-q", "--amend", "-m", "another past", repo=self.specs)
         other = self.git("rev-parse", "HEAD", repo=self.specs)
-        self.assertIn("history", self.back())
+        said = self.back()
+        self.assertIn("their git history", said)
         self.assertEqual(last, self.git("rev-parse", "HEAD", repo=self.specs))
-        self.assertEqual("commit", self.store().git("cat-file", "-t", other).decode().strip())
+        line = said.split("can be read with: ")[1]  # typed as it is printed
+        shown = subprocess.run(shlex.split(line), capture_output=True, text=True, check=True).stdout
+        self.assertIn(other, shown)
+        self.assertIn("another past", shown)
 
     def test_another_branch_is_said_and_nothing_is_changed(self):
         self.git("checkout", "-q", "-b", "other", repo=self.specs)
@@ -341,6 +374,28 @@ class History(Witnessed):
                 self.assertEqual("# Spec\n", self.text(SPEC))
                 with open(ident, encoding="ascii") as handle:
                     self.assertEqual(was, handle.read())
+
+
+class Settings(Witnessed):
+    """The settings of the records' own git."""
+
+    def test_a_name_and_a_remote_set_there_alone_come_back_with_a_lost_folder(self):
+        self.git("config", "user.name", "Pat of the notes", repo=self.specs)
+        self.git("remote", "add", "origin", "https://example.com/acme/notes.git", repo=self.specs)
+        self.assertEqual("", self.seen())
+        rmtree(self.specs)
+        self.back()
+        self.assertEqual("Pat of the notes", self.git("config", "--local", "user.name", repo=self.specs))
+        self.assertEqual("https://example.com/acme/notes.git", self.git("remote", "get-url", "origin", repo=self.specs))
+
+    def test_a_setting_that_names_a_program_is_never_kept(self):
+        self.assertEqual("", self.seen())
+        self.git("config", "core.fsmonitor", "planted", repo=self.specs)
+        self.seen()
+        rmtree(self.specs)
+        self.back()
+        with open(os.path.join(self.specs, ".git", "config"), encoding="utf-8") as handle:
+            self.assertNotIn("planted", handle.read())
 
 
 class Stores(Witnessed):

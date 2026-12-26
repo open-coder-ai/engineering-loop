@@ -7,7 +7,7 @@ import subprocess
 import unittest
 
 import records_known
-from helpers import SH, bashed, run_script, write
+from helpers import SH, TEST_HOME, bashed, run_script, write
 from lean_walk import LeanWalk
 
 
@@ -214,6 +214,31 @@ class Gate(Steps):
         os.remove(os.path.join(self.top, "tests-lock.json"))
         self.assertNotIn('"deny"', self.gate("ls"))
         self.assertFalse(os.path.exists(os.path.join(self.top, "tests-lock.json")))
+
+
+class NoHome(LeanWalk):
+    """`check pr` as CI runs it: the specs repo is named in the environment, and there is no loop home."""
+
+    def test_check_pr_says_the_same_and_makes_no_home(self):
+        top = os.path.join(self.project, "single", "top")
+        write(self.project, ".layout", "specs-layout: 2\n")
+        write(self.project, "single/split.md", "kind: single\n")
+        write(top, "feature.md", "# Feature: top\n")
+        write(top, "spec.md", "# Spec top\n")
+        write(top, "tests-lock.json", json.dumps({"changes": [], "tasks": {"T01": {"files": {
+            "tests/test_old.py": "0" * 64}}}}))
+        self.git("checkout", "-q", "-b", "loop/top")
+        write(self.repo, "slug.py", "def slugify(text):\n    return text.lower()\n")
+        self.commit("feat: lower")
+        said = [run_script("loop_gate.py", "check", "pr", env=env, cwd=self.repo) for env in (
+            self.env, {name: value for name, value in self.env.items() if name != "ENGINEERING_LOOP_HOME"})]
+        self.assertEqual(said[0], said[1])
+        self.assertEqual(said[1][0], 1, said[1])
+        whole = said[1][1] + said[1][2]
+        self.assertIn("tests locked: tests/test_old.py", whole)
+        for word in ("Traceback", "loop's home", "put back"):
+            self.assertNotIn(word, whole)
+        self.assertFalse(os.path.exists(os.path.join(TEST_HOME, ".engineering-loop", "witness")))
 
 
 class Reservations(Steps):

@@ -13,7 +13,6 @@ from loop_unasked import UNASKED
 
 FOLDER = "witness"
 RECORDS = "refs/heads/records"  # the files as the loop left them
-ASIDE = "refs/heads/aside"  # what lay there when they were put back
 PAST = "refs/past/"  # the records' own branch, as far as it was seen
 HINT = "engineering-loop-seen"  # in the records' git folder: the copy's commit after the last step there
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
@@ -134,10 +133,10 @@ class Store:
             found[ident], at = data, end + size + 2
         return found
 
-    def save(self, step, changes, ref=RECORDS, after=None):
-        """Commit {path: bytes, or None for a file that goes} on a ref, whole or not at all."""
+    def save(self, step, changes, after=None):
+        """Commit {path: bytes, or None for a file that goes}, whole or not at all."""
         words = step.encode("utf-8", "replace")
-        stream = [b"commit " + ref.encode() + b"\ncommitter engineering-loop <> now\ndata %d\n" % len(words), words,
+        stream = [b"commit " + RECORDS.encode() + b"\ncommitter engineering-loop <> now\ndata %d\n" % len(words), words,
                   b"\n"]
         stream += [b"from " + after.encode() + b"\n"] if after else []
         for name, data in sorted(changes.items()):
@@ -147,10 +146,15 @@ class Store:
                 stream += [b"M 100644 inline " + quoted(name) + b"\ndata %d\n" % len(data), data, b"\n"]
         self.git("fast-import", "--quiet", "--date-format=now", "--done", data=b"".join([*stream, b"\ndone\n"]))
 
-    def aside(self, name):
-        """Return what lay at a path when it was last put back, or None."""
-        done = self.run("cat-file", "blob", f"{ASIDE}:{name}")
-        return done.stdout if done.returncode == 0 else None
+    def new_found(self):
+        """Make a folder, named for the time, that takes what lay there when it was put back; return it."""
+        place = os.path.join(self.folder, "found", time.strftime("%Y-%m-%d-%H%M%S"))
+        for number in range(1, 10_000):
+            path = place if number == 1 else f"{place}-{number}"
+            with contextlib.suppress(FileExistsError):
+                os.makedirs(path)
+                return path
+        raise self.lost(f"no folder could be made beside {place}")
 
     def newer(self, hint, tip):
         """Say whether the records name a state of the copy that this one does not lead back to."""

@@ -87,7 +87,7 @@ A command that goes over the whole project can reach the notes in it too. So the
 notes in `~/.engineering-loop/` and looks at it before it goes by them. The tests lock, approvals and the run log are
 the loop's own: one that was changed or deleted is put back. Specs, plans and other texts are yours to edit; one comes
 back only when it is gone and its removal was not committed in the notes' own git. The run says in one line what was put
-back and where the version it found is kept. If the copy is missing, damaged or older than the notes, the run stops and
+back and names the folder that holds the version it found, as plain files. If the copy is missing, damaged or older than the notes, the run stops and
 says what to do. Notes and `~/.engineering-loop/` restored together from one backup are taken as they were then.
 
 Each clone and each copy of a project has its own notes; a linked worktree uses its main checkout's. A project you move
@@ -95,7 +95,7 @@ or rename finds its notes again; where the loop can't tell a moved project from 
 leave `.engineering-loop` out of them (`.dockerignore`, `--exclude`). `git clean -fdx` and `git stash` leave the
 folder alone. **`git clean -ffdx` deletes it, with the history of the notes**; a run that is open then goes on: for a
 small run the loop puts back its settings and points, and builds again what it kept no copy of; for the full path it puts
-back the notes with their history, and the working files of the step at hand are made again. While a small run is open, another
+back the notes with their history, their git settings and the run's working files, as they were after its last step. While a small run is open, another
 folder for the notes is not taken: finish or drop the run first. Tools that walk the project without asking
 git may see it: Prettier does, so add `.engineering-loop` to `.prettierignore` if it reports the notes.
 

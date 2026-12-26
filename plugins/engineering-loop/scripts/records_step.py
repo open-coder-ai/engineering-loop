@@ -17,7 +17,7 @@ def said(call, path, *args, **more):
     """Make a call of the witness and print its words; stop with its reason when it can't vouch for the records."""
     try:
         words = call(loop_paths.home(), path, *args, **more)
-    except witness.Unvouched as error:
+    except (loop_paths.NotSet, OSError) as error:
         stop(str(error))
     if words:
         SAID.append(words)

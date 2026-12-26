@@ -16,6 +16,7 @@ PROGRAM = (*TRUSTED, "status.md", "item.json")
 FIXED = (loop_paths.RESERVATION, loop_paths.CLAIM, loop_paths.LAYOUT)  # written once, by either path; never changed
 WRITTEN = (".md", ".json", ".jsonl")  # what people and agents write there
 RUN, LOG = ".run", "run-log.jsonl"
+PASSING, LARGE = (".lock", ".tmp"), 1 << 20  # working files that are not kept: ends of names, and bytes
 BINARY = os.O_BINARY if hasattr(os, "O_BINARY") else 0  # Windows: no line end is translated
 BARRED = "{path} is {what}, so the loop's notes are not written there; a person removes it, then runs the step again"
 
@@ -48,10 +49,12 @@ def place_of(home, path):
 
 
 def kind(name):
-    """Return 'program', 'fixed', 'written' or '' (not kept) for a path in the records."""
+    """Return 'program', 'fixed', 'written', 'working' (a run's `.run/`) or '' (not kept) for a path in the records."""
     parts = name.split("/")
     if RUN in parts[:-1]:
-        return "program" if parts[-2:] == [RUN, LOG] else ""
+        if parts[-2:] == [RUN, LOG]:
+            return "program"
+        return "" if parts[0] == RUN or parts[-1].endswith(PASSING) else "working"
     if parts[-1] in PROGRAM:
         return "program"
     if parts[-1] in FIXED:
@@ -59,10 +62,29 @@ def kind(name):
     return "written" if parts[-1].endswith(WRITTEN) or parts[-1] == loop_paths.IGNORE else ""
 
 
-def bytes_of(path):
-    """Return a plain file's contents; None for a link or anything else that is no file of the loop's."""
+def run_of(name):
+    """Return the feature folder, with its slash, of a path in a run's `.run/`."""
+    parts = name.split("/")
+    return "/".join([*parts[:parts.index(RUN)], ""])
+
+
+def trusted(disk):
+    """Return the records there that a step would believe."""
+    return sorted(name for name in disk if name.split("/")[-1] in TRUSTED and kind(name) == "program")
+
+
+def unknown(disk):
+    """Return the records there that keep a first copy from being made: all that a step would believe, but the log of a
+    small run, which has no spec and goes by the loop's home alone."""
+    return [name for name in trusted(disk) if not name.endswith(f"/{RUN}/{LOG}") or run_of(name) + "spec.md" in disk]
+
+
+def bytes_of(path, most=None):
+    """Return a plain file's contents; None for a link or anything else that is no file of the loop's, and for one of
+    more than `most` bytes."""
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):
+        seen = os.lstat(path)
+        if not stat.S_ISREG(seen.st_mode) or most is not None and seen.st_size > most:
             return None
         with os.fdopen(waiting(os.open, path, READ_FLAGS | BINARY), "rb") as handle:
             return handle.read()
@@ -74,14 +96,18 @@ def on_disk(top):
     """Return {path in the records: contents, or None for what is no plain file} of every file that is kept."""
     found = {}
     for folder, folders, files in os.walk(top):
-        if os.path.basename(folder) == RUN:
-            folders[:], files = [], [name for name in files if name == LOG]
-        folders[:] = [name for name in folders if name != ".git"]
         inner = os.path.relpath(folder, top).replace(os.sep, "/")
+        if inner == RUN or RUN in inner.split("/") and os.path.lexists(os.path.join(folder, ".git")):
+            folders[:] = []  # checkouts: another repository's files
+            continue
+        folders[:] = [name for name in folders if name != ".git"]
         for one in files:
-            name = one if inner == "." else f"{inner}/{one}"
-            if kind(name):
-                found[name] = bytes_of(os.path.join(folder, one))
+            name, path = one if inner == "." else f"{inner}/{one}", os.path.join(folder, one)
+            if kind(name) == "working":
+                data = bytes_of(path, LARGE)
+                found.update({} if data is None else {name: data})
+            elif kind(name):
+                found[name] = bytes_of(path)
     return found
 
 

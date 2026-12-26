@@ -10,14 +10,19 @@ import os
 
 import loop_paths
 import records_witness_past as past
+from interpreter import path_word
 from loop_md import clean_text
-from records_witness_files import LOG, RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file
-from records_witness_store import ASIDE, HINT, RECORDS, Unvouched, blob_id
+from records_witness_files import (
+    RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
+)
+from records_witness_store import HINT, RECORDS, Unvouched, blob_id
 
 MOST = 5  # names a line lists
 LINKED = "not a plain file"
+SETTINGS = "notes.config"  # beside the copy: the settings of the records' own git
 BACK = "The loop's notes in {top} were not as the loop left them, and were put back: {names}."
-KEPT = " What lay there is kept in {path}, git branch {branches}."
+KEPT = " What lay there is kept as files in {folder}."
+PAST = " The history that lay there can be read with: git --git-dir={path} log aside-past"
 UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot say that these are the loop's: {names}. "
            "Nothing was changed. A person looks at them and takes them away; what they approved is then asked again")
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
@@ -27,28 +32,15 @@ SWEPT = "{name} was changed while the step was at work, and was put back; run th
 TWICE = "another step wrote {name} in the meantime, so nothing was written; run the step again"
 
 
-def words(place, back, history):
-    """Return the line that says what was put back."""
+def words(place, back, history, lay):
+    """Return the line that says what was put back; `lay`: the folder that holds what lay there, or ''."""
     rows = sorted(back.items(), key=lambda row: (row[0].split("/")[-1] not in TRUSTED, row[0]))  # what counts, first
     names = [f"{clean_text(name.partition('/')[2] or name)} ({why})" for name, why in rows]
     more = [f"and {len(names) - MOST} more"] if len(names) > MOST else []
     listed = [*(["their git history"] if history else []), *names[:MOST], *more]
-    kept = [branch for branch, there in (("aside", set(back.values()) - {"gone", LINKED}),
-                                         ("aside-past", history == past.KEPT)) if there]
     said = BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
-    return said + (KEPT.format(path=place.store.path, branches=" and ".join(kept)) if kept else "")
-
-
-def trusted(disk):
-    """Return the records there that a step would believe."""
-    return sorted(name for name in disk if name.split("/")[-1] in TRUSTED)
-
-
-def unknown(disk):
-    """Return the records there that keep a first copy from being made: all that a step would believe, but the log of a
-    small run, which has no spec and goes by the loop's home alone."""
-    return [name for name in trusted(disk) if name.split("/")[-1] != LOG
-            or not name.endswith(f"{RUN}/{LOG}") or f"{name[:-len(RUN) - len(LOG) - 1]}spec.md" in disk]
+    said += KEPT.format(folder=lay) if lay else ""
+    return said + (PAST.format(path=path_word(place.store.path)) if history == past.KEPT else "")
 
 
 def begun(home, path):
@@ -62,10 +54,15 @@ class Turn:
 
     def __init__(self, place, step):
         self.place, self.store, self.step = place, place.store, step
+        self.lay = ""  # the folder that holds what lay there
         self.disk = on_disk(place.top)
         self.refs = self.opened()
         made = past.ready(place.top, place.ident)
-        self.hint = os.path.join(place.top, ".git", HINT)
+        self.git = os.path.join(place.top, ".git")
+        if made and (settings := bytes_of(os.path.join(self.store.folder, SETTINGS))):
+            put_file(self.git, "config", settings)
+            loop_paths.ANCHORS.pop(os.path.realpath(place.top), None)  # this step wrote it; git's guard reads it anew
+        self.hint = os.path.join(self.git, HINT)
         noted = (bytes_of(self.hint) or b"").decode("ascii", "replace").strip()
         if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]):
             raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk))))
@@ -82,10 +79,10 @@ class Turn:
                 self.store.make()
         return refs
 
-    def save(self, changes, ref=RECORDS):
+    def save(self, changes):
         """Commit changes to the copy, after its last commit."""
-        self.store.save(self.step, changes, ref, self.refs.get(ref))
-        self.refs[ref] = self.store.refs()[ref]
+        self.store.save(self.step, changes, self.refs.get(RECORDS))
+        self.refs[RECORDS] = self.store.refs()[RECORDS]
 
     def dropped(self, names):
         """Return the names whose removal was committed in the records' own git since the last look."""
@@ -94,11 +91,20 @@ class Turn:
         out = self.store.git("diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", self.was, self.now)
         return set(names) & {os.fsdecode(name) for name in out.split(b"\0")}
 
+    def run_there(self, name):
+        """Say whether the `.run/` a working file belongs to is there: then a file that is not was moved or deleted by
+        the run itself."""
+        return os.path.isdir(os.path.join(self.place.top, *run_of(name).split("/")[:-1], RUN))
+
     def differing(self):
         """Return {name: why} of every record that is not as the loop left it."""
         why = {}
         for name in {*self.held, *self.disk}:
             data = self.disk.get(name)
+            if kind(name) == "working":
+                if name in self.held and not self.run_there(name):
+                    why[name] = "gone"
+                continue
             if name not in self.held and kind(name) != "program":
                 continue
             if name not in self.disk:
@@ -120,8 +126,10 @@ class Turn:
         why = {name: one for name, one in why.items() if name not in away}
         if away:
             self.save({name: None for name in away})
-        if lay := {name: self.disk[name] for name in why if self.disk.get(name) is not None}:
-            self.save(lay, ASIDE)
+        if found := {name: self.disk[name] for name in why if self.disk.get(name) is not None}:
+            self.lay = self.store.new_found()
+            for name, data in found.items():
+                put_file(self.lay, name, data)
         kept = self.store.contents(self.held[name] for name in why if name in self.held) if why else {}
         for name in sorted(why):
             data = kept[self.held[name]] if name in self.held else None
@@ -135,9 +143,15 @@ class Turn:
         """Put what people and agents wrote into the copy, and on the first look all that is there."""
         first = RECORDS not in self.refs
         new = {name: data for name, data in self.disk.items() if data is not None
-               and (first or kind(name) != "program") and blob_id(data) != self.held.get(name)}
+               and (first or kind(name) != "program") and blob_id(data) != self.held.get(name)
+               and (kind(name) != "working" or run_of(name) + "spec.md" in self.disk)}  # a small run keeps its own
+        new.update({name: None for name in self.held if kind(name) == "working" and name not in self.disk})
         if new or first:
             self.save(new)
+        settings = bytes_of(os.path.join(self.git, "config"))
+        if settings and settings != bytes_of(os.path.join(self.store.folder, SETTINGS)) \
+                and not loop_paths.config_refusal(self.place.top):  # a name or a remote set for the notes alone
+            put_file(self.store.folder, SETTINGS, settings)
 
     def noted(self):
         """Name the copy's commit in the records, so that an older copy is known for one."""
@@ -168,7 +182,7 @@ def looked(home, path, step="", edit=None, later=False):
             for name, data in sorted(changes.items()):
                 put_file(place.top, name, data)
             turn.noted()
-        return place.store.told(words(place, back, turn.history), later)
+        return place.store.told(words(place, back, turn.history, turn.lay), later)
 
 
 def held(home, path, later=False):
@@ -211,9 +225,10 @@ def rename(home, path, new, step, act):
     def edit(turn, name, _):
         """Give what lies in the folder its new names."""
         there = {one: data for one, data in turn.disk.items() if one.startswith(name + "/") and data is not None}
+        gone = [one for one in turn.held if one.startswith(name + "/")]
         aim = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(new)), os.path.basename(new)),
                               os.path.realpath(turn.place.top)).replace(os.sep, "/")
-        turn.save({**dict.fromkeys(there), **{aim + one[len(name):]: data for one, data in there.items()}})
+        turn.save({**dict.fromkeys(gone), **{aim + one[len(name):]: data for one, data in there.items()}})
         act()
         return {}
     said = looked(home, path, step, edit)
@@ -225,7 +240,7 @@ def rename(home, path, new, step, act):
 def remove(home, path, step):
     """Take a record, or a folder of them, away for good."""
     said = looked(home, path, step, lambda turn, name, _: {
-        one: None for one in turn.disk if one == name or one.startswith(name + "/")})
+        one: None for one in {*turn.held, *turn.disk} if one == name or one.startswith(name + "/")})
     if os.path.isdir(path) and not os.path.islink(path):
         loop_paths.rmtree(path)
     elif os.path.lexists(path):
