@@ -42,6 +42,7 @@ test_open_findings
 test_open_runs_and_tokens
 test_project_close_finish
 test_records_steps
+test_records_sweeps
 test_reply_shapes
 test_run_log_background
 test_run_log_hook

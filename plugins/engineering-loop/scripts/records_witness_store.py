@@ -9,6 +9,7 @@ import time
 import loop_paths
 from gate_confread_lock import OPEN_SAFELY, lock_taken
 from loop_paths_files import NotSet
+from loop_unasked import UNASKED
 
 FOLDER = "witness"
 RECORDS = "refs/heads/records"  # the files as the loop left them
@@ -46,8 +47,8 @@ class Store:
 
     def run(self, *args, data=None):
         """Run git in the copy with no hook, no program and none of the person's settings; return the process."""
-        flags = [f"--git-dir={self.path}", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c",
-                 "gc.auto=0", "-c", "maintenance.auto=false", *loop_paths.UNSIGNED]
+        flags = [f"--git-dir={self.path}", *UNASKED, "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+                 *loop_paths.UNSIGNED]
         return loop_paths.run_git_in(self.folder, args, flags=flags, env=loop_paths.specs_env(), input=data,
                                      capture_output=True, check=False, timeout=LIMIT)
 

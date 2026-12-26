@@ -28,7 +28,8 @@ TWICE = "another step wrote {name} in the meantime, so nothing was written; run 
 
 def words(place, back, history):
     """Return the line that says what was put back."""
-    names = [f"{clean_text(name.partition('/')[2] or name)} ({why})" for name, why in sorted(back.items())]
+    rows = sorted(back.items(), key=lambda row: (row[0].split("/")[-1] not in TRUSTED, row[0]))  # what counts, first
+    names = [f"{clean_text(name.partition('/')[2] or name)} ({why})" for name, why in rows]
     more = [f"and {len(names) - MOST} more"] if len(names) > MOST else []
     listed = [*(["their git history"] if history else []), *names[:MOST], *more]
     return BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
