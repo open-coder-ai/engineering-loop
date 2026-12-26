@@ -19,13 +19,15 @@ ELSEWHERE = ("rm", "find")  # gate_person_settings.folder_refusal and the writte
 TRANSFERS = ("cp", "ln", "install", "rsync", "mv", "scp")  # they write where they put, and only read a source
 SCP_VALUES = "PiFSoclJD"
 OUTPUTS = {"sort": ("-o", "--output"), "tree": ("-o",), "base64": ("-o", "--output"), "openssl": ("-out",),
-           "curl": ("-o", "--output"), "wget": ("-O", "--output-document", "-o", "--output-file")}
+           "curl": ("-o", "--output"), "wget": ("-O", "--output-document", "-o", "--output-file"),
+           "find": ("-fprint", "-fprint0", "-fprintf", "-fls"), "time": ("-o", "--output")}
 TAKES = ("rm", "unlink", "rmdir", "mv", "shred", "truncate", "tee", "sponge", "touch")  # each operand is changed
 EDITS_IN_PLACE = ("sed", "gsed", "perl")  # with -i
 SECOND_OUTPUT = ("uniq", "xxd")  # the second plain word is the file written
 SENDS = ("-T", "--upload-file")  # the value is read and sent
 UNPACKERS = ("tar", "bsdtar", "unzip", "7z", "7za", "cpio")
-INTO = {"unzip": ("-d",), "tar": ("-C", "--directory"), "bsdtar": ("-C", "--directory"), "7z": ("-o",),
+INTO = {"unzip": ("-d",), "tar": ("-C", "--directory", "--one-top-level"), "bsdtar": ("-C", "--directory"),
+        "7z": ("-o",),
         "7za": ("-o",), "cpio": ("-D", "--directory"), "wget": ("-P", "--directory-prefix"), "curl": ("--output-dir",)}
 
 
@@ -82,6 +84,11 @@ def values(args, options):
     return found
 
 
+def flags(word, letters):
+    """Say whether a word is a cluster of one-letter options that holds one of these letters; one pass over it."""
+    return word[:1] == "-" and word[1:].isalpha() and any(letter in word for letter in letters)
+
+
 def plain(args):
     """Return the words that are no option."""
     return [word for word in args if not word.startswith("-")]
@@ -90,8 +97,8 @@ def plain(args):
 def archive_target(program, args):
     """Return words an archiver writes when it only makes an archive, else None (it may unpack, or is no archiver)."""
     if program in ("tar", "bsdtar"):
-        flags = [word for at, word in enumerate(args) if word.startswith("-") or at == 0]
-        if "--create" in args or any(re.fullmatch(r"-?[A-Za-z]*c[A-Za-z]*", word) for word in flags):
+        named = [word for at, word in enumerate(args) if word.startswith("-") or at == 0]
+        if "--create" in args or any(word.lstrip("-").isalpha() and "c" in word for word in named):
             return values(args, ("-f", "--file")) + args[1:2] * bool(args and re.fullmatch(r"[A-Za-z]*f", args[0]))
     if program == "zip":
         return plain(args)[:1]
@@ -103,7 +110,7 @@ def written_words(program, args):
     made = archive_target(program, args)
     if made is not None:
         return made
-    sent = values(args, SENDS)
+    sent = set(values(args, SENDS))
     return [form for word in args if word not in sent for form in forms(word) if form and form[:1] not in "-@"]
 
 
@@ -136,10 +143,10 @@ def fetched(program, args, folder):
     """Return the folder a download lands a settings file in, else ''. A URL that ends in no name lands none; -J takes
     the server's name, which may be any."""
     into = values(args, INTO[program])
-    served = program == "curl" and any(re.fullmatch(r"-[A-Za-z]*J[A-Za-z]*|--remote-header-name", w) for w in args)
+    served = program == "curl" and any(flags(word, "J") or word == "--remote-header-name" for word in args)
     here = program == "wget" and not values(args, ("-O", "--output-document")) or program == "curl" and (
         served or "--remote-name" in args or "--remote-name-all" in args
-        or any(re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in args))
+        or any(flags(word, "O") for word in args))
     if not into and not here:
         return ""
     names = [os.path.basename(word.split("?")[0]) for word in args if "://" in word]
@@ -152,7 +159,7 @@ def spares(program, args):
     """Say whether an unpacking names members and none of them can be a settings file at the top of the folder."""
     if any(word.startswith(("--strip", "--transform", "--wildcards")) for word in args):
         return False
-    given = values(args, ("-f", "--file", "-d", *INTO[program]))
+    given = set(values(args, ("-f", "--file", "-d", *INTO[program])))
     words = [word for word in plain(args) if word not in given]
     if program in ("tar", "bsdtar") and args and not args[0].startswith("-"):
         words = words[2 if "f" in args[0] else 1:]  # the mode word, then the archive
@@ -169,14 +176,14 @@ def spares(program, args):
 def unpacked(program, args, folder):
     """Return the folder of the settings files an archive is unpacked into, else ''."""
     mode = args[0].lstrip("-") if args else ""
-    extracts = {"unzip": not any(re.fullmatch(r"-[A-Za-z]*[lptvz][A-Za-z]*", word) for word in args),
+    extracts = {"unzip": not any(flags(word, "lptvz") for word in args),
                 "7z": mode in ("x", "e"), "7za": mode in ("x", "e"),
-                "cpio": any(re.fullmatch(r"-[A-Za-z]*i[A-Za-z]*|--extract", word) for word in args)}.get(
+                "cpio": any(flags(word, "i") or word == "--extract" for word in args)}.get(
         program, "--extract" in args or "--get" in args or any(
-            re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", word) for at, word in enumerate(args)
+            word.lstrip("-").isalpha() and "x" in word for at, word in enumerate(args)
             if at == 0 or word.startswith("-")))
     if not extracts or "--to-stdout" in args or program in ("tar", "bsdtar") and any(
-            re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in args):
+            flags(word, "O") for word in args):
         return ""
     if spares(program, args):
         return ""
@@ -191,8 +198,7 @@ def cleaned(args, folder):
             folder = place(args[at + 1], folder)
         at += 2 if args[at] in ("-C", "-c") else 1
     rest = args[at + 1:]
-    if args[at:at + 1] != ["clean"] or "--dry-run" in rest or any(
-            re.fullmatch(r"-[A-Za-z]*n[A-Za-z]*", word) for word in rest):
+    if args[at:at + 1] != ["clean"] or "--dry-run" in rest or any(flags(word, "n") for word in rest):
         return ""
     starts = plain(rest) or ["."]
     reached = [place(start, folder) for start in starts]
@@ -200,8 +206,8 @@ def cleaned(args, folder):
 
 
 def fed(args, folder, source):
-    """Return the settings file a find on the line hands to args, the program xargs or parallel runs, else ''. Only a
-    program that removes or writes what it is handed counts."""
+    """Return found_on's answer for args, the program xargs or parallel runs, else ''. Only a program that removes or
+    writes what it is handed counts."""
     if args[:1] and os.path.basename(args[0]) == "busybox":
         args = args[1:]
     name = os.path.basename(args[0]) if args else ""
@@ -211,37 +217,70 @@ def fed(args, folder, source):
     return once(("found by find", source, folder), lambda: found_on(source, folder))
 
 
-def found_on(source, folder):
-    """Return the settings file that a find of the line, piped on, may hand over, else ''."""
+def piped_finds(source):
+    """Return the words of each different find of the line whose output is piped on."""
     lex = shlex.shlex(source, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     try:
         words = list(lex)
     except ValueError:
-        return ""
+        return []
     ends = [at for at, word in enumerate(words) if re.fullmatch(r"[|&;]+", word)] + [len(words)]
+    found = {}
     for at, word in enumerate(words):
-        if os.path.basename(word) != "find":
-            continue
-        end = ends[bisect.bisect_left(ends, at + 1)]
-        if words[end:end + 1] != ["|"]:
-            continue
-        found = words[at + 1:end]
+        if os.path.basename(word) == "find":
+            end = ends[bisect.bisect_left(ends, at + 1)]
+            if words[end:end + 1] == ["|"]:
+                found[tuple(words[at + 1:end])] = None
+    return list(found)
+
+
+def found_on(source, folder):
+    """Return (the settings file or the store that a find of the line may hand over, is it the store),
+            else ('', False)."""
+    home = os.path.realpath(loop_paths.home())
+    for found in once(("piped finds", source), lambda: piped_finds(source)):
+        starts = [place(start, folder) for start in settings.starts(list(found))]
+        stored = next((at for at in starts if at == home or gate_records.in_store(at, home)), "")
+        if stored:
+            return stored, True
         for path in held().values():
-            for start in settings.starts(found):
-                if settings.swept([*found, "-exec", "rm", "{}", ";"], place(start, folder), path):
-                    return path
-    return ""
+            if any(settings.swept([*found, "-exec", "rm", "{}", ";"], start, path) for start in starts):
+                return path, False
+    return "", False
 
 
 def stored_at(program, args, folder):
-    """Return the word by which a program not known to only read names the sealed store, else ''. A copy, a move, a
-    removal and code are judged by the paths they write, git by the loop home's own rule."""
-    if program in ("git", "cd", "pushd") or program in TRANSFERS or gate_trust.language(program) \
-            or gate_trust.reads_only(program, args):
+    """Return the word by which a command writes the sealed store, else ''. A program not known to only read it is
+    taken to write it, and a reader writes where its output option says. A copy, a move, a removal and code are judged
+    by the paths they write, git by the loop home's own rule."""
+    words = values(args, OUTPUTS.get(program, ())) + (plain(args)[1:] if program in SECOND_OUTPUT else [])
+    if program == "scp":
+        words += [scp_words(args)[1]]
+    elif not (program in ("git", "cd", "pushd") or program in TRANSFERS or gate_trust.language(program)
+              or gate_trust.reads_only(program, args)):
+        words += written_words(program, args)
+    if not words:
         return ""
     home = loop_paths.home()
-    return next((word for word in written_words(program, args) if gate_records.in_store(place(word, folder), home)), "")
+    return next((word for word in words if ":" not in word and any(
+        gate_records.in_store(os.path.realpath(path), home) for path in gate_folders.named(word, folder))), "")
+
+
+def other_forms(program, args):
+    """Return the words that further writing forms write."""
+    if program in ("gunzip", "unxz", "bunzip2", "unzstd") and not any(flags(word, "cl") for word in args):
+        return [word.rsplit(".", 1)[0] for word in plain(args) if word.endswith((".gz", ".xz", ".bz2", ".zst"))]
+    if program == "docker" and args[:1] == ["cp"]:
+        return [word for word in plain(args)[1:][-1:] if ":" not in word]
+    if program == "script":
+        return plain(args)[-1:]
+    if program == "curl":
+        return [os.path.join(into, name) for into in values(args, INTO["curl"]) for name in values(args,
+                OUTPUTS["curl"])]
+    if gate_trust.language(program) == "python" and "json.tool" in args:
+        return plain(args[args.index("json.tool") + 1:])[1:]
+    return []
 
 
 def writes_at(program, args, folder):
@@ -252,7 +291,9 @@ def writes_at(program, args, folder):
         return scp_lands(args, folder)
     words = values(args, OUTPUTS.get(program, ()))
     words += plain(args) if program in ("sponge", "shred") else []
-    words += plain(args)[1:2] if program in SECOND_OUTPUT else []
+    skipped = set(values(args, ("-f", "-s", "-w"))) if program == "uniq" else set()
+    words += [word for word in plain(args) if word not in skipped][1:2] if program in SECOND_OUTPUT else []
+    words += other_forms(program, args)
     if found := next((found for word in words if (found := named_file(word, folder))), ""):
         return found
     if program in ("wget", "curl") and (found := fetched(program, args, folder)):
@@ -292,6 +333,8 @@ def refusal(program, args, folder, start):
 
 
 def carried(args, folder, start, source):
-    """Return the refusal for a program run on the names a find of the line finds, where a settings file is one."""
-    name = fed(args, folder, source)
-    return settings.said(name, os.path.basename(args[0]), folder, start) if name else []
+    """Return the refusal for a program run on the names a find of the line finds, where a settings file or the sealed
+    store is among them."""
+    name, stored = fed(args, folder, source) or ("", False)
+    text = gate_records.STORE_REFUSAL if stored else settings.REFUSAL
+    return settings.said(name, os.path.basename(args[0]), folder, start, text=text) if name else []

@@ -21,6 +21,9 @@ WRITES = (
     "git -C {store}/.git gc --prune=now", "git -C {store}/.git symbolic-ref HEAD refs/heads/x",
     "cd {store}/.git && git reset --soft HEAD~1", "git push {store}/.git HEAD:main", "git init --bare {store}/.git",
     "chmod 000 {store}", "ln -sf slug.py {store}/.git/HEAD",
+    "sort -o {store}/.git/HEAD slug.py", "uniq slug.py {store}/.git/config", "xxd -r -p slug.py {store}/.git/HEAD",
+    "tree -o {store}/.git/config", "scp h:lock {store}/lock", "find {store} -type f | xargs rm -f",
+    "find {home} -name lock | xargs truncate -s 0", "sponge {home}/w*/0123abcd/lock",
 )
 READS = (
     "cat {store}/.git/HEAD", "ls {store}/.git", "ls {home}/witness", "cat {store}/.git/config",
